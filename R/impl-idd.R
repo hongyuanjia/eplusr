@@ -133,6 +133,11 @@ idd_field_id_rows <- function(cache, fld_dt, fid) {
     if (cache$field_id_seq) fid else collapse::fmatch(fid, fld_dt$field_id)
 }
 # }}}
+# idd_class_id_rows {{{
+idd_class_id_rows <- function(cache, cls_dt, cid) {
+    if (cache$class_id_seq) cid else collapse::fmatch(cid, cls_dt$class_id)
+}
+# }}}
 # grp_group_values {{{
 grp_group_values <- function(g) {
     grps <- g$groups
@@ -1111,16 +1116,40 @@ add_class_id <- function(idd_env, dt) {
     add_joined_cols(idd_env$class, dt, "class_name", "class_id")
 }
 # }}}
+# set_idd_seq_props {{{
+set_idd_seq_props <- function(src_dt, dt, id_col, n_max, property) {
+    if (!has_names(dt, id_col)) return(FALSE)
+    ids <- dt[[id_col]]
+    if (!is.integer(ids)) return(FALSE)
+    if (length(ids)) {
+        r <- collapse::frange(ids, na.rm = TRUE)
+        if (!is.na(r[[1L]]) && (r[[1L]] < 1L || r[[2L]] > n_max)) return(FALSE)
+    }
+    out_nms <- names(property)
+    if (is.null(out_nms)) {
+        out_nms <- property
+    } else {
+        emp <- collapse::whichv(stri_isempty(out_nms), TRUE)
+        if (length(emp)) out_nms[emp] <- property[emp]
+    }
+    set(dt, NULL, out_nms, lapply(property, function(p) src_dt[[p]][ids]))
+    TRUE
+}
+# }}}
 # add_class_name {{{
 add_class_name <- function(idd_env, dt) {
+    cache <- get_idd_cache(idd_env)
+    if (cache$class_id_seq && set_idd_seq_props(idd_env$class, dt, "class_id", cache$n_class, "class_name")) {
+        return(dt)
+    }
     add_joined_cols(idd_env$class, dt, "class_id", "class_name")
 }
 # }}}
 # add_class_property {{{
 add_class_property <- function(idd_env, dt, property) {
     add_group <- FALSE
-    if ("group_name" %in% property) {
-        if ("group_id" %in% property) {
+    if ("group_name" %chin% property) {
+        if ("group_id" %chin% property) {
             add_id <- FALSE
             property <- property[property != "group_name"]
         } else {
@@ -1130,7 +1159,10 @@ add_class_property <- function(idd_env, dt, property) {
         add_group <- TRUE
     }
 
-    add_joined_cols(idd_env$class, dt, "class_id", property)
+    cache <- get_idd_cache(idd_env)
+    if (!cache$class_id_seq || !set_idd_seq_props(idd_env$class, dt, "class_id", cache$n_class, property)) {
+        add_joined_cols(idd_env$class, dt, "class_id", property)
+    }
 
     if (add_group) {
         add_joined_cols(idd_env$group, dt, "group_id", "group_name")
@@ -1142,6 +1174,10 @@ add_class_property <- function(idd_env, dt, property) {
 # }}}
 # add_field_property {{{
 add_field_property <- function(idd_env, dt, property) {
+    cache <- get_idd_cache(idd_env)
+    if (cache$field_id_seq && set_idd_seq_props(idd_env$field, dt, "field_id", cache$n_field, property)) {
+        return(dt)
+    }
     add_joined_cols(idd_env$field, dt, "field_id", property)
 }
 # }}}

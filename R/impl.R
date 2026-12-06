@@ -152,13 +152,29 @@ log_new_order <- function(log, id) {
 # log_add_order {{{
 log_add_order <- function(log, id) {
     log_ensure_order_rank(log)
+    if (!length(id) || is.null(log$order) || !nrow(log$order)) return(invisible(log$order))
+    ord <- log$order
+    if (length(id) == 1L) {
+        m <- collapse::whichv(ord$object_id, id)
+        if (length(m)) set(ord, m, "object_order", ord$object_order[m] + 1L)
+        return(invisible(ord))
+    }
+    if (!collapse::any_duplicated(id)) {
+        m <- collapse::fmatch(id, ord$object_id)
+        ok <- m[collapse::whichNA(m, invert = TRUE)]
+        if (length(ok)) set(ord, ok, "object_order", ord$object_order[ok] + 1L)
+        return(invisible(ord))
+    }
     log$order[J(id), on = "object_id", object_order := object_order + 1L]
 }
 # }}}
 # log_del_order {{{
 log_del_order <- function(log, id) {
     log_ensure_order_rank(log)
-    log$order <- log$order[!J(id), on = "object_id"]
+    if (!length(id) || is.null(log$order) || !nrow(log$order)) return(log$order)
+    drop <- log$order$object_id %iin% id
+    if (length(drop)) log$order <- log$order[-drop]
+    log$order
 }
 # }}}
 # log_reorder {{{
@@ -304,10 +320,21 @@ append_dt <- function(dt, new_dt, base_col = NULL) {
 
     if (!nrow(new_dt)) return(dt)
 
+    cols <- names(dt)
     if (is.null(base_col)) {
-        rbindlist(list(dt, fast_subset(new_dt, names(dt))))
+        rbindlist(list(dt, fast_subset(new_dt, cols)))
+    } else if (length(base_col) == 1L && is.null(names(base_col))) {
+        if (!nrow(dt)) return(rbindlist(list(dt, fast_subset(new_dt, cols))))
+        drop <- dt[[base_col]] %iin% new_dt[[base_col]]
+        if (!length(drop)) {
+            rbindlist(list(dt, fast_subset(new_dt, cols)))
+        } else if (length(drop) == nrow(dt)) {
+            rbindlist(list(dt[0L], fast_subset(new_dt, cols)))
+        } else {
+            rbindlist(list(dt[-drop], fast_subset(new_dt, cols)))
+        }
     } else {
-        rbindlist(list(dt[!new_dt, on = base_col], fast_subset(new_dt, names(dt))))
+        rbindlist(list(dt[!new_dt, on = base_col], fast_subset(new_dt, cols)))
     }
 }
 # }}}

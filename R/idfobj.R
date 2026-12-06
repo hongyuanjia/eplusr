@@ -1496,6 +1496,91 @@ IdfObject <- R6::R6Class(classname = "IdfObject",
 )
 # }}}
 
+# Fast batch constructor for trusted internal callers (e.g. idf_return_matched)
+.IDFOBJ_R6_CACHE <- new.env(parent = emptyenv())
+
+new_idf_objects <- function(parent, object_ids, class_ids) {
+    n <- length(object_ids)
+    if (!n) return(list())
+
+    if (!is.integer(object_ids)) object_ids <- as.integer(object_ids)
+    if (!is.integer(class_ids)) class_ids <- as.integer(class_ids)
+
+    meta <- get0("meta", envir = .IDFOBJ_R6_CACHE, inherits = FALSE)
+    cur_n_pub_m <- length(IdfObject$public_methods)
+    cur_n_priv_m <- length(IdfObject$private_methods)
+    if (is.null(meta) ||
+        !identical(meta$ns, IdfObject$parent_env) ||
+        !identical(meta$n_pub_m, cur_n_pub_m) ||
+        !identical(meta$n_priv_m, cur_n_priv_m)) {
+        proto <- IdfObject$new(object_ids[[1L]], class_ids[[1L]], parent = parent)
+        pub_m <- IdfObject$public_methods
+        f_clone <- proto$clone
+        # Detach prototype's enclosing env so the first parent Idf/Epw can be GC'd
+        environment(f_clone) <- emptyenv()
+        pub_m$clone <- f_clone
+        priv_m <- IdfObject$private_methods
+        meta <- list(
+            pub_m = pub_m,
+            priv_m = priv_m,
+            pub_nms = names(pub_m),
+            priv_nms = names(priv_m),
+            n_pub_m = cur_n_pub_m,
+            n_priv_m = cur_n_priv_m,
+            n_pub = length(pub_m) + 1L,
+            n_priv = length(priv_m) + 3L,
+            ns = IdfObject$parent_env,
+            cls = class(proto)
+        )
+        .IDFOBJ_R6_CACHE$meta <- meta
+        if (n == 1L) return(list(proto))
+        out <- vector("list", n)
+        out[[1L]] <- proto
+        start_i <- 2L
+    } else {
+        out <- vector("list", n)
+        start_i <- 1L
+    }
+
+    pub_m <- meta$pub_m
+    priv_m <- meta$priv_m
+    pub_nms <- meta$pub_nms
+    priv_nms <- meta$priv_nms
+    n_pub <- meta$n_pub
+    n_priv <- meta$n_priv
+    ns <- meta$ns
+    cls <- meta$cls
+
+    for (i in seq.int(start_i, n)) {
+        encl <- new.env(hash = FALSE, parent = ns, size = 2L)
+        self_e <- new.env(parent = emptyenv(), size = n_pub)
+        priv_e <- new.env(parent = emptyenv(), size = n_priv)
+        encl$self <- self_e
+        encl$private <- priv_e
+        self_e$.__enclos_env__ <- encl
+
+        for (nm in pub_nms) {
+            f <- pub_m[[nm]]
+            environment(f) <- encl
+            self_e[[nm]] <- f
+        }
+        for (nm in priv_nms) {
+            f <- priv_m[[nm]]
+            environment(f) <- encl
+            priv_e[[nm]] <- f
+            lockBinding(nm, priv_e)
+        }
+        priv_e$m_parent <- parent
+        priv_e$m_object_id <- object_ids[[i]]
+        priv_e$m_class_id <- class_ids[[i]]
+        lockEnvironment(self_e, bindings = TRUE)
+        lockEnvironment(priv_e, bindings = FALSE)
+        class(self_e) <- cls
+        out[[i]] <- self_e
+    }
+    out
+}
+
 #' Create an `IdfObject` object.
 #'
 #' `idf_object()` takes a parent `Idf` object, an object name or class name, and
