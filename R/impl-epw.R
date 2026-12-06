@@ -2292,7 +2292,7 @@ merge_epw_new_data <- function(idd_env, epw_header, epw_data, matched, data, tar
     } else {
         if (stri_trans_tolower(name) %in% stri_trans_tolower(p_other$name)) {
             abort(paste0("Input data period name cannot be the same as existing ones, i.e. ",
-                collapse(p_other$name)
+                collapse_chr(p_other$name)
             ))
         }
         set(p, NULL, "name", name)

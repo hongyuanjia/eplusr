@@ -35,16 +35,305 @@ get_idd_group_name <- function(idd_env, group = NULL) {
 # CLASS
 # normalize_idd_class_name_us {{{
 normalize_idd_class_name_us <- function(idd_env) {
-    if (!all(c("class_name", "class_name_us") %chin% names(idd_env$class))) {
+    cls <- idd_env$class
+    if (!all(c("class_name", "class_name_us") %chin% names(cls))) {
         return(invisible(idd_env))
     }
 
-    key <- lower_name(idd_env$class$class_name)
-    if (!identical(idd_env$class$class_name_us, key)) {
-        set(idd_env$class, NULL, "class_name_us", key)
+    n_cls <- nrow(cls)
+    if (identical(attr(cls, "class_name_us_ready", exact = TRUE), n_cls)) {
+        return(invisible(idd_env))
     }
 
+    key <- lower_name(cls$class_name)
+    if (!identical(cls$class_name_us, key)) {
+        set(cls, NULL, "class_name_us", key)
+    }
+    setattr(cls, "class_name_us_ready", n_cls)
+
     invisible(idd_env)
+}
+# }}}
+# invalidate_idd_cache {{{
+invalidate_idd_cache <- function(idd_env) {
+    if (is.environment(idd_env) && exists(".idd_cache", envir = idd_env, inherits = FALSE)) {
+        rm(".idd_cache", envir = idd_env)
+    }
+    invisible(idd_env)
+}
+# }}}
+# get_idd_cache {{{
+get_idd_cache <- function(idd_env) {
+    cls <- idd_env$class
+    fld <- idd_env$field
+    n_cls <- nrow(cls)
+    n_fld <- nrow(fld)
+    last_fid <- if (n_fld) fld$field_id[[n_fld]] else 0L
+    sum_nf <- if (n_cls) collapse::fsum(cls$num_fields, na.rm = FALSE) else 0L
+
+    if (is.environment(idd_env)) {
+        cache <- get0(".idd_cache", envir = idd_env, inherits = FALSE)
+        if (!is.null(cache) &&
+            identical(cache$n_class, n_cls) &&
+            identical(cache$n_field, n_fld) &&
+            identical(cache$last_fid, last_fid) &&
+            identical(cache$sum_nf, sum_nf)) {
+            return(cache)
+        }
+    }
+
+    normalize_idd_class_name_us(idd_env)
+
+    class_id_seq <- identical(cls$class_id, seq_len(n_cls))
+    field_id_seq <- identical(fld$field_id, seq_len(n_fld))
+    num_flds <- cls$num_fields
+    ends <- cumsum(num_flds)
+    starts <- ends - num_flds
+
+    can_index_field <- FALSE
+    ord_rows <- NULL
+    if (class_id_seq && n_fld == sum_nf) {
+        if (!is.unsorted(fld$class_id) && identical(fld$field_index, sequence(num_flds))) {
+            can_index_field <- TRUE
+        } else {
+            ord_rows <- collapse::radixorder(fld$class_id, fld$field_index)
+            if (length(ord_rows) == n_fld &&
+                identical(fld$field_index[ord_rows], sequence(num_flds))) {
+                can_index_field <- TRUE
+            } else {
+                ord_rows <- NULL
+            }
+        }
+    }
+
+    cache <- list(
+        n_class = n_cls,
+        n_field = n_fld,
+        last_fid = last_fid,
+        sum_nf = sum_nf,
+        class_id_seq = class_id_seq,
+        field_id_seq = field_id_seq,
+        can_index_field = can_index_field,
+        field_offset = starts,
+        field_end = ends,
+        ord_rows = ord_rows
+    )
+    if (is.environment(idd_env)) idd_env$.idd_cache <- cache
+    cache
+}
+# }}}
+# idd_field_rows {{{
+idd_field_rows <- function(cache, cls_id, fld_idx) {
+    pos <- cache$field_offset[cls_id] + fld_idx
+    if (is.null(cache$ord_rows)) pos else cache$ord_rows[pos]
+}
+# }}}
+# idd_field_id_rows {{{
+idd_field_id_rows <- function(cache, fld_dt, fid) {
+    if (cache$field_id_seq) fid else collapse::fmatch(fid, fld_dt$field_id)
+}
+# }}}
+# grp_group_values {{{
+grp_group_values <- function(g) {
+    grps <- g$groups
+    if (is.list(grps)) .subset2(grps, 1L) else grps
+}
+# }}}
+# match_idd_class_idx {{{
+match_idd_class_idx <- function(idd_env, cls_vals, cache = NULL) {
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
+    cls_dt <- idd_env$class
+    if (is.integer(cls_vals)) {
+        if (cache$class_id_seq) {
+            bad <- is.na(cls_vals) | cls_vals < 1L | cls_vals > cache$n_class
+            if (any(bad)) NA_integer_ else cls_vals
+        } else {
+            collapse::fmatch(cls_vals, cls_dt$class_id)
+        }
+    } else {
+        u_nm <- collapse::funique(cls_vals)
+        u_pos <- collapse::fmatch(lower_name(u_nm), cls_dt$class_name_us)
+        if (anyNA(u_pos)) NA_integer_ else {
+            if (length(u_nm) == 1L) rep.int(u_pos, length(cls_vals)) else u_pos[collapse::fmatch(cls_vals, u_nm)]
+        }
+    }
+}
+# }}}
+# match_idd_class {{{
+match_idd_class <- function(idd_env, cls_id, cls_nm, cache = NULL) {
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
+    cls_dt <- idd_env$class
+    has_nm <- collapse::whichNA(cls_nm, invert = TRUE)
+    if (length(has_nm)) {
+        raw_nm <- cls_nm[has_nm]
+        m <- match_idd_class_idx(idd_env, raw_nm, cache = cache)
+        if (anyNA(m)) {
+            matched <- get_idd_class(idd_env, raw_nm, underscore = TRUE)
+            cls_id[has_nm] <- matched$class_id
+            cls_nm[has_nm] <- matched$class_name
+        } else {
+            cls_id[has_nm] <- cls_dt$class_id[m]
+            cls_nm[has_nm] <- cls_dt$class_name[m]
+        }
+    }
+
+    if (length(has_nm) < length(cls_id)) {
+        idx_i <- if (!length(has_nm)) seq_along(cls_id) else collapse::whichNA(cls_nm)
+        ids <- cls_id[idx_i]
+        m <- match_idd_class_idx(idd_env, ids, cache = cache)
+        if (anyNA(m)) {
+            matched <- get_idd_class(idd_env, ids, underscore = TRUE)
+            cls_nm[idx_i] <- matched$class_name
+        } else {
+            cls_nm[idx_i] <- cls_dt$class_name[m]
+        }
+    }
+
+    list(class_id = cls_id, class_name = cls_nm)
+}
+# }}}
+# match_idd_field_rows {{{
+match_idd_field_rows <- function(idd_env, cls_ids, fld_nms, underscore = TRUE, cache = NULL) {
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
+    if (!cache$can_index_field) return(NULL)
+
+    n <- length(fld_nms)
+    if (!n) return(integer(0L))
+
+    fld_dt <- idd_env$field
+    col_src <- if (underscore) fld_dt$field_name_us else fld_dt$field_name
+    ord_rows <- cache$ord_rows
+
+    if (collapse::allv(cls_ids, cls_ids[[1L]])) {
+        cid <- cls_ids[[1L]]
+        s0 <- cache$field_offset[[cid]]
+        e0 <- cache$field_end[[cid]]
+        if (e0 <= s0) return(NULL)
+        slice_rows <- seq_len(e0 - s0) + s0
+        if (!is.null(ord_rows)) slice_rows <- ord_rows[slice_rows]
+
+        u_fnm <- collapse::funique(fld_nms)
+        u_key <- if (underscore) lower_name(u_fnm) else u_fnm
+        u_pos <- collapse::fmatch(u_key, col_src[slice_rows])
+        if (anyNA(u_pos)) return(NULL)
+
+        m <- if (length(u_fnm) == 1L) rep.int(u_pos, n) else u_pos[collapse::fmatch(fld_nms, u_fnm)]
+        return(slice_rows[m])
+    }
+
+    out_rows <- integer(n)
+    g <- collapse::GRP(cls_ids, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+    u_cls <- grp_group_values(g)
+    row_groups <- collapse::gsplit(seq_len(n), g)
+
+    for (gi in seq_along(u_cls)) {
+        cid <- u_cls[[gi]]
+        rows <- row_groups[[gi]]
+        sub_nms <- fld_nms[rows]
+        u_fnm <- collapse::funique(sub_nms)
+        u_key <- if (underscore) lower_name(u_fnm) else u_fnm
+
+        s0 <- cache$field_offset[[cid]]
+        e0 <- cache$field_end[[cid]]
+        if (e0 <= s0) return(NULL)
+        slice_rows <- seq_len(e0 - s0) + s0
+        if (!is.null(ord_rows)) slice_rows <- ord_rows[slice_rows]
+
+        u_pos <- collapse::fmatch(u_key, col_src[slice_rows])
+        if (anyNA(u_pos)) return(NULL)
+
+        m <- if (length(u_fnm) == 1L) rep.int(u_pos, length(rows)) else u_pos[collapse::fmatch(sub_nms, u_fnm)]
+        out_rows[rows] <- slice_rows[m]
+    }
+
+    out_rows
+}
+# }}}
+# calc_idd_acceptable_num_vec {{{
+calc_idd_acceptable_num_vec <- function(nf, mf, lr, ne, fe, input_num, all = FALSE) {
+    inp <- as.integer(input_num)
+    if (all) {
+        lt <- collapse::whichv(inp < nf, TRUE)
+        if (length(lt)) inp[lt] <- nf[lt]
+    }
+
+    last_ext <- integer(length(inp))
+    ext_idx <- collapse::whichv(ne > 0L & inp > fe, TRUE)
+    if (length(ext_idx)) {
+        last_ext[ext_idx] <- as.integer(
+            ceiling((inp[ext_idx] - fe[ext_idx] + 1L) / ne[ext_idx]) * ne[ext_idx] + fe[ext_idx] - 1L
+        )
+    }
+
+    over <- collapse::whichv(inp > nf, TRUE)
+    acc <- pmax.int(inp, mf, lr, last_ext)
+    if (length(over)) {
+        acc[over] <- pmax.int(nf[over], mf[over], lr[over], last_ext[over])
+    }
+    as.integer(acc)
+}
+# }}}
+# calc_idd_acceptable_num {{{
+calc_idd_acceptable_num <- function(cls_dt, cls_ids, input_num, all = FALSE) {
+    calc_idd_acceptable_num_vec(
+        cls_dt$num_fields[cls_ids],
+        cls_dt$min_fields[cls_ids],
+        cls_dt$last_required[cls_ids],
+        cls_dt$num_extensible[cls_ids],
+        cls_dt$first_extensible[cls_ids],
+        input_num,
+        all = all
+    )
+}
+# }}}
+# expand_idd_fields {{{
+expand_idd_fields <- function(idd_env, cls_ids, max_fidx, all = FALSE, cache = NULL) {
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
+    if (!cache$can_index_field) {
+        # Graceful fallback for non-standard idd_env (e.g. non-sequential class_id)
+        fld_out <- get_idd_field(idd_env, class = cls_ids, field = max_fidx, all = all, complete = TRUE)
+        g_out <- collapse::GRP(fld_out$rleid, sort = FALSE, return.groups = FALSE, return.order = FALSE)
+        acc_num <- g_out$group.sizes
+        fld_rows <- collapse::fmatch(fld_out$field_id, idd_env$field$field_id)
+        return(list(
+            acc_num = acc_num,
+            field_index = fld_out$field_index,
+            fld_rows = fld_rows,
+            slot_offset = cumsum(acc_num) - acc_num
+        ))
+    }
+
+    cls_dt <- idd_env$class
+    acc_num <- calc_idd_acceptable_num(cls_dt, cls_ids, max_fidx, all = all)
+    bad <- collapse::whichv(max_fidx > acc_num, TRUE)
+    if (length(bad)) {
+        # Delegate to get_idd_field for exact abort_bad_field("index", ...) formatting
+        get_idd_field(idd_env, cls_ids[bad], max_fidx[bad], all = all, complete = TRUE)
+    }
+
+    nf <- cls_dt$num_fields[cls_ids]
+    over <- collapse::whichv(acc_num > nf, TRUE)
+    if (length(over)) {
+        over_cls <- cls_ids[over]
+        over_ne <- cls_dt$num_extensible[over_cls]
+        if (any(over_ne <= 0L)) {
+            get_idd_field(idd_env, over_cls, max_fidx[over], all = all, complete = TRUE)
+        }
+        over_num <- as.integer(ceiling((acc_num[over] - nf[over]) / over_ne))
+        g_ext <- collapse::GRP(over_cls, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+        add_num <- collapse::fmax(over_num, g_ext, use.g.names = FALSE, na.rm = FALSE)
+        idd_env <- add_idd_extensible_group(idd_env, grp_group_values(g_ext), add_num)
+        cache <- get_idd_cache(idd_env)
+    }
+
+    out_fidx <- sequence(acc_num)
+    fld_rows <- idd_field_rows(cache, rep.int(cls_ids, acc_num), out_fidx)
+    list(
+        acc_num = acc_num,
+        field_index = out_fidx,
+        fld_rows = fld_rows,
+        slot_offset = cumsum(acc_num) - acc_num
+    )
 }
 # }}}
 # get_idd_class {{{
@@ -89,14 +378,35 @@ get_idd_class <- function(idd_env, class = NULL, property = NULL, underscore = F
         return(res)
     }
 
-    cls_in <- recognize_input(class, "class", underscore)
-    res <- join_from_input(idd_env$class, cls_in, "group_id")
+    cls_dt <- idd_env$class
+    cls_in_val <- assert_valid_type(class, name = "class")
+    m <- match_idd_class_idx(idd_env, cls_in_val)
 
-    if (!is.null(property) && "group_name" %chin% property) {
-        add_joined_cols(idd_env$group, res, "group_id", "group_name")
+    if (anyNA(m)) {
+        cls_in <- recognize_input(class, "class", underscore)
+        res <- join_from_input(cls_dt, cls_in, "group_id")
+        if (!is.null(property) && "group_name" %chin% property) {
+            add_joined_cols(idd_env$group, res, "group_id", "group_name")
+        }
+        return(fast_subset(res, c("rleid", unique(c(cols, property)))))
     }
 
-    fast_subset(res, c("rleid", unique(c(cols, property))))
+    add_group <- !is.null(property) && "group_name" %chin% property
+    want_cols <- unique(c(cols, setdiff(property, "group_name")))
+    out <- vector("list", length(want_cols) + 1L)
+    out[[1L]] <- seq_along(m)
+    for (k in seq_along(want_cols)) {
+        out[[k + 1L]] <- .subset2(cls_dt, want_cols[[k]])[m]
+    }
+    setattr(out, "names", c("rleid", want_cols))
+    setDT(out)
+
+    if (add_group) {
+        add_joined_cols(idd_env$group, out, "group_id", "group_name")
+        setcolorder(out, c("rleid", unique(c(cols, property))))
+    }
+
+    out
 }
 # }}}
 # get_idd_class_field_num {{{
@@ -120,48 +430,34 @@ get_idd_class <- function(idd_env, class = NULL, property = NULL, underscore = F
 get_idd_class_field_num <- function(dt_class, num = NULL) {
     assert_integer(num, lower = 1L, any.missing = FALSE, null.ok = TRUE)
 
-    dt_class <- add_rleid(dt_class, "class")
-
     # directly return num of fields in class
     assert_names(names(dt_class), must.include = c("num_fields", "min_fields", "last_required", "num_extensible", "first_extensible"))
 
     if (!nrow(dt_class)) {
-        set(dt_class, NULL, "class_rleid", NULL)
         set(dt_class, NULL, "input_num", integer(0L))
         set(dt_class, NULL, "acceptable_num", integer(0L))
         return(dt_class)
     }
 
     if (is.null(num)) {
-        set(dt_class, NULL, "input_num", 0L)
+        inp <- rep.int(0L, nrow(dt_class))
     } else {
         assert_same_len(dt_class, num)
-        set(dt_class, NULL, "input_num", as.integer(num))
+        inp <- as.integer(num)
     }
+    set(dt_class, NULL, "input_num", inp)
 
-    # get index of the last field in the last extensible group
-    set(dt_class, NULL, "last_extensible", 0)
-    if (any(dt_class$num_extensible > 0L)) {
-        dt_class[
-            num_extensible > 0L & input_num > first_extensible,
-            last_extensible :=
-                ceiling((input_num - first_extensible + 1L) / num_extensible) * num_extensible + first_extensible - 1L,
-            by = "class_rleid"
-        ]
-    }
+    acc <- calc_idd_acceptable_num_vec(
+        dt_class$num_fields,
+        dt_class$min_fields,
+        dt_class$last_required,
+        dt_class$num_extensible,
+        dt_class$first_extensible,
+        inp,
+        all = FALSE
+    )
 
-    if (any(dt_class$input_num > dt_class$num_fields)) {
-        dt_class[input_num > num_fields,
-            acceptable_num := pmax(num_fields, min_fields, last_required, last_extensible)]
-        dt_class[input_num <= num_fields,
-            acceptable_num := pmax(input_num, min_fields, last_required, last_extensible)]
-    } else {
-        dt_class[,
-            acceptable_num := pmax(input_num, min_fields, last_required, last_extensible)]
-    }
-
-    set(dt_class, NULL, c("class_rleid", "last_extensible"), NULL)
-    set(dt_class, NULL, "acceptable_num", as.integer(dt_class$acceptable_num))
+    set(dt_class, NULL, "acceptable_num", acc)
     dt_class
 }
 # }}}
@@ -315,8 +611,15 @@ get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
 
         # only return specified fields
         if (!all && !complete) {
-            fld <- idd_env$field[dt_in, on = c("class_id", "field_index"), allow.cartesian = TRUE]
-            set(fld, NULL, "acceptable_num", NULL)
+            cache <- get_idd_cache(idd_env)
+            if (cache$can_index_field) {
+                fld_rows <- idd_field_rows(cache, dt_in$class_id, dt_in$field_index)
+                fld <- copy(idd_env$field[fld_rows])
+                set(fld, NULL, c("rleid", "class_name", "field_in"), list(dt_in$rleid, dt_in$class_name, dt_in$field_in))
+            } else {
+                fld <- idd_env$field[dt_in, on = c("class_id", "field_index"), allow.cartesian = TRUE]
+                set(fld, NULL, "acceptable_num", NULL)
+            }
         } else {
             set(dt_in, NULL, "field_index", dt_in$acceptable_num)
 
@@ -336,6 +639,30 @@ get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
             errnm
         }
 
+        # fast indexed lookup when all field names match existing IDD fields
+        fld_rows <- match_idd_field_rows(idd_env, dt_in$class_id, field, underscore = underscore)
+        if (!is.null(fld_rows)) {
+            if (!all && !complete) {
+                fld <- copy(idd_env$field[fld_rows])
+                set(fld, NULL, c("rleid", "class_name", "field_in"), list(dt_in$rleid, dt_in$class_name, field))
+            } else {
+                fld_dt <- idd_env$field
+                fld_idx <- fld_dt$field_index[fld_rows]
+                set(dt_in, NULL, "field_in", field)
+                if (all) {
+                    lt <- collapse::whichv(fld_idx < dt_in$num_fields, TRUE)
+                    inp_idx <- fld_idx
+                    if (length(lt)) inp_idx[lt] <- dt_in$num_fields[lt]
+                } else {
+                    inp_idx <- fld_idx
+                }
+                dt_in <- get_idd_class_field_num(dt_in, inp_idx)
+                set(dt_in, NULL, "field_index", dt_in$acceptable_num)
+                fld <- join_field(idd_env, dt_in, fld_idx)
+            }
+            return(fld)
+        }
+
         # add helper columns
         add_rleid(dt_in, "field")
         # for error printing
@@ -347,7 +674,6 @@ get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
             col_on <- "field_name"
             set(dt_in, NULL, "field_name", field)
         }
-        setindexv(dt_in, c("class_id", col_on))
 
         # join
         dt_join <- idd_env$field[dt_in, on = c("class_id", col_on), allow.cartesian = TRUE]
@@ -861,7 +1187,7 @@ add_idd_extensible_group <- function(idd_env, class, num = NULL, strict = FALSE)
     # stop if non-extensible class found
     if (strict && nrow(dt_cls[num_extensible == 0L])) {
         abort(paste0("Non-extensible class found: ",
-            collapse(dt_cls[num_extensible == 0L, unique(class_name)])
+            collapse_chr(dt_cls[num_extensible == 0L, unique(class_name)])
         ), "non_extensible_class")
     }
 
@@ -967,6 +1293,7 @@ add_idd_extensible_group <- function(idd_env, class, num = NULL, strict = FALSE)
             list(num_fields, num_extensible_group)
         }
     ]
+    invalidate_idd_cache(idd_env)
 
     idd_env
 }
@@ -978,7 +1305,7 @@ del_idd_extensible_group <- function(idd_env, class, num = NULL, strict = FALSE)
     # stop if non-extensible class found
     if (strict && nrow(dt_cls[num_extensible == 0L])) {
         abort(paste0("Non-extensible class found: ",
-            collapse(dt_cls[num_extensible == 0L, unique(class_name)])
+            collapse_chr(dt_cls[num_extensible == 0L, unique(class_name)])
         ), "non_extensible_class")
     }
 
@@ -1019,6 +1346,7 @@ del_idd_extensible_group <- function(idd_env, class, num = NULL, strict = FALSE)
         num_extensible_group = ext$left_group,
         num_fields = ext$left_fields
     )]
+    invalidate_idd_cache(idd_env)
 
     idd_env
 }
