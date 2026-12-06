@@ -607,10 +607,7 @@ names.IdfObjects <- function(x) {
 }
 # }}}
 
-# Explicitly register against base::as.list because R/standalone-schema.R
-# creates a namespace-local S7 `as.list` wrapper that would otherwise shadow
-# bare S3method(as.list, IdfObjects) registration for base::lapply()/vapply().
-#' @exportS3Method base::as.list
+#' @export
 # as.list.IdfObjects {{{
 as.list.IdfObjects <- function(x, ...) {
     .subset2(x, "objects")()

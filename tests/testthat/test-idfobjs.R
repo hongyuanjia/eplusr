@@ -291,3 +291,14 @@ test_that("IdfObjects integration with Idf$insert and class replacement", {
     expect_equal(idf4$Material_NoMass$name(), c("R13LAYER", "R31LAYER"))
     expect_error(idf4$Material_NoMass <- idf1$Material, "Input IdfObjects should from class")
 })
+
+test_that("S7_on_build keeps base generics out of eplusr namespace for S3 dispatch", {
+    ns <- asNamespace("eplusr")
+    expect_false(exists("as.list", envir = ns, inherits = FALSE))
+    expect_false(exists("print", envir = ns, inherits = FALSE))
+
+    base_s3 <- ls(base::.__S3MethodsTable__.)
+    expect_true("as.list.IdfObjects" %in% base_s3)
+    expect_true("print.IdfObjects" %in% base_s3)
+    expect_true("print.IdfValidity" %in% base_s3)
+})
