@@ -1558,6 +1558,207 @@ test_that("OBJECT DOTS", {
 
     expect_silent(expand_idf_dots_value(idd_env, idf_env, ..53 = list("sch"), .type = "object", .empty = FALSE))
 })
+
+test_that("expand_idf_dots_value handles extensible cache invalidation and duplicate objects", {
+    skip_on_cran()
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"), LATEST_EPLUS_VER)
+    idf_env <- get_priv_env(idf)$idf_env()
+    idd_env <- list2env(copy_list(as.list(get_priv_env(idf)$idd_env())), parent = emptyenv())
+
+    # 1. Extensible expansion appends to tail of idd_env$field (non-contiguous class_id)
+    nf_surf <- idd_env$class[class_name == "BuildingSurface:Detailed", num_fields]
+    target_idx <- nf_surf + 7L
+    ext_input <- setNames(
+        list("BigSurf", "Wall", "R13WALL", "ZONE ONE", "Outdoors", "SunExposed", "WindExposed", 12.5),
+        c("Name", "Surface_Type", "Construction_Name", "Zone_Name", "Outside_Boundary_Condition",
+          "Sun_Exposure", "Wind_Exposure", paste0("..", target_idx))
+    )
+    res_ext1 <- expand_idf_dots_value(idd_env, idf_env,
+        BuildingSurface_Detailed = ext_input,
+        .type = "class", .complete = TRUE, .all = FALSE,
+        .scalar = FALSE, .pair = TRUE, .unique = FALSE, .default = TRUE
+    )
+    expect_true(is.unsorted(idd_env$field$class_id))
+    v_ext <- res_ext1$value[field_index == target_idx]
+    expect_equal(v_ext$value_num, 12.5)
+
+    # Matching newly appended extensible field by name still works
+    res_ext2 <- expand_idf_dots_value(idd_env, idf_env,
+        BuildingSurface_Detailed = setNames(list("BigSurf2", 99.5), c("Name", v_ext$field_name)),
+        .type = "class", .complete = TRUE, .all = FALSE,
+        .scalar = FALSE, .pair = TRUE, .unique = FALSE, .default = TRUE
+    )
+    expect_equal(res_ext2$value[field_index == target_idx]$value_num, 99.5)
+
+    # Deleting extensible group in an earlier class creates non-sequential field_id
+    idd_env <- del_idd_extensible_group(idd_env, "ZoneList", 1L)
+    expect_false(identical(idd_env$field$field_id, seq_len(nrow(idd_env$field))))
+    res_ext3 <- expand_idf_dots_value(idd_env, idf_env,
+        BuildingSurface_Detailed = setNames(list("AfterDel", 77.7), c("Name", paste0("..", target_idx))),
+        .type = "class", .complete = TRUE, .all = FALSE,
+        .scalar = FALSE, .pair = TRUE, .unique = FALSE, .default = TRUE
+    )
+    expect_equal(res_ext3$value[field_index == target_idx]$value_num, 77.7)
+
+    # 2. Duplicate object_id under .unique = FALSE with differing field depths
+    surf_id <- idf$object_id("BuildingSurface:Detailed", simplify = TRUE)[[1L]]
+    dup_list <- setNames(list(
+        list(Outside_Boundary_Condition = "Adiabatic"),
+        list(..26 = 42.0)
+    ), c(paste0("..", surf_id), paste0("..", surf_id)))
+    res_dup <- expand_idf_dots_value(idd_env, idf_env,
+        dup_list,
+        .type = "object", .complete = TRUE, .all = FALSE,
+        .scalar = FALSE, .pair = TRUE, .unique = FALSE, .default = TRUE
+    )
+    expect_equal(nrow(res_dup$object), 2L)
+    r1 <- res_dup$value[rleid == 1L]
+    r2 <- res_dup$value[rleid == 2L]
+    expect_false(is.na(r1[field_index == 1L]$value_chr))
+    expect_equal(r1[field_index == 1L]$value_chr, r2[field_index == 1L]$value_chr)
+    expect_equal(r1[field_name == "Outside Boundary Condition"]$value_chr, "Adiabatic")
+    expect_true(r2[field_name == "Outside Boundary Condition"]$value_chr != "Adiabatic")
+    expect_equal(r2[field_index == 26L]$value_num, 42.0)
+    expect_gt(nrow(r2), nrow(r1))
+
+    # 3. parse_dots_value fast path respects .empty = FALSE for all-NULL lists
+    expect_error(
+        expand_idf_dots_value(idd_env, idf_env,
+            Material = list(Name = NULL),
+            .type = "class", .empty = FALSE, .scalar = FALSE, .pair = TRUE
+        )
+    )
+
+    # 4. parse_dots_value fast path preserves integer string formatting (no scientific notation)
+    res_int <- expand_idf_dots_value(idd_env, idf_env,
+        Material = list(Name = "M_int", Roughness = "Smooth", Thickness = 100000L),
+        .type = "class", .complete = FALSE, .scalar = FALSE, .pair = TRUE, .default = FALSE
+    )
+    expect_equal(res_int$value[field_index == 3L]$value_chr, "100000")
+    expect_equal(res_int$value[field_index == 3L]$value_num, 100000)
+
+    # 5. match_idd_field_rows handles 0-field classes without out-of-range slicing
+    idd_zero <- list2env(copy_list(as.list(idd_env)), parent = emptyenv())
+    cid_mat <- idd_zero$class[class_name == "Material", class_id]
+    idd_zero$field <- idd_zero$field[class_id != cid_mat]
+    idd_zero$class[class_id == cid_mat, num_fields := 0L]
+    invalidate_idd_cache(idd_zero)
+    expect_null(match_idd_field_rows(idd_zero, cid_mat, "Name"))
+
+    # 6. expand_idd_fields gracefully handles non-sequential class_id in custom idd_env
+    idd_nonseq <- list2env(copy_list(as.list(idd_env)), parent = emptyenv())
+    idd_nonseq$class[, class_id := class_id + 10L]
+    idd_nonseq$field[, class_id := class_id + 10L]
+    invalidate_idd_cache(idd_nonseq)
+    res_nonseq <- expand_idf_dots_value(idd_nonseq, idf_env,
+        Material = list(Name = "M_ns", Roughness = "Smooth"),
+        .type = "class", .complete = TRUE, .scalar = FALSE, .pair = TRUE, .default = FALSE
+    )
+    expect_equal(res_nonseq$value[field_index == 1L]$value_chr, "M_ns")
+
+    # 7. parse_dots_value fast path handles .comment (multi-line & comment-only) and mixed empty list()
+    mixed_cmt_emp <- list(
+        Material = list(.comment = c("line1", "line2"), Name = "M_cmt", Roughness = "Smooth"),
+        Material = list(),
+        Material = list(.comment = "only_cmt")
+    )
+    res_ce <- expand_idf_dots_value(idd_env, idf_env,
+        mixed_cmt_emp,
+        .type = "class", .complete = TRUE, .scalar = FALSE, .pair = TRUE, .unique = FALSE, .empty = TRUE, .default = TRUE
+    )
+    expect_equal(nrow(res_ce$object), 3L)
+    expect_equal(res_ce$object$comment[[1L]], c("line1", "line2"))
+    expect_null(res_ce$object$comment[[2L]])
+    expect_equal(res_ce$object$comment[[3L]], "only_cmt")
+    expect_equal(res_ce$value[rleid == 1L & field_index == 1L]$value_chr, "M_cmt")
+    expect_equal(res_ce$value[rleid == 2L, unique(class_name)], "Material")
+    expect_equal(res_ce$value[rleid == 3L, unique(class_name)], "Material")
+    emp_mix <- list(Material = list(), Material = list(Name = "M2"))
+    expect_error(
+        expand_idf_dots_value(idd_env, idf_env,
+            emp_mix,
+            .type = "class", .empty = FALSE, .scalar = FALSE, .pair = TRUE, .unique = FALSE
+        ),
+        "missing values"
+    )
+
+    # 8. S3 objects (Date, factor) fall back safely from vtypes fast path
+    d <- as.Date("2026-01-15")
+    res_date <- parse_dots_value(
+        Material = list(Name = d),
+        .scalar = FALSE, .pair = TRUE, .empty = TRUE
+    )
+    expect_equal(res_date$value$value_chr, "2026-01-15")
+    expect_error(
+        parse_dots_value(Material = list(Name = factor("a")), .scalar = FALSE, .pair = TRUE, .empty = TRUE)
+    )
+
+    # 9. Non-prefix mixed named + positional fields (including out-of-range ..N)
+    np_list <- list(
+        Material = list("M_np1", Thickness = 0.15, "Smooth", 0.5, 1000, 1000),
+        Material = list("M_np2", ..6 = 900, "Rough")
+    )
+    res_np <- expand_idf_dots_value(idd_env, idf_env,
+        np_list,
+        .type = "class", .complete = FALSE, .scalar = FALSE, .pair = TRUE, .unique = FALSE, .default = FALSE
+    )
+    r_np1 <- res_np$value[rleid == 1L]
+    expect_equal(r_np1$field_index, c(1L, 3L, 2L, 4L, 5L, 6L))
+    expect_equal(r_np1[field_index == 2L]$value_chr, "Smooth")
+    expect_equal(r_np1[field_index == 3L]$value_num, 0.15)
+    r_np2 <- res_np$value[rleid == 2L]
+    expect_equal(r_np2$field_index, c(1L, 6L, 2L))
+    expect_equal(r_np2[field_index == 2L]$value_chr, "Rough")
+    expect_equal(r_np2[field_index == 6L]$value_num, 900)
+
+    # 10. Multi-class named field matching (GRP + gsplit path)
+    mc_list <- list(
+        Material = list(Name = "M_mc", Roughness = "Smooth"),
+        Construction = list(Name = "C_mc", Outside_Layer = "M_mc"),
+        Zone = list(Name = "Z_mc", Direction_of_Relative_North = 0)
+    )
+    res_mc <- expand_idf_dots_value(idd_env, idf_env,
+        mc_list,
+        .type = "class", .complete = FALSE, .scalar = FALSE, .pair = TRUE, .unique = FALSE, .default = FALSE
+    )
+    expect_equal(res_mc$value$field_name,
+        c("Name", "Roughness", "Name", "Outside Layer", "Name", "Direction of Relative North")
+    )
+
+    # 11. Class := in .type = "object" (fast lookup, errors, functional update) & cross-class :=
+    res_cls_upd <- expand_idf_dots_value(idd_env, idf_env,
+        BuildingSurface_Detailed := list(View_Factor_to_Ground = ~ . * 2),
+        .type = "object", .complete = TRUE, .scalar = FALSE, .pair = TRUE, .default = TRUE
+    )
+    orig_vf <- get_idf_value(idd_env, idf_env, "BuildingSurface:Detailed", field = "View Factor to Ground")$value_num
+    expect_equal(
+        res_cls_upd$value[field_name == "View Factor to Ground"]$value_num,
+        orig_vf * 2
+    )
+    expect_error(
+        expand_idf_dots_value(idd_env, idf_env,
+            ZoneList := list(Name = "ZL"),
+            .type = "object", .complete = TRUE, .scalar = FALSE, .pair = TRUE
+        ),
+        class = "eplusr_error_invalid_class_name"
+    )
+    res_xcls_add <- expand_idf_dots_value(idd_env, idf_env,
+        c("Material", "Material:NoMass") := list(Name = c("XMat", "XNoMass"), Roughness = "Smooth"),
+        .type = "class", .complete = FALSE, .scalar = FALSE, .pair = TRUE, .unique = FALSE, .default = FALSE
+    )
+    expect_equal(res_xcls_add$value$class_name, c("Material", "Material", "Material:NoMass", "Material:NoMass"))
+    expect_equal(length(unique(res_xcls_add$value$field_id)), 4L)
+
+    mat_oid <- idf$object_id("Material", simplify = TRUE)[[1L]]
+    nomass_oid <- idf$object_id("Material:NoMass", simplify = TRUE)[[1L]]
+    res_xcls_set <- expand_idf_dots_value(idd_env, idf_env,
+        c(mat_oid, nomass_oid) := list(Roughness = "VerySmooth"),
+        .type = "object", .complete = FALSE, .scalar = FALSE, .pair = TRUE, .default = FALSE
+    )
+    expect_equal(res_xcls_set$value$class_name, c("Material", "Material:NoMass"))
+    expect_equal(length(unique(res_xcls_set$value$field_id)), 2L)
+})
 # }}}
 
 # LITERAL DOTS {{{

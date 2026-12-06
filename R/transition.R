@@ -2247,7 +2247,7 @@ trans_funs$f890t900 <- function(idf) {
         if (nrow(empty <- dt11[J(2L, NA_character_), on = c("index", "value"), nomatch = 0L])) {
             warn(paste0(
                 "WindowProperty:ShadingControl = ",
-                collapse(unique(empty[, {ifelse(is.na(name), "", (name))}])),
+                collapse_chr(unique(empty[, {ifelse(is.na(name), "", (name))}])),
                 " was not used by any surfaces, so it has been deleted.",
                 collpase = "\n"
             ), "trans_890_900")

@@ -2,11 +2,11 @@ test_that("Utility functions", {
     expect_equal(NULL %||% 1, 1)
     expect_equal(1 %||% 2, 1)
 
-    expect_equal(collapse(1:3), "'1', '2' and '3'")
-    expect_equal(collapse(1:3, out = NULL), "1, 2 and 3")
-    expect_equal(collapse(1, out = NULL), "1")
-    expect_equal(collapse(1:3, or = NULL), "'1', '2', '3'")
-    expect_equal(collapse(1:3, or = TRUE), "'1', '2' or '3'")
+    expect_equal(collapse_chr(1:3), "'1', '2' and '3'")
+    expect_equal(collapse_chr(1:3, out = NULL), "1, 2 and 3")
+    expect_equal(collapse_chr(1, out = NULL), "1")
+    expect_equal(collapse_chr(1:3, or = NULL), "'1', '2', '3'")
+    expect_equal(collapse_chr(1:3, or = TRUE), "'1', '2' or '3'")
 
     expect_equal(surround(1:3), c("'1'", "'2'", "'3'"))
     expect_equal(surround(1:3, out = NULL), as.character(1:3))

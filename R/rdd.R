@@ -358,7 +358,7 @@ validate_report_freq <- function(reporting_frequency, scalar = TRUE) {
 
     freq <- match_in_vec(reporting_frequency, all_freq, label = TRUE)
 
-    if (anyNA(freq)) abort(sprintf("Invalid reporting frequency found: %s.", collapse(reporting_frequency[is.na(freq)])))
+    if (anyNA(freq)) abort(sprintf("Invalid reporting frequency found: %s.", collapse_chr(reporting_frequency[is.na(freq)])))
 
     freq
 }

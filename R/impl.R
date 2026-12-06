@@ -98,6 +98,11 @@ add_joined_cols <- function(base, dt, on, cols) {
     nm <- if (!is.null(names(cols))) names(cols) else cols
     on <- unname(on)
     cols <- unname(cols)
+    if (length(on) == 1L && !collapse::any_duplicated(.subset2(base, on))) {
+        idx <- collapse::fmatch(.subset2(dt, on_dt), .subset2(base, on))
+        set(dt, NULL, nm, lapply(cols, function(col) .subset2(base, col)[idx]))
+        return(dt)
+    }
     set(dt, NULL, nm, base[J(dt[[on_dt]]), on = on, .SD, .SDcols = cols])
 }
 # }}}
@@ -223,7 +228,7 @@ fast_subset <- function(dt, cols) {
 
 # abort_bad_key {{{
 abort_bad_key <- function(key, value, context = NULL) {
-    mes <- paste0("Invalid ", key, " found: ", collapse(value))
+    mes <- paste0("Invalid ", key, " found: ", collapse_chr(value))
     if (!is.null(context)) mes <- paste(mes, context)
     abort(mes, value = value, class = paste0("invalid_", gsub(" ", "_", tolower(key))))
 }
@@ -249,7 +254,7 @@ errormsg_info <- function(dt) {
 # errormsg_field_index {{{
 errormsg_field_index <- function(dt) {
     dt <- dt[field_index < min_fields | field_index > num_fields,
-        list(field_index = collapse(field_index)),
+        list(field_index = collapse_chr(field_index)),
         by = list(rleid, class_name, min_fields, num_fields)
     ]
 
@@ -270,7 +275,7 @@ errormsg_field_index <- function(dt) {
 # }}}
 # errormsg_field_name {{{
 errormsg_field_name <- function(dt) {
-    dt <- dt[, list(field_name = collapse(field_name)),
+    dt <- dt[, list(field_name = collapse_chr(field_name)),
         by = list(rleid, class_name)
     ]
 

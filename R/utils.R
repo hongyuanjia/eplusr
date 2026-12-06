@@ -13,8 +13,8 @@ NULL
 }
 # }}}
 
-# collapse {{{
-collapse <- function(x, out = "'", or = FALSE, max_num = 5L) {
+# collapse_chr {{{
+collapse_chr <- function(x, out = "'", or = FALSE, max_num = 5L) {
     if (is.null(out)) {
         s <- as.character(x)
     } else {
@@ -309,7 +309,7 @@ match_minor_ver <- function(ver, all_ver, type = c("idd", "eplus"), max = TRUE, 
                 key <- switch(type, idd = "IDD", eplus = "EnergyPlus")
 
                 verbose_info("Multiple versions found for ", key, " v", ori_ver, ": ",
-                    collapse(paste0("v", ver)), ". ",
+                    collapse_chr(paste0("v", ver)), ". ",
                     "The last patched version v", max(ver), " will be used. ",
                     "Please explicitly give the full version if you want to use the other versions."
                 )
@@ -473,7 +473,7 @@ names2 <- function(x, default = NA_character_) {
 
 # each_length {{{
 each_length <- function(x) {
-    viapply(x, length)
+    lengths(x)
 }
 # }}}
 

@@ -404,7 +404,7 @@ rgl_snapshot <- function(dev, filename, webshot = FALSE, ...) {
             surround(ext),
             ". ",
             "Current supported: ",
-            collapse(
+            collapse_chr(
                 c("png", "ps", "eps", "tex", "pdf", "svg", "pgf"),
                 max_num = 10
             )

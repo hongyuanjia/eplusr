@@ -28,6 +28,7 @@ Imports:
     callr (>= 2.0.4),
     checkmate (>= 2.0.0),
     cli (>= 3.0.0),
+    collapse (>= 2.0.0),
     data.table (>= 1.14.6),
     duckdb (>= 1.5.0),
     jsonlite,
@@ -49,7 +50,6 @@ Suggests:
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE, roclets = c("rd", "namespace",
     "collate"))
-RoxygenNote: 7.3.3
 SystemRequirements: EnergyPlus (optional)
     (<https://energyplus.net>); udunits2 (optional, for units support)
 Collate:
@@ -97,3 +97,4 @@ Collate:
     'zzz.R'
 Config/testthat/edition: 3
 Config/testthat/parallel: false
+Config/roxygen2/version: 8.0.0
