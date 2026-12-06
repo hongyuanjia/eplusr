@@ -140,8 +140,8 @@ grp_group_values <- function(g) {
 }
 # }}}
 # match_idd_class_idx {{{
-match_idd_class_idx <- function(idd_env, cls_vals) {
-    cache <- get_idd_cache(idd_env)
+match_idd_class_idx <- function(idd_env, cls_vals, cache = NULL) {
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
     cls_dt <- idd_env$class
     if (is.integer(cls_vals)) {
         if (cache$class_id_seq) {
@@ -160,12 +160,13 @@ match_idd_class_idx <- function(idd_env, cls_vals) {
 }
 # }}}
 # match_idd_class {{{
-match_idd_class <- function(idd_env, cls_id, cls_nm) {
+match_idd_class <- function(idd_env, cls_id, cls_nm, cache = NULL) {
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
     cls_dt <- idd_env$class
     has_nm <- collapse::whichNA(cls_nm, invert = TRUE)
     if (length(has_nm)) {
         raw_nm <- cls_nm[has_nm]
-        m <- match_idd_class_idx(idd_env, raw_nm)
+        m <- match_idd_class_idx(idd_env, raw_nm, cache = cache)
         if (anyNA(m)) {
             matched <- get_idd_class(idd_env, raw_nm, underscore = TRUE)
             cls_id[has_nm] <- matched$class_id
@@ -179,7 +180,7 @@ match_idd_class <- function(idd_env, cls_id, cls_nm) {
     if (length(has_nm) < length(cls_id)) {
         idx_i <- if (!length(has_nm)) seq_along(cls_id) else collapse::whichNA(cls_nm)
         ids <- cls_id[idx_i]
-        m <- match_idd_class_idx(idd_env, ids)
+        m <- match_idd_class_idx(idd_env, ids, cache = cache)
         if (anyNA(m)) {
             matched <- get_idd_class(idd_env, ids, underscore = TRUE)
             cls_nm[idx_i] <- matched$class_name
@@ -192,21 +193,42 @@ match_idd_class <- function(idd_env, cls_id, cls_nm) {
 }
 # }}}
 # match_idd_field_rows {{{
-match_idd_field_rows <- function(idd_env, cls_ids, fld_nms, underscore = TRUE) {
-    cache <- get_idd_cache(idd_env)
+match_idd_field_rows <- function(idd_env, cls_ids, fld_nms, underscore = TRUE, cache = NULL) {
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
     if (!cache$can_index_field) return(NULL)
+
+    n <- length(fld_nms)
+    if (!n) return(integer(0L))
 
     fld_dt <- idd_env$field
     col_src <- if (underscore) fld_dt$field_name_us else fld_dt$field_name
-    n <- length(fld_nms)
-    out_rows <- integer(n)
-
-    u_cls <- collapse::funique(cls_ids)
-    n_ucls <- length(u_cls)
     ord_rows <- cache$ord_rows
 
-    for (cid in u_cls) {
-        rows <- if (n_ucls == 1L) seq_len(n) else collapse::whichv(cls_ids, cid)
+    if (collapse::allv(cls_ids, cls_ids[[1L]])) {
+        cid <- cls_ids[[1L]]
+        s0 <- cache$field_offset[[cid]]
+        e0 <- cache$field_end[[cid]]
+        if (e0 <= s0) return(NULL)
+        slice_rows <- seq_len(e0 - s0) + s0
+        if (!is.null(ord_rows)) slice_rows <- ord_rows[slice_rows]
+
+        u_fnm <- collapse::funique(fld_nms)
+        u_key <- if (underscore) lower_name(u_fnm) else u_fnm
+        u_pos <- collapse::fmatch(u_key, col_src[slice_rows])
+        if (anyNA(u_pos)) return(NULL)
+
+        m <- if (length(u_fnm) == 1L) rep.int(u_pos, n) else u_pos[collapse::fmatch(fld_nms, u_fnm)]
+        return(slice_rows[m])
+    }
+
+    out_rows <- integer(n)
+    g <- collapse::GRP(cls_ids, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+    u_cls <- grp_group_values(g)
+    row_groups <- collapse::gsplit(seq_len(n), g)
+
+    for (gi in seq_along(u_cls)) {
+        cid <- u_cls[[gi]]
+        rows <- row_groups[[gi]]
         sub_nms <- fld_nms[rows]
         u_fnm <- collapse::funique(sub_nms)
         u_key <- if (underscore) lower_name(u_fnm) else u_fnm
@@ -265,8 +287,8 @@ calc_idd_acceptable_num <- function(cls_dt, cls_ids, input_num, all = FALSE) {
 }
 # }}}
 # expand_idd_fields {{{
-expand_idd_fields <- function(idd_env, cls_ids, max_fidx, all = FALSE) {
-    cache <- get_idd_cache(idd_env)
+expand_idd_fields <- function(idd_env, cls_ids, max_fidx, all = FALSE, cache = NULL) {
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
     if (!cache$can_index_field) {
         # Graceful fallback for non-standard idd_env (e.g. non-sequential class_id)
         fld_out <- get_idd_field(idd_env, class = cls_ids, field = max_fidx, all = all, complete = TRUE)

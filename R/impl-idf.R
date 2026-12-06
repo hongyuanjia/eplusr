@@ -1195,42 +1195,67 @@ standardize_idf_logical_choice <- function(idd_env, dt_value) {
     dt_value
 }
 
-apply_idf_value_updates <- function(idd_env, idf_env, dt_value, default = FALSE) {
+apply_idf_value_updates <- function(idd_env, idf_env, dt_value, default = FALSE, cache = NULL) {
     if (!has_names(dt_value, "value_update")) return(dt_value)
 
-    updates <- lapply(dt_value$value_update, get_idf_value_updater)
-    is_update <- vlapply(updates, is_idf_value_updater)
-    if (!any(is_update)) {
+    upd_col <- dt_value$value_update
+    cand <- collapse::whichv(lengths(upd_col, use.names = FALSE) > 0L, TRUE)
+    if (!length(cand)) {
         set(dt_value, NULL, "value_update", NULL)
         return(dt_value)
     }
 
-    has_type <- has_names(dt_value, "type_enum")
-    if (!has_type) add_field_property(idd_env, dt_value, "type_enum")
+    cand_updates <- lapply(upd_col[cand], get_idf_value_updater)
+    is_upd <- vlapply(cand_updates, is_idf_value_updater, use.names = FALSE)
+    if (!any(is_upd)) {
+        set(dt_value, NULL, "value_update", NULL)
+        return(dt_value)
+    }
 
-    old <- idf_env$value[match(dt_value$value_id, idf_env$value$value_id)]
-    old_chr <- old$value_chr
-    old_num <- old$value_num
+    keep_u <- collapse::whichv(is_upd, TRUE)
+    rows <- cand[keep_u]
+    row_updates <- cand_updates[keep_u]
 
-    rows <- which(is_update)
-    groups <- split(rows, paste(dt_value$rleid[rows], dt_value$field_id[rows], sep = "\r"))
-    for (i in groups) {
-        updater <- updates[[i[[1L]]]]
-        old_value <- if (dt_value$type_enum[[i[[1L]]]] <= IDDFIELD_TYPE$real) {
-            old_num[i]
+    if (has_names(dt_value, "type_enum")) {
+        row_type <- dt_value$type_enum[rows]
+    } else {
+        if (is.null(cache)) cache <- get_idd_cache(idd_env)
+        fld_dt <- idd_env$field
+        row_type <- fld_dt$type_enum[idd_field_id_rows(cache, fld_dt, dt_value$field_id[rows])]
+    }
+
+    old_m <- collapse::fmatch(dt_value$value_id[rows], idf_env$value$value_id)
+    old_chr <- idf_env$value$value_chr[old_m]
+    old_num <- idf_env$value$value_num[old_m]
+
+    g_upd <- collapse::GRP(list(dt_value$rleid[rows], dt_value$field_id[rows]),
+        sort = FALSE, return.groups = FALSE, return.order = FALSE)
+    grp_idx_list <- if (g_upd$N.groups == 1L) {
+        list(seq_along(rows))
+    } else {
+        collapse::gsplit(seq_along(rows), g_upd)
+    }
+
+    for (loc in grp_idx_list) {
+        loc1 <- loc[[1L]]
+        i <- rows[loc]
+        i1 <- i[[1L]]
+        updater <- row_updates[[loc1]]
+        old_value <- if (row_type[[loc1]] <= IDDFIELD_TYPE$real) {
+            old_num[loc]
         } else {
-            old_chr[i]
+            old_chr[loc]
         }
 
-        value <- eval_idf_value_update(updater, old_value, dt_value[i[[1L]]])
-        value <- as_idf_value_update(value, length(i), dt_value[i[[1L]]])
+        ctx_dt <- list(object_id = dt_value$object_id[[i1]], field_name = dt_value$field_name[[i1]])
+        value <- eval_idf_value_update(updater, old_value, ctx_dt)
+        value <- as_idf_value_update(value, length(i), ctx_dt)
 
         set(dt_value, i, "value_chr", value$value_chr)
         set(dt_value, i, "value_num", value$value_num)
     }
 
     set(dt_value, NULL, "value_update", NULL)
-    if (!has_type) set(dt_value, NULL, "type_enum", NULL)
 
     if (default) dt_value <- assign_idf_value_default(idd_env, idf_env, dt_value)
 
@@ -1239,14 +1264,14 @@ apply_idf_value_updates <- function(idd_env, idf_env, dt_value, default = FALSE)
 
 # IDF slot & object helpers for expand_idf_dots_value {{{
 fetch_idf_value_slots <- function(idd_env, idf_env, dt_obj, max_fidx, rows = NULL,
-                                  all = FALSE, as_list = FALSE) {
+                                  all = FALSE, as_list = FALSE, cache = NULL) {
     rleid  <- if (is.null(rows)) dt_obj$rleid       else dt_obj$rleid[rows]
     cls_id <- if (is.null(rows)) dt_obj$class_id    else dt_obj$class_id[rows]
     cls_nm <- if (is.null(rows)) dt_obj$class_name  else dt_obj$class_name[rows]
     obj_id <- if (is.null(rows)) dt_obj$object_id   else dt_obj$object_id[rows]
     obj_nm <- if (is.null(rows)) dt_obj$object_name else dt_obj$object_name[rows]
 
-    exp_fld <- expand_idd_fields(idd_env, cls_id, max_fidx, all = all)
+    exp_fld <- expand_idd_fields(idd_env, cls_id, max_fidx, all = all, cache = cache)
     cache <- get_idd_cache(idd_env)
     fld_dt <- idd_env$field
     idf_val <- idf_env$value
@@ -1262,39 +1287,55 @@ fetch_idf_value_slots <- function(idd_env, idf_env, dt_obj, max_fidx, rows = NUL
     out_vnum <- rep.int(NA_real_, n_out)
 
     if (nrow(idf_val) && length(obj_id)) {
-        g <- collapse::GRP(obj_id, sort = FALSE, return.groups = TRUE, return.order = FALSE)
-        u_oids <- grp_group_values(g)
-        v_mask <- idf_val$object_id %iin% u_oids
-        if (length(v_mask)) {
-            sub_oid <- idf_val$object_id[v_mask]
-            sub_fid <- idf_val$field_id[v_mask]
-            sub_fidx <- fld_dt$field_index[idd_field_id_rows(cache, fld_dt, sub_fid)]
-            sub_vid <- idf_val$value_id[v_mask]
-            sub_vchr <- idf_val$value_chr[v_mask]
-            sub_vnum <- idf_val$value_num[v_mask]
-            u_pos <- collapse::fmatch(sub_oid, u_oids)
-
-            if (g$N.groups == length(obj_id)) {
-                exp_r <- seq_along(u_pos)
-                oid_pos <- u_pos
-            } else {
-                ord <- collapse::radixorder(g$group.id)
-                gsz <- g$group.sizes
-                grp_off <- cumsum(gsz) - gsz
-                rep_n <- gsz[u_pos]
-                exp_r <- rep.int(seq_along(u_pos), rep_n)
-                oid_pos <- ord[rep.int(grp_off[u_pos], rep_n) + sequence(rep_n)]
+        if (length(obj_id) == 1L) {
+            v_mask <- collapse::whichv(idf_val$object_id, obj_id)
+            if (length(v_mask)) {
+                sub_fid <- idf_val$field_id[v_mask]
+                sub_fidx <- fld_dt$field_index[idd_field_id_rows(cache, fld_dt, sub_fid)]
+                keep <- collapse::whichv(sub_fidx <= acc_num, TRUE)
+                if (length(keep)) {
+                    vk <- v_mask[keep]
+                    slot <- sub_fidx[keep]
+                    out_vid[slot] <- idf_val$value_id[vk]
+                    out_vchr[slot] <- idf_val$value_chr[vk]
+                    out_vnum[slot] <- idf_val$value_num[vk]
+                }
             }
+        } else {
+            g <- collapse::GRP(obj_id, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+            u_oids <- grp_group_values(g)
+            v_mask <- idf_val$object_id %iin% u_oids
+            if (length(v_mask)) {
+                sub_oid <- idf_val$object_id[v_mask]
+                sub_fid <- idf_val$field_id[v_mask]
+                sub_fidx <- fld_dt$field_index[idd_field_id_rows(cache, fld_dt, sub_fid)]
+                sub_vid <- idf_val$value_id[v_mask]
+                sub_vchr <- idf_val$value_chr[v_mask]
+                sub_vnum <- idf_val$value_num[v_mask]
+                u_pos <- collapse::fmatch(sub_oid, u_oids)
 
-            fidx_exp <- sub_fidx[exp_r]
-            keep <- collapse::whichv(fidx_exp <= acc_num[oid_pos], TRUE)
-            if (length(keep)) {
-                r_k <- exp_r[keep]
-                p_k <- oid_pos[keep]
-                slot <- slot_offset[p_k] + fidx_exp[keep]
-                out_vid[slot] <- sub_vid[r_k]
-                out_vchr[slot] <- sub_vchr[r_k]
-                out_vnum[slot] <- sub_vnum[r_k]
+                if (g$N.groups == length(obj_id)) {
+                    exp_r <- seq_along(u_pos)
+                    oid_pos <- u_pos
+                } else {
+                    ord <- collapse::radixorder(g$group.id)
+                    gsz <- g$group.sizes
+                    grp_off <- cumsum(gsz) - gsz
+                    rep_n <- gsz[u_pos]
+                    exp_r <- rep.int(seq_along(u_pos), rep_n)
+                    oid_pos <- ord[rep.int(grp_off[u_pos], rep_n) + sequence(rep_n)]
+                }
+
+                fidx_exp <- sub_fidx[exp_r]
+                keep <- collapse::whichv(fidx_exp <= acc_num[oid_pos], TRUE)
+                if (length(keep)) {
+                    r_k <- exp_r[keep]
+                    p_k <- oid_pos[keep]
+                    slot <- slot_offset[p_k] + fidx_exp[keep]
+                    out_vid[slot] <- sub_vid[r_k]
+                    out_vchr[slot] <- sub_vchr[r_k]
+                    out_vnum[slot] <- sub_vnum[r_k]
+                }
             }
         }
     }
@@ -1335,19 +1376,23 @@ pad_empty_pair_values <- function(dt_in, i, .pair) {
     invisible(dt_in)
 }
 
-match_rep_idd_field <- function(idd_env, dt_val) {
-    g_val <- collapse::GRP(dt_val$rleid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
-    max_er <- collapse::fmax(dt_val$each_rleid, g_val, use.g.names = FALSE, na.rm = FALSE)
-    n_er <- collapse::fndistinct(dt_val$each_rleid, g_val, use.g.names = FALSE, na.rm = FALSE)
-    is_rep <- dt_val$each_rleid == max_er[g_val$group.id]
-    dt_sgl <- match_idd_field(idd_env, dt_val[collapse::whichv(is_rep, TRUE)])
-    g_sgl <- collapse::GRP(dt_sgl$rleid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
-    sgl_starts <- g_sgl$group.starts
-    sgl_sizes <- g_sgl$group.sizes
-    n_rep_vec <- n_er[collapse::fmatch(grp_group_values(g_sgl), grp_group_values(g_val))]
-    exp_idx <- unlist(lapply(seq_along(sgl_starts), function(k) {
-        rep.int(seq.int(sgl_starts[[k]], length.out = sgl_sizes[[k]]), n_rep_vec[[k]])
-    }), use.names = FALSE)
+match_rep_idd_field <- function(idd_env, dt_val, rle = dt_val$rleid, each_rle = dt_val$each_rleid, cache = NULL) {
+    g_val <- collapse::GRP(rle, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+    min_er <- collapse::fmin(each_rle, g_val, use.g.names = FALSE, na.rm = FALSE)
+    n_er <- collapse::fndistinct(each_rle, g_val, use.g.names = FALSE, na.rm = FALSE)
+    rep_rows <- collapse::whichv(each_rle == min_er[g_val$group.id], TRUE)
+    dt_sgl <- match_idd_field(idd_env, dt_val[rep_rows], cache = cache)
+    if (g_val$N.groups == 1L) {
+        exp_idx <- rep.int(seq_len(nrow(dt_sgl)), n_er[[1L]])
+    } else {
+        g_sgl <- collapse::GRP(rle[rep_rows], sort = FALSE, return.groups = TRUE, return.order = FALSE)
+        sgl_starts <- g_sgl$group.starts
+        sgl_sizes <- g_sgl$group.sizes
+        n_rep_vec <- n_er[collapse::fmatch(grp_group_values(g_sgl), grp_group_values(g_val))]
+        exp_idx <- unlist(lapply(seq_along(sgl_starts), function(k) {
+            rep.int(seq.int(sgl_starts[[k]], length.out = sgl_sizes[[k]]), n_rep_vec[[k]])
+        }), use.names = FALSE)
+    }
     list(
         field_id = dt_sgl$field_id[exp_idx],
         field_index = dt_sgl$field_index[exp_idx],
@@ -1355,12 +1400,12 @@ match_rep_idd_field <- function(idd_env, dt_val) {
     )
 }
 
-resolve_idf_object_ids <- function(idd_env, idf_env, obj, rows = NULL) {
+resolve_idf_object_ids <- function(idd_env, idf_env, obj, rows = NULL, cache = NULL) {
     idf_obj <- idf_env$object
-    idd_cache <- get_idd_cache(idd_env)
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
     ids <- if (is.null(rows)) obj$object_id else obj$object_id[rows]
     m_id <- collapse::fmatch(ids, idf_obj$object_id)
-    if (!anyNA(m_id) && idd_cache$class_id_seq) {
+    if (!anyNA(m_id) && cache$class_id_seq) {
         cid <- idf_obj$class_id[m_id]
         set(obj, rows, c("class_id", "class_name", "object_name", "object_name_lower"),
             list(cid, idd_env$class$class_name[cid], idf_obj$object_name[m_id], idf_obj$object_name_lower[m_id])
@@ -1465,175 +1510,261 @@ parse_dots_value <- function(..., .scalar = TRUE, .pair = FALSE,
         all_eval <- all(is_evaluated)
     }
 
-    # Fast flat path for evaluated non-empty plain lists of scalar field values
+    # Fast flat path for evaluated plain lists of scalar field values,
+    # optionally including .comment and/or empty list() objects
     # (covers bulk Idf$add(), Idf$set(), and single-object Class = list(...) calls)
     n_in <- length(ll)
     if (all_eval && n_in > 0L && (.scalar || .pair) && !anyNA(nm)) {
         lens_per_obj <- lengths(ll, use.names = FALSE)
-        if (all(lens_per_obj > 0L) && all(collapse::vclasses(ll, use.names = FALSE) == "list")) {
+        if ((.empty || all(lens_per_obj > 0L)) &&
+            collapse::allv(collapse::vtypes(ll, use.names = FALSE), "list") &&
+            !any(vlapply(ll, is.object, use.names = FALSE))) {
+            fnm_list <- lapply(ll, names)
+            has_fnm <- !vlapply(fnm_list, is.null, use.names = FALSE)
             flat_vals <- unlist(ll, recursive = FALSE, use.names = FALSE)
-            val_lens <- lengths(flat_vals, use.names = FALSE)
-            vc <- collapse::vclasses(flat_vals, use.names = FALSE)
-            is_null <- vc == "NULL"
-            is_chr <- vc == "character"
-            is_int <- vc == "integer"
-            is_dbl <- vc == "numeric"
-            is_lgl <- vc == "logical"
+            n_flat <- length(flat_vals)
 
-            if (all((is_null | ((is_chr | is_int | is_dbl | is_lgl) & val_lens == 1L)))) {
-                fnm_list <- lapply(ll, names)
-                has_fnm <- !vlapply(fnm_list, is.null, use.names = FALSE)
-                n_tot <- length(flat_vals)
+            if (n_flat == 0L) {
+                all_fnm <- character(0L)
+                vt <- character(0L)
+                valid_types <- TRUE
+            } else {
                 if (all(has_fnm)) {
                     all_fnm <- unlist(fnm_list, use.names = FALSE)
                 } else if (!any(has_fnm)) {
-                    all_fnm <- rep.int(NA_character_, n_tot)
+                    all_fnm <- rep.int(NA_character_, n_flat)
                 } else {
                     fnm_list[!has_fnm] <- lapply(lens_per_obj[!has_fnm], function(k) rep.int(NA_character_, k))
                     all_fnm <- unlist(fnm_list, use.names = FALSE)
                 }
 
-                if (!collapse::anyv(all_fnm, ".comment")) {
-                    rle_obj <- seq_len(n_in)
-                    rle_val <- rep.int(rle_obj, lens_per_obj)
+                if (any(has_fnm)) {
+                    emp_fn <- collapse::whichv(!is.na(all_fnm) & stri_isempty(all_fnm), TRUE)
+                    if (length(emp_fn)) all_fnm[emp_fn] <- NA_character_
+                }
 
-                    # Validate unique non-empty field names per object in ONE C hash pass
-                    has_dup_fnm <- FALSE
-                    if (any(has_fnm)) {
-                        non_emp <- collapse::whichv(!is.na(all_fnm) & !stri_isempty(all_fnm), TRUE)
-                        if (length(non_emp) > 1L) {
-                            has_dup_fnm <- collapse::any_duplicated(list(rle_val[non_emp], all_fnm[non_emp]))
+                vt <- collapse::vtypes(flat_vals, use.names = FALSE)
+                is_null <- vt == "NULL"
+                is_chr <- vt == "character"
+                is_int <- vt == "integer"
+                is_dbl <- vt == "double"
+                is_lgl <- vt == "logical"
+                valid_types <- all(is_null | is_chr | is_int | is_dbl | is_lgl) &&
+                    !any(vlapply(flat_vals, is.object, use.names = FALSE))
+            }
+
+            if (valid_types) {
+                rle_obj <- seq_len(n_in)
+                rle_flat <- rep.int(rle_obj, lens_per_obj)
+
+                # Validate unique non-empty field names per object in ONE C hash pass
+                has_dup_fnm <- FALSE
+                if (n_flat > 1L && any(has_fnm)) {
+                    non_emp <- collapse::whichNA(all_fnm, invert = TRUE)
+                    if (length(non_emp) > 1L) {
+                        has_dup_fnm <- if (n_in == 1L) {
+                            collapse::any_duplicated(all_fnm[non_emp])
+                        } else {
+                            collapse::any_duplicated(list(rle_flat[non_emp], all_fnm[non_emp]))
+                        }
+                    }
+                }
+
+                if (!has_dup_fnm) {
+                    comment_col <- vector("list", n_in)
+                    eff_lens <- lens_per_obj
+
+                    if (n_flat > 0L && any(has_fnm)) {
+                        w_cmt <- collapse::whichv(all_fnm, ".comment")
+                        if (length(w_cmt)) {
+                            cmt_obj <- rle_flat[w_cmt]
+                            comment_col[cmt_obj] <- flat_vals[w_cmt]
+                            eff_lens[cmt_obj] <- eff_lens[cmt_obj] - 1L
+                            keep <- rep.int(TRUE, n_flat)
+                            keep[w_cmt] <- FALSE
+                            flat_vals <- flat_vals[keep]
+                            all_fnm <- all_fnm[keep]
+                            rle_flat <- rle_flat[keep]
+                            is_null <- is_null[keep]
+                            is_chr <- is_chr[keep]
+                            is_int <- is_int[keep]
+                            is_dbl <- is_dbl[keep]
+                            is_lgl <- is_lgl[keep]
                         }
                     }
 
-                    # When .empty = FALSE, reject any object whose fields are all NULL (delegate to general path)
-                    has_all_null <- !.empty && any(is_null) &&
-                        any(collapse::fsum(!is_null, rle_val, use.g.names = FALSE, na.rm = FALSE) == 0L)
+                    n_val <- length(flat_vals)
+                    val_lens <- if (n_val) lengths(flat_vals, use.names = FALSE) else integer(0L)
+                    is_empty_obj <- eff_lens == 0L
 
-                    if (!has_dup_fnm && !has_all_null) {
-                        # Validate no NAs in atomic values
-                        v_chr <- rep.int(NA_character_, n_tot)
-                        v_num <- rep.int(NA_real_, n_tot)
-                        ok_vals <- TRUE
+                    if ((!n_val || all(is_null | val_lens == 1L)) && (.empty || !any(is_empty_obj))) {
+                        # When .empty = FALSE, reject any object whose fields are all NULL (delegate to general path)
+                        has_all_null <- !.empty && n_val > 0L && any(is_null) &&
+                            any(collapse::fsum(!is_null, rle_flat, use.g.names = FALSE, na.rm = FALSE) == 0L)
 
-                        w_chr <- collapse::whichv(is_chr, TRUE)
-                        if (length(w_chr)) {
-                            ch <- unlist(flat_vals[w_chr], use.names = FALSE)
-                            if (anyNA(ch)) {
-                                ok_vals <- FALSE
-                            } else {
-                                ch <- stri_trim_both(ch)
-                                emp_ch <- collapse::whichv(stri_isempty(ch), TRUE)
-                                if (length(emp_ch)) ch[emp_ch] <- NA_character_
-                                v_chr[w_chr] <- ch
-                            }
-                        }
+                        if (!has_all_null) {
+                            # Validate no NAs in atomic values
+                            v_chr <- rep.int(NA_character_, n_val)
+                            v_num <- rep.int(NA_real_, n_val)
+                            ok_vals <- TRUE
+                            has_lgl <- FALSE
 
-                        w_int <- collapse::whichv(is_int, TRUE)
-                        if (ok_vals && length(w_int)) {
-                            iv <- unlist(flat_vals[w_int], use.names = FALSE)
-                            if (anyNA(iv)) {
-                                ok_vals <- FALSE
-                            } else {
-                                v_chr[w_int] <- as.character(iv)
-                                v_num[w_int] <- as.double(iv)
-                            }
-                        }
-
-                        w_dbl <- collapse::whichv(is_dbl, TRUE)
-                        if (ok_vals && length(w_dbl)) {
-                            dv <- unlist(flat_vals[w_dbl], use.names = FALSE)
-                            if (anyNA(dv)) {
-                                ok_vals <- FALSE
-                            } else {
-                                v_num[w_dbl] <- dv
-                                v_chr[w_dbl] <- as.character(dv)
-                            }
-                        }
-
-                        w_lgl <- collapse::whichv(is_lgl, TRUE)
-                        has_lgl <- length(w_lgl) > 0L
-                        if (ok_vals && has_lgl) {
-                            lv <- unlist(flat_vals[w_lgl], use.names = FALSE)
-                            if (anyNA(lv)) {
-                                ok_vals <- FALSE
-                            } else {
-                                v_lgl <- rep.int(NA, n_tot)
-                                v_lgl[w_lgl] <- lv
-                                v_chr[w_lgl] <- as.character(lv)
-                            }
-                        }
-
-                        if (ok_vals) {
-                            # Parse object LHS names / ..ID once vectorially
-                            obj_id <- rep.int(NA_integer_, n_in)
-                            obj_nm <- nm
-                            has_dd <- collapse::whichv(startsWith(nm, ".."), TRUE)
-                            if (length(has_dd)) {
-                                is_id <- stri_detect_regex(nm[has_dd], "^\\.\\.\\d+$")
-                                if (any(is_id)) {
-                                    wid <- has_dd[is_id]
-                                    id_int <- stri_sub(nm[wid], 3L)
-                                    storage.mode(id_int) <- "integer"
-                                    obj_id[wid] <- id_int
-                                    obj_nm[wid] <- NA_character_
+                            if (n_val > 0L) {
+                                w_chr <- collapse::whichv(is_chr, TRUE)
+                                if (length(w_chr)) {
+                                    ch <- unlist(flat_vals[w_chr], use.names = FALSE)
+                                    if (anyNA(ch)) {
+                                        ok_vals <- FALSE
+                                    } else {
+                                        ch <- stri_trim_both(ch)
+                                        emp_ch <- collapse::whichv(stri_isempty(ch), TRUE)
+                                        if (length(emp_ch)) ch[emp_ch] <- NA_character_
+                                        v_chr[w_chr] <- ch
+                                    }
                                 }
-                            }
 
-                            if (.unique) {
-                                nid <- obj_id[collapse::whichNA(obj_id, invert = TRUE)]
-                                if (length(nid) > 1L && collapse::any_duplicated(nid)) {
-                                    assert_integer(nid, unique = TRUE, .var.name = "Input ID")
+                                w_int <- collapse::whichv(is_int, TRUE)
+                                if (ok_vals && length(w_int)) {
+                                    iv <- unlist(flat_vals[w_int], use.names = FALSE)
+                                    if (anyNA(iv)) {
+                                        ok_vals <- FALSE
+                                    } else {
+                                        v_chr[w_int] <- as.character(iv)
+                                        v_num[w_int] <- as.double(iv)
+                                    }
                                 }
-                                nnm <- obj_nm[collapse::whichNA(obj_nm, invert = TRUE)]
-                                if (length(nnm) > 1L && collapse::any_duplicated(nnm)) {
-                                    assert_character(nnm, unique = TRUE, .var.name = "Input Name")
-                                }
-                            }
 
-                            # Parse field_index (..N) & empty field_name once vectorially
-                            all_fidx <- rep.int(NA_integer_, n_tot)
-                            if (any(has_fnm)) {
-                                emp_fn <- collapse::whichv(!is.na(all_fnm) & stri_isempty(all_fnm), TRUE)
-                                if (length(emp_fn)) all_fnm[emp_fn] <- NA_character_
-                                dd_fn <- collapse::whichv(!is.na(all_fnm) & startsWith(all_fnm, ".."), TRUE)
-                                if (length(dd_fn)) {
-                                    is_fi <- stri_detect_regex(all_fnm[dd_fn], "^\\.\\.\\d+$")
-                                    if (any(is_fi)) {
-                                        wi <- dd_fn[is_fi]
-                                        fi_int <- stri_sub(all_fnm[wi], 3L)
-                                        storage.mode(fi_int) <- "integer"
-                                        all_fidx[wi] <- fi_int
-                                        all_fnm[wi] <- NA_character_
+                                w_dbl <- collapse::whichv(is_dbl, TRUE)
+                                if (ok_vals && length(w_dbl)) {
+                                    dv <- unlist(flat_vals[w_dbl], use.names = FALSE)
+                                    if (anyNA(dv)) {
+                                        ok_vals <- FALSE
+                                    } else {
+                                        v_num[w_dbl] <- dv
+                                        v_chr[w_dbl] <- as.character(dv)
+                                    }
+                                }
+
+                                w_lgl <- collapse::whichv(is_lgl, TRUE)
+                                has_lgl <- length(w_lgl) > 0L
+                                if (ok_vals && has_lgl) {
+                                    lv <- unlist(flat_vals[w_lgl], use.names = FALSE)
+                                    if (anyNA(lv)) {
+                                        ok_vals <- FALSE
+                                    } else {
+                                        v_lgl <- rep.int(NA, n_val)
+                                        v_lgl[w_lgl] <- lv
+                                        v_chr[w_lgl] <- as.character(lv)
                                     }
                                 }
                             }
 
-                            obj <- list(
-                                rleid = rle_obj,
-                                each_rleid = rep.int(1L, n_in),
-                                id = obj_id,
-                                name = obj_nm,
-                                comment = vector("list", n_in),
-                                is_ref = rep.int(FALSE, n_in),
-                                lhs_sgl = rep.int(FALSE, n_in),
-                                rhs_sgl = rep.int(TRUE, n_in),
-                                is_empty = rep.int(FALSE, n_in)
-                            )
-                            val <- list(
-                                rleid = rle_val,
-                                each_rleid = rep.int(1L, n_tot),
-                                id = rep.int(obj_id, lens_per_obj),
-                                name = rep.int(obj_nm, lens_per_obj),
-                                field_index = all_fidx,
-                                field_name = all_fnm,
-                                value_chr = v_chr,
-                                value_num = v_num
-                            )
-                            if (has_lgl) val$value_lgl <- v_lgl
-                            setDT(obj)
-                            setDT(val)
-                            return(list(object = obj, value = val))
+                            if (ok_vals) {
+                                # Parse object LHS names / ..ID once vectorially
+                                obj_id <- rep.int(NA_integer_, n_in)
+                                obj_nm <- nm
+                                has_dd <- collapse::whichv(startsWith(nm, ".."), TRUE)
+                                if (length(has_dd)) {
+                                    is_id <- stri_detect_regex(nm[has_dd], "^\\.\\.\\d+$")
+                                    if (any(is_id)) {
+                                        wid <- has_dd[is_id]
+                                        id_int <- stri_sub(nm[wid], 3L)
+                                        storage.mode(id_int) <- "integer"
+                                        obj_id[wid] <- id_int
+                                        obj_nm[wid] <- NA_character_
+                                    }
+                                }
+
+                                if (.unique) {
+                                    nid <- obj_id[collapse::whichNA(obj_id, invert = TRUE)]
+                                    if (length(nid) > 1L && collapse::any_duplicated(nid)) {
+                                        assert_integer(nid, unique = TRUE, .var.name = "Input ID")
+                                    }
+                                    nnm <- obj_nm[collapse::whichNA(obj_nm, invert = TRUE)]
+                                    if (length(nnm) > 1L && collapse::any_duplicated(nnm)) {
+                                        assert_character(nnm, unique = TRUE, .var.name = "Input Name")
+                                    }
+                                }
+
+                                # Parse field_index (..N) once vectorially
+                                val_fidx <- rep.int(NA_integer_, n_val)
+                                if (n_val > 0L && any(has_fnm)) {
+                                    dd_fn <- collapse::whichv(!is.na(all_fnm) & startsWith(all_fnm, ".."), TRUE)
+                                    if (length(dd_fn)) {
+                                        is_fi <- stri_detect_regex(all_fnm[dd_fn], "^\\.\\.\\d+$")
+                                        if (any(is_fi)) {
+                                            wi <- dd_fn[is_fi]
+                                            fi_int <- stri_sub(all_fnm[wi], 3L)
+                                            storage.mode(fi_int) <- "integer"
+                                            val_fidx[wi] <- fi_int
+                                            all_fnm[wi] <- NA_character_
+                                        }
+                                    }
+                                }
+
+                                # Insert 1 placeholder row per empty object to match general-path contract
+                                if (any(is_empty_obj)) {
+                                    out_lens <- eff_lens
+                                    w_emp <- collapse::whichv(is_empty_obj, TRUE)
+                                    out_lens[w_emp] <- 1L
+                                    n_tot <- sum(out_lens)
+                                    rle_val <- rep.int(rle_obj, out_lens)
+                                    emp_slot <- (cumsum(out_lens) - out_lens + 1L)[w_emp]
+                                    non_emp_slot <- rep.int(TRUE, n_tot)
+                                    non_emp_slot[emp_slot] <- FALSE
+                                    ns <- collapse::whichv(non_emp_slot, TRUE)
+
+                                    out_fidx <- rep.int(NA_integer_, n_tot)
+                                    out_fnm <- rep.int(NA_character_, n_tot)
+                                    out_vchr <- rep.int(NA_character_, n_tot)
+                                    out_vnum <- rep.int(NA_real_, n_tot)
+                                    if (n_val > 0L) {
+                                        out_fidx[ns] <- val_fidx
+                                        out_fnm[ns] <- all_fnm
+                                        out_vchr[ns] <- v_chr
+                                        out_vnum[ns] <- v_num
+                                    }
+                                    if (has_lgl) {
+                                        out_vlgl <- rep.int(NA, n_tot)
+                                        if (n_val > 0L) out_vlgl[ns] <- v_lgl
+                                    }
+                                } else {
+                                    out_lens <- eff_lens
+                                    n_tot <- n_val
+                                    rle_val <- rle_flat
+                                    out_fidx <- val_fidx
+                                    out_fnm <- all_fnm
+                                    out_vchr <- v_chr
+                                    out_vnum <- v_num
+                                    if (has_lgl) out_vlgl <- v_lgl
+                                }
+
+                                obj <- list(
+                                    rleid = rle_obj,
+                                    each_rleid = rep.int(1L, n_in),
+                                    id = obj_id,
+                                    name = obj_nm,
+                                    comment = comment_col,
+                                    is_ref = rep.int(FALSE, n_in),
+                                    lhs_sgl = rep.int(FALSE, n_in),
+                                    rhs_sgl = rep.int(TRUE, n_in),
+                                    is_empty = is_empty_obj
+                                )
+                                val <- list(
+                                    rleid = rle_val,
+                                    each_rleid = rep.int(1L, n_tot),
+                                    id = rep.int(obj_id, out_lens),
+                                    name = rep.int(obj_nm, out_lens),
+                                    field_index = out_fidx,
+                                    field_name = out_fnm,
+                                    value_chr = out_vchr,
+                                    value_num = out_vnum
+                                )
+                                if (has_lgl) val$value_lgl <- out_vlgl
+                                setDT(obj)
+                                setDT(val)
+                                return(list(object = obj, value = val))
+                            }
                         }
                     }
                 }
@@ -2129,8 +2260,13 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
 
     # add new objects in specified classes {{{
     if (.type == "class") {
+        idd_cache <- get_idd_cache(idd_env)
+
         # update rleid
-        if (!collapse::allv(obj$each_rleid, 1L)) {
+        has_rep_er <- !collapse::allv(obj$each_rleid, 1L)
+        if (has_rep_er) {
+            raw_val_rleid <- val$rleid
+            raw_val_each_rleid <- val$each_rleid
             set(obj, NULL, "rleid", rleid(obj$rleid, obj$each_rleid))
             set(val, NULL, "rleid", rleid(val$rleid, val$each_rleid))
         }
@@ -2141,7 +2277,7 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
         setnames(val, c("id", "name"), c("class_id", "class_name"))
 
         # verify class index and name
-        rc <- match_idd_class(idd_env, obj$class_id, obj$class_name)
+        rc <- match_idd_class(idd_env, obj$class_id, obj$class_name, cache = idd_cache)
         set(obj, NULL, "class_id", rc$class_id)
         set(obj, NULL, "class_name", rc$class_name)
 
@@ -2160,11 +2296,8 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
         set(val, NULL, "class_name", obj$class_name[val$rleid])
 
         # handle empty objects
-        if (!.empty) {
-            val_emp <- data.table()
-        } else if (!length(i <- collapse::whichv(obj$is_empty, TRUE))) {
-            val_emp <- data.table()
-        } else {
+        val_emp <- NULL
+        if (.empty && length(i <- collapse::whichv(obj$is_empty, TRUE))) {
             val_emp <- init_idf_value(idd_env, idf_env, obj$class_name[i],
                 underscore = TRUE, complete = .complete, all = .all, default = .default,
                 id = FALSE
@@ -2174,10 +2307,30 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
                 val_emp, c(rleid = "object_rleid"), "rleid"
             )
             val <- val[!J(i), on = "rleid"]
+            has_rep_er <- FALSE
+            idd_cache <- get_idd_cache(idd_env)
         }
 
         if (nrow(val)) {
-            val <- match_idd_field(idd_env, val)
+            can_rep_match <- FALSE
+            if (has_rep_er) {
+                if (collapse::allv(val$class_id, val$class_id[[1L]])) {
+                    can_rep_match <- TRUE
+                } else {
+                    g_raw <- collapse::GRP(raw_val_rleid, sort = FALSE, return.groups = FALSE, return.order = FALSE)
+                    can_rep_match <- all(
+                        collapse::fmin(val$class_id, g_raw, use.g.names = FALSE, na.rm = FALSE) ==
+                        collapse::fmax(val$class_id, g_raw, use.g.names = FALSE, na.rm = FALSE)
+                    )
+                }
+            }
+            if (can_rep_match) {
+                matched_flds <- match_rep_idd_field(idd_env, val, rle = raw_val_rleid, each_rle = raw_val_each_rleid, cache = idd_cache)
+                set(val, NULL, c("field_id", "field_index", "field_name"), matched_flds)
+            } else {
+                val <- match_idd_field(idd_env, val, cache = idd_cache)
+            }
+            idd_cache <- get_idd_cache(idd_env)
 
             # complete fields if necessary {{{
             if (.all || .complete) {
@@ -2186,7 +2339,7 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
                 cls_u <- obj$class_id[rle_u]
                 max_fi <- collapse::fmax(val$field_index, g_rle, use.g.names = FALSE, na.rm = FALSE)
 
-                exp_fld <- expand_idd_fields(idd_env, cls_u, max_fi, all = .all)
+                exp_fld <- expand_idd_fields(idd_env, cls_u, max_fi, all = .all, cache = idd_cache)
                 fld_dt <- idd_env$field
                 acc_num <- exp_fld$acc_num
                 out_fidx <- exp_fld$field_index
@@ -2241,7 +2394,7 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
         }
 
         # combine
-        if (nrow(val_emp)) {
+        if (!is.null(val_emp) && nrow(val_emp)) {
             if (nrow(val)) {
                 val <- rbindlist(list(val, val_emp), use.names = TRUE, fill = TRUE)
                 # keep input order
@@ -2262,70 +2415,153 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
     # }}}
     # modify existing objects {{{
     } else if (.type == "object") {
-        # separate class input namd object input
+        idd_cache <- get_idd_cache(idd_env)
+
+        # separate class input and object input
         # for class input {{{
         if (!(.ref_assign && any(obj$lhs_sgl))) {
-            cls_obj <- data.table()
-            cls_val <- data.table()
+            cls_obj <- NULL
+            cls_val <- NULL
             obj_val <- val
         } else {
             # separate class input and object input
-            cls <- obj[lhs_sgl == TRUE]
-            obj <- obj[lhs_sgl == FALSE]
+            w_cls <- collapse::whichv(obj$lhs_sgl, TRUE)
+            if (length(w_cls) == nrow(obj)) {
+                cls <- obj
+                obj <- obj[0L]
+            } else {
+                cls <- obj[w_cls]
+                obj <- obj[-w_cls]
+            }
 
             # match class name
-            cls_in <- cls[, list(class_name = name[[1L]], is_empty = is_empty[[1L]], rhs_sgl = rhs_sgl[[1L]], num = .N), by = "rleid"]
-            add_rleid(cls_in, "class")
-            cls_obj <- get_idf_object(idd_env, idf_env, cls_in$class_name, underscore = TRUE)
-            add_joined_cols(cls_in, cls_obj, c("rleid" = "class_rleid"), "rleid")
-            if ("class_name_us" %chin% names(cls_obj)) set(cls_obj, NULL, "class_name_us", NULL)
+            g_cls <- collapse::GRP(cls$rleid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+            cf <- g_cls$group.starts
+            cls_in_rleid <- grp_group_values(g_cls)
+            cls_in_nm <- cls$name[cf]
+            cls_in_emp <- cls$is_empty[cf]
+            cls_in_rhs_sgl <- cls$rhs_sgl[cf]
+            cls_in_num <- g_cls$group.sizes
 
-            # update class id and class name
-            g_co <- collapse::GRP(cls_obj$rleid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
-            co_first <- g_co$group.starts
-            add_joined_cols(
-                data.table(
-                    rleid = grp_group_values(g_co),
-                    class_id = cls_obj$class_id[co_first],
-                    class_name = cls_obj$class_name[co_first],
-                    num = g_co$group.sizes
-                ),
-                cls_in,
-                "rleid",
-                c("class_id" = "class_id", "class_name" = "class_name", "obj_num" = "num")
+            idf_obj <- idf_env$object
+            cls_dt <- idd_env$class
+            m_cls <- match_idd_class_idx(idd_env, cls_in_nm, cache = idd_cache)
+            fast_cls_obj <- FALSE
+            if (!anyNA(m_cls) && idd_cache$class_id_seq && nrow(idf_obj)) {
+                cids <- cls_dt$class_id[m_cls]
+                if (length(cids) == 1L) {
+                    obj_rows <- collapse::whichv(idf_obj$class_id, cids)
+                    if (length(obj_rows)) {
+                        n_o <- length(obj_rows)
+                        cls_obj <- list(
+                            rleid = rep.int(cls_in_rleid, n_o),
+                            class_id = rep.int(cids, n_o),
+                            class_name = rep.int(cls_dt$class_name[[m_cls]], n_o),
+                            object_id = idf_obj$object_id[obj_rows],
+                            object_name = idf_obj$object_name[obj_rows],
+                            object_name_lower = idf_obj$object_name_lower[obj_rows],
+                            comment = idf_obj$comment[obj_rows]
+                        )
+                        setDT(cls_obj)
+                        cls_in_cid <- cids
+                        cls_in_cname <- cls_dt$class_name[[m_cls]]
+                        cls_in_obj_num <- n_o
+                        fast_cls_obj <- TRUE
+                    }
+                } else {
+                    obj_rows_list <- lapply(cids, function(cid) collapse::whichv(idf_obj$class_id, cid))
+                    obj_counts <- lengths(obj_rows_list, use.names = FALSE)
+                    if (all(obj_counts > 0L)) {
+                        all_rows <- unlist(obj_rows_list, use.names = FALSE)
+                        cls_obj <- list(
+                            rleid = rep.int(cls_in_rleid, obj_counts),
+                            class_id = rep.int(cids, obj_counts),
+                            class_name = rep.int(cls_dt$class_name[m_cls], obj_counts),
+                            object_id = idf_obj$object_id[all_rows],
+                            object_name = idf_obj$object_name[all_rows],
+                            object_name_lower = idf_obj$object_name_lower[all_rows],
+                            comment = idf_obj$comment[all_rows]
+                        )
+                        setDT(cls_obj)
+                        cls_in_cid <- cids
+                        cls_in_cname <- cls_dt$class_name[m_cls]
+                        cls_in_obj_num <- obj_counts
+                        fast_cls_obj <- TRUE
+                    }
+                }
+            }
+
+            cls_in <- list(
+                rleid = cls_in_rleid,
+                class_name = cls_in_nm,
+                is_empty = cls_in_emp,
+                rhs_sgl = cls_in_rhs_sgl,
+                num = cls_in_num
             )
+            setDT(cls_in)
+
+            if (fast_cls_obj) {
+                set(cls_in, NULL, c("class_id", "class_name", "obj_num"),
+                    list(cls_in_cid, cls_in_cname, cls_in_obj_num)
+                )
+            } else {
+                add_rleid(cls_in, "class")
+                cls_obj <- get_idf_object(idd_env, idf_env, cls_in$class_name, underscore = TRUE)
+                add_joined_cols(cls_in, cls_obj, c("rleid" = "class_rleid"), "rleid")
+                if ("class_name_us" %chin% names(cls_obj)) set(cls_obj, NULL, "class_name_us", NULL)
+
+                # update class id and class name
+                g_co <- collapse::GRP(cls_obj$rleid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+                co_first <- g_co$group.starts
+                add_joined_cols(
+                    data.table(
+                        rleid = grp_group_values(g_co),
+                        class_id = cls_obj$class_id[co_first],
+                        class_name = cls_obj$class_name[co_first],
+                        num = g_co$group.sizes
+                    ),
+                    cls_in,
+                    "rleid",
+                    c("class_id" = "class_id", "class_name" = "class_name", "obj_num" = "num")
+                )
+            }
 
             # when paired, if multiple field values, the length of field value
             # vector should be the same as number of objects in that class
-            if (!.scalar && .pair && nrow(invld <- cls_in[num > 1L & num != obj_num])) {
+            if (!.scalar && .pair && length(inv_i <- collapse::whichv(cls_in$num > 1L & cls_in$num != cls_in$obj_num, TRUE))) {
+                i1 <- inv_i[[1L]]
                 abort(paste0("Assertion on 'Field Value' failed on element ",
-                    invld$rleid[[1L]], ". When LHS of ':=' is a class name, ",
-                    "the length of each field value vector {", invld$num[[1L]],
-                    "} must be the same as number of objects in that class {", invld$obj_num[[1L]], "}. "),
+                    cls_in$rleid[[i1]], ". When LHS of ':=' is a class name, ",
+                    "the length of each field value vector {", cls_in$num[[i1]],
+                    "} must be the same as number of objects in that class {", cls_in$obj_num[[i1]], "}. "),
                     "dots_pair_length"
                 )
             }
 
             # separate class value input and object value input
-            cls_val <- val[rleid %in% cls_in$rleid]
-            obj_val <- val[!rleid %in% cls_in$rleid]
+            if (!nrow(obj)) {
+                cls_val <- val
+                obj_val <- val[0L]
+            } else {
+                is_cv <- val$rleid %iin% cls_in$rleid
+                cls_val <- val[is_cv]
+                obj_val <- val[-is_cv]
+            }
 
             # extract values for empty input
             # empty here means to extract all objects in that class
-            if (!.empty) {
-                cls_obj_emp <- data.table()
-                cls_val_emp <- data.table()
-            } else if (!any(cls_in$is_empty)) {
-                cls_obj_emp <- data.table()
-                cls_val_emp <- data.table()
-            } else {
-                cls_obj_emp <- cls_obj[rleid %in% cls_in$rleid[cls_in$is_empty]]
-                cls_obj <- cls_obj[!rleid %in% cls_in$rleid[cls_in$is_empty]]
+            cls_obj_emp <- NULL
+            cls_val_emp <- NULL
+            if (.empty && any(cls_in$is_empty)) {
+                emp_rles <- cls_in$rleid[cls_in$is_empty]
+                is_co_emp <- cls_obj$rleid %iin% emp_rles
+                cls_obj_emp <- cls_obj[is_co_emp]
+                cls_obj <- cls_obj[-is_co_emp]
 
                 cls_val_emp <- get_idf_value(idd_env, idf_env, cls_in$class_id[cls_in$is_empty],
                     complete = .complete, all = .all
                 )
-                set(cls_val_emp, NULL, "rleid", rep(cls_in$rleid[cls_in$is_empty], table(cls_val_emp$rleid)))
+                set(cls_val_emp, NULL, "rleid", rep(emp_rles, table(cls_val_emp$rleid)))
 
                 # assign default value if necessary
                 if (.sgl) {
@@ -2339,25 +2575,28 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
                 }
 
                 # exclude empty value input
-                cls_val <- cls_val[!rleid %in% cls_in$rleid[cls_in$is_empty]]
+                is_cv_emp <- cls_val$rleid %iin% emp_rles
+                if (length(is_cv_emp)) cls_val <- cls_val[-is_cv_emp]
             }
 
             if (!nrow(cls_val)) {
-                cls_obj <- data.table()
-                cls_val <- data.table()
+                cls_obj <- NULL
+                cls_val <- NULL
             } else {
                 # update id and name column
-                add_joined_cols(cls_in, cls_val, "rleid", c("class_id", "class_name"))
+                ci_pos <- collapse::fmatch(cls_val$rleid, cls_in$rleid)
+                set(cls_val, NULL, c("class_id", "class_name"), list(cls_in$class_id[ci_pos], cls_in$class_name[ci_pos]))
 
                 # match field id (only on 1 representative each_rleid per rleid)
                 if (collapse::allv(cls_val$each_rleid, 1L)) {
-                    cls_val <- match_idd_field(idd_env, cls_val)
+                    cls_val <- match_idd_field(idd_env, cls_val, cache = idd_cache)
                     set(cls_val, NULL, "each_rleid", NULL)
                 } else {
-                    matched_flds <- match_rep_idd_field(idd_env, cls_val)
+                    matched_flds <- match_rep_idd_field(idd_env, cls_val, cache = idd_cache)
                     set(cls_val, NULL, "each_rleid", NULL)
                     set(cls_val, NULL, c("field_id", "field_index", "field_name"), matched_flds)
                 }
+                idd_cache <- get_idd_cache(idd_env)
 
                 # assign default value if necessary
                 if (.default && .sgl) {
@@ -2366,15 +2605,21 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
 
                 # complete fields if necessary
                 if (.all || .complete) {
-                    g_cv2 <- collapse::GRP(cls_val$rleid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
-                    max_fi_by_rle <- collapse::fmax(cls_val$field_index, g_cv2, use.g.names = FALSE, na.rm = FALSE)
-                    co_max_fi <- max_fi_by_rle[collapse::fmatch(cls_obj$rleid, grp_group_values(g_cv2))]
+                    cv_g <- collapse::GRP(cls_val$rleid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+                    cv_grps <- grp_group_values(cv_g)
+                    max_fi_by_rle <- collapse::fmax(cls_val$field_index, cv_g, use.g.names = FALSE, na.rm = FALSE)
+                    co_max_fi <- if (cv_g$N.groups == 1L) {
+                        rep.int(max_fi_by_rle[[1L]], nrow(cls_obj))
+                    } else {
+                        max_fi_by_rle[collapse::fmatch(cls_obj$rleid, cv_grps)]
+                    }
 
                     slots_res <- fetch_idf_value_slots(
                         idd_env, idf_env, cls_obj,
                         max_fidx = co_max_fi,
                         all = .all,
-                        as_list = !.sgl
+                        as_list = !.sgl,
+                        cache = idd_cache
                     )
                     cls_val_out <- slots_res$dt
                     slot_off <- slots_res$slot_offset
@@ -2389,31 +2634,13 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
                     }
                     if (has_upd) set(cls_val_out, NULL, "value_update", list(vector("list", nrow(cls_val_out))))
 
-                    # Map each cls_in rleid -> its object positions in cls_obj
-                    g_cor <- collapse::GRP(cls_obj$rleid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
-                    cor_grps <- grp_group_values(g_cor)
-                    cor_ord <- collapse::radixorder(g_cor$group.id)
-                    cor_off <- cumsum(g_cor$group.sizes) - g_cor$group.sizes
-
-                    # Group cls_val rows by rleid
-                    cv_g <- collapse::GRP(cls_val$rleid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
-                    cv_grps <- grp_group_values(cv_g)
-                    cv_ord <- collapse::radixorder(cv_g$group.id)
-                    cv_off <- cumsum(cv_g$group.sizes) - cv_g$group.sizes
-
-                    for (k in seq_len(cv_g$N.groups)) {
-                        r_id <- cv_grps[[k]]
-                        in_ci <- collapse::fmatch(r_id, cls_in$rleid)
+                    if (cv_g$N.groups == 1L) {
+                        in_ci <- collapse::fmatch(cv_grps[[1L]], cls_in$rleid)
                         is_broadcast <- !.sgl || cls_in$rhs_sgl[[in_ci]]
-
-                        co_g_idx <- collapse::fmatch(r_id, cor_grps)
-                        obj_positions <- cor_ord[seq.int(cor_off[[co_g_idx]] + 1L, length.out = g_cor$group.sizes[[co_g_idx]])]
-                        n_o <- length(obj_positions)
-
-                        cv_rows <- cv_ord[seq.int(cv_off[[k]] + 1L, length.out = cv_g$group.sizes[[k]])]
+                        n_o <- nrow(cls_obj)
                         if (is_broadcast) {
-                            for (r_i in cv_rows) {
-                                sl <- slot_off[obj_positions] + cls_val$field_index[[r_i]]
+                            for (r_i in seq_len(nrow(cls_val))) {
+                                sl <- slot_off + cls_val$field_index[[r_i]]
                                 if (.sgl) {
                                     set(cls_val_out, sl, "value_chr", cls_val$value_chr[[r_i]])
                                     set(cls_val_out, sl, "value_num", cls_val$value_num[[r_i]])
@@ -2426,13 +2653,57 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
                                 if (has_upd) set(cls_val_out, sl, "value_update", list(rep(cls_val$value_update[r_i], n_o)))
                             }
                         } else {
-                            n_f <- length(cv_rows) %/% n_o
-                            obj_rep <- rep(obj_positions, each = n_f)
-                            sl <- slot_off[obj_rep] + cls_val$field_index[cv_rows]
-                            set(cls_val_out, sl, "value_chr", cls_val$value_chr[cv_rows])
-                            set(cls_val_out, sl, "value_num", cls_val$value_num[cv_rows])
-                            if (has_lgl) set(cls_val_out, sl, "value_lgl", cls_val$value_lgl[cv_rows])
-                            if (has_upd) set(cls_val_out, sl, "value_update", list(cls_val$value_update[cv_rows]))
+                            n_f <- nrow(cls_val) %/% n_o
+                            obj_rep <- rep(seq_len(n_o), each = n_f)
+                            sl <- slot_off[obj_rep] + cls_val$field_index
+                            set(cls_val_out, sl, "value_chr", cls_val$value_chr)
+                            set(cls_val_out, sl, "value_num", cls_val$value_num)
+                            if (has_lgl) set(cls_val_out, sl, "value_lgl", cls_val$value_lgl)
+                            if (has_upd) set(cls_val_out, sl, "value_update", list(cls_val$value_update))
+                        }
+                    } else {
+                        # Map each cls_in rleid -> its object positions in cls_obj
+                        g_cor <- collapse::GRP(cls_obj$rleid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+                        cor_grps <- grp_group_values(g_cor)
+                        cor_ord <- collapse::radixorder(g_cor$group.id)
+                        cor_off <- cumsum(g_cor$group.sizes) - g_cor$group.sizes
+
+                        cv_ord <- collapse::radixorder(cv_g$group.id)
+                        cv_off <- cumsum(cv_g$group.sizes) - cv_g$group.sizes
+
+                        for (k in seq_len(cv_g$N.groups)) {
+                            r_id <- cv_grps[[k]]
+                            in_ci <- collapse::fmatch(r_id, cls_in$rleid)
+                            is_broadcast <- !.sgl || cls_in$rhs_sgl[[in_ci]]
+
+                            co_g_idx <- collapse::fmatch(r_id, cor_grps)
+                            obj_positions <- cor_ord[seq.int(cor_off[[co_g_idx]] + 1L, length.out = g_cor$group.sizes[[co_g_idx]])]
+                            n_o <- length(obj_positions)
+
+                            cv_rows <- cv_ord[seq.int(cv_off[[k]] + 1L, length.out = cv_g$group.sizes[[k]])]
+                            if (is_broadcast) {
+                                for (r_i in cv_rows) {
+                                    sl <- slot_off[obj_positions] + cls_val$field_index[[r_i]]
+                                    if (.sgl) {
+                                        set(cls_val_out, sl, "value_chr", cls_val$value_chr[[r_i]])
+                                        set(cls_val_out, sl, "value_num", cls_val$value_num[[r_i]])
+                                        if (has_lgl) set(cls_val_out, sl, "value_lgl", cls_val$value_lgl[[r_i]])
+                                    } else {
+                                        set(cls_val_out, sl, "value_chr", list(rep(cls_val$value_chr[r_i], n_o)))
+                                        set(cls_val_out, sl, "value_num", list(rep(cls_val$value_num[r_i], n_o)))
+                                        if (has_lgl) set(cls_val_out, sl, "value_lgl", list(rep(cls_val$value_lgl[r_i], n_o)))
+                                    }
+                                    if (has_upd) set(cls_val_out, sl, "value_update", list(rep(cls_val$value_update[r_i], n_o)))
+                                }
+                            } else {
+                                n_f <- length(cv_rows) %/% n_o
+                                obj_rep <- rep(obj_positions, each = n_f)
+                                sl <- slot_off[obj_rep] + cls_val$field_index[cv_rows]
+                                set(cls_val_out, sl, "value_chr", cls_val$value_chr[cv_rows])
+                                set(cls_val_out, sl, "value_num", cls_val$value_num[cv_rows])
+                                if (has_lgl) set(cls_val_out, sl, "value_lgl", cls_val$value_lgl[cv_rows])
+                                if (has_upd) set(cls_val_out, sl, "value_update", list(cls_val$value_update[cv_rows]))
+                            }
                         }
                     }
 
@@ -2475,15 +2746,17 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
             }
 
             # combine empty
-            cls_obj <- rbindlist(list(cls_obj_emp, cls_obj), use.names = TRUE)
-            cls_val <- rbindlist(list(cls_val_emp, cls_val), use.names = TRUE, fill = TRUE)
+            if (!is.null(cls_obj_emp) && nrow(cls_obj_emp)) {
+                cls_obj <- if (!is.null(cls_obj) && nrow(cls_obj)) rbindlist(list(cls_obj_emp, cls_obj), use.names = TRUE) else cls_obj_emp
+                cls_val <- if (!is.null(cls_val) && nrow(cls_val)) rbindlist(list(cls_val_emp, cls_val), use.names = TRUE, fill = TRUE) else cls_val_emp
+            }
         }
         # }}}
 
         # for object input {{{
         if (!nrow(obj)) {
-            obj <- data.table()
-            obj_val <- data.table()
+            obj <- NULL
+            obj_val <- NULL
         } else {
             # columns not used
             set(obj, NULL, c("is_ref", "lhs_sgl", "rhs_sgl"), NULL)
@@ -2503,10 +2776,9 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
             # verify object id and name
             i_nm <- collapse::whichNA(obj$object_name, invert = TRUE)
             if (!length(i_nm)) {
-                resolve_idf_object_ids(idd_env, idf_env, obj)
+                resolve_idf_object_ids(idd_env, idf_env, obj, cache = idd_cache)
             } else {
                 idf_obj <- idf_env$object
-                idd_cache <- get_idd_cache(idd_env)
                 nm_lower <- stri_trans_tolower(obj$object_name[i_nm])
                 m_nm <- collapse::fmatch(nm_lower, idf_obj$object_name_lower)
                 # Ensure no ambiguous duplicate object_name_lower in idf_env$object
@@ -2526,14 +2798,19 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
                 }
 
                 if (length(i_nm) < nrow(obj)) {
-                    resolve_idf_object_ids(idd_env, idf_env, obj, setdiff(seq_len(nrow(obj)), i_nm))
+                    resolve_idf_object_ids(idd_env, idf_env, obj, setdiff(seq_len(nrow(obj)), i_nm), cache = idd_cache)
                 }
             }
 
             # stop if trying to modifying same object multiple times
-            if (.unique && collapse::any_duplicated(c(cls_obj$object_id, obj$object_id))) {
-                invld <- setorderv(rbindlist(list(cls_obj[, list(rleid, object_id)], obj[, list(rleid, object_id)]), use.names = TRUE),
-                    "rleid")[duplicated(object_id)][1L]
+            all_oids <- if (!is.null(cls_obj) && nrow(cls_obj)) c(cls_obj$object_id, obj$object_id) else obj$object_id
+            if (.unique && length(all_oids) > 1L && collapse::any_duplicated(all_oids)) {
+                invld_dt <- if (!is.null(cls_obj) && nrow(cls_obj)) {
+                    rbindlist(list(cls_obj[, list(rleid, object_id)], obj[, list(rleid, object_id)]), use.names = TRUE)
+                } else {
+                    obj[, list(rleid, object_id)]
+                }
+                invld <- setorderv(invld_dt, "rleid")[duplicated(object_id)][1L]
                 abort(paste0("Assertion on 'Object ID' failed: Contains duplicated values, position ",
                     invld$rleid, " {ID: ", invld$object_id, "}."),
                     "dots_dup_name"
@@ -2542,15 +2819,13 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
 
             # extract values for empty input
             # empty here means to extract all objects in that class
-            if (!.empty) {
-                obj_emp <- data.table()
-                val_emp <- data.table()
-            } else if (!any(obj$is_empty)) {
-                obj_emp <- data.table()
-                val_emp <- data.table()
-            } else {
-                obj_emp <- obj[rleid %in% obj$rleid[obj$is_empty]]
-                obj <- obj[!rleid %in% obj$rleid[obj$is_empty]]
+            obj_emp <- NULL
+            val_emp <- NULL
+            if (.empty && any(obj$is_empty)) {
+                emp_rles <- obj$rleid[obj$is_empty]
+                is_o_emp <- obj$rleid %iin% emp_rles
+                obj_emp <- obj[is_o_emp]
+                obj <- obj[-is_o_emp]
 
                 set(obj_emp, NULL, c("is_empty", "each_rleid"), NULL)
 
@@ -2565,8 +2840,8 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
                         val_emp <- assign_idf_value_default(idd_env, idf_env, val_emp)
                     }
                 } else {
-                    set(cls_val_emp, NULL, c("value_chr", "value_num"),
-                        list(as.list(cls_val_emp$value_chr), as.list(cls_val_emp$value_num))
+                    set(val_emp, NULL, c("value_chr", "value_num"),
+                        list(as.list(val_emp$value_chr), as.list(val_emp$value_num))
                     )
                 }
 
@@ -2575,8 +2850,8 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
             }
 
             if (!nrow(obj_val)) {
-                obj <- data.table()
-                obj_val <- data.table()
+                obj <- NULL
+                obj_val <- NULL
             } else {
                 set(obj, NULL, "is_empty", NULL)
 
@@ -2590,12 +2865,21 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
                 set(obj, NULL, "each_rleid", NULL)
 
                 # match field id
-                if (identical(obj_val$rleid, obj_val$each_rleid)) {
-                    obj_val <- match_idd_field(idd_env, obj_val)
+                can_rep_obj <- !identical(obj_val$rleid, obj_val$each_rleid)
+                if (can_rep_obj && !collapse::allv(obj_val$class_id, obj_val$class_id[[1L]])) {
+                    g_or <- collapse::GRP(obj_val$rleid, sort = FALSE, return.groups = FALSE, return.order = FALSE)
+                    can_rep_obj <- all(
+                        collapse::fmin(obj_val$class_id, g_or, use.g.names = FALSE, na.rm = FALSE) ==
+                        collapse::fmax(obj_val$class_id, g_or, use.g.names = FALSE, na.rm = FALSE)
+                    )
+                }
+                if (!can_rep_obj) {
+                    obj_val <- match_idd_field(idd_env, obj_val, rle = obj_val$each_rleid, cache = idd_cache)
                 } else {
-                    matched_flds <- match_rep_idd_field(idd_env, obj_val)
+                    matched_flds <- match_rep_idd_field(idd_env, obj_val, cache = idd_cache)
                     set(obj_val, NULL, c("field_id", "field_index", "field_name"), matched_flds)
                 }
+                idd_cache <- get_idd_cache(idd_env)
 
                 # assign default value if necessary
                 if (.default && .sgl) {
@@ -2606,15 +2890,16 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
                 if (.all || .complete) {
                     g_er <- collapse::GRP(obj_val$each_rleid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
                     er_u <- grp_group_values(g_er)
-                    obj_pos_u <- collapse::fmatch(er_u, obj_each_rleid)
+                    obj_pos_u <- if (identical(er_u, obj_each_rleid)) seq_along(er_u) else collapse::fmatch(er_u, obj_each_rleid)
                     max_fi <- collapse::fmax(obj_val$field_index, g_er, use.g.names = FALSE, na.rm = FALSE)
 
                     slots_res <- fetch_idf_value_slots(
                         idd_env, idf_env, obj,
                         max_fidx = max_fi,
-                        rows = obj_pos_u,
+                        rows = if (identical(obj_pos_u, seq_len(nrow(obj)))) NULL else obj_pos_u,
                         all = .all,
-                        as_list = !.sgl
+                        as_list = !.sgl,
+                        cache = idd_cache
                     )
                     obj_val_out <- slots_res$dt
                     in_slots <- slots_res$slot_offset[g_er$group.id] + obj_val$field_index
@@ -2653,29 +2938,35 @@ expand_idf_dots_value <- function(idd_env, idf_env, ...,
             }
 
             # combine empty
-            obj <- rbindlist(list(obj_emp, obj), use.names = TRUE)
-            obj_val <- rbindlist(list(val_emp, obj_val), use.names = TRUE, fill = TRUE)
+            if (!is.null(obj_emp) && nrow(obj_emp)) {
+                obj <- if (!is.null(obj) && nrow(obj)) rbindlist(list(obj_emp, obj), use.names = TRUE) else obj_emp
+                obj_val <- if (!is.null(obj_val) && nrow(obj_val)) rbindlist(list(val_emp, obj_val), use.names = TRUE, fill = TRUE) else val_emp
+            }
         }
         # }}}
 
         # combine all
-        if (nrow(cls_obj) && nrow(obj)) {
+        has_cls <- !is.null(cls_obj) && nrow(cls_obj)
+        has_obj <- !is.null(obj) && nrow(obj)
+        if (has_cls && has_obj) {
             obj <- rbindlist(list(cls_obj, obj), use.names = TRUE)
             val <- rbindlist(list(cls_val, obj_val), use.names = TRUE, fill = TRUE)
             setorderv(obj, "rleid")
             setorderv(val, "rleid")
-        } else if (nrow(cls_obj)) {
+        } else if (has_cls) {
             obj <- cls_obj
             val <- cls_val
             if (is.unsorted(obj$rleid)) setorderv(obj, "rleid")
             if (is.unsorted(val$rleid)) setorderv(val, "rleid")
-        } else {
-            obj <- obj
+        } else if (has_obj) {
             val <- obj_val
-            if (nrow(obj) && is.unsorted(obj$rleid)) setorderv(obj, "rleid")
-            if (nrow(val) && is.unsorted(val$rleid)) setorderv(val, "rleid")
+            if (is.unsorted(obj$rleid)) setorderv(obj, "rleid")
+            if (is.unsorted(val$rleid)) setorderv(val, "rleid")
+        } else {
+            obj <- data.table()
+            val <- data.table()
         }
-        val <- apply_idf_value_updates(idd_env, idf_env, val, default = .default && .sgl)
+        val <- apply_idf_value_updates(idd_env, idf_env, val, default = .default && .sgl, cache = idd_cache)
 
         # keep column order
         setcolorder(obj, c("rleid", "class_id", "class_name", "object_id", "object_name", "object_name_lower", "comment"))
@@ -2854,8 +3145,8 @@ expand_idf_dots_drop <- function(idd_env, idf_env, ..., .env = parent.frame()) {
 }
 # }}}
 # match_idd_field {{{
-match_idd_field <- function(idd_env, dt_field) {
-    cache <- get_idd_cache(idd_env)
+match_idd_field <- function(idd_env, dt_field, rle = dt_field$rleid, cache = NULL) {
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
     cls_dt <- idd_env$class
     fld_dt <- idd_env$field
     n <- nrow(dt_field)
@@ -2872,7 +3163,7 @@ match_idd_field <- function(idd_env, dt_field) {
 
     # verify field name
     if (length(i)) {
-        rows_i <- match_idd_field_rows(idd_env, cid[i], fnm[i], underscore = TRUE)
+        rows_i <- match_idd_field_rows(idd_env, cid[i], fnm[i], underscore = TRUE, cache = cache)
         if (!is.null(rows_i)) {
             fid[i] <- fld_dt$field_id[rows_i]
             fidx[i] <- fld_dt$field_index[rows_i]
@@ -2903,22 +3194,21 @@ match_idd_field <- function(idd_env, dt_field) {
 
     # need to fill field index
     k <- collapse::whichNA(fidx)
-    rle <- dt_field$rleid
 
-    # Check duplicate (rleid, field_index) among matched fields in ONE C hash pass
+    # Check duplicate (rle, field_index) among matched fields in ONE C hash pass
     check_dup_fields <- function(rle_v, fidx_v, fnm_v) {
         if (!length(fidx_v)) return(invisible(NULL))
         max_fi <- as.double(max(fidx_v)) + 1.0
         if (!collapse::any_duplicated(as.double(rle_v) * max_fi + fidx_v)) return(invisible(NULL))
         # Exact original per-rleid error message formatting
-        tmp <- data.table(rleid = dt_field$rleid, field_index = fidx, field_name = fnm)
-        tmp[, by = "rleid", {
+        tmp <- data.table(grp = rle, rleid = dt_field$rleid, field_index = fidx, field_name = fnm)
+        tmp[, by = "grp", {
             matched <- !is.na(field_index)
             if (anyDuplicated(field_index[matched])) {
                 wh <- which(duplicated(field_index[matched]))
                 idx <- field_index[matched][wh]
                 nm <- field_name[matched][wh]
-                abort(paste0("Assertion on 'Field Index & Name' failed, element ", .BY$rleid, ": ",
+                abort(paste0("Assertion on 'Field Index & Name' failed, element ", rleid[[1L]], ": ",
                     "Field index must not match an input field name: ",
                     paste0(sprintf("{%i --> %s} at position %i", idx, nm, wh), collapse = "\n")),
                     "dots_multi_match")
@@ -2941,22 +3231,41 @@ match_idd_field <- function(idd_env, dt_field) {
         max_m <- collapse::fmax(fidx, g, use.g.names = FALSE, na.rm = TRUE)
         grp_sizes <- g$group.sizes
         is_contig <- is.na(max_m) | (max_m == n_m)
+        rle_sorted <- !is.unsorted(rle)
 
-        if (all(is_contig) && !is.unsorted(rle)) {
+        if (all(is_contig) && rle_sorted) {
             # Every group's matched fields form a contiguous 1..n_m prefix
             unm_counts <- grp_sizes - n_m
             fidx[k] <- rep.int(n_m, unm_counts) + sequence(unm_counts)
         } else {
-            dt_tmp <- data.table(rleid = rle, field_index = fidx)
-            dt_tmp[, by = "rleid", field_index := {
-                m <- !is.na(field_index)
-                if (!all(m)) {
-                    idx <- setdiff(seq_len(.N), field_index[m])
-                    field_index[!m] <- idx[seq.int(sum(!m))]
-                }
-                field_index
-            }]
-            fidx <- dt_tmp$field_index
+            # Vectorized O(n) exact equivalent of per-rleid setdiff(seq_len(.N), field_index[m])
+            g_id <- g$group.id
+            grp_off <- cumsum(grp_sizes) - grp_sizes
+            in_rng <- fidx[m_pos] <= grp_sizes[g_id[m_pos]]
+            used <- logical(n)
+            if (any(in_rng)) {
+                mr <- m_pos[collapse::whichv(in_rng, TRUE)]
+                used[grp_off[g_id[mr]] + fidx[mr]] <- TRUE
+            }
+            avail_pos <- collapse::whichv(used, FALSE)
+            avail_fidx <- sequence(grp_sizes)[avail_pos]
+
+            unm_counts <- grp_sizes - n_m
+            if (length(avail_pos) == length(k)) {
+                fill_vals <- avail_fidx
+            } else {
+                in_rng_all <- logical(n)
+                if (any(in_rng)) in_rng_all[mr] <- TRUE
+                avail_cnt <- grp_sizes - collapse::fsum(in_rng_all, g, use.g.names = FALSE, na.rm = FALSE)
+                avail_off <- cumsum(avail_cnt) - avail_cnt
+                fill_vals <- avail_fidx[rep.int(avail_off, unm_counts) + sequence(unm_counts)]
+            }
+
+            if (rle_sorted) {
+                fidx[k] <- fill_vals
+            } else {
+                fidx[k[collapse::radixorder(g_id[k])]] <- fill_vals
+            }
         }
     }
 

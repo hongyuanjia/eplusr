@@ -1656,6 +1656,108 @@ test_that("expand_idf_dots_value handles extensible cache invalidation and dupli
         .type = "class", .complete = TRUE, .scalar = FALSE, .pair = TRUE, .default = FALSE
     )
     expect_equal(res_nonseq$value[field_index == 1L]$value_chr, "M_ns")
+
+    # 7. parse_dots_value fast path handles .comment (multi-line & comment-only) and mixed empty list()
+    mixed_cmt_emp <- list(
+        Material = list(.comment = c("line1", "line2"), Name = "M_cmt", Roughness = "Smooth"),
+        Material = list(),
+        Material = list(.comment = "only_cmt")
+    )
+    res_ce <- expand_idf_dots_value(idd_env, idf_env,
+        mixed_cmt_emp,
+        .type = "class", .complete = TRUE, .scalar = FALSE, .pair = TRUE, .unique = FALSE, .empty = TRUE, .default = TRUE
+    )
+    expect_equal(nrow(res_ce$object), 3L)
+    expect_equal(res_ce$object$comment[[1L]], c("line1", "line2"))
+    expect_null(res_ce$object$comment[[2L]])
+    expect_equal(res_ce$object$comment[[3L]], "only_cmt")
+    expect_equal(res_ce$value[rleid == 1L & field_index == 1L]$value_chr, "M_cmt")
+    expect_equal(res_ce$value[rleid == 2L, unique(class_name)], "Material")
+    expect_equal(res_ce$value[rleid == 3L, unique(class_name)], "Material")
+    emp_mix <- list(Material = list(), Material = list(Name = "M2"))
+    expect_error(
+        expand_idf_dots_value(idd_env, idf_env,
+            emp_mix,
+            .type = "class", .empty = FALSE, .scalar = FALSE, .pair = TRUE, .unique = FALSE
+        ),
+        "missing values"
+    )
+
+    # 8. S3 objects (Date, factor) fall back safely from vtypes fast path
+    d <- as.Date("2026-01-15")
+    res_date <- parse_dots_value(
+        Material = list(Name = d),
+        .scalar = FALSE, .pair = TRUE, .empty = TRUE
+    )
+    expect_equal(res_date$value$value_chr, "2026-01-15")
+    expect_error(
+        parse_dots_value(Material = list(Name = factor("a")), .scalar = FALSE, .pair = TRUE, .empty = TRUE)
+    )
+
+    # 9. Non-prefix mixed named + positional fields (including out-of-range ..N)
+    np_list <- list(
+        Material = list("M_np1", Thickness = 0.15, "Smooth", 0.5, 1000, 1000),
+        Material = list("M_np2", ..6 = 900, "Rough")
+    )
+    res_np <- expand_idf_dots_value(idd_env, idf_env,
+        np_list,
+        .type = "class", .complete = FALSE, .scalar = FALSE, .pair = TRUE, .unique = FALSE, .default = FALSE
+    )
+    r_np1 <- res_np$value[rleid == 1L]
+    expect_equal(r_np1$field_index, c(1L, 3L, 2L, 4L, 5L, 6L))
+    expect_equal(r_np1[field_index == 2L]$value_chr, "Smooth")
+    expect_equal(r_np1[field_index == 3L]$value_num, 0.15)
+    r_np2 <- res_np$value[rleid == 2L]
+    expect_equal(r_np2$field_index, c(1L, 6L, 2L))
+    expect_equal(r_np2[field_index == 2L]$value_chr, "Rough")
+    expect_equal(r_np2[field_index == 6L]$value_num, 900)
+
+    # 10. Multi-class named field matching (GRP + gsplit path)
+    mc_list <- list(
+        Material = list(Name = "M_mc", Roughness = "Smooth"),
+        Construction = list(Name = "C_mc", Outside_Layer = "M_mc"),
+        Zone = list(Name = "Z_mc", Direction_of_Relative_North = 0)
+    )
+    res_mc <- expand_idf_dots_value(idd_env, idf_env,
+        mc_list,
+        .type = "class", .complete = FALSE, .scalar = FALSE, .pair = TRUE, .unique = FALSE, .default = FALSE
+    )
+    expect_equal(res_mc$value$field_name,
+        c("Name", "Roughness", "Name", "Outside Layer", "Name", "Direction of Relative North")
+    )
+
+    # 11. Class := in .type = "object" (fast lookup, errors, functional update) & cross-class :=
+    res_cls_upd <- expand_idf_dots_value(idd_env, idf_env,
+        BuildingSurface_Detailed := list(View_Factor_to_Ground = ~ . * 2),
+        .type = "object", .complete = TRUE, .scalar = FALSE, .pair = TRUE, .default = TRUE
+    )
+    orig_vf <- get_idf_value(idd_env, idf_env, "BuildingSurface:Detailed", field = "View Factor to Ground")$value_num
+    expect_equal(
+        res_cls_upd$value[field_name == "View Factor to Ground"]$value_num,
+        orig_vf * 2
+    )
+    expect_error(
+        expand_idf_dots_value(idd_env, idf_env,
+            ZoneList := list(Name = "ZL"),
+            .type = "object", .complete = TRUE, .scalar = FALSE, .pair = TRUE
+        ),
+        class = "eplusr_error_invalid_class_name"
+    )
+    res_xcls_add <- expand_idf_dots_value(idd_env, idf_env,
+        c("Material", "Material:NoMass") := list(Name = c("XMat", "XNoMass"), Roughness = "Smooth"),
+        .type = "class", .complete = FALSE, .scalar = FALSE, .pair = TRUE, .unique = FALSE, .default = FALSE
+    )
+    expect_equal(res_xcls_add$value$class_name, c("Material", "Material", "Material:NoMass", "Material:NoMass"))
+    expect_equal(length(unique(res_xcls_add$value$field_id)), 4L)
+
+    mat_oid <- idf$object_id("Material", simplify = TRUE)[[1L]]
+    nomass_oid <- idf$object_id("Material:NoMass", simplify = TRUE)[[1L]]
+    res_xcls_set <- expand_idf_dots_value(idd_env, idf_env,
+        c(mat_oid, nomass_oid) := list(Roughness = "VerySmooth"),
+        .type = "object", .complete = FALSE, .scalar = FALSE, .pair = TRUE, .default = FALSE
+    )
+    expect_equal(res_xcls_set$value$class_name, c("Material", "Material:NoMass"))
+    expect_equal(length(unique(res_xcls_set$value$field_id)), 2L)
 })
 # }}}
 
