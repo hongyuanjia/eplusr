@@ -1,5 +1,12 @@
 # eplusr (development version)
 
+## New features
+
+* Add a lazy `IdfObjects` collection for methods that return multiple
+  `IdfObject`s, with S3 indexing (`[`, `[[`, `$`, `length()`, `names()`,
+  `as.list()`) and collection-level printing, validation, and extraction
+  helpers (#627).
+
 # eplusr 0.18.0
 
 ## New features

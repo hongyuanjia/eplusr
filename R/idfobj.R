@@ -12,7 +12,7 @@ NULL
 #' @importFrom R6 R6Class
 #' @docType class
 #' @name IdfObject
-#' @seealso [Idf] class
+#' @seealso [Idf] class and [IdfObjects] class
 #' @author Hongyuan Jia
 NULL
 
@@ -910,8 +910,8 @@ IdfObject <- R6::R6Class(classname = "IdfObject",
         #' \href{../../eplusr/html/IdfObject.html#method-value_relation}{\code{$value_relation()}}.
         #'
         #' `$ref_to_object()` takes an integer vector of field indexes or a
-        #' character vector of field names, and returns a list of `IdfObject`s
-        #' that specified fields refer to.
+        #' character vector of field names, and returns an [IdfObjects]
+        #' collection that specified fields refer to.
         #'
         #' @param which An integer vector of field indexes or a character vector
         #'        of field names.
@@ -954,7 +954,8 @@ IdfObject <- R6::R6Class(classname = "IdfObject",
         #'       be treated as referenced by that field. This is the most
         #'       aggressive option.
         #'
-        #' @return A named list of `IdfObject` objects.
+        #' @return An [IdfObjects] collection, or `NULL` invisibly if no matched
+        #'         objects are found.
         #'
         #' @examples
         #' \dontrun{
@@ -975,8 +976,8 @@ IdfObject <- R6::R6Class(classname = "IdfObject",
         #' \href{../../eplusr/html/IdfObject.html#method-value_relation}{\code{$value_relation()}}.
         #'
         #' `$ref_by_object()` takes an integer vector of field indexes or a
-        #' character vector of field names, and returns a list of `IdfObject`s
-        #' that refer to specified fields.
+        #' character vector of field names, and returns an [IdfObjects]
+        #' collection that refer to specified fields.
         #'
         #' @param which An integer vector of field indexes or a character vector
         #'        of field names.
@@ -1019,7 +1020,8 @@ IdfObject <- R6::R6Class(classname = "IdfObject",
         #'       be treated as referenced by that field. This is the most
         #'       aggressive option.
         #'
-        #' @return A named list of `IdfObject` objects.
+        #' @return An [IdfObjects] collection, or `NULL` invisibly if no matched
+        #'         objects are found.
         #'
         #' @examples
         #' \dontrun{
@@ -1040,8 +1042,8 @@ IdfObject <- R6::R6Class(classname = "IdfObject",
         #' \href{../../eplusr/html/IdfObject.html#method-value_relation}{\code{$value_relation()}}.
         #'
         #' `$ref_to_node()` takes an integer vector of field indexes or a
-        #' character vector of field names, and returns a list of `IdfObject`s
-        #' whose nodes are referred by specified fields.
+        #' character vector of field names, and returns an [IdfObjects]
+        #' collection whose nodes are referred by specified fields.
         #'
         #' @param which An integer vector of field indexes or a character vector
         #'        of field names.
@@ -1061,7 +1063,8 @@ IdfObject <- R6::R6Class(classname = "IdfObject",
         #'        is also referred by a surface named `surf`. If `NULL`,
         #'        all possible recursive relations are returned. Default: `0`.
         #'
-        #' @return A named list of `IdfObject` objects.
+        #' @return An [IdfObjects] collection, or `NULL` invisibly if no matched
+        #'         objects are found.
         #'
         #' @examples
         #' \dontrun{
@@ -1815,6 +1818,19 @@ idfobj_value_relation <- function(self, private, which = NULL,
         class = class, group = group, depth = depth, keep_all = keep, class_ref = match.arg(class_ref))
 }
 # }}}
+# idfobj_return_matched {{{
+idfobj_return_matched <- function(private, ids) {
+    obj_tbl <- private$idf_env()$object
+    m <- collapse::fmatch(ids, obj_tbl$object_id)
+    cls <- obj_tbl$class_id[m]
+    if (is_idf(private$m_parent)) {
+        return(IdfObjects$new(ids, cls, private$m_parent))
+    }
+    res <- new_idf_objects(private$m_parent, ids, cls)
+    setattr(res, "names", obj_tbl$object_name[m])
+    res
+}
+# }}}
 # idfobj_ref_to_object {{{
 idfobj_ref_to_object <- function(self, private, which = NULL, object = NULL,
                                   class = NULL, group = NULL, depth = 0L,
@@ -1842,13 +1858,7 @@ idfobj_ref_to_object <- function(self, private, which = NULL, object = NULL,
         return(invisible())
     } else {
         rel <- rel[, list(src_object_id = unique(src_object_id)), by = "object_id"]
-        res <- apply2(
-            rel$src_object_id,
-            private$idf_env()$object[J(rel$src_object_id), on = "object_id", class_id],
-            IdfObject$new, list(parent = private$m_parent)
-        )
-        setattr(res, "names", private$idf_env()$object[J(rel$src_object_id), on = "object_id", object_name])
-        res
+        idfobj_return_matched(private, rel$src_object_id)
     }
 }
 # }}}
@@ -1879,13 +1889,7 @@ idfobj_ref_by_object <- function(self, private, which = NULL, object = NULL,
         return(invisible())
     } else {
         rel <- rel[, list(object_id = unique(object_id)), by = "src_object_id"]
-        res <- apply2(
-            rel$object_id,
-            private$idf_env()$object[J(rel$object_id), on = "object_id", class_id],
-            IdfObject$new, list(parent = private$m_parent)
-        )
-        setattr(res, "names", private$idf_env()$object[J(rel$object_id), on = "object_id", object_name])
-        res
+        idfobj_return_matched(private, rel$object_id)
     }
 }
 # }}}
@@ -1913,13 +1917,7 @@ idfobj_ref_to_node <- function(self, private, which = NULL, object = NULL, class
         return(invisible())
     } else {
         rel <- rel[, list(object_id = unique(object_id)), by = "src_object_id"]
-        res <- apply2(
-            rel$object_id,
-            private$idf_env()$object[J(rel$object_id), on = "object_id", class_id],
-            IdfObject$new, list(parent = private$m_parent)
-        )
-        setattr(res, "names", private$idf_env()$object[J(rel$object_id), on = "object_id", object_name])
-        res
+        idfobj_return_matched(private, rel$object_id)
     }
 }
 # }}}

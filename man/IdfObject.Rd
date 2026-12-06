@@ -50,7 +50,7 @@ eplusr also provides custom S3 method of \verb{$<-} and
 \examples{
 
 ## ------------------------------------------------
-## Method `IdfObject$new`
+## Method `IdfObject$new()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -66,7 +66,7 @@ mat <- idf$Material[["C5 - 4 IN HW CONCRETE"]]
 
 
 ## ------------------------------------------------
-## Method `IdfObject$version`
+## Method `IdfObject$version()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -76,7 +76,7 @@ roof$version()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$parent`
+## Method `IdfObject$parent()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -85,7 +85,7 @@ roof$parent()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$id`
+## Method `IdfObject$id()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -94,7 +94,7 @@ roof$id()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$name`
+## Method `IdfObject$name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -107,7 +107,7 @@ idf$Version$name()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$group_name`
+## Method `IdfObject$group_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -116,7 +116,7 @@ roof$group_name()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$class_name`
+## Method `IdfObject$class_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -125,7 +125,7 @@ roof$class_name()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$definition`
+## Method `IdfObject$definition()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -134,7 +134,7 @@ roof$definition()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$comment`
+## Method `IdfObject$comment()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -168,7 +168,7 @@ roof$comment()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$value`
+## Method `IdfObject$value()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -194,7 +194,7 @@ mat[c("Name", "Density")]
 
 
 ## ------------------------------------------------
-## Method `IdfObject$is_valid_field`
+## Method `IdfObject$is_valid_field()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -204,7 +204,7 @@ con$is_valid_field(c("Name", "Layer 5"))
 
 
 ## ------------------------------------------------
-## Method `IdfObject$set`
+## Method `IdfObject$set()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -230,7 +230,7 @@ mat$Thickness
 
 
 ## ------------------------------------------------
-## Method `IdfObject$drop`
+## Method `IdfObject$drop()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -243,7 +243,7 @@ construction$drop(3)
 
 
 ## ------------------------------------------------
-## Method `IdfObject$value_possible`
+## Method `IdfObject$value_possible()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -252,7 +252,7 @@ mat$value_possible()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$validate`
+## Method `IdfObject$validate()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -269,7 +269,7 @@ mat$validate(custom_validate(auto_field = TRUE, choice = TRUE))
 
 
 ## ------------------------------------------------
-## Method `IdfObject$is_valid`
+## Method `IdfObject$is_valid()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -292,7 +292,7 @@ mat$is_valid(custom_validate(auto_field = TRUE, choice = TRUE))
 
 
 ## ------------------------------------------------
-## Method `IdfObject$value_relation`
+## Method `IdfObject$value_relation()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -305,7 +305,7 @@ roof$value_relation("name", direction = "ref_by")
 
 
 ## ------------------------------------------------
-## Method `IdfObject$ref_to_object`
+## Method `IdfObject$ref_to_object()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -315,7 +315,7 @@ mat$ref_to_object() # not referencing other objects
 
 
 ## ------------------------------------------------
-## Method `IdfObject$ref_by_object`
+## Method `IdfObject$ref_by_object()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -325,7 +325,7 @@ mat$ref_by_object() # referenced by construction "FLOOR"
 
 
 ## ------------------------------------------------
-## Method `IdfObject$ref_to_node`
+## Method `IdfObject$ref_to_node()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -338,7 +338,7 @@ if (is_avail_eplus(8.8)) {
 
 
 ## ------------------------------------------------
-## Method `IdfObject$has_ref_to`
+## Method `IdfObject$has_ref_to()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -347,7 +347,7 @@ mat$has_ref_to()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$has_ref_by`
+## Method `IdfObject$has_ref_by()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -356,7 +356,7 @@ mat$has_ref_by()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$has_ref_node`
+## Method `IdfObject$has_ref_node()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -365,7 +365,7 @@ mat$has_ref_node()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$has_ref`
+## Method `IdfObject$has_ref()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -375,7 +375,7 @@ mat$has_ref()
 
 
 ## ------------------------------------------------
-## Method `IdfObject$to_table`
+## Method `IdfObject$to_table()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -411,7 +411,7 @@ surf$to_table(group_ext = "index", wide = TRUE, string_value = FALSE, unit = TRU
 
 
 ## ------------------------------------------------
-## Method `IdfObject$to_string`
+## Method `IdfObject$to_string()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -428,7 +428,7 @@ mat$to_string(leading = 0)
 
 
 ## ------------------------------------------------
-## Method `IdfObject$print`
+## Method `IdfObject$print()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -442,80 +442,77 @@ mat$print(auto_sep = TRUE)
 
 }
 \seealso{
-\link{Idf} class
+\link{Idf} class and \link{IdfObjects} class
 }
 \author{
 Hongyuan Jia
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-IdfObject-new}{\code{IdfObject$new()}}
-\item \href{#method-IdfObject-version}{\code{IdfObject$version()}}
-\item \href{#method-IdfObject-parent}{\code{IdfObject$parent()}}
-\item \href{#method-IdfObject-id}{\code{IdfObject$id()}}
-\item \href{#method-IdfObject-name}{\code{IdfObject$name()}}
-\item \href{#method-IdfObject-group_name}{\code{IdfObject$group_name()}}
-\item \href{#method-IdfObject-class_name}{\code{IdfObject$class_name()}}
-\item \href{#method-IdfObject-definition}{\code{IdfObject$definition()}}
-\item \href{#method-IdfObject-comment}{\code{IdfObject$comment()}}
-\item \href{#method-IdfObject-value}{\code{IdfObject$value()}}
-\item \href{#method-IdfObject-is_valid_field}{\code{IdfObject$is_valid_field()}}
-\item \href{#method-IdfObject-set}{\code{IdfObject$set()}}
-\item \href{#method-IdfObject-drop}{\code{IdfObject$drop()}}
-\item \href{#method-IdfObject-value_possible}{\code{IdfObject$value_possible()}}
-\item \href{#method-IdfObject-validate}{\code{IdfObject$validate()}}
-\item \href{#method-IdfObject-is_valid}{\code{IdfObject$is_valid()}}
-\item \href{#method-IdfObject-value_relation}{\code{IdfObject$value_relation()}}
-\item \href{#method-IdfObject-ref_to_object}{\code{IdfObject$ref_to_object()}}
-\item \href{#method-IdfObject-ref_by_object}{\code{IdfObject$ref_by_object()}}
-\item \href{#method-IdfObject-ref_to_node}{\code{IdfObject$ref_to_node()}}
-\item \href{#method-IdfObject-has_ref_to}{\code{IdfObject$has_ref_to()}}
-\item \href{#method-IdfObject-has_ref_by}{\code{IdfObject$has_ref_by()}}
-\item \href{#method-IdfObject-has_ref_node}{\code{IdfObject$has_ref_node()}}
-\item \href{#method-IdfObject-has_ref}{\code{IdfObject$has_ref()}}
-\item \href{#method-IdfObject-to_table}{\code{IdfObject$to_table()}}
-\item \href{#method-IdfObject-to_string}{\code{IdfObject$to_string()}}
-\item \href{#method-IdfObject-print}{\code{IdfObject$print()}}
-\item \href{#method-IdfObject-clone}{\code{IdfObject$clone()}}
-}
+  \itemize{
+    \item \href{#method-IdfObject-initialize}{\code{IdfObject$new()}}
+    \item \href{#method-IdfObject-version}{\code{IdfObject$version()}}
+    \item \href{#method-IdfObject-parent}{\code{IdfObject$parent()}}
+    \item \href{#method-IdfObject-id}{\code{IdfObject$id()}}
+    \item \href{#method-IdfObject-name}{\code{IdfObject$name()}}
+    \item \href{#method-IdfObject-group_name}{\code{IdfObject$group_name()}}
+    \item \href{#method-IdfObject-class_name}{\code{IdfObject$class_name()}}
+    \item \href{#method-IdfObject-definition}{\code{IdfObject$definition()}}
+    \item \href{#method-IdfObject-comment}{\code{IdfObject$comment()}}
+    \item \href{#method-IdfObject-value}{\code{IdfObject$value()}}
+    \item \href{#method-IdfObject-is_valid_field}{\code{IdfObject$is_valid_field()}}
+    \item \href{#method-IdfObject-set}{\code{IdfObject$set()}}
+    \item \href{#method-IdfObject-drop}{\code{IdfObject$drop()}}
+    \item \href{#method-IdfObject-value_possible}{\code{IdfObject$value_possible()}}
+    \item \href{#method-IdfObject-validate}{\code{IdfObject$validate()}}
+    \item \href{#method-IdfObject-is_valid}{\code{IdfObject$is_valid()}}
+    \item \href{#method-IdfObject-value_relation}{\code{IdfObject$value_relation()}}
+    \item \href{#method-IdfObject-ref_to_object}{\code{IdfObject$ref_to_object()}}
+    \item \href{#method-IdfObject-ref_by_object}{\code{IdfObject$ref_by_object()}}
+    \item \href{#method-IdfObject-ref_to_node}{\code{IdfObject$ref_to_node()}}
+    \item \href{#method-IdfObject-has_ref_to}{\code{IdfObject$has_ref_to()}}
+    \item \href{#method-IdfObject-has_ref_by}{\code{IdfObject$has_ref_by()}}
+    \item \href{#method-IdfObject-has_ref_node}{\code{IdfObject$has_ref_node()}}
+    \item \href{#method-IdfObject-has_ref}{\code{IdfObject$has_ref()}}
+    \item \href{#method-IdfObject-to_table}{\code{IdfObject$to_table()}}
+    \item \href{#method-IdfObject-to_string}{\code{IdfObject$to_string()}}
+    \item \href{#method-IdfObject-print}{\code{IdfObject$print()}}
+    \item \href{#method-IdfObject-clone}{\code{IdfObject$clone()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-IdfObject-new"></a>}}
-\if{latex}{\out{\hypertarget{method-IdfObject-new}{}}}
-\subsection{Method \code{new()}}{
-Create an \code{IdfObject} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$new(object, class = NULL, parent)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{object}}{An integer specifying an object ID.}
-
-\item{\code{class}}{An integer specifying a class index.}
-
-\item{\code{parent}}{An \link{Idf} object specifying the parent object.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-It is not recommended to directly use \verb{$new()} method to create an
+\if{html}{\out{<a id="method-IdfObject-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-IdfObject-initialize}{}}}
+\subsection{\code{IdfObject$new()}}{
+  Create an \code{IdfObject} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$new(object, class = NULL, parent)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{object}}{An integer specifying an object ID.}
+      \item{\code{class}}{An integer specifying a class index.}
+      \item{\code{parent}}{An \link{Idf} object specifying the parent object.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    It is not recommended to directly use \verb{$new()} method to create an
 \code{IdfObject} object, instead considering to use \link{idf_object},
 \href{../../eplusr/html/Idf.html#method-object}{\code{Idf$object()}}
 and other equivalent to create \code{IdfObject} objects. They provide
 more user-friendly interfaces. \verb{$new()} is a lower level API which is
 mainly used inside methods in other classes.
-}
-
-\subsection{Returns}{
-An \code{IdfObject} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# example model shipped with eplusr from EnergyPlus v8.8
+  }
+  \subsection{Returns}{
+    An \code{IdfObject} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# example model shipped with eplusr from EnergyPlus v8.8
 path_idf <- system.file("extdata/1ZoneUncontrolled.idf", package = "eplusr") # v8.8
 idf <- read_idf(path_idf, use_idd(8.8, "auto"))
 
@@ -524,116 +521,102 @@ roof <- IdfObject$new(26, parent = idf)
 # get the IdfObject of material named "C5 - 4 IN HW CONCRETE"
 mat <- idf$Material[["C5 - 4 IN HW CONCRETE"]]
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-version"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-version}{}}}
-\subsection{Method \code{version()}}{
-Get the version of parent \code{Idf}
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$version()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$version()} returns the version of parent \code{Idf} in a
+\subsection{\code{IdfObject$version()}}{
+  Get the version of parent \code{Idf}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$version()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$version()} returns the version of parent \code{Idf} in a
 \code{\link[base:numeric_version]{base::numeric_version()}} format. This makes it easy to direction
 compare versions of different \code{IdfObject}s, e.g. \code{idfobj$version() > 8.6} or
 \code{idfobj1$version() > idfobj2$version()}.
-}
-
-\subsection{Returns}{
-A \code{\link[base:numeric_version]{base::numeric_version()}} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get version
+  }
+  \subsection{Returns}{
+    A \code{\link[base:numeric_version]{base::numeric_version()}} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get version
 roof$version()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-parent"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-parent}{}}}
-\subsection{Method \code{parent()}}{
-Get parent \link{Idf}
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$parent()}\if{html}{\out{</div>}}
+\subsection{\code{IdfObject$parent()}}{
+  Get parent \link{Idf}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$parent()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$parent()} returns parent \link{Idf} object.
+  }
+  \subsection{Returns}{
+    A \link{Idf} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{roof$parent()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Details}{
-\verb{$parent()} returns parent \link{Idf} object.
-}
-
-\subsection{Returns}{
-A \link{Idf} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-roof$parent()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-id"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-id}{}}}
-\subsection{Method \code{id()}}{
-Get the unique ID for current object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$id()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-In \link{Idf}, each object is assigned with an integer as an universally
+\subsection{\code{IdfObject$id()}}{
+  Get the unique ID for current object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$id()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    In \link{Idf}, each object is assigned with an integer as an universally
 unique identifier (UUID) in the context of current \link{Idf}. UUID is
 not reused even if the object associated is deleted.
 
 \verb{$id()} returns an integer of current object unique ID.
+  }
+  \subsection{Returns}{
+    A single integer.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{roof$id()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single integer.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-roof$id()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-name"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-name}{}}}
-\subsection{Method \code{name()}}{
-Get the name for current object.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$name()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-In \code{Idf}, each object is assigned with a single string as the name
+\subsection{\code{IdfObject$name()}}{
+  Get the name for current object.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$name()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    In \code{Idf}, each object is assigned with a single string as the name
 for it, if the class it belongs to has name attribute, e.g. class
 \code{RunPeriod}, \code{Material} and etc. That name should be unique among all
 objects in that class. EnergyPlus will fail with an error if
@@ -641,128 +624,112 @@ duplications are found among object names in a class.
 
 \verb{$name()} returns a single string of current object name. If
 specified class does not have name attribute, \code{NA} is returned.
-}
-
-\subsection{Returns}{
-A single string.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-roof$name()
+  }
+  \subsection{Returns}{
+    A single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{roof$name()
 
 # NA will be returned if the class does not have name attribute. For example,
 # "Version" class
 idf$Version$name()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-group_name"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-group_name}{}}}
-\subsection{Method \code{group_name()}}{
-Get name of group for current object.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$group_name()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$group_name()} returns a single string of group name current
+\subsection{\code{IdfObject$group_name()}}{
+  Get name of group for current object.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$group_name()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$group_name()} returns a single string of group name current
 \code{IdfObject} belongs to.
+  }
+  \subsection{Returns}{
+    A single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{roof$group_name()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single string.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-roof$group_name()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-class_name"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-class_name}{}}}
-\subsection{Method \code{class_name()}}{
-Get name of class for current object.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$class_name()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$class_name()} returns a single string of class name current
+\subsection{\code{IdfObject$class_name()}}{
+  Get name of class for current object.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$class_name()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$class_name()} returns a single string of class name current
 \code{IdfObject} belongs to.
+  }
+  \subsection{Returns}{
+    A single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{roof$class_name()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single string.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-roof$class_name()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-definition"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-definition}{}}}
-\subsection{Method \code{definition()}}{
-Get the \link{IddObject} object for current class.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$definition()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$definition()} returns an \link{IddObject} of current class. \link{IddObject}
+\subsection{\code{IdfObject$definition()}}{
+  Get the \link{IddObject} object for current class.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$definition()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$definition()} returns an \link{IddObject} of current class. \link{IddObject}
 contains all data used for parsing and creating current \code{IdfObject}.
 For details, please see \link{IddObject} class.
+  }
+  \subsection{Returns}{
+    An \link{IddObject} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{roof$definition()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-An \link{IddObject} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-roof$definition()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-comment"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-comment}{}}}
-\subsection{Method \code{comment()}}{
-Get and modify object comments
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$comment(comment, append = TRUE, width = 0L)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{comment}}{A character vector.
+\subsection{\code{IdfObject$comment()}}{
+  Get and modify object comments
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$comment(comment, append = TRUE, width = 0L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{comment}}{A character vector.
 \itemize{
 \item If missing, current comments are returned. If there is no
 comment in current \code{IdfObject}, \code{NULL} is returned.
@@ -770,34 +737,30 @@ comment in current \code{IdfObject}, \code{NULL} is returned.
 \item If a character vector, it is inserted as comments depending on
 the \code{append} value.
 }}
-
-\item{\code{append}}{Only applicable when \code{commment} is a character vector.
+      \item{\code{append}}{Only applicable when \code{commment} is a character vector.
 Default: \code{FALSE}.
 \itemize{
 \item If \code{NULL}, existing comments is deleted before adding \code{comment}.
 \item If \code{TRUE}, comment will be appended to existing comments.
 \item If \code{FALSE}, \code{comment} is prepended to existing currents.
 }}
-
-\item{\code{width}}{A positive integer giving the target width for wrapping
+      \item{\code{width}}{A positive integer giving the target width for wrapping
 inserted \code{comment}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$comment()} returns current \code{IdfObject} comments if \code{comment} is not
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$comment()} returns current \code{IdfObject} comments if \code{comment} is not
 given, or modifies current \code{IdfObject} comments if \code{comment} is given.
 If no comments found, \code{NULL} is returned.
-}
-
-\subsection{Returns}{
-If calling without any argument, a character vector or \code{NULL}
+  }
+  \subsection{Returns}{
+    If calling without any argument, a character vector or \code{NULL}
 (if no comments) is return. Otherwise, the modified object itself.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get object comments
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get object comments
 roof$comment()
 
 # add new object comments
@@ -824,42 +787,37 @@ roof$comment()
 roof$comment(NULL)
 roof$comment()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-value"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-value}{}}}
-\subsection{Method \code{value()}}{
-Get object field values.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$value(which = NULL, all = FALSE, simplify = FALSE, unit = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indexes or a character vector
+\subsection{\code{IdfObject$value()}}{
+  Get object field values.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$value(which = NULL, all = FALSE, simplify = FALSE, unit = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
 of field names.}
-
-\item{\code{all}}{If \code{TRUE}, values of all possible fields in current class
+      \item{\code{all}}{If \code{TRUE}, values of all possible fields in current class
 the \code{IdfObject} belongs to are returned. Default: \code{FALSE}}
-
-\item{\code{simplify}}{If \code{TRUE}, values of fields are converted into
+      \item{\code{simplify}}{If \code{TRUE}, values of fields are converted into
 characters and the converted character vector is returned.}
-
-\item{\code{unit}}{If \code{TRUE}, values of numeric fields are assigned with
-units using \code{\link[units:units]{units::set_units()}} if applicable. This requires
+      \item{\code{unit}}{If \code{TRUE}, values of numeric fields are assigned with
+units using \code{\link[units:set_units]{units::set_units()}} if applicable. This requires
 the suggested package \code{units}. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$value()} takes an integer vector of valid field indexes or a
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$value()} takes an integer vector of valid field indexes or a
 character vector of valid field names, and returns a named list
 containing values of specified fields when \code{simplify} is \code{FALSE} and
 a character vector when \code{simplify} is \code{TRUE}.
@@ -869,15 +827,13 @@ it more convenient to get a single value of current \code{IdfObject}.
 Basically, \code{idfobj$FieldName} and \code{idfobj[[Field]]} is
 equivalent to \code{idfobj$value(FieldName)[[1]]} and
 \code{idfobj$value(Field)[[1]]}.
-}
-
-\subsection{Returns}{
-A named list.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get all existing field values
+  }
+  \subsection{Returns}{
+    A named list.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get all existing field values
 str(mat$value())
 
 # get values of field 1, 3, 5
@@ -896,98 +852,88 @@ mat[["Specific_Heat"]]
 mat[c(1,2)]
 mat[c("Name", "Density")]
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-is_valid_field"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-is_valid_field}{}}}
-\subsection{Method \code{is_valid_field()}}{
-Check if fields exist in current object.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$is_valid_field(which)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indexes or a character vector
+\subsection{\code{IdfObject$is_valid_field()}}{
+  Check if fields exist in current object.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$is_valid_field(which)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
 of field names.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_valid_field()} returns \code{TRUE} if the specified fields are present
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_valid_field()} returns \code{TRUE} if the specified fields are present
 in the current \code{IdfObject}. It checks fields that the object actually
 contains, not all possible fields defined in the underlying \link{Idd}.
 Fields with blank values are still treated as existing.
 
 Field names can be given in underscore style, e.g. \code{"outside_layer"}
 is equivalent to \code{"Outside Layer"}.
-}
-
-\subsection{Returns}{
-A logical vector with the same length as \code{which}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-con <- idf$Construction[[1L]]
+  }
+  \subsection{Returns}{
+    A logical vector with the same length as \code{which}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{con <- idf$Construction[[1L]]
 con$is_valid_field(c("Name", "Layer 5"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-set"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-set}{}}}
-\subsection{Method \code{set()}}{
-Modify object field values.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$set(..., .default = TRUE, .empty = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{...}}{New field value definitions in \code{field = value} format or a
+\subsection{\code{IdfObject$set()}}{
+  Modify object field values.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$set(..., .default = TRUE, .empty = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{...}}{New field value definitions in \code{field = value} format or a
 single list in format:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{list(field1 = value1, field2 = value2)
 }\if{html}{\out{</div>}}}
-
-\item{\code{.default}}{If \code{TRUE}, default values are used for those blank
+      \item{\code{.default}}{If \code{TRUE}, default values are used for those blank
 fields if possible. Default: \code{TRUE}.}
-
-\item{\code{.empty}}{If \code{TRUE}, trailing empty fields are kept. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$set()} takes new field value definitions in \code{field = value} format
+      \item{\code{.empty}}{If \code{TRUE}, trailing empty fields are kept. Default: \code{FALSE}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$set()} takes new field value definitions in \code{field = value} format
 or in a single list format, sets new values for fields specified, and
 returns the modified \code{IdfObject}. Unlike \verb{$set()} method in \link{Idf}
 class, the special element \code{.comment} is \strong{not allowed}. To modify
 object comments, please use \verb{$comment()}.
 
 
-For choice fields whose valid choices include \code{"Yes"} and \code{"No"},
+    For choice fields whose valid choices include \code{"Yes"} and \code{"No"},
 logical values are accepted and converted to those choices, i.e.
 \code{TRUE} is treated as \code{"Yes"} and \code{FALSE} as \code{"No"}.
-}
-
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# set field values
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# set field values
 mat$set(name = "new_name", Thickness = 0.02)
 mat[c("Name", "Thickness")]
 mat$set(Conductivity = ~ . * 0.5)
@@ -1006,34 +952,31 @@ mat$Name
 mat[["Thickness"]] <- 0.019
 mat$Thickness
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-drop"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-drop}{}}}
-\subsection{Method \code{drop()}}{
-Drop existing fields.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$drop(..., .empty = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{...}}{Field names or indexes to drop.}
-
-\item{\code{.empty}}{If \code{TRUE}, trailing empty fields are kept after field
+\subsection{\code{IdfObject$drop()}}{
+  Drop existing fields.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$drop(..., .empty = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{...}}{Field names or indexes to drop.}
+      \item{\code{.empty}}{If \code{TRUE}, trailing empty fields are kept after field
 values are shifted. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$drop()} removes field slots from the current object and shifts the
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$drop()} removes field slots from the current object and shifts the
 following values in the same field sequence forward. This is useful
 for objects such as \code{Construction}, where dropping \verb{Layer 2} should
 move \verb{Layer 3} into \verb{Layer 2}.
@@ -1047,54 +990,49 @@ must be dropped together.
 
 Field names are matched case-insensitively and underscore-style field
 names are allowed.
-}
-
-\subsection{Returns}{
-The modified \code{IdfObject} itself.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# remove Layer 2 and shift later layers forward
+  }
+  \subsection{Returns}{
+    The modified \code{IdfObject} itself.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# remove Layer 2 and shift later layers forward
 construction$drop("Layer 2")
 
 # drop fields by index
 construction$drop(3)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-value_possible"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-value_possible}{}}}
-\subsection{Method \code{value_possible()}}{
-Get possible object field values.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$value_possible(
+\subsection{\code{IdfObject$value_possible()}}{
+  Get possible object field values.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$value_possible(
   which = NULL,
   type = c("auto", "default", "choice", "range", "source")
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indexes or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
 of field names.}
-
-\item{\code{type}}{A character vector. What types of possible values should
+      \item{\code{type}}{A character vector. What types of possible values should
 be returned. Should be one of or a combination of \code{"auto"},
 \code{"default"}, \code{"choice"}, \code{"range"} and \code{"source"}. Default:
 All of those.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$value_possible()} takes an integer vector of valid field indexes or a character
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$value_possible()} takes an integer vector of valid field indexes or a character
 vector of valid field names, and returns all possible values for specified
 fields. For a specific field, there are 5 types of possible values:
 \itemize{
@@ -1112,10 +1050,9 @@ retrieved using \code{idfobj$definition()$field_choice()}.
 also be retrieved using \code{idfobj$definition()$field_range()}.
 \item \code{source}: All values from other objects that current field can refer to.
 }
-}
-
-\subsection{Returns}{
-\verb{$value_possible()} returns an \code{IdfValuePossible} object
+  }
+  \subsection{Returns}{
+    \verb{$value_possible()} returns an \code{IdfValuePossible} object
 which is a \link[data.table:data.table]{data.table} with at most 15
 columns:
 \itemize{
@@ -1152,38 +1089,35 @@ printed in number interval denotation.
 element is a character vector which includes all values from other objects
 that current field can use as sources and refers to.
 }
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{mat$value_possible()
 }
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-mat$value_possible()
-}
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-validate"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-validate}{}}}
-\subsection{Method \code{validate()}}{
-Check possible object field value errors
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$validate(level = eplusr_option("validate_level"))}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{level}}{One of \code{"none"}, \code{"draft"}, \code{"final"} or a list of 10
+\subsection{\code{IdfObject$validate()}}{
+  Check possible object field value errors
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$validate(level = eplusr_option("validate_level"))}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{level}}{One of \code{"none"}, \code{"draft"}, \code{"final"} or a list of 10
 elements with same format as \code{\link[=custom_validate]{custom_validate()}} output.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$validate()} checks if there are errors in current \code{IdfObject} object
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$validate()} checks if there are errors in current \code{IdfObject} object
 under specified validation level and returns an \code{IdfValidity} object.
 
 \verb{$validate()} is useful to help avoid some common errors before
@@ -1328,15 +1262,13 @@ error is to correct those two fields by doing:
 )
 }\if{html}{\out{</div>}}
 }
-}
-
-\subsection{Returns}{
-An \code{IdfValidity} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-mat$validate()
+  }
+  \subsection{Returns}{
+    An \code{IdfValidity} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{mat$validate()
 
 # check at predefined validate level
 mat$validate("none")
@@ -1346,32 +1278,30 @@ mat$validate("final")
 # custom validate checking components
 mat$validate(custom_validate(auto_field = TRUE, choice = TRUE))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-is_valid"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-is_valid}{}}}
-\subsection{Method \code{is_valid()}}{
-Check if there is any error in current object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$is_valid(level = eplusr_option("validate_level"))}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{level}}{One of \code{"none"}, \code{"draft"}, \code{"final"} or a list of 10
+\subsection{\code{IdfObject$is_valid()}}{
+  Check if there is any error in current object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$is_valid(level = eplusr_option("validate_level"))}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{level}}{One of \code{"none"}, \code{"draft"}, \code{"final"} or a list of 10
 elements with same format as \code{\link[=custom_validate]{custom_validate()}} output.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_valid()} returns \code{TRUE} if there is no error in current \code{IdfObject}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_valid()} returns \code{TRUE} if there is no error in current \code{IdfObject}
 object under specified validation level and \code{FALSE} otherwise.
 
 \verb{$is_valid()} checks if there are errors in current \code{IdfObject} object
@@ -1379,15 +1309,13 @@ under specified validation level and returns \code{TRUE} or \code{FALSE}
 accordingly. For detailed description on validate checking, see
 \href{../../eplusr/html/IdfObject.html#method-validate}{\code{$validate()}}
 documentation above.
-}
-
-\subsection{Returns}{
-A single logical value of \code{TRUE} or \code{FALSE}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-mat$is_valid()
+  }
+  \subsection{Returns}{
+    A single logical value of \code{TRUE} or \code{FALSE}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{mat$is_valid()
 
 mat$definition()$field_range("Density")
 eplusr_option(validate_level = "none") # have to set validate to "none" to do so
@@ -1403,20 +1331,18 @@ mat$is_valid("final")
 # custom validate checking components
 mat$is_valid(custom_validate(auto_field = TRUE, choice = TRUE))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-value_relation"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-value_relation}{}}}
-\subsection{Method \code{value_relation()}}{
-Get value relations
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$value_relation(
+\subsection{\code{IdfObject$value_relation()}}{
+  Get value relations
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$value_relation(
   which = NULL,
   direction = c("all", "ref_to", "ref_by", "node"),
   object = NULL,
@@ -1425,64 +1351,59 @@ Get value relations
   depth = 0L,
   keep = FALSE,
   class_ref = c("both", "none", "all")
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indexes or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
 of field names.}
-
-\item{\code{direction}}{The relation direction to extract. Should be either
+      \item{\code{direction}}{The relation direction to extract. Should be either
 \code{"all"}, \code{"ref_to"} or "ref_by".}
-
-\item{\code{object}}{A character vector of object names or an integer vector
+      \item{\code{object}}{A character vector of object names or an integer vector
 of object IDs used for searching relations. Default: \code{NULL}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{depth}}{If > 0, the relation is searched recursively. A
+      \item{\code{depth}}{If > 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. If \code{NULL},
 all possible recursive relations are returned. Default: \code{0}.}
-
-\item{\code{keep}}{If \code{TRUE}, all input fields are returned regardless they
+      \item{\code{keep}}{If \code{TRUE}, all input fields are returned regardless they
 have any relations with other objects or not. If \code{FALSE}, only
 fields in input that have relations with other objects are
 returned. Default: \code{FALSE}.}
-
-\item{\code{class_ref}}{Specify how to handle class-name-references. Class
+      \item{\code{class_ref}}{Specify how to handle class-name-references. Class
 name references refer to references in like field \verb{Component 1 Object Type} in \code{Branch} objects. Their value refers to other
 many class names of objects, instaed of referring to specific
 field values. There are 3 options in total, i.e. \code{"none"},
 \code{"both"} and \code{"all"}, with \code{"both"} being the default.
-* \code{"none"}: just ignore class-name-references. It is a reasonable
+\itemize{
+\item \code{"none"}: just ignore class-name-references. It is a reasonable
 option, as for most cases, class-name-references always come
 along with field value references. Ignoring
 class-name-references will not impact the most part of the
 relation structure.
-* \code{"both"}: only include class-name-references if this object
+\item \code{"both"}: only include class-name-references if this object
 also reference field values of the same one. For example, if the
 value of field \verb{Component 1 Object Type} is
 \code{Coil:Heating:Water}, only the object that is referenced in the
 next field \verb{Component 1 Name} is treated as referenced by
 \verb{Component 1 Object Type}. This is the default option.
-* \code{"all"}: include all class-name-references. For example, if the
+\item \code{"all"}: include all class-name-references. For example, if the
 value of field \verb{Component 1 Object Type} is
 \code{Coil:Heating:Water}, all objects in \code{Coil:Heating:Water} will
 be treated as referenced by that field. This is the most
-aggressive option.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-Many fields in \link{Idd} can be referred by others. For example, the
+aggressive option.
+}}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    Many fields in \link{Idd} can be referred by others. For example, the
 \verb{Outside Layer} and other fields in \code{Construction} class refer to the
 \code{Name} field in \code{Material} class and other material related classes.
 Here it means that the \verb{Outside Layer} field \strong{refers to} the \code{Name}
@@ -1514,535 +1435,486 @@ method.
 
 Note that \verb{$value_relation()} shows all fields specified, even some of them
 may do not have relation.
-}
-
-\subsection{Returns}{
-An \code{IdfRelation} object, which is a list of 3
+  }
+  \subsection{Returns}{
+    An \code{IdfRelation} object, which is a list of 3
 \code{\link[data.table:data.table]{data.table::data.table()}}s named \code{ref_to}, \code{ref_by} and \code{node}.
 Each \code{\link[data.table:data.table]{data.table::data.table()}} contains 24 columns.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# check each layer's reference of a construction named FLOOR
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# check each layer's reference of a construction named FLOOR
 roof$value_relation("zone name", "ref_to")
 
 # check where is this construction being used
 roof$value_relation("name", direction = "ref_by")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-ref_to_object"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-ref_to_object}{}}}
-\subsection{Method \code{ref_to_object()}}{
-Extract multiple \code{IdfObject} objects referred by specified field values
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$ref_to_object(
+\subsection{\code{IdfObject$ref_to_object()}}{
+  Extract multiple \code{IdfObject} objects referred by specified field values
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$ref_to_object(
   which = NULL,
   object = NULL,
   class = NULL,
   group = NULL,
   depth = 0L,
   class_ref = c("both", "none", "all")
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indexes or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
 of field names.}
-
-\item{\code{object}}{A character vector of object names or an integer vector
+      \item{\code{object}}{A character vector of object names or an integer vector
 of object IDs used for searching relations. Default: \code{NULL}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{depth}}{If > 0, the relation is searched recursively. A
+      \item{\code{depth}}{If > 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. If \code{NULL},
 all possible recursive relations are returned. Default: \code{0}.}
-
-\item{\code{class_ref}}{Specify how to handle class-name-references. Class
+      \item{\code{class_ref}}{Specify how to handle class-name-references. Class
 name references refer to references in like field \verb{Component 1 Object Type} in \code{Branch} objects. Their value refers to other
 many class names of objects, instaed of referring to specific
 field values. There are 3 options in total, i.e. \code{"none"},
 \code{"both"} and \code{"all"}, with \code{"both"} being the default.
-* \code{"none"}: just ignore class-name-references. It is a reasonable
+\itemize{
+\item \code{"none"}: just ignore class-name-references. It is a reasonable
 option, as for most cases, class-name-references always come
 along with field value references. Ignoring
 class-name-references will not impact the most part of the
 relation structure.
-* \code{"both"}: only include class-name-references if this object
+\item \code{"both"}: only include class-name-references if this object
 also reference field values of the same one. For example, if the
 value of field \verb{Component 1 Object Type} is
 \code{Coil:Heating:Water}, only the object that is referenced in the
 next field \verb{Component 1 Name} is treated as referenced by
 \verb{Component 1 Object Type}. This is the default option.
-* \code{"all"}: include all class-name-references. For example, if the
+\item \code{"all"}: include all class-name-references. For example, if the
 value of field \verb{Component 1 Object Type} is
 \code{Coil:Heating:Water}, all objects in \code{Coil:Heating:Water} will
 be treated as referenced by that field. This is the most
-aggressive option.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-For details on field value relations, see
+aggressive option.
+}}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    For details on field value relations, see
 \href{../../eplusr/html/IdfObject.html#method-value_relation}{\code{$value_relation()}}.
 
 \verb{$ref_to_object()} takes an integer vector of field indexes or a
-character vector of field names, and returns a list of \code{IdfObject}s
-that specified fields refer to.
-}
-
-\subsection{Returns}{
-A named list of \code{IdfObject} objects.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get other objects that this object refereces
+character vector of field names, and returns an \link{IdfObjects}
+collection that specified fields refer to.
+  }
+  \subsection{Returns}{
+    An \link{IdfObjects} collection, or \code{NULL} invisibly if no matched
+objects are found.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get other objects that this object refereces
 mat$ref_to_object() # not referencing other objects
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-ref_by_object"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-ref_by_object}{}}}
-\subsection{Method \code{ref_by_object()}}{
-Extract multiple \code{IdfObject} objects referring to specified field values
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$ref_by_object(
+\subsection{\code{IdfObject$ref_by_object()}}{
+  Extract multiple \code{IdfObject} objects referring to specified field values
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$ref_by_object(
   which = NULL,
   object = NULL,
   class = NULL,
   group = NULL,
   depth = 0L,
   class_ref = c("both", "none", "all")
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indexes or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
 of field names.}
-
-\item{\code{object}}{A character vector of object names or an integer vector
+      \item{\code{object}}{A character vector of object names or an integer vector
 of object IDs used for searching relations. Default: \code{NULL}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{depth}}{If > 0, the relation is searched recursively. A
+      \item{\code{depth}}{If > 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. If \code{NULL},
 all possible recursive relations are returned. Default: \code{0}.}
-
-\item{\code{class_ref}}{Specify how to handle class-name-references. Class
+      \item{\code{class_ref}}{Specify how to handle class-name-references. Class
 name references refer to references in like field \verb{Component 1 Object Type} in \code{Branch} objects. Their value refers to other
 many class names of objects, instaed of referring to specific
 field values. There are 3 options in total, i.e. \code{"none"},
 \code{"both"} and \code{"all"}, with \code{"both"} being the default.
-* \code{"none"}: just ignore class-name-references. It is a reasonable
+\itemize{
+\item \code{"none"}: just ignore class-name-references. It is a reasonable
 option, as for most cases, class-name-references always come
 along with field value references. Ignoring
 class-name-references will not impact the most part of the
 relation structure.
-* \code{"both"}: only include class-name-references if this object
+\item \code{"both"}: only include class-name-references if this object
 also reference field values of the same one. For example, if the
 value of field \verb{Component 1 Object Type} is
 \code{Coil:Heating:Water}, only the object that is referenced in the
 next field \verb{Component 1 Name} is treated as referenced by
 \verb{Component 1 Object Type}. This is the default option.
-* \code{"all"}: include all class-name-references. For example, if the
+\item \code{"all"}: include all class-name-references. For example, if the
 value of field \verb{Component 1 Object Type} is
 \code{Coil:Heating:Water}, all objects in \code{Coil:Heating:Water} will
 be treated as referenced by that field. This is the most
-aggressive option.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-For details on field value relations, see
+aggressive option.
+}}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    For details on field value relations, see
 \href{../../eplusr/html/IdfObject.html#method-value_relation}{\code{$value_relation()}}.
 
 \verb{$ref_by_object()} takes an integer vector of field indexes or a
-character vector of field names, and returns a list of \code{IdfObject}s
-that refer to specified fields.
-}
-
-\subsection{Returns}{
-A named list of \code{IdfObject} objects.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get other objects that reference this object
+character vector of field names, and returns an \link{IdfObjects}
+collection that refer to specified fields.
+  }
+  \subsection{Returns}{
+    An \link{IdfObjects} collection, or \code{NULL} invisibly if no matched
+objects are found.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get other objects that reference this object
 mat$ref_by_object() # referenced by construction "FLOOR"
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-ref_to_node"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-ref_to_node}{}}}
-\subsection{Method \code{ref_to_node()}}{
-Extract multiple \code{IdfObject} objects referring to same nodes
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$ref_to_node(
+\subsection{\code{IdfObject$ref_to_node()}}{
+  Extract multiple \code{IdfObject} objects referring to same nodes
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$ref_to_node(
   which = NULL,
   object = NULL,
   class = NULL,
   group = NULL,
   depth = 0L
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indexes or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
 of field names.}
-
-\item{\code{object}}{A character vector of object names or an integer vector
+      \item{\code{object}}{A character vector of object names or an integer vector
 of object IDs used for searching relations. Default: \code{NULL}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{depth}}{If > 0, the relation is searched recursively. A
+      \item{\code{depth}}{If > 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. If \code{NULL},
 all possible recursive relations are returned. Default: \code{0}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-For details on field value relations, see
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    For details on field value relations, see
 \href{../../eplusr/html/IdfObject.html#method-value_relation}{\code{$value_relation()}}.
 
 \verb{$ref_to_node()} takes an integer vector of field indexes or a
-character vector of field names, and returns a list of \code{IdfObject}s
-whose nodes are referred by specified fields.
-}
-
-\subsection{Returns}{
-A named list of \code{IdfObject} objects.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-if (is_avail_eplus(8.8)) {
+character vector of field names, and returns an \link{IdfObjects}
+collection whose nodes are referred by specified fields.
+  }
+  \subsection{Returns}{
+    An \link{IdfObjects} collection, or \code{NULL} invisibly if no matched
+objects are found.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{if (is_avail_eplus(8.8)) {
     path <- file.path(eplus_config(8.8)$dir, "ExampleFiles/5Zone_Transformer.idf")
     idf_5z <- read_idf(path)
     idf_5z$NodeList$OutsideAirInletNodes$ref_to_node()
 }
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-has_ref_to"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-has_ref_to}{}}}
-\subsection{Method \code{has_ref_to()}}{
-Check if object field values refer to others
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$has_ref_to(
+\subsection{\code{IdfObject$has_ref_to()}}{
+  Check if object field values refer to others
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$has_ref_to(
   which = NULL,
   object = NULL,
   class = NULL,
   group = NULL,
   recursive = FALSE,
   class_ref = c("both", "none", "all")
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indexes or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
 of field names.}
-
-\item{\code{object}}{A character vector of object names or an integer vector
+      \item{\code{object}}{A character vector of object names or an integer vector
 of object IDs used for searching relations. Default: \code{NULL}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{recursive}}{If \code{TRUE}, the relation is searched recursively. A
+      \item{\code{recursive}}{If \code{TRUE}, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. Default: \code{FALSE}.}
-
-\item{\code{class_ref}}{Specify how to handle class-name-references. Class
+      \item{\code{class_ref}}{Specify how to handle class-name-references. Class
 name references refer to references in like field \verb{Component 1 Object Type} in \code{Branch} objects. Their value refers to other
 many class names of objects, instaed of referring to specific
 field values. There are 3 options in total, i.e. \code{"none"},
 \code{"both"} and \code{"all"}, with \code{"both"} being the default.
-* \code{"none"}: just ignore class-name-references. It is a reasonable
+\itemize{
+\item \code{"none"}: just ignore class-name-references. It is a reasonable
 option, as for most cases, class-name-references always come
 along with field value references. Ignoring
 class-name-references will not impact the most part of the
 relation structure.
-* \code{"both"}: only include class-name-references if this object
+\item \code{"both"}: only include class-name-references if this object
 also reference field values of the same one. For example, if the
 value of field \verb{Component 1 Object Type} is
 \code{Coil:Heating:Water}, only the object that is referenced in the
 next field \verb{Component 1 Name} is treated as referenced by
 \verb{Component 1 Object Type}. This is the default option.
-* \code{"all"}: include all class-name-references. For example, if the
+\item \code{"all"}: include all class-name-references. For example, if the
 value of field \verb{Component 1 Object Type} is
 \code{Coil:Heating:Water}, all objects in \code{Coil:Heating:Water} will
 be treated as referenced by that field. This is the most
-aggressive option.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-For details on field value relations, see
+aggressive option.
+}}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    For details on field value relations, see
 \href{../../eplusr/html/IdfObject.html#method-value_relation}{\code{$value_relation()}}.
 
 \verb{$has_ref_to()} takes an integer vector of field indexes or a
 character vector of field names, and returns a logical vector showing
 whether specified fields refer to other object values or not.
+  }
+  \subsection{Returns}{
+    A logical vector with the same length as specified field.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{mat$has_ref_to()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A logical vector with the same length as specified field.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-mat$has_ref_to()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-has_ref_by"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-has_ref_by}{}}}
-\subsection{Method \code{has_ref_by()}}{
-Check if object field values are referred by others
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$has_ref_by(
+\subsection{\code{IdfObject$has_ref_by()}}{
+  Check if object field values are referred by others
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$has_ref_by(
   which = NULL,
   object = NULL,
   class = NULL,
   group = NULL,
   recursive = FALSE,
   class_ref = c("both", "none", "all")
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indexes or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
 of field names.}
-
-\item{\code{object}}{A character vector of object names or an integer vector
+      \item{\code{object}}{A character vector of object names or an integer vector
 of object IDs used for searching relations. Default: \code{NULL}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{recursive}}{If \code{TRUE}, the relation is searched recursively. A
+      \item{\code{recursive}}{If \code{TRUE}, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. Default: \code{FALSE}.}
-
-\item{\code{class_ref}}{Specify how to handle class-name-references. Class
+      \item{\code{class_ref}}{Specify how to handle class-name-references. Class
 name references refer to references in like field \verb{Component 1 Object Type} in \code{Branch} objects. Their value refers to other
 many class names of objects, instaed of referring to specific
 field values. There are 3 options in total, i.e. \code{"none"},
 \code{"both"} and \code{"all"}, with \code{"both"} being the default.
-* \code{"none"}: just ignore class-name-references. It is a reasonable
+\itemize{
+\item \code{"none"}: just ignore class-name-references. It is a reasonable
 option, as for most cases, class-name-references always come
 along with field value references. Ignoring
 class-name-references will not impact the most part of the
 relation structure.
-* \code{"both"}: only include class-name-references if this object
+\item \code{"both"}: only include class-name-references if this object
 also reference field values of the same one. For example, if the
 value of field \verb{Component 1 Object Type} is
 \code{Coil:Heating:Water}, only the object that is referenced in the
 next field \verb{Component 1 Name} is treated as referenced by
 \verb{Component 1 Object Type}. This is the default option.
-* \code{"all"}: include all class-name-references. For example, if the
+\item \code{"all"}: include all class-name-references. For example, if the
 value of field \verb{Component 1 Object Type} is
 \code{Coil:Heating:Water}, all objects in \code{Coil:Heating:Water} will
 be treated as referenced by that field. This is the most
-aggressive option.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-For details on field value relations, see
+aggressive option.
+}}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    For details on field value relations, see
 \href{../../eplusr/html/IdfObject.html#method-value_relation}{\code{$value_relation()}}.
 
 \verb{$has_ref_by()} takes an integer vector of field indexes or a
 character vector of field names, and returns a logical vector showing
 whether there are other object values ref to specified fields.
+  }
+  \subsection{Returns}{
+    A logical vector with the same length as specified field.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{mat$has_ref_by()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A logical vector with the same length as specified field.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-mat$has_ref_by()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-has_ref_node"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-has_ref_node}{}}}
-\subsection{Method \code{has_ref_node()}}{
-Check if object field values refer to other nodes
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$has_ref_node(
+\subsection{\code{IdfObject$has_ref_node()}}{
+  Check if object field values refer to other nodes
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$has_ref_node(
   which = NULL,
   object = NULL,
   class = NULL,
   group = NULL,
   recursive = FALSE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indexes or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
 of field names.}
-
-\item{\code{object}}{A character vector of object names or an integer vector
+      \item{\code{object}}{A character vector of object names or an integer vector
 of object IDs used for searching relations. Default: \code{NULL}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{recursive}}{If \code{TRUE}, the relation is searched recursively. A
+      \item{\code{recursive}}{If \code{TRUE}, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-For details on field value relations, see
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    For details on field value relations, see
 \href{../../eplusr/html/IdfObject.html#method-value_relation}{\code{$value_relation()}}.
 
 \verb{$has_ref_node()} takes an integer vector of field indexes or a
 character vector of field names, and returns a logical vector showing
 whether specified fields refer to other objects' nodes.
+  }
+  \subsection{Returns}{
+    A logical vector with the same length as specified field.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{mat$has_ref_node()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A logical vector with the same length as specified field.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-mat$has_ref_node()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-has_ref"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-has_ref}{}}}
-\subsection{Method \code{has_ref()}}{
-Check if object field values refer to or are referred by others
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$has_ref(
+\subsection{\code{IdfObject$has_ref()}}{
+  Check if object field values refer to or are referred by others
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$has_ref(
   which = NULL,
   object = NULL,
   class = NULL,
   group = NULL,
   recursive = FALSE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indexes or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
 of field names.}
-
-\item{\code{object}}{A character vector of object names or an integer vector
+      \item{\code{object}}{A character vector of object names or an integer vector
 of object IDs used for searching relations. Default: \code{NULL}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{recursive}}{If \code{TRUE}, the relation is searched recursively. A
+      \item{\code{recursive}}{If \code{TRUE}, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-For details on field value relations, see
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    For details on field value relations, see
 \href{../../eplusr/html/IdfObject.html#method-value_relation}{\code{$value_relation()}}.
 
 \verb{$has_ref()} takes an integer vector of field indexes or a character
@@ -2050,67 +1922,59 @@ vector of field names, and returns a logical vector showing whether
 there are other object values ref to specified field values or
 specified field values refer to other object values or specified
 field values refer to other objects' nodes.
-}
-
-\subsection{Returns}{
-A logical vector with the same length as specified field.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# check if having any referenced objects or is referenced by other objects
+  }
+  \subsection{Returns}{
+    A logical vector with the same length as specified field.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# check if having any referenced objects or is referenced by other objects
 mat$has_ref()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-to_table"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-to_table}{}}}
-\subsection{Method \code{to_table()}}{
-Format \code{IdfObject} as a data.frame
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$to_table(
+\subsection{\code{IdfObject$to_table()}}{
+  Format \code{IdfObject} as a data.frame
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$to_table(
   string_value = TRUE,
   unit = TRUE,
   wide = FALSE,
   all = FALSE,
   group_ext = c("none", "group", "index")
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{string_value}}{If \code{TRUE}, all field values are returned as
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{string_value}}{If \code{TRUE}, all field values are returned as
 character. If \code{FALSE}, \code{value} column in returned
 \link[data.table:data.table]{data.table} is a list column with
 each value stored as corresponding type. Note that if the
 value of numeric field is set to \code{"Autosize"} or
 \code{"Autocalculate"}, it is left as it is, leaving the returned
 type being a string instead of a number. Default: \code{TRUE}.}
-
-\item{\code{unit}}{Only applicable when \code{string_value} is \code{FALSE}. If
+      \item{\code{unit}}{Only applicable when \code{string_value} is \code{FALSE}. If
 \code{TRUE}, values of numeric fields are assigned with units using
-\code{\link[units:units]{units::set_units()}} if applicable. This requires the suggested
+\code{\link[units:set_units]{units::set_units()}} if applicable. This requires the suggested
 package \code{units}. Default: \code{FALSE}.}
-
-\item{\code{wide}}{Only applicable if target objects belong to a same class.
+      \item{\code{wide}}{Only applicable if target objects belong to a same class.
 If \code{TRUE}, a wide table will be returned, i.e. first three
 columns are always \code{id}, \code{name} and \code{class}, and then every
 field in a separate column. Note that this requires all
 objects specified must from the same class.
 Default: \code{FALSE}.}
-
-\item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for the
+      \item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for the
 class that objects belong to will be returned. Default:
 \code{FALSE}.}
-
-\item{\code{group_ext}}{Should be one of \code{"none"}, \code{"group"} or \code{"index"}.
+      \item{\code{group_ext}}{Should be one of \code{"none"}, \code{"group"} or \code{"index"}.
 If not \code{"none"}, \code{value} column in returned
 \code{\link[data.table:data.table]{data.table::data.table()}} will be converted into a list.
 If \code{"group"}, values from extensible fields will be grouped by the
@@ -2121,11 +1985,11 @@ will be grouped by the extensible field indice they belong to.
 For example, coordinate values of all x coordinates will be
 put into a list. If \code{"none"}, nothing special will be done.
 Default: \code{"none"}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$to_table()} returns a \link[data.table:data.table]{data.table} that
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$to_table()} returns a \link[data.table:data.table]{data.table} that
 contains core data of current \code{IdfObject}. It has 6 columns:
 \itemize{
 \item \code{id}: Integer type. Object IDs.
@@ -2152,16 +2016,14 @@ merged into one name \code{Vrtx1X-crd|Vrtx1Y-crd|Vrtx1Z-crd}.
 names will be removed. Take the same example as above, the
 resulting field names will be \verb{Vertex X-coordinate}, \verb{Vertex Y-coordinate}, and \verb{Vertex Z-coordinate}.
 }
-}
-
-\subsection{Returns}{
-A \link[data.table:data.table]{data.table} with 6 columns (if
+  }
+  \subsection{Returns}{
+    A \link[data.table:data.table]{data.table} with 6 columns (if
 \code{wide} is \code{FALSE}) or at least 6 columns (if \code{wide} is \code{TRUE}).
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get all object data in a data.table format without field units
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get all object data in a data.table format without field units
 str(mat$to_table(unit = FALSE))
 
 # get all object data in a data.table format where all field values are put in a
@@ -2190,59 +2052,51 @@ surf$to_table(group_ext = "index", wide = TRUE)
 # when grouping extensible, 'string_value' and 'unit' still take effect
 surf$to_table(group_ext = "index", wide = TRUE, string_value = FALSE, unit = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-to_string"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-to_string}{}}}
-\subsection{Method \code{to_string()}}{
-Format current object as a character vector
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$to_string(
+\subsection{\code{IdfObject$to_string()}}{
+  Format current object as a character vector
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$to_string(
   comment = TRUE,
   leading = 4L,
   sep_at = 29L,
   all = FALSE,
   field = TRUE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{comment}}{If \code{FALSE}, all comments will not be included.
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{comment}}{If \code{FALSE}, all comments will not be included.
 Default: \code{TRUE}.}
-
-\item{\code{leading}}{Leading spaces added to each field. Default: \code{4L}.}
-
-\item{\code{sep_at}}{The character width to separate value string and field
+      \item{\code{leading}}{Leading spaces added to each field. Default: \code{4L}.}
+      \item{\code{sep_at}}{The character width to separate value string and field
 string. Default: \code{29L} which is the same as IDF Editor.}
-
-\item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for the
+      \item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for the
 class that objects belong to will be returned. Default:
 \code{FALSE}.}
-
-\item{\code{field}}{If \code{FALSE}, field names will not be included as comments.
+      \item{\code{field}}{If \code{FALSE}, field names will not be included as comments.
 Default: \code{TRUE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$to_string()} returns the text format of current object.
-}
-
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get string format object
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$to_string()} returns the text format of current object.
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get string format object
 mat$to_string()
 
 # get string format of object, and decrease the space between field values and
@@ -2252,40 +2106,35 @@ mat$to_string(sep_at = 15)
 # get string format of object, and decrease the leading space of field values
 mat$to_string(leading = 0)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-print"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-print}{}}}
-\subsection{Method \code{print()}}{
-Print \code{IdfObject} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$print(comment = TRUE, auto_sep = TRUE, brief = FALSE, all = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{comment}}{If \code{FALSE}, all comments are not included.}
-
-\item{\code{auto_sep}}{If \code{TRUE}, values and field names are separated at
+\subsection{\code{IdfObject$print()}}{
+  Print \code{IdfObject} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$print(comment = TRUE, auto_sep = TRUE, brief = FALSE, all = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{comment}}{If \code{FALSE}, all comments are not included.}
+      \item{\code{auto_sep}}{If \code{TRUE}, values and field names are separated at
 the largest character length of values. Default: \code{FALSE}.}
-
-\item{\code{brief}}{If \code{TRUE}, only OBJECT part is printed. Default:
+      \item{\code{brief}}{If \code{TRUE}, only OBJECT part is printed. Default:
 \code{FALSE}.}
-
-\item{\code{all}}{If \code{TRUE}, all fields defined in \link{Idd} are printed even
+      \item{\code{all}}{If \code{TRUE}, all fields defined in \link{Idd} are printed even
 they do not exist in current object. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$print()} prints the \code{IdfObject}. Basically, the print output can be
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$print()} prints the \code{IdfObject}. Basically, the print output can be
 divided into 3 parts:
 \itemize{
 \item OBJECT: Class name, object id and name (if applicable).
@@ -2295,43 +2144,40 @@ with start \code{*}. String values are quoted. Numeric values are printed as
 they are. Blank string values are printed as \verb{<"Blank">} and blank number
 values are printed as \verb{<Blank>}.
 }
-}
-
-\subsection{Returns}{
-The \code{IdfObject} itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# print the object without comment
+  }
+  \subsection{Returns}{
+    The \code{IdfObject} itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# print the object without comment
 mat$print(comment = FALSE)
 
 # print the object, and auto separate field values and field names at the
 # largetst character length of field values
 mat$print(auto_sep = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IdfObject-clone"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfObject-clone}{}}}
-\subsection{Method \code{clone()}}{
-The objects of this class are cloneable with this method.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IdfObject$clone(deep = FALSE)}\if{html}{\out{</div>}}
+\subsection{\code{IdfObject$clone()}}{
+  The objects of this class are cloneable with this method.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObject$clone(deep = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{deep}}{Whether to make a deep clone.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{deep}}{Whether to make a deep clone.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }

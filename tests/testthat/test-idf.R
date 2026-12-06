@@ -290,7 +290,7 @@ test_that("$objects()", {
     # can ignore cases
     expect_equal(names(idf$objects("wall-1")), "WALL-1")
 
-    expect_type(idf$objects(1:2), "list")
+    expect_s3_class(idf$objects(1:2), "IdfObjects")
     expect_error(idf$objects("a"), class = "eplusr_error_invalid_object_name")
     expect_error(idf$objects(1:6), class = "eplusr_error_invalid_object_id")
 })
@@ -302,8 +302,8 @@ test_that("$objects_in_class()", {
     expect_s3_class(idf <- read_idf(idftext("idf", LATEST_EPLUS_VER)), "Idf")
 
     # can get all objects in a class
-    expect_type(idf$objects_in_class("version"), "list")
-    expect_type(idf$objects_in_class("Version"), "list")
+    expect_s3_class(idf$objects_in_class("version"), "IdfObjects")
+    expect_s3_class(idf$objects_in_class("Version"), "IdfObjects")
 })
 # }}}
 
@@ -351,7 +351,7 @@ test_that("$objects_in_group()", {
 
     # can get all objects in a group
     expect_error(idf$objects_in_group("Schedules"), class = "eplusr_error_invalid_group_name")
-    expect_type(idf$objects_in_group("Simulation Parameters"), "list")
+    expect_s3_class(idf$objects_in_group("Simulation Parameters"), "IdfObjects")
 })
 # }}}
 
@@ -404,7 +404,7 @@ test_that("$objects_in_relation()", {
     skip_on_cran()
     expect_s3_class(idf <- read_idf(idftext("idf", LATEST_EPLUS_VER)), "Idf")
 
-    expect_type(obj <- idf$objects_in_relation(2), "list")
+    expect_s3_class(obj <- idf$objects_in_relation(2), "IdfObjects")
     expect_equal(length(obj), 2L)
     expect_equal(names(obj), c("WALL-1", "WD01"))
 
@@ -413,7 +413,7 @@ test_that("$objects_in_relation()", {
     expect_equal(length(obj), 1L)
     expect_equal(names(obj), "WD01")
 
-    expect_type(obj <- idf$objects_in_relation("WALL-1", "ref_by"), "list")
+    expect_s3_class(obj <- idf$objects_in_relation("WALL-1", "ref_by"), "IdfObjects")
     expect_equal(names(obj), c("WALL-1", "WALL-1PF"))
 })
 # }}}
@@ -425,7 +425,7 @@ test_that("$search_object()", {
 
     expect_error(idf$search_object("W", class = rep("Version", 2)))
 
-    expect_type(obj <- idf$search_object("W"), "list")
+    expect_s3_class(obj <- idf$search_object("W"), "IdfObjects")
     expect_equal(names(obj), c("WD01", "WALL-1", "WALL-1PF", "WD02"))
 
     expect_equal(names(idf$search_object("W", class = "Material")), c("WD01", "WD02"))
@@ -573,30 +573,33 @@ test_that("$set()", {
     expect_equal(err$data$invalid_character$value_chr, "rp,test")
 
     # set new values and comments
-    expect_type(type = "list",
+    expect_s3_class(
         idf$set(..8 = list(name = "rp_test", begin_day_of_month = 2,
                 use_weather_file_rain_indicators = "no",
                 .comment = c("begin day has been changed."))
-        )
+        ),
+        "IdfObjects"
     )
     expect_equal(idf$RunPeriod$rp_test$Begin_Day_of_Month, 2L)
     expect_equal(idf$RunPeriod$rp_test$Use_Weather_File_Rain_Indicators, "no")
     expect_equal(idf$RunPeriod$rp_test$comment(), "begin day has been changed.")
 
     # can set default values
-    expect_type(type = "list",
+    expect_s3_class(
         idf$set(rp_test = list(
             use_weather_file_rain_indicators = NULL, use_weather_file_snow_indicators = NULL
-        ))
+        )),
+        "IdfObjects"
     )
     expect_equal(length(idf$RunPeriod$rp_test$value()), 13)
     expect_equal(idf$RunPeriod$rp_test$Use_Weather_File_Rain_Indicators, "Yes")
 
-    expect_type(type = "list",
+    expect_s3_class(
         idf$set(rp_test = list(
             use_weather_file_rain_indicators = TRUE,
             use_weather_file_snow_indicators = FALSE
-        ))
+        )),
+        "IdfObjects"
     )
     expect_equal(idf$RunPeriod$rp_test$Use_Weather_File_Rain_Indicators, "Yes")
     expect_equal(idf$RunPeriod$rp_test$Use_Weather_File_Snow_Indicators, "No")
@@ -610,44 +613,48 @@ test_that("$set()", {
         end_month = 7,
         end_day_of_month = 31
     )))
-    expect_type(idf$set(RunPeriod := list(use_weather_file_rain_indicators = c(TRUE, FALSE))), "list")
+    expect_s3_class(idf$set(RunPeriod := list(use_weather_file_rain_indicators = c(TRUE, FALSE))), "IdfObjects")
     expect_equal(idf$RunPeriod$rp_test$Use_Weather_File_Rain_Indicators, "Yes")
     expect_equal(idf$RunPeriod$rp_test_vec$Use_Weather_File_Rain_Indicators, "No")
 
-    expect_type(idf$set(c("rp_test", "rp_test_vec") := list(
+    expect_s3_class(idf$set(c("rp_test", "rp_test_vec") := list(
         use_weather_file_rain_indicators = c(FALSE, TRUE)
-    )), "list")
+    )), "IdfObjects")
     expect_equal(idf$RunPeriod$rp_test$Use_Weather_File_Rain_Indicators, "No")
     expect_equal(idf$RunPeriod$rp_test_vec$Use_Weather_File_Rain_Indicators, "Yes")
 
     # can remove trailing empty fields
-    expect_type(type = "list",
+    expect_s3_class(
         idf$set(rp_test = list(
             use_weather_file_rain_indicators = NULL,
             use_weather_file_snow_indicators = NULL
-        ), .default = FALSE)
+        ), .default = FALSE),
+        "IdfObjects"
     )
     expect_equal(length(idf$RunPeriod$rp_test$value()), 11)
 
     # can keep trailing empty fields
-    expect_type(type = "list",
-        idf$set(rp_test = list(treat_weather_as_actual = NULL), .default = FALSE, .empty = TRUE)
+    expect_s3_class(
+        idf$set(rp_test = list(treat_weather_as_actual = NULL), .default = FALSE, .empty = TRUE),
+        "IdfObjects"
     )
     expect_equal(length(idf$RunPeriod$rp_test$value()), 14)
 
     # can set all values in a class
-    expect_type(type = "list",
+    expect_s3_class(
         idf$set(
             runperiod := list(treat_weather_as_actual = NULL),
             material_nomass := list(roughness = "Rough")
-        )
+        ),
+        "IdfObjects"
     )
     expect_equal(idf$Material_NoMass$R13LAYER$Roughness, "Rough")
     expect_equal(idf$Material_NoMass$R31LAYER$Roughness, "Rough")
 
     # can set multiple objects
-    expect_type(type = "list",
-        idf$set(c(12, 13) := list(roughness = c("VeryRough", "Smooth")))
+    expect_s3_class(
+        idf$set(c(12, 13) := list(roughness = c("VeryRough", "Smooth"))),
+        "IdfObjects"
     )
     expect_equal(idf$Material_NoMass$R13LAYER$Roughness, "VeryRough")
     expect_equal(idf$Material_NoMass$R31LAYER$Roughness, "Smooth")
@@ -657,7 +664,7 @@ test_that("$set()", {
         idf$Material_NoMass$R13LAYER$Thermal_Resistance,
         idf$Material_NoMass$R31LAYER$Thermal_Resistance
     )
-    expect_type(idf$set(Material_NoMass := list(thermal_resistance = ~ . * c(0.5, 2))), "list")
+    expect_s3_class(idf$set(Material_NoMass := list(thermal_resistance = ~ . * c(0.5, 2))), "IdfObjects")
     expect_equal(idf$Material_NoMass$R13LAYER$Thermal_Resistance, res[[1L]] * 0.5)
     expect_equal(idf$Material_NoMass$R31LAYER$Thermal_Resistance, res[[2L]] * 2)
 
@@ -669,10 +676,10 @@ test_that("$set()", {
         idf$Material_NoMass$R13LAYER$Solar_Absorptance,
         idf$Material_NoMass$R31LAYER$Solar_Absorptance
     )
-    expect_type(idf$set(Material_NoMass := list(
+    expect_s3_class(idf$set(Material_NoMass := list(
         thermal_absorptance = ~ . * c(0.5, 1),
         solar_absorptance = ~ . * c(1, 0.5)
-    )), "list")
+    )), "IdfObjects")
     expect_equal(idf$Material_NoMass$R13LAYER$Thermal_Absorptance, therm_abs[[1L]] * 0.5)
     expect_equal(idf$Material_NoMass$R31LAYER$Thermal_Absorptance, therm_abs[[2L]])
     expect_equal(idf$Material_NoMass$R13LAYER$Solar_Absorptance, solar_abs[[1L]])
@@ -680,7 +687,7 @@ test_that("$set()", {
 
     # can update fields using a function
     half <- function(x, frac = 0.5) x * frac
-    expect_type(idf$set(Material_NoMass := list(thermal_resistance = half)), "list")
+    expect_s3_class(idf$set(Material_NoMass := list(thermal_resistance = half)), "IdfObjects")
     expect_equal(idf$Material_NoMass$R13LAYER$Thermal_Resistance, res[[1L]] * 0.25)
     expect_equal(idf$Material_NoMass$R31LAYER$Thermal_Resistance, res[[2L]])
 
@@ -700,9 +707,9 @@ test_that("$set()", {
         idf$set(Material_NoMass := list(thermal_resistance = function(x) c(1, 2, 3))),
         class = "eplusr_error_dots_pair_length"
     )
-    expect_type(
+    expect_s3_class(
         idf$set(Material_NoMass := list(visible_absorptance = ~ NA_real_), .default = FALSE, .empty = TRUE),
-        "list"
+        "IdfObjects"
     )
     expect_true(is.na(idf$Material_NoMass$R13LAYER$Visible_Absorptance))
     expect_true(is.na(idf$Material_NoMass$R31LAYER$Visible_Absorptance))
@@ -713,7 +720,7 @@ test_that("$set()", {
 
     # can handle references
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")), "Idf")
-    expect_type(idf$set("Pump:VariableSpeed" := list(c("pump1", "pump2"))), "list")
+    expect_s3_class(idf$set("Pump:VariableSpeed" := list(c("pump1", "pump2"))), "IdfObjects")
     expect_equal(idf$"Pump:VariableSpeed"[[1]]$ref_by_object(class = "Branch")[[1L]]$Component_1_Object_Type, "Pump:VariableSpeed")
 })
 # }}}
@@ -724,35 +731,35 @@ test_that("$drop()", {
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
 
     idf$set(R13WALL = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"))
-    expect_type(idf$drop(R13WALL = "Layer 2"), "list")
+    expect_s3_class(idf$drop(R13WALL = "Layer 2"), "IdfObjects")
     expect_equal(idf$Construction$R13WALL$value(),
         list(Name = "R13WALL", `Outside Layer` = "R13LAYER", `Layer 2` = "R31LAYER")
     )
 
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
     idf$set(R13WALL = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"))
-    expect_type(idf$drop(R13WALL = 3L), "list")
+    expect_s3_class(idf$drop(R13WALL = 3L), "IdfObjects")
     expect_equal(idf$Construction$R13WALL$Layer_2, "R31LAYER")
 
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
     idf$set(R13WALL = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"))
     field <- "Layer 2"
-    expect_type(idf$drop(R13WALL = field), "list")
+    expect_s3_class(idf$drop(R13WALL = field), "IdfObjects")
     expect_equal(idf$Construction$R13WALL$Layer_2, "R31LAYER")
 
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
     idf$set(R13WALL = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"))
-    expect_type(idf$drop(R13WALL = paste("Layer", 2L)), "list")
+    expect_s3_class(idf$drop(R13WALL = paste("Layer", 2L)), "IdfObjects")
     expect_equal(idf$Construction$R13WALL$Layer_2, "R31LAYER")
 
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
     idf$set(R13WALL = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"))
-    expect_type(idf$drop(R13WALL = list("Layer 2")), "list")
+    expect_s3_class(idf$drop(R13WALL = list("Layer 2")), "IdfObjects")
     expect_equal(idf$Construction$R13WALL$Layer_2, "R31LAYER")
 
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
     idf$set(R13WALL = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"))
-    expect_type(idf$drop(R13WALL = "Layer 2", .empty = TRUE), "list")
+    expect_s3_class(idf$drop(R13WALL = "Layer 2", .empty = TRUE), "IdfObjects")
     expect_equal(length(idf$Construction$R13WALL$value()), 4L)
     expect_equal(idf$Construction$R13WALL$Layer_2, "R31LAYER")
     expect_true(is.na(idf$Construction$R13WALL$Layer_3))
@@ -760,13 +767,13 @@ test_that("$drop()", {
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
     idf$set(R13WALL = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"))
     fields <- list(R13WALL = "Layer 2")
-    expect_type(idf$drop(fields), "list")
+    expect_s3_class(idf$drop(fields), "IdfObjects")
     expect_equal(idf$Construction$R13WALL$Layer_2, "R31LAYER")
 
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
     idf$set(R13WALL = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"))
     oid <- idf$Construction$R13WALL$id()
-    expect_type(do.call(idf$drop, setNames(list("Layer 2"), paste0("..", oid))), "list")
+    expect_s3_class(do.call(idf$drop, setNames(list("Layer 2"), paste0("..", oid))), "IdfObjects")
     expect_equal(idf$Construction$R13WALL$Layer_2, "R31LAYER")
 
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
@@ -774,13 +781,13 @@ test_that("$drop()", {
         R13WALL = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"),
         ROOF31 = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R13LAYER")
     )
-    expect_type(idf$drop(.("R13WALL", "ROOF31") := "Layer 2"), "list")
+    expect_s3_class(idf$drop(.("R13WALL", "ROOF31") := "Layer 2"), "IdfObjects")
     expect_equal(idf$Construction$R13WALL$Layer_2, "R31LAYER")
     expect_equal(idf$Construction$ROOF31$Layer_2, "R13LAYER")
 
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
     idf$set(Construction := list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"))
-    expect_type(idf$drop(Construction := "Layer 2"), "list")
+    expect_s3_class(idf$drop(Construction := "Layer 2"), "IdfObjects")
     expect_equal(
         unname(vapply(idf$Construction, function(x) x$Layer_2, character(1L))),
         rep("R31LAYER", 3L)
@@ -788,7 +795,7 @@ test_that("$drop()", {
 
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
     idf$set(Construction := list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"))
-    expect_type(idf$drop(..("Construction") := "Layer 2"), "list")
+    expect_s3_class(idf$drop(..("Construction") := "Layer 2"), "IdfObjects")
     expect_equal(
         unname(vapply(idf$Construction, function(x) x$Layer_2, character(1L))),
         rep("R31LAYER", 3L)
@@ -919,7 +926,7 @@ test_that("$unique()", {
 test_that("$rename()", {
     skip_on_cran()
     idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
-    expect_type(idf$rename(test = "C5 - 4 IN HW CONCRETE"), "list")
+    expect_s3_class(idf$rename(test = "C5 - 4 IN HW CONCRETE"), "IdfObjects")
     expect_equal(idf$object_name("Material"), list(Material = "test"))
     expect_equal(idf$Construction$FLOOR$Outside_Layer, "test")
 })
@@ -933,7 +940,7 @@ test_that("$insert()", {
 
     expect_error(idf$insert(list()), class = "eplusr_error_dots_format")
 
-    expect_type(idf$insert(idf_full$Material_NoMass$R13LAYER), "list")
+    expect_s3_class(idf$insert(idf_full$Material_NoMass$R13LAYER), "IdfObjects")
     expect_equal(idf$object_name("Material:NoMass", simplify = TRUE), "R13LAYER")
     expect_equal(idf_full$Material_NoMass$R13LAYER$value(simplify = TRUE),
         c("R13LAYER", "Rough", "2.290965", "0.9", "0.75", "0.75")
@@ -949,8 +956,8 @@ test_that("$insert()", {
 
     idf1 <- empty_idf(LATEST_EPLUS_VER)
     idf2 <- empty_idf(LATEST_EPLUS_VER)
-    expect_type(idf1$add(ScheduleTypeLimits = list("Fraction", 0, 1, "continuous")), "list")
-    expect_type(idf2$add(ScheduleTypeLimits = list("Fraction", 0, 1, "Continuous")), "list")
+    expect_s3_class(idf1$add(ScheduleTypeLimits = list("Fraction", 0, 1, "continuous")), "IdfObjects")
+    expect_s3_class(idf2$add(ScheduleTypeLimits = list("Fraction", 0, 1, "Continuous")), "IdfObjects")
     expect_null(idf1$insert(idf2$ScheduleTypeLimits$Fraction))
     expect_equal(idf1$object_id()$ScheduleTypeLimits, 2L)
     # can directly insert an Idf
@@ -1008,10 +1015,10 @@ test_that("$load()", {
     # can error if trying to add Version
     expect_error(idf$load("Version,8.7;\n"))
 
-    expect_type(idf$load("SimulationControl,no;\n"), "list")
+    expect_s3_class(idf$load("SimulationControl,no;\n"), "IdfObjects")
     expect_s3_class(idf$SimulationControl, "IdfObject")
 
-    expect_type(type = "list",
+    expect_s3_class(
         idf$load(
             c("! some comments;",
               "Material,",
@@ -1023,17 +1030,19 @@ test_that("$load()", {
               "    300;",
               "Construction, const, mat;"
             )
-        )
+        ),
+        "IdfObjects"
     )
     expect_s3_class(idf$Material$mat, "IdfObject")
 
-    expect_type(type = "list",
+    expect_s3_class(
         {
             dt <- idf$to_table(class = rep("Material:NoMass", 2), init = TRUE)[
                 ,by = "id", value := c("mat", "Smooth", "0.5")
             ][index == 1L, value := paste(value, 1:2, sep = "_")]
             obj <- idf$load(dt)
-        }
+        },
+        "IdfObjects"
     )
     expect_equal(idf$Material_NoMass$mat_1$Roughness, "Smooth")
     expect_equal(idf$Material_NoMass$mat_2$Roughness, "Smooth")
@@ -1048,19 +1057,20 @@ test_that("$update()", {
     # can stop if trying to update non-named objects using string
     expect_error(idf$update("SimulationControl, no;\n"))
 
-    expect_type(idf$update("Material:NoMass, R13LAYER, Smooth, 2;\n"), "list")
+    expect_s3_class(idf$update("Material:NoMass, R13LAYER, Smooth, 2;\n"), "IdfObjects")
     expect_equal(idf$Material_NoMass$R13LAYER$Roughness, "Smooth")
 
-    expect_type(type = "list",
+    expect_s3_class(
         {
             idf$update(idf$to_table("r13layer")[2][, value := "Rough"])
-        }
+        },
+        "IdfObjects"
     )
     expect_equal(idf$Material_NoMass$R13LAYER$Roughness, "Rough")
 
     tbl <- idf$SimulationControl$to_table(string_value = FALSE)
     tbl[index == 5L, value := TRUE]
-    expect_type(idf$update(tbl[index == 5L]), "list")
+    expect_s3_class(idf$update(tbl[index == 5L]), "IdfObjects")
     expect_equal(idf$SimulationControl$Run_Simulation_for_Weather_File_Run_Periods, "Yes")
 })
 # }}}
@@ -1507,7 +1517,7 @@ test_that("idf_add_output_*", {
 
     expect_s3_class(idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")), "Idf")
     expect_true(idf_add_output_sqlite(idf))
-    expect_type(idf$set(`Output:SQLite` := list("Simple")), "list")
+    expect_s3_class(idf$set(`Output:SQLite` := list("Simple")), "IdfObjects")
     expect_true(idf_add_output_sqlite(idf))
 
     idf1 <- idf$clone()

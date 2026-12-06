@@ -1330,7 +1330,7 @@ trans_funs$f850t860 <- function(idf) {
                 if (!length(refp)) {
                     data.table()
                 } else {
-                    dt <- rbindlist(lapply(refp, function(x) x$to_table(all = TRUE)))[index %in% c(1L, 6L, 7L)]
+                    dt <- refp$to_table(all = TRUE)[index %in% c(1L, 6L, 7L)]
                     # update object id
                     set(dt, NULL, "id", id)
                     set(dt, NULL, "class", "Daylighting:Controls")
@@ -2152,7 +2152,7 @@ trans_funs$f890t900 <- function(idf) {
                     )
                 } else {
                     # use low-level API to speed up
-                    fene <- data.table(id_fene = viapply(fene, function(f) f$id()), name_fene = names(fene))
+                    fene <- data.table(id_fene = fene$id(), name_fene = fene$name())
 
                     surf <- get_idf_value(
                         get_priv_env(idf)$idd_env(),
