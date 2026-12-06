@@ -3871,7 +3871,7 @@ replace_objects_in_class <- function(self, private, class, value, unique_object 
 
             invld_cls <- cls_in[cls_in != class]
             abort(paste0("Input IdfObjects should from class ", surround(class), ". ",
-                "Invalid input class: ", collapse(invld_cls)
+                "Invalid input class: ", collapse_chr(invld_cls)
             ))
         }
 

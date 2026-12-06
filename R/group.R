@@ -987,7 +987,7 @@ epgroup_run_models <- function(self, private, output_dir = NULL, wait = TRUE,
         create_dir <- vlapply(dir_to_create, dir.create, showWarnings = FALSE, recursive = TRUE)
         # nocov start
         if (any(!create_dir)) {
-            abort(paste0("Failed to create output directory: ", collapse(dir_to_create)[!create_dir]))
+            abort(paste0("Failed to create output directory: ", collapse_chr(dir_to_create)[!create_dir]))
         }
         # nocov end
     }
@@ -1502,14 +1502,14 @@ epgroup_case_from_which <- function(self, private, which = NULL, name = FALSE) {
         valid <- chmatch(stri_trans_tolower(which), stri_trans_tolower(nms))
         if (anyNA(valid))
             stop("Invalid job name found: ",
-                collapse(which[is.na(valid)]), ".", call. = FALSE)
+                collapse_chr(which[is.na(valid)]), ".", call. = FALSE)
 
         idx <- valid
     } else if (checkmate::test_integerish(which, lower = 1L, any.missing = FALSE)) {
         valid <- which <= length(nms)
         if (any(!valid))
             stop("Invalid job index found for current parametric job: ",
-                collapse(which[!valid]), ".", call. = FALSE)
+                collapse_chr(which[!valid]), ".", call. = FALSE)
         idx <- which
     } else {
         stop("'which' should either be a character or an integer vector.",

@@ -911,7 +911,7 @@ job_json_file_metadata_changed <- function(expected_size, actual_size, expected_
 job_json_file_change_summary <- function(changes) {
     tab <- table(changes[["problem"]])
     parts <- sprintf("%i %s", as.integer(tab), names(tab))
-    paste0("Detected ", collapse(parts), ".")
+    paste0("Detected ", collapse_chr(parts), ".")
 }
 
 job_json_file_change_bullets <- function(changes, n = 5L) {

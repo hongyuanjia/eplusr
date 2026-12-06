@@ -47,7 +47,7 @@ get_value_list <- function(dt_value, unit = FALSE) {
         warn(
             paste0(
                 "Truncated error introduced when converting value of field ",
-                collapse(dt_value[["field_name"]][truncated_rows]),
+                collapse_chr(dt_value[["field_name"]][truncated_rows]),
                 " to integer. This often indicates that integer fields have ",
                 "decimal numbers. Please see '$validate()' for details."
             ),

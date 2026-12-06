@@ -172,7 +172,7 @@ mark_sch_cmpt_field <- function(dt_value) {
             eplusr_error_invalid_daytype = function(e) {
                 invld <- which(vlapply(s_type, function(tp) e$data %chin% tp))[1]
                 invld <- .SD[i_for[invld]]
-                abort_bad_sch_compt_field("for", paste0("Invalid day type (", collapse(e$data), ") found in 'For:' fields"),
+                abort_bad_sch_compt_field("for", paste0("Invalid day type (", collapse_chr(e$data), ") found in 'For:' fields"),
                     get_object_info(obj, numbered = FALSE, prefix = ""),
                     invld$field_index, invld$value_chr, invld$field_name)
             }
@@ -189,7 +189,7 @@ mark_sch_cmpt_field <- function(dt_value) {
                 invld <- i_for[ind_per == i_per]
                 i_thr <- invld[1L] - 1L
                 invld <- .SD[c(i_thr, invld)]
-                abort_bad_sch_compt_field("for", paste0("Duplicated day assignment for (", collapse(daytype_flat[duplicated(daytype_flat)]), ") found in 'For:' fields"),
+                abort_bad_sch_compt_field("for", paste0("Duplicated day assignment for (", collapse_chr(daytype_flat[duplicated(daytype_flat)]), ") found in 'For:' fields"),
                     get_object_info(obj, numbered = FALSE, prefix = ""),
                     invld$field_index, invld$value_chr, invld$field_name)
             }
@@ -201,7 +201,7 @@ mark_sch_cmpt_field <- function(dt_value) {
                     invld <- i_for[ind_per == i_per]
                     i_thr <- invld[1L] - 1L
                     invld <- .SD[c(i_thr, invld)]
-                    abort_bad_sch_compt_field("for", paste0("Missing assignment for day type (", collapse(miss), ") in 'For:' fields"),
+                    abort_bad_sch_compt_field("for", paste0("Missing assignment for day type (", collapse_chr(miss), ") in 'For:' fields"),
                         get_object_info(obj, numbered = FALSE, prefix = ""),
                         invld$field_index, invld$value_chr, invld$field_name)
                 }
@@ -490,7 +490,7 @@ expand_sch_daytype <- function(meta, other_day = TRUE) {
         if (length(miss <- setdiff(unlist(DAYTYPE, FALSE, FALSE), daytype_flat))) {
             other <- vlapply(daytype, function(x) "AllOtherDay" %chin% x)
             if (!any(other)) {
-                abort(paste0("Missing assignment for day type (", collapse(miss), ")"), "idfschcmpt_daytype")
+                abort(paste0("Missing assignment for day type (", collapse_chr(miss), ")"), "idfschcmpt_daytype")
             }
 
             # expand allotherday
@@ -531,7 +531,7 @@ compact_sch_time <- function(meta, value, timestep = "auto") {
             dt <- c(time[[1L]], diff(time))
             if (!all(i <- ts >= dt & ts %% dt == 0L)) {
                 abort(paste0("Invalid timestep specification: ", surround(timestep), ". ",
-                    "It must be divisible by ", collapse(max(unique(dt[!i])), NULL), " mins."),
+                    "It must be divisible by ", collapse_chr(max(unique(dt[!i])), NULL), " mins."),
                     "idfschcmpt_timestep"
                 )
             }
@@ -771,7 +771,7 @@ preprocess_sch_compt_data <- function(data, type_limits = NULL) {
     if (!checkmate::test_integerish(time, lower = 1L, upper = 1440L, any.missing = FALSE)) {
         invld <- is.na(time) | time < 1L | time > 1440L
         abort(paste0("'time' should be or at least can be converted into 'HH:MM' format for one day. ",
-            "Invalid time specification found: ", collapse(unique(data$time[invld]))), "idfschcmpt_until")
+            "Invalid time specification found: ", collapse_chr(unique(data$time[invld]))), "idfschcmpt_until")
     }
     set(data, NULL, "time", as.integer(time))
 
@@ -779,7 +779,7 @@ preprocess_sch_compt_data <- function(data, type_limits = NULL) {
     if (!any(stri_detect_fixed(dt, ","))) {
         daytype <- match_daytype(data$daytype, TRUE, FALSE, FALSE)
         if (anyNA(daytype)) {
-            abort(paste0("Invalid day type found: ", collapse(unique(data$daytype[is.na(daytype)]))), "idfschcmpt_for")
+            abort(paste0("Invalid day type found: ", collapse_chr(unique(data$daytype[is.na(daytype)]))), "idfschcmpt_for")
         }
         set(data, NULL, "daytype", daytype)
     } else {
@@ -787,7 +787,7 @@ preprocess_sch_compt_data <- function(data, type_limits = NULL) {
         dt_s <- lapply(dt_s, function(s) {
             m <- match_daytype(s, sch = TRUE, expand = FALSE, stop = FALSE)
             if (anyNA(m)) {
-                abort(paste0("Invalid day type found: ", collapse(s[is.na(m)])), "idfschcmpt_for")
+                abort(paste0("Invalid day type found: ", collapse_chr(s[is.na(m)])), "idfschcmpt_for")
             }
             m
         })
@@ -818,14 +818,14 @@ preprocess_sch_compt_data <- function(data, type_limits = NULL) {
             invld <- data[!value %in% type_limits$range]
 
             if (nrow(invld)) {
-                abort(paste0("Invalid schedule value found (", collapse(unique(invld$value)), "). ",
-                    "Should be a subset of ", collapse(type_limits$range), " as defined in ScheduleTypeLimits ",
+                abort(paste0("Invalid schedule value found (", collapse_chr(unique(invld$value)), "). ",
+                    "Should be a subset of ", collapse_chr(type_limits$range), " as defined in ScheduleTypeLimits ",
                     surround(type_limits$name), "."), "idfschcmpt_value")
             }
         } else if (inherits(type_limits$range, "Range")) {
             invld <- data[!in_range(value, type_limits$range)]
             if (nrow(invld)) {
-                abort(paste0("Invalid schedule value found (", collapse(unique(invld$value)), "). ",
+                abort(paste0("Invalid schedule value found (", collapse_chr(unique(invld$value)), "). ",
                     "Should be in range ", format(type_limits$range), " as defined in ScheduleTypeLimits ",
                     surround(type_limits$name), "."), "idfschcmpt_value")
             }
@@ -843,7 +843,7 @@ preprocess_sch_compt_data <- function(data, type_limits = NULL) {
         {
             if (length(unique(num)) > 1L) {
                 abort(sprintf("Invalid 'id' (%i) found. Schedule data of day type %s mismatch.",
-                    .BY$id, collapse(daytype[[1L]])), "idfschcmpt_id")
+                    .BY$id, collapse_chr(daytype[[1L]])), "idfschcmpt_id")
             }
             .SD
         }]
@@ -931,7 +931,7 @@ match_daytype <- function(daytype, sch = FALSE, expand = TRUE, stop = TRUE) {
     }
 
     if (stop && anyNA(dt)) {
-        abort(paste0("Invalid day type found: ", collapse(unique(daytype[is.na(dt)])), "."),
+        abort(paste0("Invalid day type found: ", collapse_chr(unique(daytype[is.na(dt)])), "."),
             "invalid_daytype", data = daytype[is.na(dt)])
     }
 

@@ -248,7 +248,7 @@ eplus_download_url <- function(ver, portable = FALSE) {
         abort(paste0(
             "Failed to get installer data for EnergyPlus v", ver, ". ",
             "All available version are: ",
-            collapse(ALL_EPLUS_RELEASE_COMMIT[order(version), version]), "."
+            collapse_chr(ALL_EPLUS_RELEASE_COMMIT[order(version), version]), "."
         ))
     }
 
@@ -992,7 +992,7 @@ use_eplus <- function(eplus) {
             msg <- NULL
             if (length(ver) > 1L) {
                 msg <- paste0("Multiple possible versions found for EnergyPlus v", ori_ver, ": ",
-                    collapse(paste0("v", ver)), ".\n")
+                    collapse_chr(paste0("v", ver)), ".\n")
             }
 
             fail <- paste0("Cannot locate EnergyPlus v", ori_ver, " at default ",

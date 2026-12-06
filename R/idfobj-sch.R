@@ -408,7 +408,7 @@ idfsch_cmpt_set <- function (super, self, private, ..., .default = "min", .check
 
     # check daytype
     if (anyNA(val$name)) {
-        abort(sprintf("Invalid daytype found: %s", val[is.na(name), collapse(id)]),
+        abort(sprintf("Invalid daytype found: %s", val[is.na(name), collapse_chr(id)]),
             "idfschcmpt_daytype")
     }
 
@@ -416,14 +416,14 @@ idfsch_cmpt_set <- function (super, self, private, ..., .default = "min", .check
     if (anyNA(val$field_name)) {
         if (length(invld <- val[J(NA_integer_, NA_character_), on = c("field_index", "field_name"), nomatch = 0L, which = TRUE])) {
             abort(sprintf("Invalid time specification found for day type %s. Each schedule value should be named with a time value.",
-                collapse(unique(val$name[invld]))), "idfschcmpt_time")
+                collapse_chr(unique(val$name[invld]))), "idfschcmpt_time")
         }
         val[J(NA_character_), on = "field_name", field_name := sprintf("%02d:00", field_index)]
     }
 
     # check invalid number
     if (anyNA(val$value_num)) {
-        abort(sprintf("Invalid schedule value found: %s", val[is.na(value_num), collapse(value_chr)]),
+        abort(sprintf("Invalid schedule value found: %s", val[is.na(value_num), collapse_chr(value_chr)]),
             "idfschcmpt_value")
     }
     set(val, NULL, c("each_rleid", "id", "field_index", "value_chr"), NULL)

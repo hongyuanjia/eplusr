@@ -135,7 +135,7 @@ get_zone_transformation <- function(idf) {
         setnames(zone, c("id", "name", "x", "y", "z", "dir_relative_north"))
         if (nrow(mis_origin <- na.omit(zone, by = c("x", "y", "z"), invert = TRUE))) {
             warn(paste0("Zone below has unknown origin. (0, 0, 0) will be used:\n",
-                collapse(mis_origin$name)
+                collapse_chr(mis_origin$name)
             ), "geom_no_zone_origin")
             zone[J(NA_real_), on = "x", x := 0.0]
             zone[J(NA_real_), on = "y", y := 0.0]
@@ -144,7 +144,7 @@ get_zone_transformation <- function(idf) {
 
         if (anyNA(zone$dir_relative_north)) {
             warn(paste0("Zone below has unknown direction of relative North. 0 will be used:\n",
-                collapse(zone[is.na(dir_relative_north), name])
+                collapse_chr(zone[is.na(dir_relative_north), name])
             ), "geom_no_zone_north")
 
             zone[J(NA_real_), on = "dir_relative_north", dir_relative_north := 0.0]
