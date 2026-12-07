@@ -329,4 +329,200 @@ test_that("==.ParametricJob and !=.ParametricJob", {
     expect_false(param != param)
 })
 
+test_that("$param() direct batch-patch matches idf$update() byte-for-byte across all save_format options", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+    read_bytes <- function(p) readBin(p, "raw", n = file.info(p)$size + 16L)
+
+    path <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+
+    for (fmt_opt in c("sorted", "new_top", "new_bot", "asis")) {
+        with_option(list(save_format = fmt_opt), {
+            p_fast <- param_job(path, NULL)
+            p_fast$param(
+                "Supply Fan 1" = list(
+                    fan_total_efficiency = c(0.4, 0.7),
+                    availability_schedule_name = c("FanAvailSched", "Always On")
+                ),
+                c("GP01", "GP02") := list(thickness = c(0.015, 0.025))
+            )
+
+            p_ref <- param_job(path, NULL)
+            p_ref$apply_measure(
+                function(idf, eff, sch, thk) {
+                    dt <- data.table(
+                        id = c(
+                            idf$object("Supply Fan 1")$id(),
+                            idf$object("Supply Fan 1")$id(),
+                            idf$object("GP01")$id(),
+                            idf$object("GP02")$id()
+                        ),
+                        class = c("Fan:VariableVolume", "Fan:VariableVolume", "Material", "Material"),
+                        index = c(3L, 2L, 3L, 3L),
+                        value = c(as.character(eff), sch, as.character(thk), as.character(thk))
+                    )
+                    idf$update(dt)
+                    idf
+                },
+                eff = c(0.4, 0.7),
+                sch = c("FanAvailSched", "Always On"),
+                thk = c(0.015, 0.025)
+            )
+
+            fast_paths <- get_priv_env(p_fast)$m_model_store$case_model_paths()
+            ref_paths <- get_priv_env(p_ref)$m_model_store$case_model_paths()
+            expect_equal(length(fast_paths), 2L)
+            for (i in seq_along(fast_paths)) {
+                expect_identical(read_bytes(fast_paths[[i]]), read_bytes(ref_paths[[i]]))
+            }
+        })
+    }
+})
+
+test_that("$param() validates fail-fast before writing and handles Name/NA fallbacks", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    path <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    param <- param_job(path, NULL)
+    param$param("Supply Fan 1" = list(fan_total_efficiency = c(0.5, 0.6)))
+    old_cases <- param$cases()
+    old_paths <- get_priv_env(param)$m_model_store$case_model_paths()
+
+    # Invalid range fails fast without clobbering existing cases
+    expect_error(
+        param$param("Supply Fan 1" = list(fan_total_efficiency = c(0.5, 2.5))),
+        class = "eplusr_error_validity_check"
+    )
+    expect_equal(param$cases(), old_cases)
+    expect_equal(get_priv_env(param)$m_model_store$case_model_paths(), old_paths)
+
+    # Invalid object-list reference fails fast
+    expect_error(
+        param$param("Supply Fan 1" = list(availability_schedule_name = c("FanAvailSched", "NoSuchSchedule"))),
+        class = "eplusr_error_validity_check"
+    )
+    expect_equal(param$cases(), old_cases)
+
+    # validate_level = "none" allows out-of-range values
+    with_option(list(validate_level = "none"), {
+        p_none <- param_job(path, NULL)
+        expect_s3_class(
+            p_none$param("Supply Fan 1" = list(fan_total_efficiency = c(0.5, 2.5))),
+            "ParametricJob"
+        )
+        expect_equal(p_none$models()[[2L]]$object("Supply Fan 1")$Fan_Total_Efficiency, 2.5)
+    })
+
+    # Mixed numeric + "autosize" character vector works on direct-patch path
+    p_auto <- param_job(path, NULL)
+    expect_s3_class(
+        p_auto$param("Supply Fan 1" = list(maximum_flow_rate = c("autosize", 1.5, 2.0))),
+        "ParametricJob"
+    )
+    auto_mods <- p_auto$models()
+    expect_equal(auto_mods[[1L]]$object("Supply Fan 1")$Maximum_Flow_Rate, "autosize")
+    expect_equal(auto_mods[[2L]]$object("Supply Fan 1")$Maximum_Flow_Rate, 1.5)
+    expect_equal(auto_mods[[3L]]$object("Supply Fan 1")$Maximum_Flow_Rate, 2.0)
+
+    # Name field fallback updates referencing Construction objects
+    p_nm <- param_job(path, NULL)
+    p_nm$param("GP01" = list(name = c("GP01_A", "GP01_B")))
+    mods <- p_nm$models()
+    expect_true(mods[[1L]]$is_valid_name("GP01_A"))
+    expect_equal(mods[[1L]]$object("WALL-1")$Layer_4, "GP01_A")
+    expect_equal(mods[[2L]]$object("WALL-1")$Layer_4, "GP01_B")
+})
+
+test_that("$apply_measure() streams arbitrary measures, preserves atomicity, isolates seed cache, and defers MD5", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+    read_bytes <- function(p) readBin(p, "raw", n = file.info(p)$size + 16L)
+
+    path_z5 <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    path_1z <- copy_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    param <- param_job(path_z5, NULL)
+
+    # Seed cache isolation: mutating returned $seed() must not affect cached seed
+    s1 <- param$seed()
+    s1$set("Supply Fan 1" = list(fan_total_efficiency = 0.123))
+    expect_false(identical(param$seed()$object("Supply Fan 1")$Fan_Total_Efficiency, 0.123))
+
+    # Foreign read_idf() measure (Branch 3) produces exact foreign model
+    param$apply_measure(function(idf, path) read_idf(path), path = c(path_1z, path_1z), .names = "ext")
+    ext_mods <- param$models()
+    expect_equal(names(ext_mods), c("ext_1", "ext_2"))
+    expect_false(ext_mods[[1L]]$is_valid_name("Supply Fan 1"))
+    expect_true(ext_mods[[1L]]$is_valid_name("ZONE ONE"))
+
+    # Recycled scalar argument matches mapply semantics
+    param$apply_measure(
+        function(idf, eff, scale) {
+            idf$set("Supply Fan 1" = list(fan_total_efficiency = eff * scale))
+            idf
+        },
+        eff = c(0.4, 0.6), scale = 1.0, .names = "rec"
+    )
+    expect_equal(
+        vapply(param$models(), function(m) m$object("Supply Fan 1")$Fan_Total_Efficiency, numeric(1L)),
+        c(rec_1 = 0.4, rec_2 = 0.6)
+    )
+
+    # List argument containing NULL preserves named & positional argument slots
+    param$apply_measure(
+        function(idf, eff, opt) {
+            if (!is.null(opt)) idf$set("Supply Fan 1" = list(fan_total_efficiency = opt))
+            else idf$set("Supply Fan 1" = list(fan_total_efficiency = eff))
+            idf
+        },
+        eff = c(0.45, 0.55), opt = list(NULL, 0.85), .names = "nul"
+    )
+    expect_equal(
+        vapply(param$models(), function(m) m$object("Supply Fan 1")$Fan_Total_Efficiency, numeric(1L)),
+        c(nul_1 = 0.45, nul_2 = 0.85)
+    )
+
+    # Toggling view_in_ip invalidates cached seed unit system
+    expect_false(get_priv_env(param$seed())$m_log$view_in_ip)
+    with_option(list(view_in_ip = TRUE), {
+        expect_true(get_priv_env(param$seed())$m_log$view_in_ip)
+    })
+    expect_false(get_priv_env(param$seed())$m_log$view_in_ip)
+
+    # Deferred MD5: signatures are NA in raw table until queried, then populated on demand
+    store <- get_priv_env(param)$m_model_store
+    raw_models <- get_priv_env(store)$m_models
+    expect_true(anyNA(raw_models$signature))
+    sigs <- store$case_signatures()
+    expect_false(anyNA(sigs))
+    expect_true(all(nzchar(sigs)))
+
+    # Mid-batch error keeps previous cases intact and cleans up reserved directories
+    old_cases <- param$cases()
+    store_root <- get_priv_env(store)$m_model_dir
+    dirs_before <- list.dirs(store_root, recursive = FALSE)
+    expect_error(
+        param$apply_measure(
+            function(idf, i) {
+                if (i == 2L) stop("boom on case 2")
+                idf
+            },
+            i = 1:3
+        ),
+        "boom on case 2"
+    )
+    expect_equal(param$cases(), old_cases)
+    expect_equal(list.dirs(store_root, recursive = FALSE), dirs_before)
+
+    # saveRDS + reload preserves truelength > 0 on store, case state, and cached seed
+    f_rds <- tempfile(fileext = ".rds")
+    on.exit(unlink(f_rds), add = TRUE)
+    saveRDS(param, f_rds)
+    reloaded <- reload(readRDS(f_rds))
+    r_priv <- get_priv_env(reloaded)
+    expect_true(data.table::truelength(get_priv_env(r_priv$m_model_store)$m_models) > 0L)
+    expect_true(data.table::truelength(get_priv_env(r_priv$m_case_state)$m_model_cases) > 0L)
+    expect_true(data.table::truelength(get_priv_env(reloaded$seed())$idf_env()$value) > 0L)
+})
+
 # vim: set fdm=marker:
