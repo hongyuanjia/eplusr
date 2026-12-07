@@ -3387,6 +3387,91 @@ test_that("50 sequential numeric $set() calls on HospitalLowEnergy.idf stay in-p
     expect_null(attr(idf_env$value, "index", exact = TRUE))
     expect_null(attr(idf_env$reference, "index", exact = TRUE))
 })
+
+test_that("batched drop_idf_fields() and internal with_idf_batch() preserve atomicity and CoW rollback", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    # 1. Batched drop_idf_fields() across multiple Construction & BuildingSurface:Detailed objects
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idf$set(
+        R13WALL = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"),
+        FLOOR = list(layer_2 = "R13LAYER", layer_3 = "R31LAYER")
+    )
+    surfs <- idf$object_id("BuildingSurface:Detailed", simplify = TRUE)[1:2]
+    idf$object(surfs[[1L]])$set(vertex_5_x_coordinate = 1, vertex_5_y_coordinate = 2, vertex_5_z_coordinate = 3)
+    idf$object(surfs[[2L]])$set(vertex_5_x_coordinate = 4, vertex_5_y_coordinate = 5, vertex_5_z_coordinate = 6)
+
+    # Drop numbered fields on two Construction objects in one batched call
+    idf$drop(R13WALL = "Layer 2", FLOOR = "Layer 2")
+    expect_equal(idf$object("R13WALL")$value(), list(Name = "R13WALL", `Outside Layer` = "R13LAYER", `Layer 2` = "R31LAYER"))
+    expect_equal(idf$object("FLOOR")$value(), list(Name = "FLOOR", `Outside Layer` = "C5 - 4 IN HW CONCRETE", `Layer 2` = "R31LAYER"))
+    expect_true(idf$is_valid())
+
+    # Drop extensible vertex groups on two surfaces in one batched call (and .empty = TRUE in-place path)
+    idf$drop(
+        ..21 = c("Vertex 4 X-coordinate", "Vertex 4 Y-coordinate", "Vertex 4 Z-coordinate"),
+        ..22 = c("Vertex 4 X-coordinate", "Vertex 4 Y-coordinate", "Vertex 4 Z-coordinate")
+    )
+    expect_equal(length(idf$object(surfs[[1L]])$value()), 23L)
+    expect_equal(length(idf$object(surfs[[2L]])$value()), 23L)
+    expect_equal(unname(unlist(idf$object(surfs[[1L]])$value()[21:23])), c(1, 2, 3))
+    expect_equal(unname(unlist(idf$object(surfs[[2L]])$value()[21:23])), c(4, 5, 6))
+    expect_true(idf$is_valid())
+
+    # Error checks remain exact
+    expect_error(idf$drop(R13WALL = "Name"), class = "eplusr_error_drop_non_extensible")
+    expect_error(idf$drop(..21 = "Vertex 4 X-coordinate"), class = "eplusr_error_drop_incomplete_extensible")
+
+    # 2. Internal with_idf_batch(): single generation bump, mid-batch validation freshness, and CoW rollback
+    idf_b <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    b_env <- get_priv_env(idf_b)$idf_env()
+    b_log <- get_priv_env(idf_b)$m_log
+    mat <- idf_b$object(14L)
+
+    # Warm caches first
+    expect_true(idf_b$is_valid())
+    c0 <- get_idf_cache(b_env)
+    gen0 <- idf_state_get(b_env)$generation
+    val_before <- data.table::copy(b_env$value)
+    ord_before <- b_log$order
+    uuid_before <- b_log$uuid
+
+    # Mid-batch failure after an in-place mutation rolls back everything atomically!
+    expect_error(
+        with_idf_batch(b_env, b_log, {
+            mat$set(Thickness = 0.42)
+            expect_identical(mat$Thickness, 0.42)
+            # Mid-batch whole-model validate() must not see stale cache if an invalid edit occurred
+            without_checking(mat$set(Thickness = -5))
+            expect_false(idf_b$is_valid())
+            stop("abort batch!")
+        }),
+        "abort batch!"
+    )
+    expect_equal(b_env$value, val_before)
+    expect_identical(mat$Thickness, 0.1014984)
+    expect_identical(idf_state_get(b_env)$generation, gen0)
+    expect_identical(b_log$order, ord_before)
+    expect_identical(b_log$uuid, uuid_before)
+    expect_true(idf_b$is_valid())
+
+    # Successful multi-step batch bumps generation ONCE and releases temporary snapshot sharing
+    gen_pre <- idf_state_get(b_env)$generation
+    with_idf_batch(b_env, b_log, {
+        mat$set(Thickness = 0.25)
+        mat$set(Conductivity = 1.6)
+    })
+    expect_identical(idf_state_get(b_env)$generation, gen_pre + 1L)
+    expect_identical(mat$Thickness, 0.25)
+    expect_identical(mat$Conductivity, 1.6)
+    expect_false(idf_state_get(b_env)$shared_val)
+
+    # Subsequent $set() after batch stays in-place with constant value address
+    addr_post <- data.table::address(b_env$value)
+    mat$set(Thickness = 0.26)
+    expect_identical(data.table::address(b_env$value), addr_post)
+})
 # }}}
 
 # vim: set fdm=marker:

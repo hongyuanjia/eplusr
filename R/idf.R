@@ -3290,15 +3290,17 @@ idf_set <- function(self, private, ..., .default = TRUE, .empty = FALSE, .env = 
 idf_drop <- function(self, private, ..., .empty = FALSE, .env = parent.frame()) {
     l <- expand_idf_dots_drop(private$idd_env(), private$idf_env(), ..., .env = .env)
 
-    drop <- drop_idf_fields(private$idd_env(), private$idf_env(),
-        l$object, l$field, empty = .empty)
+    with_idf_batch(private$idf_env(), private$m_log, {
+        drop <- drop_idf_fields(private$idd_env(), private$idf_env(),
+            l$object, l$field, empty = .empty)
 
-    # log
-    private$log_add_order(drop$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
+        # log
+        private$log_add_order(drop$modified)
+        private$log_unsaved()
+        private$log_new_uuid()
 
-    private$update_idf_env(drop)
+        private$update_idf_env(drop)
+    })
     idf_return_matched(self, private, l$object$object_id)
 }
 # }}}
@@ -3482,17 +3484,23 @@ idf_load <- function(self, private, ..., .unique = TRUE, .default = TRUE, .empty
         .default = .default, .exact = FALSE
     )
 
-    ld <- add_idf_object(private$idd_env(), private$idf_env(),
-        l$object, l$value, default = FALSE, unique = .unique, empty = .empty)
+    ld <- with_idf_batch(private$idf_env(), private$m_log, {
+        res <- add_idf_object(private$idd_env(), private$idf_env(),
+            l$object, l$value, default = FALSE, unique = .unique, empty = .empty)
+
+        if (length(res$modified)) {
+            # log
+            private$log_new_order(res$modified)
+            private$log_unsaved()
+            private$log_new_uuid()
+
+            private$update_idf_env(res)
+        }
+        res
+    })
 
     if (!length(ld$modified)) return(invisible())
 
-    # log
-    private$log_new_order(ld$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(ld)
     idf_return_matched(self, private, ld$modified)
 }
 # }}}
@@ -3502,15 +3510,17 @@ idf_update <- function(self, private, ..., .default = TRUE, .empty = FALSE) {
         .default = .default, .exact = TRUE
     )
 
-    upd <- set_idf_object(private$idd_env(), private$idf_env(),
-        l$object, l$value, empty = .empty)
+    with_idf_batch(private$idf_env(), private$m_log, {
+        upd <- set_idf_object(private$idd_env(), private$idf_env(),
+            l$object, l$value, empty = .empty)
 
-    # log
-    private$log_add_order(upd$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
+        # log
+        private$log_add_order(upd$modified)
+        private$log_unsaved()
+        private$log_new_uuid()
 
-    private$update_idf_env(upd)
+        private$update_idf_env(upd)
+    })
     idf_return_matched(self, private, l$object$object_id)
 }
 # }}}

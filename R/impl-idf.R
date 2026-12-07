@@ -5084,52 +5084,71 @@ drop_idf_fields <- function(idd_env, idf_env, dt_object, dt_field,
     set(val, NULL, "field_drop", FALSE)
     val[dt_field, on = c("object_id", "field_id"),
         `:=`(field_drop = TRUE, fixed_prefix = i.fixed_prefix)]
-
-    shift_one <- function(x) {
-        x <- copy(x)
-        setorderv(x, "field_index")
-
-        ext <- which(x$extensible_group > 0L)
-        if (length(ext)) {
-            keep <- ext[!x$field_drop[ext]]
-            value_chr <- x$value_chr[keep]
-            value_num <- x$value_num[keep]
-
-            set(x, ext, "value_chr", NA_character_)
-            set(x, ext, "value_num", NA_real_)
-
-            if (length(keep)) {
-                i <- ext[seq_along(keep)]
-                set(x, i, "value_chr", value_chr)
-                set(x, i, "value_num", value_num)
-            }
-        }
-
-        for (prefix in unique(x$fixed_prefix[x$field_drop & x$extensible_group == 0L])) {
-            group <- which(x$fixed_prefix == prefix)
-            keep <- group[!x$field_drop[group]]
-            value_chr <- x$value_chr[keep]
-            value_num <- x$value_num[keep]
-
-            set(x, group, "value_chr", NA_character_)
-            set(x, group, "value_num", NA_real_)
-
-            if (length(keep)) {
-                i <- group[seq_along(keep)]
-                set(x, i, "value_chr", value_chr)
-                set(x, i, "value_num", value_num)
-            }
-        }
-
-        x
-    }
-
-    val <- rbindlist(lapply(split(val, by = "object_id"), shift_one), use.names = TRUE)
-    set(val, NULL, c("field_drop", "extensible_group", "fixed_prefix"), NULL)
     setorderv(val, c("rleid", "field_index"))
 
+    v_chr <- .subset2(val, "value_chr")
+    v_num <- .subset2(val, "value_num")
+    v_ext <- .subset2(val, "extensible_group")
+    v_drop <- .subset2(val, "field_drop")
+    v_pref <- .subset2(val, "fixed_prefix")
+    dirty_mask <- logical(nrow(val))
+
+    g_oid <- collapse::GRP(.subset2(val, "object_id"), sort = FALSE, return.groups = FALSE, return.order = FALSE)
+    grp_rows <- if (g_oid$N.groups == 1L) {
+        list(seq_len(nrow(val)))
+    } else {
+        collapse::gsplit(seq_len(nrow(val)), g_oid)
+    }
+
+    for (rows_o in grp_rows) {
+        ext_rel <- collapse::whichv(v_ext[rows_o] > 0L, TRUE)
+        if (length(ext_rel)) {
+            ext <- rows_o[ext_rel]
+            if (any(v_drop[ext])) {
+                keep <- ext[!v_drop[ext]]
+                keep_chr <- v_chr[keep]
+                keep_num <- v_num[keep]
+
+                v_chr[ext] <- NA_character_
+                v_num[ext] <- NA_real_
+                if (length(keep)) {
+                    dest <- ext[seq_along(keep)]
+                    v_chr[dest] <- keep_chr
+                    v_num[dest] <- keep_num
+                }
+                dirty_mask[ext] <- TRUE
+            }
+        }
+
+        drop_non_ext <- rows_o[collapse::whichv(v_drop[rows_o] & v_ext[rows_o] == 0L, TRUE)]
+        if (length(drop_non_ext)) {
+            prefixes <- collapse::funique(v_pref[drop_non_ext])
+            pref_o <- v_pref[rows_o]
+            for (prefix in prefixes) {
+                grp_rel <- collapse::whichv(pref_o, prefix)
+                grp <- rows_o[grp_rel]
+                keep <- grp[!v_drop[grp]]
+                keep_chr <- v_chr[keep]
+                keep_num <- v_num[keep]
+
+                v_chr[grp] <- NA_character_
+                v_num[grp] <- NA_real_
+                if (length(keep)) {
+                    dest <- grp[seq_along(keep)]
+                    v_chr[dest] <- keep_chr
+                    v_num[dest] <- keep_num
+                }
+                dirty_mask[grp] <- TRUE
+            }
+        }
+    }
+
+    set(val, NULL, c("value_chr", "value_num"), list(v_chr, v_num))
+    set(val, NULL, c("field_drop", "extensible_group", "fixed_prefix"), NULL)
+    setattr(val, "dirty_idx", collapse::whichv(dirty_mask, TRUE))
+
     set_idf_object(idd_env, idf_env, dt_object, val,
-        empty = empty, level = level, replace = TRUE
+        empty = empty, level = level, replace = FALSE
     )
 }
 # }}}

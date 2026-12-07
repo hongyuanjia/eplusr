@@ -393,3 +393,65 @@ test_that("Seed-Delta save_idf_patch_from_template() matches idf$update() + idf$
         expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
     }
 })
+
+test_that("plan_idf_direct_patch() unifies eligibility, optional-field padding, and plan reuse", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+    read_bytes <- function(p) readBin(p, "raw", n = file.info(p)$size + 16L)
+
+    seed <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    tpl <- idf_format_template(seed)
+    idd_env <- get_priv_env(seed)$idd_env()
+    idf_env <- get_priv_env(seed)$idf_env()
+
+    # Unmaterialized non-extensible optional field (HeatBalanceAlgorithm: cur=1, target=3 -> pads field 2)
+    dt_hba <- data.table(
+        case_index = c(1L, 2L),
+        object_id = c(4L, 4L),
+        class_name = c("HeatBalanceAlgorithm", "HeatBalanceAlgorithm"),
+        field_index = c(3L, 3L),
+        value_chr = c("0.15", "0.25"),
+        value_num = c(0.15, 0.25)
+    )
+    plan <- plan_idf_direct_patch(idd_env, idf_env, dt_hba, tpl, check_case = TRUE)
+    expect_true(isTRUE(plan$eligible))
+    expect_false(isTRUE(plan$empty))
+    expect_true(!is.null(plan$pad_val) && nrow(plan$pad_val) == 1L)
+    expect_identical(plan$pad_val$field_index, 2L)
+
+    # Reusing plan across multiple cases does not mutate plan$sub_val_base and matches clone+$update() byte-for-byte
+    base_chr_snap <- copy(plan$sub_val_base$value_chr)
+    for (i in 1:2) {
+        f_tpl <- tempfile(fileext = ".idf")
+        f_ref <- tempfile(fileext = ".idf")
+        on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+        save_idf_patch_from_template(tpl, seed, dt_hba[i], f_tpl, format = "new_top", overwrite = TRUE, plan = plan)
+        cl <- seed$clone(deep = TRUE)
+        cl$update(data.table(id = 4L, class = "HeatBalanceAlgorithm", index = 3L, value = dt_hba$value_chr[[i]]))
+        cl$save(f_ref, format = "new_top", overwrite = TRUE, copy_external = FALSE)
+        expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+    }
+    expect_identical(plan$sub_val_base$value_chr, base_chr_snap)
+
+    # Ineligible cases: extensible unmaterialized field, Name field, NA value, Version, duplicate key, IP mode
+    surf_id <- seed$object_id("BuildingSurface:Detailed", simplify = TRUE)[[1L]]
+    dt_ext <- data.table(case_index = 1L, object_id = surf_id, class_name = "BuildingSurface:Detailed", field_index = 24L, value_chr = "1", value_num = 1)
+    expect_false(plan_idf_direct_patch(idd_env, idf_env, dt_ext, tpl, check_case = TRUE)$eligible)
+
+    dt_nm <- data.table(case_index = 1L, object_id = 14L, class_name = "Material", field_index = 1L, value_chr = "NewName", value_num = NA_real_)
+    expect_false(plan_idf_direct_patch(idd_env, idf_env, dt_nm, tpl, check_case = TRUE)$eligible)
+
+    dt_na <- data.table(case_index = 1L, object_id = 14L, class_name = "Material", field_index = 3L, value_chr = NA_character_, value_num = NA_real_)
+    expect_false(plan_idf_direct_patch(idd_env, idf_env, dt_na, tpl, check_case = TRUE)$eligible)
+
+    ver_id <- seed$object_id("Version", simplify = TRUE)[[1L]]
+    dt_ver <- data.table(case_index = 1L, object_id = ver_id, class_name = "Version", field_index = 1L, value_chr = as.character(LATEST_EPLUS_VER), value_num = NA_real_)
+    expect_false(plan_idf_direct_patch(idd_env, idf_env, dt_ver, tpl, check_case = TRUE)$eligible)
+
+    dt_dup <- rbindlist(list(dt_hba[1L], dt_hba[1L]))
+    expect_false(plan_idf_direct_patch(idd_env, idf_env, dt_dup, tpl, check_case = TRUE)$eligible)
+
+    with_option(list(view_in_ip = TRUE), {
+        expect_false(plan_idf_direct_patch(idd_env, idf_env, dt_hba, tpl, check_case = TRUE)$eligible)
+    })
+})

@@ -25,6 +25,9 @@ idf_state_init <- function(idf_env) {
     st$shared_ref <- FALSE
     st$cache_shared <- FALSE
     st$preserve_cache_once <- FALSE
+    st$batch_depth <- 0L
+    st$batch_dirty <- FALSE
+    st$batch_structural <- FALSE
     st$obj_addr <- idf_table_address(idf_env$object)
     st$val_addr <- idf_table_address(idf_env$value)
     st$ref_addr <- idf_table_address(idf_env$reference)
@@ -192,6 +195,9 @@ idf_state_clone_cow <- function(src_env) {
     dst_st$shared_ref <- TRUE
     dst_st$cache_shared <- has_cache
     dst_st$preserve_cache_once <- FALSE
+    dst_st$batch_depth <- 0L
+    dst_st$batch_dirty <- FALSE
+    dst_st$batch_structural <- FALSE
     dst_st$obj_addr <- obj_addr
     dst_st$val_addr <- val_addr
     dst_st$ref_addr <- ref_addr
@@ -221,8 +227,167 @@ idf_state_commit <- function(idf_env, object = NULL, value = NULL, reference = N
     } else if (!is.null(st) && isTRUE(st$preserve_cache_once)) {
         st$preserve_cache_once <- FALSE
     }
+
+    if (!is.null(st) && isTRUE(st$batch_depth > 0L)) {
+        cur_obj <- idf_table_address(idf_env$object)
+        cur_val <- idf_table_address(idf_env$value)
+        cur_ref <- idf_table_address(idf_env$reference)
+        obj_changed <- !identical(cur_obj, st$obj_addr)
+        val_changed <- !identical(cur_val, st$val_addr)
+        ref_changed <- !identical(cur_ref, st$ref_addr)
+        if (obj_changed) {
+            st$obj_addr <- cur_obj
+            st$shared_obj <- FALSE
+        }
+        if (val_changed) {
+            st$val_addr <- cur_val
+            st$shared_val <- FALSE
+        }
+        if (ref_changed) {
+            st$ref_addr <- cur_ref
+            st$shared_ref <- FALSE
+        }
+        if (exists(".idf_validate_cache", envir = idf_env, inherits = FALSE)) {
+            rm(".idf_validate_cache", envir = idf_env)
+        }
+        if (isFALSE(structural)) {
+            cache <- get0(".idf_cache", envir = idf_env, inherits = FALSE)
+            if (!is.null(cache) && isTRUE(cache$managed) &&
+                identical(cache$n_obj, nrow(idf_env$object)) &&
+                identical(cache$n_val, nrow(idf_env$value))) {
+                if (isTRUE(st$cache_shared)) {
+                    cache <- idf_cache_shallow_clone(cache)
+                    idf_env$.idf_cache <- cache
+                    st$cache_shared <- FALSE
+                }
+                cache$obj_addr <- cur_obj
+                cache$val_addr <- cur_val
+                if (obj_changed) cache$obj_name_env <- NULL
+                if (ref_changed) {
+                    cache$ref_by_oid <- NULL
+                    cache$ref_by_src_oid <- NULL
+                }
+            } else {
+                invalidate_idf_cache(idf_env)
+            }
+        } else if (isTRUE(invalidate_cache)) {
+            invalidate_idf_cache(idf_env)
+        }
+        st$batch_dirty <- TRUE
+        if (isTRUE(structural)) st$batch_structural <- TRUE
+        return(invisible(idf_env))
+    }
+
     idf_state_bump(idf_env, invalidate_cache = invalidate_cache, structural = structural)
     invisible(idf_env)
+}
+# }}}
+# with_idf_batch {{{
+with_idf_batch <- function(idf_env, log = NULL, expr) {
+    st <- idf_state_get(idf_env)
+    log_snap <- if (is.environment(log)) as.list(log, all.names = TRUE) else NULL
+    snap_uuid <- if (!is.null(log_snap)) log_snap$uuid else NULL
+
+    if (is.null(st)) {
+        snap_obj <- if (is.environment(idf_env)) copy(idf_env$object) else NULL
+        snap_val <- if (is.environment(idf_env)) copy(idf_env$value) else NULL
+        snap_ref <- if (is.environment(idf_env)) copy(idf_env$reference) else NULL
+        ok <- FALSE
+        on.exit({
+            if (!ok) {
+                if (is.environment(idf_env)) {
+                    idf_env$object <- snap_obj
+                    idf_env$value <- snap_val
+                    idf_env$reference <- snap_ref
+                    invalidate_idf_cache(idf_env)
+                }
+                if (!is.null(log_snap)) {
+                    for (nm in names(log_snap)) assign(nm, log_snap[[nm]], envir = log)
+                }
+            }
+        }, add = TRUE)
+        res <- force(expr)
+        ok <- TRUE
+        return(res)
+    }
+
+    prev_depth <- st$batch_depth %||% 0L
+    prev_dirty <- isTRUE(st$batch_dirty)
+    prev_struct <- isTRUE(st$batch_structural)
+    prev_shared_obj <- isTRUE(st$shared_obj)
+    prev_shared_val <- isTRUE(st$shared_val)
+    prev_shared_ref <- isTRUE(st$shared_ref)
+    prev_cache_shared <- isTRUE(st$cache_shared)
+    prev_gen <- st$generation
+
+    snap_env <- idf_state_clone_cow(idf_env)
+    snap_obj_addr <- st$obj_addr
+    snap_val_addr <- st$val_addr
+    snap_ref_addr <- st$ref_addr
+    snap_has_cache <- exists(".idf_cache", envir = snap_env, inherits = FALSE)
+    snap_cache <- if (snap_has_cache) get(".idf_cache", envir = snap_env, inherits = FALSE) else NULL
+
+    st$batch_depth <- prev_depth + 1L
+    if (prev_depth == 0L) {
+        st$batch_dirty <- FALSE
+        st$batch_structural <- FALSE
+    }
+
+    ok <- FALSE
+    on.exit({
+        if (!ok) {
+            idf_env$object <- snap_env$object
+            idf_env$value <- snap_env$value
+            idf_env$reference <- snap_env$reference
+            st$generation <- prev_gen
+            st$obj_addr <- snap_obj_addr
+            st$val_addr <- snap_val_addr
+            st$ref_addr <- snap_ref_addr
+            st$shared_obj <- prev_shared_obj
+            st$shared_val <- prev_shared_val
+            st$shared_ref <- prev_shared_ref
+            st$cache_shared <- prev_cache_shared
+            st$preserve_cache_once <- FALSE
+            st$batch_depth <- prev_depth
+            st$batch_dirty <- prev_dirty
+            st$batch_structural <- prev_struct
+            if (snap_has_cache) {
+                idf_env$.idf_cache <- snap_cache
+            } else if (exists(".idf_cache", envir = idf_env, inherits = FALSE)) {
+                rm(".idf_cache", envir = idf_env)
+            }
+            if (exists(".idf_validate_cache", envir = idf_env, inherits = FALSE)) {
+                rm(".idf_validate_cache", envir = idf_env)
+            }
+            if (!is.null(log_snap)) {
+                for (nm in names(log_snap)) assign(nm, log_snap[[nm]], envir = log)
+            }
+        } else {
+            st$batch_depth <- prev_depth
+            # Release temporary snapshot sharing flags once snap_env goes out of scope
+            if (identical(idf_table_address(idf_env$object), snap_obj_addr)) st$shared_obj <- prev_shared_obj
+            if (identical(idf_table_address(idf_env$value), snap_val_addr)) st$shared_val <- prev_shared_val
+            if (identical(idf_table_address(idf_env$reference), snap_ref_addr)) st$shared_ref <- prev_shared_ref
+            if (snap_has_cache && exists(".idf_cache", envir = idf_env, inherits = FALSE) &&
+                identical(get(".idf_cache", envir = idf_env, inherits = FALSE), snap_cache)) {
+                st$cache_shared <- prev_cache_shared
+            }
+            if (prev_depth == 0L && isTRUE(st$batch_dirty)) {
+                was_struct <- isTRUE(st$batch_structural)
+                st$batch_dirty <- FALSE
+                st$batch_structural <- FALSE
+                idf_state_bump(idf_env, invalidate_cache = was_struct, structural = was_struct)
+                if (!is.null(log) && identical(log$uuid, snap_uuid)) {
+                    log_unsaved(log)
+                    log_new_uuid(log)
+                }
+            }
+        }
+    }, add = TRUE)
+
+    res <- force(expr)
+    ok <- TRUE
+    res
 }
 # }}}
 

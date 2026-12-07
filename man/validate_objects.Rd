@@ -18,7 +18,8 @@ validate_objects(
   type = FALSE,
   choice = FALSE,
   range = FALSE,
-  reference = FALSE
+  reference = FALSE,
+  dirty_idx = NULL
 )
 }
 \arguments{
@@ -62,6 +63,10 @@ ranges specified in IDD.}
 
 \item{reference}{Whether to check if there are values that have invalid
 references.}
+
+\item{dirty_idx}{Optional integer row indices into \code{dt_value} that were
+edited or added during partial validation. When \code{NULL}, all rows in
+\code{dt_value} are validated.}
 }
 \value{
 An IdfValidity object.

@@ -740,6 +740,77 @@ test_that(".DollarNames.Idf", {
     expect_s3_class(idf <- read_idf(idftext("idf")), "Idf")
     expect_equal(.DollarNames.Idf(idf, "Ma"), "Material")
 })
+
+test_that("direct non-NSE IdfObject$set(), $<-, and [[<- preserve exact semantics", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    mat <- idf$object(14L)
+    priv_idf <- get_priv_env(idf)
+
+    # Returns self directly and updates UUID, unsaved, and order log
+    uuid0 <- priv_idf$uuid()
+    ret <- mat$set(Thickness = 0.25)
+    expect_identical(ret, mat)
+    expect_false(identical(priv_idf$uuid(), uuid0))
+    expect_true(priv_idf$m_log$unsaved)
+    expect_identical(mat$Thickness, 0.25)
+    expect_true(14L %in% priv_idf$m_log$order$order_ids)
+
+    # List input, ..N index, underscore name, and positional mix
+    mat$set(list(..3 = 0.22, specific_heat = 900))
+    expect_identical(mat$Thickness, 0.22)
+    expect_identical(mat$Specific_Heat, 900)
+
+    # .comment set, cleared, and omitted parity
+    mat$set(.comment = c("line 1", "line 2"), Thickness = 0.21)
+    expect_identical(mat$comment(), c("line 1", "line 2"))
+    mat$set(.comment = NULL, Thickness = 0.20)
+    expect_null(mat$comment())
+    mat$comment("temp comment")
+    mat$set(Thickness = 0.19)
+    expect_null(mat$comment())
+
+    # .default = TRUE resets NULL to IDD default; .default = FALSE + .empty = FALSE trims trailing empty
+    mat$set(visible_absorptance = NULL, .default = TRUE)
+    expect_equal(mat$Visible_Absorptance, 0.7)
+    mat$set(visible_absorptance = NULL, .default = FALSE, .empty = FALSE)
+    expect_equal(length(mat$value()), 8L)
+    mat$set(visible_absorptance = NULL, .default = FALSE, .empty = TRUE)
+    expect_equal(length(mat$value()), 9L)
+    expect_true(is.na(mat$Visible_Absorptance))
+
+    # Logical Yes/No choice coercion
+    sim <- idf$SimulationControl
+    sim$set(do_zone_sizing_calculation = TRUE)
+    expect_identical(sim$Do_Zone_Sizing_Calculation, "Yes")
+    sim$Do_Zone_Sizing_Calculation <- FALSE
+    expect_identical(sim$Do_Zone_Sizing_Calculation, "No")
+
+    # Formula & function updaters on direct path
+    mat$set(Thickness = ~ . * 2)
+    expect_equal(mat$Thickness, 0.38)
+    mat$set(Thickness = function(x) x / 2)
+    expect_equal(mat$Thickness, 0.19)
+
+    # $<- and [[<- shortcuts (named, underscore, integer, NULL)
+    mat$Conductivity <- 1.5
+    expect_equal(mat$Conductivity, 1.5)
+    mat[["Density"]] <- 2100
+    expect_equal(mat$Density, 2100)
+    mat[[3L]] <- 0.24
+    expect_equal(mat$Thickness, 0.24)
+    mat[[9L]] <- NULL
+    expect_equal(length(mat$value()), 8L)
+
+    # Error parity: Version prohibition, duplicate names, invalid field name, out-of-range [[<-
+    ver <- idf$Version
+    expect_error(ver$set(LATEST_EPLUS_VER), class = "eplusr_error_set_version")
+    expect_error(mat$set(Thickness = 0.1, Thickness = 0.2), "Contains duplicated values")
+    expect_error(mat$set(no_such_field = 1), class = "eplusr_error_invalid_field_name")
+    expect_error(mat[[999L]] <- 1, class = "eplusr_error_invalid_field_index")
+})
 # }}}
 
 # vim: set fdm=marker:
