@@ -260,4 +260,65 @@ test_that("integer truncation warnings identify only affected fields", {
     expect_silent(get_value_list(values))
 })
 
+test_that("get_idfobj_possible() is strictly read-only on idf_env and idd_env", {
+    skip_on_cran()
+    idd <- use_idd(LATEST_EPLUS_VER)
+    idd_env <- get_priv_env(idd)$idd_env()
+    idf_env <- list2env(
+        parse_idf_file(path_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")),
+        parent = emptyenv()
+    )
+
+    setattr(idf_env$object, "index", NULL)
+    setattr(idf_env$value, "index", NULL)
+    setattr(idf_env$reference, "index", NULL)
+    setattr(idd_env$class, "index", NULL)
+    setattr(idd_env$group, "index", NULL)
+
+    obj_names0 <- copy(names(idf_env$object))
+    val_names0 <- copy(names(idf_env$value))
+    ref_names0 <- copy(names(idf_env$reference))
+
+    # 1. Node field possible values
+    p_node <- get_idfobj_possible(idd_env, idf_env, object = 278L, field = 11L)
+    expect_s3_class(p_node, "IdfValuePossible")
+    expect_equal(length(p_node$source[[1L]]), 88L)
+
+    # 2. Multi-field object with object-list references (ZoneHVAC:EquipmentList)
+    eq_cid <- idd_env$class$class_id[collapse::fmatch("ZoneHVAC:EquipmentList", idd_env$class$class_name)]
+    eq_oid <- idf_env$object$object_id[collapse::whichv(idf_env$object$class_id, eq_cid)[1L]]
+    p_eq <- get_idfobj_possible(idd_env, idf_env, object = eq_oid)
+    expect_s3_class(p_eq, "IdfValuePossible")
+    expect_null(p_eq$source[[1L]])
+    expect_true(is.character(p_eq$source[[4L]]) && length(p_eq$source[[4L]]) > 0L)
+
+    # 3. Single-row queries: both NULL source (Name field) and non-NULL source
+    p_single_null <- get_idfobj_possible(idd_env, idf_env, object = eq_oid, field = 1L)
+    expect_equal(nrow(p_single_null), 1L)
+    expect_null(p_single_null$source[[1L]])
+    p_single_src <- get_idfobj_possible(idd_env, idf_env, object = eq_oid, field = 4L)
+    expect_equal(nrow(p_single_src), 1L)
+    expect_equal(p_single_src$source[[1L]], p_eq$source[[4L]])
+
+    # 4. Auto-only and source-only subset types
+    p_auto <- get_idfobj_possible(idd_env, idf_env, object = 278L, type = "auto")
+    expect_true("auto" %chin% names(p_auto))
+    expect_false("source" %chin% names(p_auto))
+    p_src <- get_idfobj_possible(idd_env, idf_env, object = eq_oid, type = "source")
+    expect_equal(p_src$source, p_eq$source)
+
+    # 5. Invalid field error must not corrupt idf_env$value schema
+    expect_error(get_idfobj_possible(idd_env, idf_env, object = eq_oid, field = 9999L))
+
+    # Strictly read-only invariants: zero schema mutation and zero index pollution
+    expect_identical(names(idf_env$object), obj_names0)
+    expect_identical(names(idf_env$value), val_names0)
+    expect_identical(names(idf_env$reference), ref_names0)
+    expect_null(attr(idf_env$object, "index"))
+    expect_null(attr(idf_env$value, "index"))
+    expect_null(attr(idf_env$reference, "index"))
+    expect_null(attr(idd_env$class, "index"))
+    expect_null(attr(idd_env$group, "index"))
+})
+
 # vim: set fdm=marker:

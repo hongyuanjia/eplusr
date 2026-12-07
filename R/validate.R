@@ -45,6 +45,160 @@ empty_validity <- function() {
     validity
 }
 # }}}
+# val_active_rows {{{
+val_active_rows <- function(env_in) {
+    if (!is.null(env_in$active)) return(env_in$active)
+    seq_len(nrow(env_in$value))
+}
+# }}}
+# exclude_active_rows {{{
+exclude_active_rows <- function(env_in, rel_drop) {
+    if (!length(rel_drop)) return(invisible(env_in))
+    if (isTRUE(env_in$use_active)) {
+        act <- val_active_rows(env_in)
+        env_in$active <- act[-rel_drop]
+    } else {
+        v <- env_in$value
+        keep <- seq_len(nrow(v))[-rel_drop]
+        env_in$value <- collapse::ss(v, keep, check = FALSE)
+    }
+    invisible(env_in)
+}
+# }}}
+# val_f_rows {{{
+val_f_rows <- function(idd_env, env_in, rows = NULL) {
+    if (!is.null(env_in$f_rows)) {
+        return(if (is.null(rows)) env_in$f_rows else env_in$f_rows[rows])
+    }
+    idd_cache <- env_in$idd_cache %||% get_idd_cache(idd_env)
+    fids <- .subset2(env_in$value, "field_id")
+    if (!is.null(rows)) fids <- fids[rows]
+    idd_field_id_rows(idd_cache, idd_env$field, fids)
+}
+# }}}
+# val_obj_rows {{{
+val_obj_rows <- function(idf_env, env_in, oids) {
+    if (isTRUE(env_in$check_whole) && !is.null(env_in$idf_cache)) {
+        return(idf_object_rows(idf_env, oids, cache = env_in$idf_cache))
+    }
+    collapse::fmatch(oids, .subset2(env_in$object, "object_id"))
+}
+# }}}
+# val_col {{{
+val_col <- function(idd_env, idf_env, env_in, col, rows = NULL) {
+    v <- env_in$value
+    if (has_names(v, col)) {
+        x <- .subset2(v, col)
+        return(if (is.null(rows)) x else x[rows])
+    }
+
+    if (identical(col, "type_enum")) {
+        te <- env_in$type_enum
+        if (is.null(te)) {
+            te <- .subset2(idd_env$field, "type_enum")[val_f_rows(idd_env, env_in)]
+            env_in$type_enum <- te
+        }
+        return(if (is.null(rows)) te else te[rows])
+    }
+
+    if (identical(col, "class_id")) {
+        oids <- .subset2(v, "object_id")
+        if (!is.null(rows)) oids <- oids[rows]
+        return(.subset2(env_in$object, "class_id")[val_obj_rows(idf_env, env_in, oids)])
+    }
+
+    if (identical(col, "object_name")) {
+        oids <- .subset2(v, "object_id")
+        if (!is.null(rows)) oids <- oids[rows]
+        return(.subset2(env_in$object, "object_name")[val_obj_rows(idf_env, env_in, oids)])
+    }
+
+    if (identical(col, "class_name")) {
+        cids <- val_col(idd_env, idf_env, env_in, "class_id", rows)
+        idd_cache <- env_in$idd_cache %||% get_idd_cache(idd_env)
+        return(.subset2(idd_env$class, "class_name")[idd_class_id_rows(idd_cache, idd_env$class, cids)])
+    }
+
+    .subset2(idd_env$field, col)[val_f_rows(idd_env, env_in, rows)]
+}
+# }}}
+# val_lower {{{
+val_lower <- function(env_in, rows) {
+    v <- env_in$value
+    if (has_names(v, "value_lower")) {
+        return(.subset2(v, "value_lower")[rows])
+    }
+    vl <- env_in$value_lower
+    if (is.null(vl)) {
+        act <- val_active_rows(env_in)
+        vl <- rep.int(NA_character_, nrow(v))
+        if (length(act)) {
+            vl[act] <- stri_trans_tolower(.subset2(v, "value_chr")[act])
+        }
+        env_in$value_lower <- vl
+    }
+    vl[rows]
+}
+# }}}
+# extract_validity_dt {{{
+extract_validity_dt <- function(idd_env, idf_env, env_in, rows) {
+    if (!length(rows)) return(empty_validity()[["missing_value"]])
+
+    v <- env_in$value
+    oids <- .subset2(v, "object_id")[rows]
+    fids <- .subset2(v, "field_id")[rows]
+
+    obj <- env_in$object
+    obj_rows <- val_obj_rows(idf_env, env_in, oids)
+    obj_nm <- .subset2(obj, "object_name")[obj_rows]
+    cids <- if (has_names(v, "class_id")) {
+        .subset2(v, "class_id")[rows]
+    } else {
+        .subset2(obj, "class_id")[obj_rows]
+    }
+
+    idd_cache <- env_in$idd_cache %||% get_idd_cache(idd_env)
+    cls_dt <- idd_env$class
+    fld_dt <- idd_env$field
+
+    cnm <- if (has_names(v, "class_name")) {
+        .subset2(v, "class_name")[rows]
+    } else {
+        .subset2(cls_dt, "class_name")[idd_class_id_rows(idd_cache, cls_dt, cids)]
+    }
+
+    f_rows <- val_f_rows(idd_env, env_in, rows)
+    fidx <- if (has_names(v, "field_index")) .subset2(v, "field_index")[rows] else .subset2(fld_dt, "field_index")[f_rows]
+    fnm <- if (has_names(v, "field_name")) .subset2(v, "field_name")[rows] else .subset2(fld_dt, "field_name")[f_rows]
+    u <- if (has_names(v, "units")) .subset2(v, "units")[rows] else .subset2(fld_dt, "units")[f_rows]
+    ipu <- if (has_names(v, "ip_units")) .subset2(v, "ip_units")[rows] else .subset2(fld_dt, "ip_units")[f_rows]
+    te <- if (has_names(v, "type_enum")) .subset2(v, "type_enum")[rows] else .subset2(fld_dt, "type_enum")[f_rows]
+
+    res <- list(
+        object_id = oids,
+        object_name = obj_nm,
+        class_id = cids,
+        class_name = cnm,
+        field_id = fids,
+        field_index = fidx,
+        field_name = fnm,
+        units = u,
+        ip_units = ipu,
+        type_enum = te,
+        value_id = .subset2(v, "value_id")[rows],
+        value_chr = .subset2(v, "value_chr")[rows],
+        value_num = .subset2(v, "value_num")[rows]
+    )
+    setDT(res)
+    res
+}
+# }}}
+# add_validity_rows {{{
+add_validity_rows <- function(idd_env, idf_env, env_in, rows, type) {
+    env_in[["validity"]][[type]] <- extract_validity_dt(idd_env, idf_env, env_in, rows)
+    env_in[["validity"]][[type]]
+}
+# }}}
 # add_validity {{{
 # Add a single check result into IdfValidity
 # @param env_in An environment that contains IdfValidity in `validity` element
@@ -52,13 +206,31 @@ empty_validity <- function() {
 # @param check A data.table that contains objects invalid value data that can
 #        be used to extract full info from IDF value table.
 # @param type A valid IdfValidity type name.
-# @param on Passed to `[.data.table` in order to extract value data.
-# @return NULL
+# @param on Passed to match value rows against `check`.
+# @return The populated validity data.table for `type`.
 add_validity <- function(idd_env, idf_env, env_in, check, type, on) {
-    env_in[["validity"]][[type]] <- env_in$object[, .SD, .SDcols = c("object_id", "object_name")][
-        env_in$value, on = "object_id"][check, on = on][,
-        .SD, .SDcols = names(env_in[["validity"]][[type]])]
-    env_in[["validity"]][[type]]
+    if (!nrow(check)) {
+        env_in[["validity"]][[type]] <- empty_validity()[[type]]
+        return(env_in[["validity"]][[type]])
+    }
+
+    v <- env_in$value
+    if (identical(on, "value_id")) {
+        rows <- collapse::fmatch(.subset2(check, "value_id"), .subset2(v, "value_id"))
+        rows <- rows[collapse::whichNA(rows, invert = TRUE)]
+    } else if (identical(on, "class_id")) {
+        cids <- .subset2(check, "class_id")
+        v_cid <- val_col(idd_env, idf_env, env_in, "class_id")
+        rows <- unlist(lapply(cids, function(cid) collapse::whichv(v_cid, cid)), use.names = FALSE)
+    } else if (length(on) == 1L) {
+        rows <- .subset2(v, on) %iin% .subset2(check, on)
+    } else {
+        v_key <- lapply(on, function(col) .subset2(v, col))
+        c_key <- lapply(on, function(col) .subset2(check, col))
+        rows <- collapse::whichNA(collapse::fmatch(v_key, c_key), invert = TRUE)
+    }
+
+    add_validity_rows(idd_env, idf_env, env_in, rows, type)
 }
 # }}}
 # exclude_invalid {{{
@@ -66,10 +238,31 @@ add_validity <- function(idd_env, idf_env, env_in, check, type, on) {
 # @param env_in An environment that contains input value data in `value` element.
 # @param invalid A data.table that contains objects invalid value data that can
 #        be used to extract full info from IDF value table.
-# @param on Passed to `[.data.table` in order to exclude invalid value data.
-# @return NULL
+# @param on Column name(s) used to exclude invalid value data.
+# @return NULL (invisibly updated value table).
 exclude_invalid <- function(env_in, invalid, on) {
-    env_in[["value"]] <- env_in[["value"]][!invalid, on = on]
+    if (!nrow(invalid)) return(invisible(env_in[["value"]]))
+
+    v <- env_in[["value"]]
+    if (length(on) == 1L) {
+        drop <- .subset2(v, on) %iin% .subset2(invalid, on)
+    } else {
+        v_key <- lapply(on, function(col) .subset2(v, col))
+        i_key <- lapply(on, function(col) .subset2(invalid, col))
+        drop <- collapse::whichNA(collapse::fmatch(v_key, i_key), invert = TRUE)
+    }
+
+    if (length(drop)) {
+        if (isTRUE(env_in$use_active)) {
+            act <- val_active_rows(env_in)
+            drop_rel <- act %iin% drop
+            if (length(drop_rel)) env_in$active <- act[-drop_rel]
+        } else {
+            keep <- seq_len(nrow(v))[-drop]
+            env_in[["value"]] <- collapse::ss(v, keep, check = FALSE)
+        }
+    }
+    invisible(env_in[["value"]])
 }
 # }}}
 
@@ -271,72 +464,41 @@ validate_objects <- function
     type = FALSE, choice = FALSE, range = FALSE, reference = FALSE
 )
 {
+    if (!isTRUE(required_object) && !isTRUE(unique_object) && !isTRUE(unique_name) &&
+        !isTRUE(extensible) && !isTRUE(required_field) && !isTRUE(auto_field) &&
+        !isTRUE(type) && !isTRUE(choice) && !isTRUE(range) && !isTRUE(reference)) {
+        return(empty_validity())
+    }
 
-    # if object and value dt are not provided, then this means to validate the
-    # whole IDF
+    # if object and value dt are not provided, validate the whole IDF without
+    # adding or removing any columns on idf_env$object / idf_env$value
     if (is.null(dt_object) && is.null(dt_value)) {
         dt_object <- idf_env$object
-        # add class name
-        dt_object <- add_class_name(idd_env, dt_object)
-        on.exit(set(dt_object, NULL, "class_name", NULL), add = TRUE)
-
         dt_value <- idf_env$value
-        # add class id and name
-        add_joined_cols(dt_object, dt_value, "object_id", c("class_id", "class_name", "object_name"))
-        # add field index
-        add_joined_cols(idd_env$field, dt_value, "field_id", c("field_index", "field_name", "type_enum", "ip_units", "units"))
-        on.exit(
-            set(dt_value, NULL,
-                c("class_id", "class_name", "object_name", "field_name",
-                  "field_index", "type_enum", "units", "ip_units"),
-            NULL),
-            add = TRUE
-        )
-
         check_whole <- TRUE
     } else {
         check_whole <- FALSE
     }
 
-    # add field attributes used for validating {{{
-    # add field index
-    cols_add <- c("type_enum", "ip_units", "units")
-    if (isTRUE(extensible)) cols_add <- c(cols_add, "extensible_group")
-    if (isTRUE(required_field)) cols_add <- c(cols_add, "required_field")
-    if (isTRUE(auto_field)) cols_add <- c(cols_add, "autosizable", "autocalculatable")
-    if (isTRUE(choice)) cols_add <- c(cols_add, "choice")
-    if (isTRUE(range)) cols_add <- c(cols_add, "has_range", "maximum", "minimum", "lower_incbounds", "upper_incbounds")
-    # to exclude empty fields
-    if (isTRUE(auto_field) || isTRUE(type) || isTRUE(choice) || isTRUE(range) || isTRUE(reference)) {
-        cols_add <- c(cols_add, "required_field")
-    }
-    # to exclude auto fields
-    if (isTRUE(type) || isTRUE(choice) || isTRUE(range) || isTRUE(reference)) {
-        cols_add <- c(cols_add, "autosizable", "autocalculatable", "type_enum")
-    }
-    # to check reference
-    if (isTRUE(reference)) cols_add <- c(cols_add, "src_enum")
-
-    cols_add <- setdiff(cols_add, names(dt_value))
-    if (length(cols_add)) {
-        dt_value <- add_field_property(idd_env, dt_value, cols_add)
-        on.exit(set(dt_value, NULL, cols_add, NULL), add = TRUE)
-    }
-    # }}}
-
-    # add lower-case value only when checks need it
     need_lower <- isTRUE(auto_field) || isTRUE(type) || isTRUE(choice) || isTRUE(range) || isTRUE(reference)
-    if (need_lower) {
-        set(dt_value, NULL, "value_lower", stri_trans_tolower(dt_value$value_chr))
-        on.exit(set(dt_value, NULL, "value_lower", NULL), add = TRUE)
-    }
+    need_val_checks <- isTRUE(extensible) || isTRUE(required_field) || need_lower
 
-    # put all input into an environment
-    env_in <- new.env(parent = emptyenv(), size = 4L)
+    idd_cache <- get_idd_cache(idd_env)
+    idf_cache <- get_idf_cache(idf_env)
+
+    # put all input into an environment; idf_env tables remain strictly read-only
+    env_in <- new.env(parent = emptyenv(), size = 10L)
     env_in$check_whole <- check_whole
     env_in$object <- dt_object
     env_in$value <- dt_value
     env_in$validity <- empty_validity()
+    env_in$idd_cache <- idd_cache
+    env_in$idf_cache <- idf_cache
+    env_in$use_active <- TRUE
+    env_in$active <- NULL
+    if (need_val_checks && nrow(dt_value)) {
+        env_in$f_rows <- idd_field_id_rows(idd_cache, idd_env$field, .subset2(dt_value, "field_id"))
+    }
 
     if (isTRUE(required_object) && check_whole) check_missing_object(idd_env, idf_env, env_in)
     if (isTRUE(unique_object)) check_duplicate_object(idd_env, idf_env, env_in)
@@ -376,26 +538,53 @@ validate_objects <- function
 
 # check_missing_object: check missing required objects {{{
 check_missing_object <- function(idd_env, idf_env, env_in) {
-    required <- idd_env$class[required_object == TRUE, class_id]
-    miss <- required[!required %in% unique(env_in$object$class_id)]
-    env_in$validity$missing_object <- idd_env$class[J(miss), on = "class_id", class_name]
+    cls_dt <- idd_env$class
+    req_rows <- collapse::whichv(.subset2(cls_dt, "required_object"), TRUE)
+    if (!length(req_rows)) {
+        env_in$validity$missing_object <- character(0L)
+        return(env_in)
+    }
+    req_cids <- .subset2(cls_dt, "class_id")[req_rows]
+    present <- collapse::funique(env_in$object$class_id)
+    miss_rel <- collapse::whichNA(collapse::fmatch(req_cids, present))
+    env_in$validity$missing_object <- .subset2(cls_dt, "class_name")[req_rows[miss_rel]]
     env_in
 }
 # }}}
 # check_duplicate_object: check duplicated unique objects {{{
 check_duplicate_object <- function(idd_env, idf_env, env_in) {
-    cids <- env_in$object$class_id
+    cids <- .subset2(env_in$object, "class_id")
     if (length(cids) <= 1L) return(env_in)
-    cache <- get_idd_cache(idd_env)
-    is_uni <- idd_env$class$unique_object[idd_class_id_rows(cache, idd_env$class, cids)]
+    cache <- env_in$idd_cache %||% get_idd_cache(idd_env)
+    is_uni <- .subset2(idd_env$class, "unique_object")[idd_class_id_rows(cache, idd_env$class, cids)]
     w_uni <- collapse::whichv(is_uni, TRUE)
     if (length(w_uni) <= 1L || !collapse::any_duplicated(cids[w_uni])) return(env_in)
 
     uni_cids <- cids[w_uni]
     g <- collapse::GRP(uni_cids, sort = TRUE, return.groups = TRUE, return.order = FALSE)
     dup_g <- collapse::whichv(g$group.sizes > 1L, TRUE)
-    dup_uni <- data.table(class_id = grp_group_values(g)[dup_g], num = g$group.sizes[dup_g])
-    add_validity(idd_env, idf_env, env_in, dup_uni, "duplicate_object", "class_id")
+    dup_cids <- grp_group_values(g)[dup_g]
+
+    v <- env_in$value
+    if (has_names(v, "class_id")) {
+        v_cid <- .subset2(v, "class_id")
+        rows <- unlist(lapply(dup_cids, function(cid) collapse::whichv(v_cid, cid)), use.names = FALSE)
+    } else if (isTRUE(env_in$check_whole) && !is.null(env_in$idf_cache) && env_in$idf_cache$val_sorted) {
+        obj_ids <- .subset2(env_in$object, "object_id")
+        dup_oids <- unlist(
+            lapply(dup_cids, function(cid) {
+                oids <- obj_ids[w_uni[collapse::whichv(uni_cids, cid)]]
+                if (is.unsorted(oids)) sort.int(oids) else oids
+            }),
+            use.names = FALSE
+        )
+        rows <- idf_value_rows(idf_env, dup_oids, cache = env_in$idf_cache)
+    } else {
+        v_cid <- val_col(idd_env, idf_env, env_in, "class_id")
+        rows <- unlist(lapply(dup_cids, function(cid) collapse::whichv(v_cid, cid)), use.names = FALSE)
+    }
+
+    add_validity_rows(idd_env, idf_env, env_in, rows, "duplicate_object")
     env_in
 }
 # }}}
@@ -403,83 +592,112 @@ check_duplicate_object <- function(idd_env, idf_env, env_in) {
 check_conflict_name <- function(idd_env, idf_env, env_in) {
     # Fast O(n) conflict check via collapse hash before allocating data.tables
     in_obj <- env_in$object
-    if (env_in$check_whole) {
-        w_nm <- collapse::whichNA(in_obj$object_name_lower, invert = TRUE)
-        if (length(w_nm) <= 1L ||
-            !collapse::any_duplicated(list(in_obj$class_id[w_nm], in_obj$object_name_lower[w_nm]))) {
-            return(env_in)
-        }
-        obj <- in_obj[w_nm]
+    if (isTRUE(env_in$check_whole)) {
+        w_nm <- collapse::whichNA(.subset2(in_obj, "object_name_lower"), invert = TRUE)
+        if (length(w_nm) <= 1L) return(env_in)
+        all_cid <- .subset2(in_obj, "class_id")[w_nm]
+        all_nm <- .subset2(in_obj, "object_name_lower")[w_nm]
+        if (!collapse::any_duplicated(list(all_cid, all_nm))) return(env_in)
+        all_oid <- .subset2(in_obj, "object_id")[w_nm]
     } else {
-        in_cids <- collapse::funique(in_obj$class_id)
+        in_cids <- collapse::funique(.subset2(in_obj, "class_id"))
         idf_obj <- idf_env$object
         ex_idx <- if (!nrow(idf_obj)) {
             integer(0L)
         } else if (length(in_cids) == 1L) {
-            collapse::whichv(idf_obj$class_id, in_cids)
+            collapse::whichv(.subset2(idf_obj, "class_id"), in_cids)
         } else {
-            idf_obj$class_id %iin% in_cids
+            .subset2(idf_obj, "class_id") %iin% in_cids
         }
         if (length(ex_idx)) {
-            ex_drop <- idf_obj$object_id[ex_idx] %iin% in_obj$object_id
+            ex_drop <- .subset2(idf_obj, "object_id")[ex_idx] %iin% .subset2(in_obj, "object_id")
             if (length(ex_drop)) ex_idx <- ex_idx[-ex_drop]
         }
 
         ex_keep <- if (length(ex_idx)) {
-            ex_idx[collapse::whichNA(idf_obj$object_name_lower[ex_idx], invert = TRUE)]
+            ex_idx[collapse::whichNA(.subset2(idf_obj, "object_name_lower")[ex_idx], invert = TRUE)]
         } else {
             integer(0L)
         }
-        in_keep <- collapse::whichNA(in_obj$object_name_lower, invert = TRUE)
+        in_keep <- collapse::whichNA(.subset2(in_obj, "object_name_lower"), invert = TRUE)
 
-        all_cid <- c(idf_obj$class_id[ex_keep], in_obj$class_id[in_keep])
-        all_nm <- c(idf_obj$object_name_lower[ex_keep], in_obj$object_name_lower[in_keep])
+        all_cid <- c(.subset2(idf_obj, "class_id")[ex_keep], .subset2(in_obj, "class_id")[in_keep])
+        all_nm <- c(.subset2(idf_obj, "object_name_lower")[ex_keep], .subset2(in_obj, "object_name_lower")[in_keep])
         if (length(all_cid) <= 1L || !collapse::any_duplicated(list(all_cid, all_nm))) {
             return(env_in)
         }
-
-        obj <- list(
-            object_id = c(idf_obj$object_id[ex_keep], in_obj$object_id[in_keep]),
-            object_name = c(idf_obj$object_name[ex_keep], in_obj$object_name[in_keep]),
-            object_name_lower = all_nm,
-            class_id = all_cid
-        )
-        setDT(obj)
+        all_oid <- c(.subset2(idf_obj, "object_id")[ex_keep], .subset2(in_obj, "object_id")[in_keep])
     }
 
-    conf_id <- obj[, list(num = .N, id_list = list(object_id)),
-        by = c("class_id", "object_name_lower")][num > 1L, unlist(id_list, use.names = FALSE)]
+    g <- collapse::GRP(list(all_cid, all_nm), sort = FALSE, return.groups = FALSE, return.order = FALSE)
+    dup_g <- collapse::whichv(g$group.sizes > 1L, TRUE)
+    if (!length(dup_g)) return(env_in)
 
-    if (is.null(conf_id)) return(env_in)
+    conf_id <- unlist(collapse::gsplit(all_oid, g)[dup_g], use.names = FALSE)
 
-    # get object name in order to correctly print error messages
-    obj <- obj[J(conf_id), on = "object_id", .SD, .SDcols = c("object_id", "object_name")]
-
-    if (env_in$check_whole) {
-        env_in$validity$conflict_name <- env_in$value[J(obj$object_id), on = "object_id",
-            nomatch = 0L,  .SD, .SDcols = names(env_in$validity$conflict_name)][
-            field_index <= 3L]
+    if (isTRUE(env_in$check_whole)) {
+        rows <- if (!is.null(env_in$idf_cache)) {
+            idf_value_rows(idf_env, conf_id, cache = env_in$idf_cache)
+        } else {
+            idf_value_rows(env_in, conf_id)
+        }
+        if (length(rows)) {
+            fidx <- val_col(idd_env, idf_env, env_in, "field_index", rows)
+            rows <- rows[collapse::whichv(fidx <= 3L, TRUE)]
+        }
+        add_validity_rows(idd_env, idf_env, env_in, rows, "conflict_name")
     } else {
-        # conflicted objects in orginal IDF
-        old <- idf_env$value[J(obj$object_id), on = "object_id", nomatch = 0L]
+        idd_cache <- env_in$idd_cache %||% get_idd_cache(idd_env)
+        idf_cache <- env_in$idf_cache %||% get_idf_cache(idf_env)
+        cls_dt <- idd_env$class
+        fld_dt <- idd_env$field
 
-        # add necessary columns
-        # add class id and name
-        add_joined_cols(idf_env$object, old, "object_id", c("class_id", "object_name"))
-        # add class name
-        add_joined_cols(idd_env$class, old, "class_id", c("class_name"))
-        # add field index
-        add_joined_cols(idd_env$field, old, "field_id", c("field_index", "field_name", "type_enum", "ip_units", "units"))
+        # conflicted objects in original IDF (read-only via idf_value_rows)
+        old_rows <- idf_value_rows(idf_env, conf_id, cache = idf_cache)
+        if (length(old_rows)) {
+            old_val <- idf_env$value
+            old_fids <- .subset2(old_val, "field_id")[old_rows]
+            old_frows <- idd_field_id_rows(idd_cache, fld_dt, old_fids)
+            keep_old <- collapse::whichv(.subset2(fld_dt, "field_index")[old_frows] <= 3L, TRUE)
+            if (length(keep_old)) {
+                old_rows <- old_rows[keep_old]
+                old_fids <- old_fids[keep_old]
+                old_frows <- old_frows[keep_old]
+                old_oids <- .subset2(old_val, "object_id")[old_rows]
+                old_orows <- idf_object_rows(idf_env, old_oids, cache = idf_cache)
+                old_cids <- .subset2(idf_env$object, "class_id")[old_orows]
+                old_dt <- list(
+                    object_id = old_oids,
+                    object_name = .subset2(idf_env$object, "object_name")[old_orows],
+                    class_id = old_cids,
+                    class_name = .subset2(cls_dt, "class_name")[idd_class_id_rows(idd_cache, cls_dt, old_cids)],
+                    field_id = old_fids,
+                    field_index = .subset2(fld_dt, "field_index")[old_frows],
+                    field_name = .subset2(fld_dt, "field_name")[old_frows],
+                    units = .subset2(fld_dt, "units")[old_frows],
+                    ip_units = .subset2(fld_dt, "ip_units")[old_frows],
+                    type_enum = .subset2(fld_dt, "type_enum")[old_frows],
+                    value_id = .subset2(old_val, "value_id")[old_rows],
+                    value_chr = .subset2(old_val, "value_chr")[old_rows],
+                    value_num = .subset2(old_val, "value_num")[old_rows]
+                )
+                setDT(old_dt)
+            } else {
+                old_dt <- empty_validity()[["conflict_name"]]
+            }
+        } else {
+            old_dt <- empty_validity()[["conflict_name"]]
+        }
 
-        old <- old[field_index <= 3L]
+        # conflicted objects in new/modified input
+        new_rows <- idf_value_rows(env_in, conf_id)
+        if (length(new_rows)) {
+            new_fidx <- val_col(idd_env, idf_env, env_in, "field_index", new_rows)
+            new_rows <- new_rows[collapse::whichv(new_fidx <= 3L, TRUE)]
+        }
+        new_dt <- extract_validity_dt(idd_env, idf_env, env_in, new_rows)
 
-        new <- env_in$value[field_index <= 3L][J(obj$object_id), on = "object_id", nomatch = 0L]
-        add_joined_cols(env_in$object, new, "object_id", "object_name")
-
-        env_in$validity$conflict_name <- rbindlist(list(
-            new[, .SD, .SDcols = names(env_in$validity$conflict_name)],
-            old[, .SD, .SDcols = names(env_in$validity$conflict_name)]
-        ))
+        env_in$validity$conflict_name <- rbindlist(list(new_dt, old_dt))
     }
 
     env_in
@@ -487,51 +705,59 @@ check_conflict_name <- function(idd_env, idf_env, env_in) {
 # }}}
 # check_incomplete_extensible: incomplete extensible group {{{
 check_incomplete_extensible <- function(idd_env, idf_env, env_in) {
-    v <- env_in$value
-    w_ext <- collapse::whichv(v$extensible_group > 0L, TRUE)
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
+
+    ext_grp <- val_col(idd_env, idf_env, env_in, "extensible_group", active)
+    w_rel <- collapse::whichv(ext_grp > 0L, TRUE)
     # Fast early exit: if no extensible fields or no NAs among extensible fields,
     # no extensible group can be incomplete
-    if (!length(w_ext) || !anyNA(v$value_chr[w_ext])) return(env_in)
+    if (!length(w_rel)) return(env_in)
+
+    v <- env_in$value
+    w_ext <- active[w_rel]
+    vc_ext <- .subset2(v, "value_chr")[w_ext]
+    na_rel <- collapse::whichNA(vc_ext)
+    if (!length(na_rel)) return(env_in)
 
     # Only inspect objects that actually contain at least one NA in an extensible field
-    na_oids <- collapse::funique(v$object_id[w_ext[collapse::whichNA(v$value_chr[w_ext])]])
-    w_sub <- w_ext[v$object_id[w_ext] %iin% na_oids]
+    oids_ext <- .subset2(v, "object_id")[w_ext]
+    na_oids <- collapse::funique(oids_ext[na_rel])
+    sub_rel <- oids_ext %iin% na_oids
+    w_sub <- w_ext[sub_rel]
 
     ext <- list(
-        object_id = v$object_id[w_sub],
-        class_id = v$class_id[w_sub],
-        field_index = v$field_index[w_sub],
-        field_id = v$field_id[w_sub],
-        extensible_group = v$extensible_group[w_sub],
-        value_id = v$value_id[w_sub],
-        value_chr = v$value_chr[w_sub]
+        row_idx = w_sub,
+        object_id = oids_ext[sub_rel],
+        class_id = val_col(idd_env, idf_env, env_in, "class_id", w_sub),
+        field_index = val_col(idd_env, idf_env, env_in, "field_index", w_sub),
+        field_id = .subset2(v, "field_id")[w_sub],
+        extensible_group = ext_grp[w_rel[sub_rel]],
+        value_id = .subset2(v, "value_id")[w_sub],
+        value_chr = vc_ext[sub_rel]
     )
     setDT(ext)
 
     # Required flags are cleared from expanded fields after the class-level
     # last required field. Map every slot back to the first extensible group so
     # active groups retain the template's actual required-field pattern.
-    cache <- get_idd_cache(idd_env)
+    cache <- env_in$idd_cache %||% get_idd_cache(idd_env)
     cls_dt <- idd_env$class
     fld_dt <- idd_env$field
     if (cache$can_index_field) {
-        fe <- cls_dt$first_extensible[ext$class_id]
-        ne <- cls_dt$num_extensible[ext$class_id]
+        fe <- .subset2(cls_dt, "first_extensible")[ext$class_id]
+        ne <- .subset2(cls_dt, "num_extensible")[ext$class_id]
         tmpl_fidx <- fe + (ext$field_index - fe) %% ne
         tmpl_rows <- idd_field_rows(cache, ext$class_id, tmpl_fidx)
-        set(ext, NULL, "template_required", fld_dt$required_field[tmpl_rows])
+        set(ext, NULL, "template_required", .subset2(fld_dt, "required_field")[tmpl_rows])
     } else {
-        ext[cls_dt, on = "class_id", `:=`(
-            first_extensible = i.first_extensible,
-            num_extensible = i.num_extensible
-        )]
+        add_joined_cols(cls_dt, ext, "class_id", c("first_extensible", "num_extensible"), unique_key = TRUE)
         ext[, template_field_index :=
             first_extensible + (field_index - first_extensible) %% num_extensible]
-        template <- fld_dt[extensible_group == 1L,
+        template <- fld_dt[collapse::whichv(.subset2(fld_dt, "extensible_group"), 1L),
             list(class_id, template_field_index = field_index,
                  template_required = required_field)]
-        ext[template, on = c("class_id", "template_field_index"),
-            template_required := i.template_required]
+        add_joined_cols(template, ext, c("class_id", "template_field_index"), "template_required", unique_key = TRUE)
     }
 
     # check incomplete extensible fields
@@ -553,13 +779,12 @@ check_incomplete_extensible <- function(idd_env, idf_env, env_in) {
     # Optional template fields can stay empty regardless of their defaults.
     incomplete <- ext[incomplete_group, on = c("object_id", "extensible_group")][
         is.na(value_chr) & template_required == TRUE,
-        list(value_id)
+        list(row_idx, value_id)
     ]
-    setorderv(incomplete, names(incomplete))
 
     if (nrow(incomplete)) {
-        add_validity(idd_env, idf_env, env_in, incomplete,
-            "incomplete_extensible", "value_id")
+        setorderv(incomplete, "value_id")
+        add_validity_rows(idd_env, idf_env, env_in, incomplete$row_idx, "incomplete_extensible")
     }
 
     env_in
@@ -567,229 +792,327 @@ check_incomplete_extensible <- function(idd_env, idf_env, env_in) {
 # }}}
 # check_missing_value: missing required fields {{{
 check_missing_value <- function(idd_env, idf_env, env_in) {
-    v <- env_in$value
-    bad <- collapse::whichv(v$required_field & is.na(v$value_chr), TRUE)
-    if (!length(bad)) return(env_in)
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
 
-    missing_value <- v[bad]
-    add_validity(idd_env, idf_env, env_in, missing_value, "missing_value", "value_id")
-    exclude_invalid(env_in, missing_value, on = "value_id")
+    vc <- .subset2(env_in$value, "value_chr")[active]
+    na_rel <- collapse::whichNA(vc)
+    if (!length(na_rel)) return(env_in)
+
+    na_rows <- active[na_rel]
+    req <- val_col(idd_env, idf_env, env_in, "required_field", na_rows)
+    bad_sub <- collapse::whichv(req, TRUE)
+    if (!length(bad_sub)) return(env_in)
+
+    add_validity_rows(idd_env, idf_env, env_in, na_rows[bad_sub], "missing_value")
+    exclude_active_rows(env_in, na_rel[bad_sub])
     env_in
 }
 # }}}
 # check_invalid_autosize: invalid autosize fields {{{
 check_invalid_autosize <- function(idd_env, idf_env, env_in) {
-    v <- env_in$value
-    w <- collapse::whichv(v$value_lower, "autosize")
-    if (!length(w)) return(env_in)
-    bad <- w[collapse::whichv(v$autosizable[w], FALSE)]
-    if (!length(bad)) return(env_in)
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
 
-    invalid_autosize <- v[bad]
-    add_validity(idd_env, idf_env, env_in, invalid_autosize, "invalid_autosize", "value_id")
-    exclude_invalid(env_in, invalid_autosize, "value_id")
+    vl <- val_lower(env_in, active)
+    w_rel <- collapse::whichv(vl, "autosize")
+    if (!length(w_rel)) return(env_in)
+
+    w <- active[w_rel]
+    bad_sub <- collapse::whichv(val_col(idd_env, idf_env, env_in, "autosizable", w), FALSE)
+    if (!length(bad_sub)) return(env_in)
+
+    add_validity_rows(idd_env, idf_env, env_in, w[bad_sub], "invalid_autosize")
+    exclude_active_rows(env_in, w_rel[bad_sub])
     env_in
 }
 # }}}
 # check_invalid_autocalculate: invalid autocalculate fields {{{
 check_invalid_autocalculate <- function(idd_env, idf_env, env_in) {
-    v <- env_in$value
-    w <- collapse::whichv(v$value_lower, "autocalculate")
-    if (!length(w)) return(env_in)
-    bad <- w[collapse::whichv(v$autocalculatable[w], FALSE)]
-    if (!length(bad)) return(env_in)
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
 
-    invalid_autocalculate <- v[bad]
-    add_validity(idd_env, idf_env, env_in, invalid_autocalculate, "invalid_autocalculate", "value_id")
-    exclude_invalid(env_in, invalid_autocalculate, "value_id")
+    vl <- val_lower(env_in, active)
+    w_rel <- collapse::whichv(vl, "autocalculate")
+    if (!length(w_rel)) return(env_in)
+
+    w <- active[w_rel]
+    bad_sub <- collapse::whichv(val_col(idd_env, idf_env, env_in, "autocalculatable", w), FALSE)
+    if (!length(bad_sub)) return(env_in)
+
+    add_validity_rows(idd_env, idf_env, env_in, w[bad_sub], "invalid_autocalculate")
+    exclude_active_rows(env_in, w_rel[bad_sub])
     env_in
 }
 # }}}
 # check_invalid_character: invalid character fields {{{
 check_invalid_character <- function(idd_env, idf_env, env_in) {
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
+
+    te <- val_col(idd_env, idf_env, env_in, "type_enum", active)
+    i_chr_rel <- collapse::whichv(te > IDDFIELD_TYPE$real, TRUE)
+    if (!length(i_chr_rel)) return(env_in)
+
     v <- env_in$value
-    i_chr <- collapse::whichv(v$type_enum > IDDFIELD_TYPE$real, TRUE)
-    if (!length(i_chr)) return(env_in)
-
-    bad_num <- !is.na(v$value_num[i_chr])
-    check_idf_delimiter <- !collapse::anyv(idd_env$class$class_name, "WEATHER DATA")
+    i_chr <- active[i_chr_rel]
+    bad_num <- !is.na(.subset2(v, "value_num")[i_chr])
+    check_idf_delimiter <- !collapse::anyv(.subset2(idd_env$class, "class_name"), "WEATHER DATA")
     if (check_idf_delimiter) {
-        vc <- v$value_chr[i_chr]
+        vc <- .subset2(v, "value_chr")[i_chr]
         bad_delim <- !is.na(vc) & (stri_detect_fixed(vc, ",") | stri_detect_fixed(vc, ";"))
-        bad <- i_chr[collapse::whichv(bad_num | bad_delim, TRUE)]
+        bad_sub <- collapse::whichv(bad_num | bad_delim, TRUE)
     } else {
-        bad <- i_chr[collapse::whichv(bad_num, TRUE)]
+        bad_sub <- collapse::whichv(bad_num, TRUE)
     }
-    if (!length(bad)) return(env_in)
+    if (!length(bad_sub)) return(env_in)
 
-    invalid_character <- v[bad]
-    add_validity(idd_env, idf_env, env_in, invalid_character, "invalid_character", "value_id")
-    exclude_invalid(env_in, invalid_character, "value_id")
+    add_validity_rows(idd_env, idf_env, env_in, i_chr[bad_sub], "invalid_character")
+    exclude_active_rows(env_in, i_chr_rel[bad_sub])
     env_in
 }
 # }}}
 # check_invalid_numeric: invalid numeric fields {{{
 check_invalid_numeric <- function(idd_env, idf_env, env_in) {
-    v <- env_in$value
-    bad <- collapse::whichv(v$type_enum <= IDDFIELD_TYPE$real & is.na(v$value_num), TRUE)
-    if (!length(bad)) return(env_in)
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
 
-    invalid_numeric <- v[bad]
-    add_validity(idd_env, idf_env, env_in, invalid_numeric, "invalid_numeric", "value_id")
-    exclude_invalid(env_in, invalid_numeric, "value_id")
+    te <- val_col(idd_env, idf_env, env_in, "type_enum", active)
+    vnum <- .subset2(env_in$value, "value_num")[active]
+    bad_rel <- collapse::whichv(te <= IDDFIELD_TYPE$real & is.na(vnum), TRUE)
+    if (!length(bad_rel)) return(env_in)
+
+    add_validity_rows(idd_env, idf_env, env_in, active[bad_rel], "invalid_numeric")
+    exclude_active_rows(env_in, bad_rel)
     env_in
 }
 # }}}
 # check_invalid_integer: invalid integer fields {{{
 check_invalid_integer <- function(idd_env, idf_env, env_in) {
-    v <- env_in$value
-    i_int <- collapse::whichv(v$type_enum, IDDFIELD_TYPE$integer)
-    if (!length(i_int)) return(env_in)
-    num <- v$value_num[i_int]
-    bad <- i_int[collapse::whichv(is.na(num) | num != trunc(num), TRUE)]
-    if (!length(bad)) return(env_in)
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
 
-    invalid_integer <- v[bad]
-    add_validity(idd_env, idf_env, env_in, invalid_integer, "invalid_integer", "value_id")
-    exclude_invalid(env_in, invalid_integer, "value_id")
+    te <- val_col(idd_env, idf_env, env_in, "type_enum", active)
+    i_int_rel <- collapse::whichv(te, IDDFIELD_TYPE$integer)
+    if (!length(i_int_rel)) return(env_in)
+
+    num <- .subset2(env_in$value, "value_num")[active[i_int_rel]]
+    bad_sub <- collapse::whichv(is.na(num) | num != trunc(num), TRUE)
+    if (!length(bad_sub)) return(env_in)
+
+    add_validity_rows(idd_env, idf_env, env_in, active[i_int_rel[bad_sub]], "invalid_integer")
+    exclude_active_rows(env_in, i_int_rel[bad_sub])
     env_in
 }
 # }}}
 # check_invalid_choice: invalid choice fields {{{
 check_invalid_choice <- function(idd_env, idf_env, env_in) {
-    v <- env_in$value
-    i_cho <- collapse::whichv(v$type_enum, IDDFIELD_TYPE$choice)
-    if (!length(i_cho)) return(env_in)
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
 
-    vl <- v$value_lower[i_cho]
+    te <- val_col(idd_env, idf_env, env_in, "type_enum", active)
+    i_cho_rel <- collapse::whichv(te, IDDFIELD_TYPE$choice)
+    if (!length(i_cho_rel)) return(env_in)
+
+    v <- env_in$value
+    i_cho <- active[i_cho_rel]
+    vl <- val_lower(env_in, i_cho)
+
     # have to handle class "Schedule:Week:Compact" separately
-    if (collapse::anyv(v$class_name[i_cho], "Schedule:Week:Compact")) {
-        w_swc <- collapse::whichv(v$class_name[i_cho], "Schedule:Week:Compact")
-        vl[w_swc] <- gsub("^for\\s*[:]{0,1}\\s*", "", vl[w_swc])
+    swc_pos <- collapse::fmatch("Schedule:Week:Compact", .subset2(idd_env$class, "class_name"))
+    if (!is.na(swc_pos)) {
+        swc_cid <- .subset2(idd_env$class, "class_id")[[swc_pos]]
+        if (collapse::anyv(.subset2(env_in$object, "class_id"), swc_cid)) {
+            cids_cho <- val_col(idd_env, idf_env, env_in, "class_id", i_cho)
+            w_swc <- collapse::whichv(cids_cho, swc_cid)
+            if (length(w_swc)) vl[w_swc] <- gsub("^for\\s*[:]{0,1}\\s*", "", vl[w_swc])
+        }
     }
 
     # Deduplicate by field_id so each IDD field's choice vector is lowercased once
-    fids <- v$field_id[i_cho]
+    fids <- .subset2(v, "field_id")[i_cho]
+    has_cho_col <- has_names(v, "choice")
+    fld_cho <- if (has_cho_col) .subset2(v, "choice") else .subset2(idd_env$field, "choice")
+    f_rows_cho <- if (has_cho_col) i_cho else val_f_rows(idd_env, env_in, i_cho)
+
     g <- collapse::GRP(fids, sort = FALSE, return.groups = FALSE, return.order = FALSE)
-    bad_rel <- integer(0L)
+    bad_sub <- integer(0L)
     if (g$N.groups == 1L) {
-        cho_lwr <- stri_trans_tolower(v$choice[[i_cho[[1L]]]])
+        cho_lwr <- stri_trans_tolower(fld_cho[[f_rows_cho[[1L]]]])
         ok <- vl %chin% cho_lwr
-        if (!all(ok)) bad_rel <- collapse::whichv(ok, FALSE)
+        if (!all(ok)) bad_sub <- collapse::whichv(ok, FALSE)
     } else {
         grp_rows <- collapse::gsplit(seq_along(i_cho), g)
         bad_parts <- vector("list", g$N.groups)
         for (gi in seq_len(g$N.groups)) {
             rows <- grp_rows[[gi]]
-            cho_lwr <- stri_trans_tolower(v$choice[[i_cho[[rows[[1L]]]]]])
+            cho_lwr <- stri_trans_tolower(fld_cho[[f_rows_cho[[rows[[1L]]]]]])
             ok <- vl[rows] %chin% cho_lwr
             if (!all(ok)) bad_parts[[gi]] <- rows[collapse::whichv(ok, FALSE)]
         }
-        bad_rel <- sort.int(unlist(bad_parts, use.names = FALSE))
+        bad_sub <- sort.int(unlist(bad_parts, use.names = FALSE))
     }
 
-    if (!length(bad_rel)) return(env_in)
+    if (!length(bad_sub)) return(env_in)
 
-    invalid_choice <- v[i_cho[bad_rel]]
-    add_validity(idd_env, idf_env, env_in, invalid_choice, "invalid_choice", "value_id")
-    exclude_invalid(env_in, invalid_choice, "value_id")
+    add_validity_rows(idd_env, idf_env, env_in, i_cho[bad_sub], "invalid_choice")
+    exclude_active_rows(env_in, i_cho_rel[bad_sub])
     env_in
 }
 # }}}
 # check_invalid_range: invalid range fields {{{
 check_invalid_range <- function(idd_env, idf_env, env_in) {
-    v <- env_in$value
-    i_rng <- collapse::whichv(v$type_enum <= IDDFIELD_TYPE$real & v$has_range, TRUE)
-    if (!length(i_rng)) return(env_in)
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
 
-    num <- v$value_num[i_rng]
-    lo <- v$minimum[i_rng]
-    hi <- v$maximum[i_rng]
-    lo_inc <- v$lower_incbounds[i_rng]
-    hi_inc <- v$upper_incbounds[i_rng]
+    te <- val_col(idd_env, idf_env, env_in, "type_enum", active)
+    i_num_rel <- collapse::whichv(te <= IDDFIELD_TYPE$real, TRUE)
+    if (!length(i_num_rel)) return(env_in)
+
+    i_num <- active[i_num_rel]
+    has_r <- val_col(idd_env, idf_env, env_in, "has_range", i_num)
+    r_sub <- collapse::whichv(has_r, TRUE)
+    if (!length(r_sub)) return(env_in)
+
+    i_rng_rel <- i_num_rel[r_sub]
+    i_rng <- i_num[r_sub]
+
+    num <- .subset2(env_in$value, "value_num")[i_rng]
+    lo <- val_col(idd_env, idf_env, env_in, "minimum", i_rng)
+    hi <- val_col(idd_env, idf_env, env_in, "maximum", i_rng)
+    lo_inc <- val_col(idd_env, idf_env, env_in, "lower_incbounds", i_rng)
+    hi_inc <- val_col(idd_env, idf_env, env_in, "upper_incbounds", i_rng)
 
     bad_lo <- !is.na(lo) & ((lo_inc & num < lo) | (!lo_inc & num <= lo))
     bad_hi <- !is.na(hi) & ((hi_inc & num > hi) | (!hi_inc & num >= hi))
-    bad <- collapse::whichv(bad_lo | bad_hi, TRUE)
-    if (!length(bad)) return(env_in)
+    bad_sub <- collapse::whichv(bad_lo | bad_hi, TRUE)
+    if (!length(bad_sub)) return(env_in)
 
-    invalid_range <- v[i_rng[bad]]
-    add_validity(idd_env, idf_env, env_in, invalid_range, "invalid_range", "value_id")
-    exclude_invalid(env_in, invalid_range, "value_id")
+    add_validity_rows(idd_env, idf_env, env_in, i_rng[bad_sub], "invalid_range")
+    exclude_active_rows(env_in, i_rng_rel[bad_sub])
     env_in
 }
 # }}}
 # check_invalid_reference: invalid reference fields {{{
 check_invalid_reference <- function(idd_env, idf_env, env_in) {
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
+
+    te <- val_col(idd_env, idf_env, env_in, "type_enum", active)
+    i_ref_rel <- collapse::whichv(te, IDDFIELD_TYPE$object_list)
+    if (!length(i_ref_rel)) return(env_in)
+
     v <- env_in$value
-    i_ref <- collapse::whichv(v$type_enum, IDDFIELD_TYPE$object_list)
-    if (!length(i_ref)) return(env_in)
+    i_ref <- active[i_ref_rel]
+    val_vid <- .subset2(v, "value_id")[i_ref]
+
+    if (isTRUE(env_in$check_whole)) {
+        ref_tbl <- idf_env$reference
+        if (!nrow(ref_tbl)) {
+            bad_sub <- seq_along(i_ref)
+        } else {
+            ref_vid <- .subset2(ref_tbl, "value_id")
+            ref_src <- .subset2(ref_tbl, "src_value_id")
+            m <- collapse::fmatch(val_vid, ref_vid)
+            if (!anyNA(ref_src)) {
+                bad_sub <- collapse::whichNA(m)
+            } else {
+                na_ref_vids <- ref_vid[collapse::whichNA(ref_src)]
+                bad_sub <- collapse::whichv(is.na(m) | (val_vid %in% na_ref_vids), TRUE)
+            }
+        }
+
+        if (!length(bad_sub)) return(env_in)
+
+        add_validity_rows(idd_env, idf_env, env_in, i_ref[bad_sub], "invalid_reference")
+        exclude_active_rows(env_in, i_ref_rel[bad_sub])
+        return(env_in)
+    }
 
     val <- list(
-        object_id = v$object_id[i_ref],
-        value_id = v$value_id[i_ref],
-        value_chr = v$value_chr[i_ref],
-        field_id = v$field_id[i_ref],
+        object_id = .subset2(v, "object_id")[i_ref],
+        value_id = val_vid,
+        value_chr = .subset2(v, "value_chr")[i_ref],
+        field_id = .subset2(v, "field_id")[i_ref],
         type_enum = rep.int(IDDFIELD_TYPE$object_list, length(i_ref))
     )
     setDT(val)
 
-    if (env_in$check_whole) {
-        ref_map <- idf_env$reference[J(val$value_id), on = "value_id"]
+    dt_val_cur <- if (isTRUE(env_in$use_active) && length(active) < nrow(v)) {
+        collapse::ss(v, active, check = FALSE)
     } else {
-        ref_map <- get_idf_value_reference_map(idd_env, idf_env, env_in$value, value = val,
-            replace_vid = TRUE, all = TRUE)
+        v
+    }
+    if (!has_names(dt_val_cur, "class_id")) {
+        dt_val_cur <- copy(dt_val_cur)
+        set(dt_val_cur, NULL, "class_id", val_col(idd_env, idf_env, env_in, "class_id", active))
     }
 
-    if (!anyNA(ref_map$src_value_id) && nrow(ref_map) >= nrow(val)) {
-        # All input references matched at least one valid source
-        if (!env_in$check_whole) {
-            idf_env$reference <- append_dt(idf_env$reference, ref_map, "value_id")
+    ref_map <- get_idf_value_reference_map(idd_env, idf_env, dt_val_cur, value = val,
+        replace_vid = TRUE, all = TRUE)
+
+    if (!nrow(ref_map)) {
+        bad_sub <- seq_along(i_ref)
+    } else {
+        ref_vid <- .subset2(ref_map, "value_id")
+        ref_src <- .subset2(ref_map, "src_value_id")
+        m <- collapse::fmatch(val_vid, ref_vid)
+        if (!anyNA(ref_src)) {
+            bad_sub <- collapse::whichNA(m)
+        } else {
+            na_ref_vids <- ref_vid[collapse::whichNA(ref_src)]
+            bad_sub <- collapse::whichv(is.na(m) | (val_vid %in% na_ref_vids), TRUE)
         }
+    }
+
+    if (!length(bad_sub)) {
+        # if checking new/modified objects, update reference map
+        idf_env$reference <- append_dt(idf_env$reference, ref_map, "value_id")
         return(env_in)
     }
 
-    invalid_ref <- ref_map[val, on = "value_id"][J(NA_integer_), on = "src_value_id", nomatch = 0L]
-
-    if (!nrow(invalid_ref)) {
-        # if check new objects, update reference map
-        if (!env_in$check_whole) {
-            idf_env$reference <- append_dt(idf_env$reference, ref_map, "value_id")
-        }
-        return(env_in)
-    }
-
-    # use input object ID instead of IDs the reference map
-    set(invalid_ref, NULL, "object_id", NULL)
-    setnames(invalid_ref, "i.object_id", "object_id")
-
-    add_validity(idd_env, idf_env, env_in, invalid_ref, "invalid_reference", "value_id")
-    exclude_invalid(env_in, invalid_ref, "value_id")
+    add_validity_rows(idd_env, idf_env, env_in, i_ref[bad_sub], "invalid_reference")
+    exclude_active_rows(env_in, i_ref_rel[bad_sub])
     env_in
 }
 # }}}
 
 # exclude_empty_field: exclude non-required empty fields {{{
 exclude_empty_field <- function(idd_env, idf_env, env_in) {
-    if (anyNA(env_in$value$value_chr)) {
-        env_in$value <- env_in$value[collapse::whichNA(env_in$value$value_chr, invert = TRUE)]
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
+    vc <- .subset2(env_in$value, "value_chr")[active]
+    if (anyNA(vc)) {
+        keep_rel <- collapse::whichNA(vc, invert = TRUE)
+        if (isTRUE(env_in$use_active)) {
+            env_in$active <- active[keep_rel]
+        } else {
+            env_in$value <- collapse::ss(env_in$value, keep_rel, check = FALSE)
+        }
     }
     env_in
 }
 # }}}
 # exclude_auto_field: exclude valid autosize and autocalculate fields {{{
 exclude_auto_field <- function(idd_env, idf_env, env_in) {
-    v <- env_in$value
-    vl <- v$value_lower
-    has_as <- collapse::anyv(vl, "autosize")
-    has_ac <- collapse::anyv(vl, "autocalculate")
-    if (!has_as && !has_ac) return(env_in)
+    active <- val_active_rows(env_in)
+    if (!length(active)) return(env_in)
 
-    drop <- logical(nrow(v))
-    if (has_as) drop <- drop | (vl == "autosize" & v$autosizable)
-    if (has_ac) drop <- drop | (vl == "autocalculate" & v$autocalculatable)
-    keep <- collapse::whichv(drop, FALSE)
-    if (length(keep) < nrow(v)) env_in$value <- v[keep]
+    vl <- val_lower(env_in, active)
+    w_as <- collapse::whichv(vl, "autosize")
+    w_ac <- collapse::whichv(vl, "autocalculate")
+    if (!length(w_as) && !length(w_ac)) return(env_in)
+
+    drop_rel <- integer(0L)
+    if (length(w_as)) {
+        ok_as <- collapse::whichv(val_col(idd_env, idf_env, env_in, "autosizable", active[w_as]), TRUE)
+        if (length(ok_as)) drop_rel <- w_as[ok_as]
+    }
+    if (length(w_ac)) {
+        ok_ac <- collapse::whichv(val_col(idd_env, idf_env, env_in, "autocalculatable", active[w_ac]), TRUE)
+        if (length(ok_ac)) drop_rel <- c(drop_rel, w_ac[ok_ac])
+    }
+    if (length(drop_rel)) exclude_active_rows(env_in, drop_rel)
     env_in
 }
 # }}}

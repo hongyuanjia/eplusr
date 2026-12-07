@@ -286,6 +286,133 @@ test_that("Validate method", {
     expect_equal(ref$value_id, c(12:14, 18L, 19L, 21L))
     # }}}
 })
+
+test_that("validate_objects() is strictly read-only on idf_env and idd_env", {
+    skip_on_cran()
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idf_env <- get_priv_env(idf)$idf_env()
+    idd_env <- get_priv_env(idf)$idd_env()
+
+    # Introduce errors across multiple categories without repairing idf_env
+    idf_bad <- idf$clone(deep = TRUE)
+    with_option(list(validate_level = "none"), {
+        idf_bad$add(
+            Building = list("DupBuilding"),
+            Material = list(
+                Name = "MatBad",
+                Roughness = "NotARoughness",
+                Thickness = -1,
+                Conductivity = "autosize",
+                Density = "autocalculate",
+                Specific_Heat = "not_a_number"
+            ),
+            Construction = list(
+                Name = "ConstBad",
+                Outside_Layer = "NoSuchMaterial"
+            ),
+            Material = list(Name = "MatBad", Roughness = "Smooth", Thickness = 0.1,
+                Conductivity = 0.5, Density = 500, Specific_Heat = 1000)
+        )
+    })
+
+    bad_env <- get_priv_env(idf_bad)$idf_env()
+    bad_idd <- get_priv_env(idf_bad)$idd_env()
+
+    # Clear any pre-existing secondary indexes so we strictly verify validate()
+    setattr(bad_env$object, "index", NULL)
+    setattr(bad_env$value, "index", NULL)
+    setattr(bad_env$reference, "index", NULL)
+    setattr(bad_idd$class, "index", NULL)
+    setattr(bad_idd$field, "index", NULL)
+
+    orig_obj_names <- copy(names(bad_env$object))
+    orig_val_names <- copy(names(bad_env$value))
+    orig_ref_names <- copy(names(bad_env$reference))
+    orig_cls_names <- copy(names(bad_idd$class))
+    orig_fld_names <- copy(names(bad_idd$field))
+
+    for (lvl in list("none", "draft", "final", custom_validate(unique_object = TRUE, unique_name = TRUE, reference = TRUE))) {
+        v <- idf_bad$validate(level = lvl)
+        expect_s3_class(v, "IdfValidity")
+        expect_identical(names(bad_env$object), orig_obj_names)
+        expect_identical(names(bad_env$value), orig_val_names)
+        expect_identical(names(bad_env$reference), orig_ref_names)
+        expect_identical(names(bad_idd$class), orig_cls_names)
+        expect_identical(names(bad_idd$field), orig_fld_names)
+        expect_null(attr(bad_env$object, "index"))
+        expect_null(attr(bad_env$value, "index"))
+        expect_null(attr(bad_env$reference, "index"))
+        expect_null(attr(bad_idd$class, "index"))
+        expect_null(attr(bad_idd$field, "index"))
+    }
+
+    v_final <- idf_bad$validate(level = "final")
+    expect_gt(nrow(v_final$duplicate_object), 0L)
+    expect_gt(nrow(v_final$conflict_name), 0L)
+    expect_gt(nrow(v_final$invalid_autosize), 0L)
+    expect_gt(nrow(v_final$invalid_autocalculate), 0L)
+    expect_gt(nrow(v_final$invalid_numeric), 0L)
+    expect_gt(nrow(v_final$invalid_choice), 0L)
+    expect_gt(nrow(v_final$invalid_range), 0L)
+    expect_gt(nrow(v_final$invalid_reference), 0L)
+    expect_identical(
+        names(v_final$invalid_reference),
+        names(empty_validity()$invalid_reference)
+    )
+    expect_type(format_validity(v_final), "character")
+
+    # Whole-model check with empty reference table catches unmatched object-list refs
+    empty_ref_idf <- idf_bad$clone(deep = TRUE)
+    empty_ref_env <- get_priv_env(empty_ref_idf)$idf_env()
+    empty_ref_env$reference <- empty_ref_env$reference[0L]
+    setattr(empty_ref_env$reference, "index", NULL)
+    v_empty_ref <- empty_ref_idf$validate(level = custom_validate(reference = TRUE))
+    expect_gt(nrow(v_empty_ref$invalid_reference), 0L)
+    expect_equal(nrow(empty_ref_env$reference), 0L)
+    expect_null(attr(empty_ref_env$reference, "index"))
+
+    # Partial validation: newly added mutually referencing objects succeed and update refs
+    idf_add_ref <- idf$clone(deep = TRUE)
+    add_env <- get_priv_env(idf_add_ref)$idf_env()
+    setattr(add_env$object, "index", NULL)
+    setattr(add_env$value, "index", NULL)
+    expect_silent(idf_add_ref$add(
+        Material = list(
+            Name = "MutualMat", Roughness = "Smooth", Thickness = 0.05,
+            Conductivity = 0.5, Density = 500, Specific_Heat = 1000
+        ),
+        Construction = list(Name = "MutualConst", Outside_Layer = "MutualMat")
+    ))
+    expect_equal(count_check_error(idf_add_ref$validate(level = "final")), 0L)
+
+    # Partial validation: conflict_name reports both new and existing objects without indexing idf_env$value
+    idf_conf <- idf$clone(deep = TRUE)
+    conf_env <- get_priv_env(idf_conf)$idf_env()
+    setattr(conf_env$value, "index", NULL)
+    existing_mat <- idf_conf$object_name("Material")[[1L]][[1L]]
+    err_conf <- catch_cnd(idf_conf$add(
+        Material = list(
+            Name = existing_mat, Roughness = "Smooth", Thickness = 0.05,
+            Conductivity = 0.5, Density = 500, Specific_Heat = 1000
+        )
+    ))
+    expect_s3_class(err_conf, "eplusr_error_validity_check")
+    expect_equal(length(unique(err_conf$data$conflict_name$object_id)), 2L)
+    expect_true(all(err_conf$data$conflict_name$field_index <= 3L))
+    expect_null(attr(conf_env$value, "index"))
+
+    # Schedule:Week:Compact "For:" choice prefix handling
+    idf_swc <- empty_idf(LATEST_EPLUS_VER)
+    with_option(list(validate_level = "none"), {
+        idf_swc$add(
+            Schedule_Day_Hourly = list("DaySch"),
+            Schedule_Week_Compact = list("WeekSch", "For: AllDays", "DaySch")
+        )
+    })
+    v_swc <- idf_swc$validate(level = custom_validate(choice = TRUE))
+    expect_equal(nrow(v_swc$invalid_choice), 0L)
+})
 # }}}
 
 # vim: set fdm=marker:

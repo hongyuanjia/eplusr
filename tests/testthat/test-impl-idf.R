@@ -3037,4 +3037,189 @@ test_that("utilities", {
 })
 # }}}
 
+# READ-ONLY INVARIANTS & PARITY (Tickets 03 & 05) {{{
+test_that("get_idf_object, get_idf_value, get_idf_table, and multi_scope are strictly read-only", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idd_env <- get_priv_env(idf)$idd_env()
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    reset_idx <- function() {
+        data.table::setattr(idf_env$object, "index", NULL)
+        data.table::setattr(idf_env$value, "index", NULL)
+        data.table::setattr(idf_env$reference, "index", NULL)
+    }
+    orig_obj_nms <- copy(names(idf_env$object))
+    orig_val_nms <- copy(names(idf_env$value))
+    orig_ref_nms <- copy(names(idf_env$reference))
+
+    assert_read_only <- function() {
+        expect_identical(names(idf_env$object), orig_obj_nms)
+        expect_identical(names(idf_env$value), orig_val_nms)
+        expect_identical(names(idf_env$reference), orig_ref_nms)
+        expect_null(attr(idf_env$object, "index", exact = TRUE))
+        expect_null(attr(idf_env$value, "index", exact = TRUE))
+        expect_null(attr(idf_env$reference, "index", exact = TRUE))
+    }
+
+    reset_idx()
+
+    # get_idf_object: all 4 branches + error paths
+    expect_equal(nrow(get_idf_object(idd_env, idf_env)), nrow(idf_env$object))
+    expect_equal(get_idf_object(idd_env, idf_env, class = c("Material", "Material"))$rleid,
+        rep(1:2, each = nrow(get_idf_object(idd_env, idf_env, class = "Material"))))
+    expect_equal(get_idf_object(idd_env, idf_env, object = c(15L, 12L, 15L))$object_id, c(15L, 12L, 15L))
+    expect_equal(get_idf_object(idd_env, idf_env, object = "r13layer", ignore_case = TRUE)$object_id, 12L)
+    expect_equal(get_idf_object(idd_env, idf_env, class = "Material:NoMass", object = "R13LAYER")$object_id, 12L)
+    expect_equal(get_idf_object(idd_env, idf_env, class = "Material:NoMass", object = 12L)$object_id, 12L)
+    expect_error(get_idf_object(idd_env, idf_env, class = "Material:NoMass", object = "NONEXISTENT"),
+        class = "eplusr_error_invalid_object_name")
+    expect_error(get_idf_object(idd_env, idf_env, class = "Material:NoMass", object = 99999L),
+        class = "eplusr_error_invalid_object_id")
+    expect_error(get_idf_object(idd_env, idf_env, class = "Branch"),
+        class = "eplusr_error_invalid_class_name")
+    assert_read_only()
+
+    # get_idf_object_multi_scope (including invalid group error path!)
+    ms <- get_idf_object_multi_scope(idd_env, idf_env, object = 12L, class = "Construction", group = "Thermal Zones and Surfaces")
+    expect_true(nrow(ms) > 0L)
+    expect_error(get_idf_object_multi_scope(idd_env, idf_env, group = "NoSuchGroup"),
+        class = "eplusr_error_invalid_group_name")
+    expect_true(length(get_idf_object_num(idd_env, idf_env, c("Material", "Construction", "Branch"))) == 3L)
+    assert_read_only()
+
+    # get_idf_value across all modes + unsorted value parity
+    v_full <- get_idf_value(idd_env, idf_env)
+    v_cls <- get_idf_value(idd_env, idf_env, class = "Material")
+    v_align <- get_idf_value(idd_env, idf_env, class = "Construction", align = TRUE)
+    v_comp <- get_idf_value(idd_env, idf_env, class = "Construction", complete = TRUE)
+    v_all <- get_idf_value(idd_env, idf_env, class = "Material", all = TRUE)
+    v_fld <- get_idf_value(idd_env, idf_env, class = "Material", field = c("Name", "Thickness"))
+    v_fld_a <- get_idf_value(idd_env, idf_env, class = "Construction", field = c(1L, 4L), align = TRUE)
+    v_fld_c <- get_idf_value(idd_env, idf_env, class = "Construction", field = c(2L, 3L), complete = TRUE)
+    assert_read_only()
+
+    # Unsorted value table parity
+    idf_unsorted <- idf$clone(deep = TRUE)
+    u_env <- get_priv_env(idf_unsorted)$idf_env()
+    u_env$value <- u_env$value[rev(seq_len(nrow(u_env$value)))]
+    data.table::setattr(u_env$value, "index", NULL)
+    expect_equal(get_idf_value(idd_env, u_env, class = "Construction", align = TRUE), v_align)
+    expect_equal(get_idf_value(idd_env, u_env, class = "Construction", complete = TRUE), v_comp)
+    expect_equal(get_idf_value(idd_env, u_env, class = "Material", all = TRUE), v_all)
+    expect_equal(get_idf_value(idd_env, u_env, class = "Material", field = c("Name", "Thickness")), v_fld)
+    expect_equal(get_idf_value(idd_env, u_env, class = "Construction", field = c(1L, 4L), align = TRUE), v_fld_a)
+    expect_null(attr(u_env$value, "index", exact = TRUE))
+
+    # get_idf_table (filtered & full, string_value = TRUE/FALSE, wide, all, group_ext)
+    expect_true(nrow(get_idf_table(idd_env, idf_env, class = "Material")) > 0L)
+    expect_true(nrow(get_idf_table(idd_env, idf_env, object = 12:15, string_value = FALSE, unit = TRUE)) > 0L)
+    expect_true(nrow(get_idf_table(idd_env, idf_env, class = "Material", wide = TRUE)) > 0L)
+    expect_true(nrow(get_idf_table(idd_env, idf_env, class = "BuildingSurface:Detailed", group_ext = "group")) > 0L)
+    expect_true(nrow(get_idf_table(idd_env, idf_env, class = "BuildingSurface:Detailed", group_ext = "index")) > 0L)
+    expect_true(length(get_idf_string(idd_env, idf_env, class = "Material")) > 0L)
+    expect_s3_class(get_idf_external_deps(idd_env, idf_env), "data.table")
+    assert_read_only()
+
+    # remove_duplicated_objects read-only & parity
+    dup_obj <- get_idf_object(idd_env, idf_env, class = "Material")[1L]
+    dup_val <- get_idf_value(idd_env, idf_env, object = dup_obj$object_id)
+    set(dup_obj, NULL, "object_id", 10000L)
+    set(dup_val, NULL, "object_id", 10000L)
+    dedup <- remove_duplicated_objects(idd_env, idf_env, dup_obj, dup_val)
+    expect_identical(nrow(dedup$object), 0L)
+    expect_identical(nrow(dedup$value), 0L)
+    assert_read_only()
+})
+
+test_that("get_idf_relation, get_idf_node_relation, and add_idf_relation_format_cols are read-only with exact parity", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf"))
+    idd_env <- get_priv_env(idf)$idd_env()
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    data.table::setattr(idf_env$object, "index", NULL)
+    data.table::setattr(idf_env$value, "index", NULL)
+    data.table::setattr(idf_env$reference, "index", NULL)
+    orig_obj_nms <- copy(names(idf_env$object))
+    orig_val_nms <- copy(names(idf_env$value))
+    orig_ref_nms <- copy(names(idf_env$reference))
+
+    assert_read_only <- function() {
+        expect_identical(names(idf_env$object), orig_obj_nms)
+        expect_identical(names(idf_env$value), orig_val_nms)
+        expect_identical(names(idf_env$reference), orig_ref_nms)
+        expect_null(attr(idf_env$object, "index", exact = TRUE))
+        expect_null(attr(idf_env$value, "index", exact = TRUE))
+        expect_null(attr(idf_env$reference, "index", exact = TRUE))
+    }
+
+    # Test class_ref = "both", "none", "all" and multi-hop depth > 0
+    br_id <- get_idf_object(idd_env, idf_env, class = "Branch")$object_id[[1L]]
+    rel_both <- get_idf_relation(idd_env, idf_env, object_id = br_id, direction = "ref_to",
+        depth = 1L, name = TRUE, class_ref = "both")
+    rel_none <- get_idf_relation(idd_env, idf_env, object_id = br_id, direction = "ref_to",
+        depth = 1L, name = TRUE, class_ref = "none")
+    rel_all <- get_idf_relation(idd_env, idf_env, object_id = br_id, direction = "ref_to",
+        depth = 1L, name = TRUE, class_ref = "all")
+
+    expect_s3_class(rel_both, "IdfRelationTo")
+    expect_identical(names(rel_both), c(
+        "class_id", "class_name",
+        "object_id", "object_name",
+        "field_id", "field_index", "field_name",
+        "value_id", "value_chr", "value_num", "type_enum",
+        "src_class_id", "src_class_name",
+        "src_object_id", "src_object_name",
+        "src_field_id", "src_field_index", "src_field_name",
+        "src_value_id", "src_value_chr", "src_value_num", "src_type_enum",
+        "src_enum", "dep"
+    ))
+    expect_true(nrow(rel_none) <= nrow(rel_both))
+    expect_true(nrow(rel_both) <= nrow(rel_all))
+    expect_false(any(rel_none$src_enum == IDDFIELD_SOURCE$class))
+    assert_read_only()
+
+    # keep_all = TRUE with unmatched NA rows formatted cleanly via batched add_idf_relation_format_cols
+    rel_keep <- get_idf_relation(idd_env, idf_env, object_id = br_id, direction = "ref_to",
+        keep_all = TRUE, name = TRUE)
+    expect_true(any(is.na(rel_keep$src_object_id)))
+    expect_true(all(!is.na(rel_keep$class_name)))
+    expect_true(all(!is.na(rel_keep$field_name)))
+    expect_true(all(is.na(rel_keep$src_class_name[is.na(rel_keep$src_object_id)])))
+    expect_true(all(is.na(rel_keep$src_field_name[is.na(rel_keep$src_value_id)])))
+
+    # ref_by + class filter + depth = NULL
+    rel_by <- get_idf_relation(idd_env, idf_env, object_id = br_id, direction = "ref_by",
+        depth = NULL, name = TRUE, keep_all = TRUE)
+    expect_s3_class(rel_by, "IdfRelationBy")
+    assert_read_only()
+
+    # Node relations (depth = 0, depth = 1, keep_all, name = TRUE)
+    nl_id <- get_idf_object(idd_env, idf_env, class = "NodeList")$object_id[[1L]]
+    nrel <- get_idf_node_relation(idd_env, idf_env, object_id = nl_id, depth = 1L, name = TRUE, keep_all = TRUE)
+    expect_s3_class(nrel, "IdfRelationNode")
+    expect_identical(names(nrel), names(rel_both))
+    assert_read_only()
+
+    # Non-sequential value_id fallback in add_idf_relation_format_cols()
+    idf_gap <- idf$clone(deep = TRUE)
+    without_checking(idf_gap$del(idf_gap$object_id("Timestep")[[1L]]))
+    gap_env <- get_priv_env(idf_gap)$idf_env()
+    data.table::setattr(gap_env$object, "index", NULL)
+    data.table::setattr(gap_env$value, "index", NULL)
+    data.table::setattr(gap_env$reference, "index", NULL)
+    rel_gap <- get_idf_relation(idd_env, gap_env, object_id = br_id, direction = "ref_to",
+        depth = 1L, name = TRUE, class_ref = "both")
+    expect_equal(rel_gap, rel_both)
+    expect_null(attr(gap_env$object, "index", exact = TRUE))
+    expect_null(attr(gap_env$value, "index", exact = TRUE))
+    expect_null(attr(gap_env$reference, "index", exact = TRUE))
+})
+# }}}
+
 # vim: set fdm=marker:
