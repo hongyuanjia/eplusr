@@ -1470,89 +1470,360 @@ convert_value_unit <- function(idd_env, dt_value, from, to, type = "value") {
 # }}}
 
 # get_value_reference_map {{{
-get_value_reference_map <- function(idd_env, src, value, all = TRUE) {
+get_value_reference_map <- function(idd_env, src, value, all = TRUE, src_object = NULL) {
     empty <- data.table(
             object_id = integer(0L),     value_id = integer(0L),
         src_object_id = integer(0L), src_value_id = integer(0L),
         src_enum = integer(0L)
     )
+    if (!nrow(value)) return(empty)
 
-    # get all values in lower case that are references {{{
-    if (!has_names(value, "type_enum")) {
-        add_field_property(idd_env, value, "type_enum")
-        on.exit(set(value, NULL, "type_enum", NULL), add = TRUE)
-    }
-    val_ref <- value[!is.na(value_chr) & type_enum == IDDFIELD_TYPE$object_list,
-        list(object_id, value_id, value_chr = stri_trans_tolower(value_chr), field_id)]
-    if (!nrow(val_ref)) return(empty)
-    # }}}
+    cache <- get_idd_cache(idd_env)
+    fld_dt <- idd_env$field
+    idd_ref <- idd_env$reference
 
-    # get field reference map in current IDF
-    val_ref_map <- idd_env$reference[val_ref, on = "field_id", allow.cartesian = TRUE]
-
-    # get all values in lower case that are sources {{{
-    if (!has_names(src, "class_name")) {
-        add_class_name(idd_env, src)
-        on.exit(set(src, NULL, "class_name", NULL), add = TRUE)
-    }
-    if (!has_names(src, "src_enum")) {
-        add_field_property(idd_env, src, "src_enum")
-        on.exit(set(src, NULL, "src_enum", NULL), add = TRUE)
-    }
-    val_src <- src[!J(NA_character_), on = "value_chr", .SD,
-        .SDcols = c("object_id", "field_id", "value_id", "value_chr", "src_enum", "class_name")
-    ]
-
-    setindexv(val_src, "src_enum")
-
-    # a) reference class names
-    cls_src <- val_src[J(IDDFIELD_SOURCE$class), on = "src_enum", nomatch = 0L,
-        list(
-            src_object_id = object_id,
-            src_field_id = field_id,
-            src_value_id = value_id,
-            src_value_chr = class_name,
-            src_enum
-        )
-    ]
-
-    # b) reference field values
-    fld_src <- val_src[J(IDDFIELD_SOURCE$field), on = "src_enum", nomatch = 0L,
-        list(
-            src_object_id = object_id,
-            src_field_id = field_id,
-            src_value_id = value_id,
-            src_value_chr = value_chr,
-            src_enum
-        )
-    ]
-
-    # c) reference both class names and field values
-    ## seperate source enum here
-    mix_src <- val_src[J(IDDFIELD_SOURCE$mixed), on = "src_enum", nomatch = 0L,
-        {
-            list(
-                src_object_id = c(object_id, object_id),
-                src_field_id = c(field_id, field_id),
-                src_value_id = c(value_id, value_id),
-                src_value_chr = c(value_chr, class_name),
-                src_enum = rep(c(IDDFIELD_SOURCE$field, IDDFIELD_SOURCE$class), each = .N)
-            )
+    get_src_enum <- function(dt, idx) {
+        if (has_names(dt, "src_enum")) {
+            dt$src_enum[idx]
+        } else {
+            fld_dt$src_enum[idd_field_id_rows(cache, fld_dt, dt$field_id[idx])]
         }
-    ]
+    }
+    get_src_cname <- function(dt, idx) {
+        if (has_names(dt, "class_name")) {
+            dt$class_name[idx]
+        } else if (has_names(dt, "class_id")) {
+            idd_env$class$class_name[idd_class_id_rows(cache, idd_env$class, dt$class_id[idx])]
+        } else if (!is.null(src_object)) {
+            m <- collapse::fmatch(dt$object_id[idx], src_object$object_id)
+            idd_env$class$class_name[idd_class_id_rows(cache, idd_env$class, src_object$class_id[m])]
+        } else {
+            abort("Internal error: 'src' must have 'class_name' or 'class_id' for class-based references.")
+        }
+    }
 
-    # combine
-    val_src <- rbindlist(list(cls_src, fld_src, mix_src))
-    set(val_src, NULL, "src_value_chr", stri_trans_tolower(val_src$src_value_chr))
-    # }}}
+    if (!all && nrow(src) < nrow(value)) {
+        if (!nrow(src)) return(empty)
+        s_non_na <- collapse::whichNA(src$value_chr, invert = TRUE)
+        if (!length(s_non_na)) return(empty)
+        s_se <- get_src_enum(src, s_non_na)
+        s_keep <- collapse::whichv(s_se > 0L, TRUE)
+        if (!length(s_keep)) return(empty)
+        s_idx <- s_non_na[s_keep]
+        s_se <- s_se[s_keep]
 
-    # match
+        u_sfid <- collapse::funique(src$field_id[s_idx])
+        r_idx <- idd_ref$src_field_id %iin% u_sfid
+        if (!length(r_idx)) return(empty)
+
+        u_tgt_fid <- collapse::funique(idd_ref$field_id[r_idx])
+        v_cand <- value$field_id %iin% u_tgt_fid
+        if (!length(v_cand)) return(empty)
+        v_non_na <- collapse::whichNA(value$value_chr[v_cand], invert = TRUE)
+        if (!length(v_non_na)) return(empty)
+        v_cand <- v_cand[v_non_na]
+
+        v_te <- if (has_names(value, "type_enum")) {
+            value$type_enum[v_cand]
+        } else {
+            fld_dt$type_enum[idd_field_id_rows(cache, fld_dt, value$field_id[v_cand])]
+        }
+        v_keep <- collapse::whichv(v_te == IDDFIELD_TYPE$object_list, TRUE)
+        if (!length(v_keep)) return(empty)
+        v_idx <- v_cand[v_keep]
+
+        u_vfid <- collapse::funique(value$field_id[v_idx])
+        r_idx <- r_idx[idd_ref$field_id[r_idx] %iin% u_vfid]
+        if (!length(r_idx)) return(empty)
+
+        u_sfid2 <- collapse::funique(idd_ref$src_field_id[r_idx])
+        s_keep2 <- src$field_id[s_idx] %iin% u_sfid2
+        if (!length(s_keep2)) return(empty)
+        s_idx <- s_idx[s_keep2]
+        s_se <- s_se[s_keep2]
+    } else {
+        v_non_na <- collapse::whichNA(value$value_chr, invert = TRUE)
+        if (!length(v_non_na)) return(empty)
+        v_te <- if (has_names(value, "type_enum")) {
+            value$type_enum[v_non_na]
+        } else {
+            fld_dt$type_enum[idd_field_id_rows(cache, fld_dt, value$field_id[v_non_na])]
+        }
+        v_keep <- collapse::whichv(v_te == IDDFIELD_TYPE$object_list, TRUE)
+        if (!length(v_keep)) return(empty)
+        v_idx <- v_non_na[v_keep]
+
+        u_vfid <- collapse::funique(value$field_id[v_idx])
+        r_idx <- idd_ref$field_id %iin% u_vfid
+
+        na_res <- function() {
+            if (!all) return(empty)
+            res <- list(
+                object_id = value$object_id[v_idx],
+                value_id = value$value_id[v_idx],
+                src_object_id = rep.int(NA_integer_, length(v_idx)),
+                src_value_id = rep.int(NA_integer_, length(v_idx)),
+                src_enum = rep.int(NA_integer_, length(v_idx))
+            )
+            setDT(res)
+            res
+        }
+
+        if (!length(r_idx) || !nrow(src)) return(na_res())
+
+        u_sfid <- collapse::funique(idd_ref$src_field_id[r_idx])
+        s_cand <- src$field_id %iin% u_sfid
+        if (!length(s_cand)) return(na_res())
+        s_non_na <- collapse::whichNA(src$value_chr[s_cand], invert = TRUE)
+        if (!length(s_non_na)) return(na_res())
+        s_cand <- s_cand[s_non_na]
+
+        s_se <- get_src_enum(src, s_cand)
+        s_keep <- collapse::whichv(s_se > 0L, TRUE)
+        if (!length(s_keep)) return(na_res())
+        s_idx <- s_cand[s_keep]
+        s_se <- s_se[s_keep]
+    }
+
+    val_ref_chr <- stri_trans_tolower(value$value_chr[v_idx])
+
+    w_fld <- collapse::whichv(s_se, IDDFIELD_SOURCE$field)
+    w_cls <- collapse::whichv(s_se, IDDFIELD_SOURCE$class)
+    w_mix <- collapse::whichv(s_se, IDDFIELD_SOURCE$mixed)
+
+    src_oid <- integer(0L)
+    src_fid <- integer(0L)
+    src_vid <- integer(0L)
+    src_chr <- character(0L)
+    src_enm <- integer(0L)
+
+    if (length(w_cls)) {
+        idx_c <- s_idx[w_cls]
+        src_oid <- src$object_id[idx_c]
+        src_fid <- src$field_id[idx_c]
+        src_vid <- src$value_id[idx_c]
+        src_chr <- get_src_cname(src, idx_c)
+        src_enm <- rep.int(IDDFIELD_SOURCE$class, length(idx_c))
+    }
+    if (length(w_fld)) {
+        idx_f <- s_idx[w_fld]
+        src_oid <- c(src_oid, src$object_id[idx_f])
+        src_fid <- c(src_fid, src$field_id[idx_f])
+        src_vid <- c(src_vid, src$value_id[idx_f])
+        src_chr <- c(src_chr, src$value_chr[idx_f])
+        src_enm <- c(src_enm, rep.int(IDDFIELD_SOURCE$field, length(idx_f)))
+    }
+    if (length(w_mix)) {
+        idx_m <- s_idx[w_mix]
+        nm_m <- length(idx_m)
+        oid_m <- src$object_id[idx_m]
+        fid_m <- src$field_id[idx_m]
+        vid_m <- src$value_id[idx_m]
+        src_oid <- c(src_oid, oid_m, oid_m)
+        src_fid <- c(src_fid, fid_m, fid_m)
+        src_vid <- c(src_vid, vid_m, vid_m)
+        src_chr <- c(src_chr, src$value_chr[idx_m], get_src_cname(src, idx_m))
+        src_enm <- c(src_enm, rep.int(IDDFIELD_SOURCE$field, nm_m), rep.int(IDDFIELD_SOURCE$class, nm_m))
+    }
+
+    src_chr_lwr <- stri_trans_tolower(src_chr)
+
+    # Fast C string-hash pre-filter: skip data.table joins completely if no strings match
+    keep_v <- val_ref_chr %iin% src_chr_lwr
+    if (!length(keep_v)) {
+        if (!all) return(empty)
+        res <- list(
+            object_id = value$object_id[v_idx],
+            value_id = value$value_id[v_idx],
+            src_object_id = rep.int(NA_integer_, length(v_idx)),
+            src_value_id = rep.int(NA_integer_, length(v_idx)),
+            src_enum = rep.int(NA_integer_, length(v_idx))
+        )
+        setDT(res)
+        return(res)
+    }
+
+    keep_s <- src_chr_lwr %iin% val_ref_chr[keep_v]
+    v_idx_m <- v_idx[keep_v]
+
+    val_ref <- list(
+        object_id = value$object_id[v_idx_m],
+        value_id = value$value_id[v_idx_m],
+        value_chr = val_ref_chr[keep_v],
+        field_id = value$field_id[v_idx_m]
+    )
+    setDT(val_ref)
+
+    ref_sub <- list(
+        field_id = idd_ref$field_id[r_idx],
+        src_field_id = idd_ref$src_field_id[r_idx],
+        src_enum = idd_ref$src_enum[r_idx]
+    )
+    setDT(ref_sub)
+
+    val_ref_map <- ref_sub[val_ref, on = "field_id", allow.cartesian = TRUE, nomatch = NULL]
+
+    val_src <- list(
+        src_object_id = src_oid[keep_s],
+        src_field_id = src_fid[keep_s],
+        src_value_id = src_vid[keep_s],
+        src_value_chr = src_chr_lwr[keep_s],
+        src_enum = src_enm[keep_s]
+    )
+    setDT(val_src)
+
     ref <- val_ref_map[val_src, on = c(value_chr = "src_value_chr", "src_enum", "src_field_id"),
-        allow.cartesian = TRUE, list(object_id, value_id, src_object_id, src_value_id, src_enum)]
+        allow.cartesian = TRUE, nomatch = NULL,
+        list(object_id, value_id, src_object_id, src_value_id, src_enum)]
 
-    # make sure every reference value has a corresponding source even NA
-    if (!all || nrow(ref) == nrow(val_ref)) return(ref)
-    ref[J(val_ref$object_id, val_ref$value_id), on = c("object_id", "value_id")]
+    if (!all) return(ref)
+
+    all_vids <- value$value_id[v_idx]
+    all_oids <- value$object_id[v_idx]
+    if (collapse::any_duplicated(all_vids)) {
+        return(ref[J(all_oids, all_vids), on = c("object_id", "value_id")])
+    }
+
+    matched_vids <- collapse::funique(ref$value_id)
+    if (length(matched_vids) < length(all_vids)) {
+        miss <- collapse::whichv(is.na(collapse::fmatch(all_vids, matched_vids)), TRUE)
+        if (length(miss)) {
+            ref <- rbindlist(list(
+                ref,
+                list(
+                    object_id = all_oids[miss],
+                    value_id = all_vids[miss],
+                    src_object_id = rep.int(NA_integer_, length(miss)),
+                    src_value_id = rep.int(NA_integer_, length(miss)),
+                    src_enum = rep.int(NA_integer_, length(miss))
+                )
+            ))
+        }
+    }
+
+    # Preserve input value row order (matching ref[J(val_ref$object_id, val_ref$value_id)])
+    if (nrow(ref) > 1L) {
+        pos <- collapse::fmatch(ref$value_id, all_vids)
+        if (is.unsorted(pos)) ref <- ref[collapse::radixorder(pos)]
+    }
+    ref
+}
+
+# Selective reference map for delta dt_value against (idf_env$value + dt_value)
+# without mutating or copying the full idf_env$value table
+get_idf_value_reference_map <- function(idd_env, idf_env, dt_value, value = dt_value,
+                                        replace_vid = FALSE, all = TRUE) {
+    empty <- data.table(
+            object_id = integer(0L),     value_id = integer(0L),
+        src_object_id = integer(0L), src_value_id = integer(0L),
+        src_enum = integer(0L)
+    )
+    if (!nrow(value)) return(empty)
+
+    cache <- get_idd_cache(idd_env)
+    fld_dt <- idd_env$field
+    v_non_na <- collapse::whichNA(value$value_chr, invert = TRUE)
+    if (!length(v_non_na)) return(empty)
+    v_te <- if (has_names(value, "type_enum")) {
+        value$type_enum[v_non_na]
+    } else {
+        fld_dt$type_enum[idd_field_id_rows(cache, fld_dt, value$field_id[v_non_na])]
+    }
+    v_keep <- collapse::whichv(v_te == IDDFIELD_TYPE$object_list, TRUE)
+    if (!length(v_keep)) return(empty)
+    v_idx <- v_non_na[v_keep]
+
+    idd_ref <- idd_env$reference
+    u_vfid <- collapse::funique(value$field_id[v_idx])
+    r_idx <- idd_ref$field_id %iin% u_vfid
+    if (!length(r_idx)) {
+        if (!all) return(empty)
+        res <- list(
+            object_id = value$object_id[v_idx],
+            value_id = value$value_id[v_idx],
+            src_object_id = rep.int(NA_integer_, length(v_idx)),
+            src_value_id = rep.int(NA_integer_, length(v_idx)),
+            src_enum = rep.int(NA_integer_, length(v_idx))
+        )
+        setDT(res)
+        return(res)
+    }
+
+    u_sfid <- collapse::funique(idd_ref$src_field_id[r_idx])
+
+    # Extract only candidate source rows from idf_env$value and dt_value
+    idf_val <- idf_env$value
+    s1 <- if (nrow(idf_val)) idf_val$field_id %iin% u_sfid else integer(0L)
+    if (length(s1) && replace_vid && nrow(dt_value)) {
+        drop1 <- idf_val$value_id[s1] %iin% dt_value$value_id
+        if (length(drop1)) s1 <- s1[-drop1]
+    }
+    s2 <- if (nrow(dt_value)) dt_value$field_id %iin% u_sfid else integer(0L)
+
+    if (!length(s1) && !length(s2)) {
+        return(get_value_reference_map(idd_env, dt_value[0L], value[v_idx], all = all))
+    }
+
+    parts <- list()
+    if (length(s1)) {
+        oid1 <- idf_val$object_id[s1]
+        se1 <- fld_dt$src_enum[idd_field_id_rows(cache, fld_dt, idf_val$field_id[s1])]
+        cnm1 <- rep.int(NA_character_, length(s1))
+        need_c <- collapse::whichv(se1 == IDDFIELD_SOURCE$class | se1 == IDDFIELD_SOURCE$mixed, TRUE)
+        if (length(need_c)) {
+            m1 <- collapse::fmatch(oid1[need_c], idf_env$object$object_id)
+            cnm1[need_c] <- idd_env$class$class_name[idd_class_id_rows(cache, idd_env$class, idf_env$object$class_id[m1])]
+        }
+        parts[[length(parts) + 1L]] <- list(
+            object_id = oid1,
+            field_id = idf_val$field_id[s1],
+            value_id = idf_val$value_id[s1],
+            value_chr = idf_val$value_chr[s1],
+            src_enum = se1,
+            class_name = cnm1
+        )
+    }
+    if (length(s2)) {
+        oid2 <- dt_value$object_id[s2]
+        se2 <- if (has_names(dt_value, "src_enum")) {
+            dt_value$src_enum[s2]
+        } else {
+            fld_dt$src_enum[idd_field_id_rows(cache, fld_dt, dt_value$field_id[s2])]
+        }
+        cnm2 <- rep.int(NA_character_, length(s2))
+        need_c2 <- collapse::whichv(se2 == IDDFIELD_SOURCE$class | se2 == IDDFIELD_SOURCE$mixed, TRUE)
+        if (length(need_c2)) {
+            if (has_names(dt_value, "class_name")) {
+                cnm2[need_c2] <- dt_value$class_name[s2[need_c2]]
+            } else {
+                cids2 <- if (has_names(dt_value, "class_id")) {
+                    dt_value$class_id[s2[need_c2]]
+                } else {
+                    idf_env$object$class_id[collapse::fmatch(oid2[need_c2], idf_env$object$object_id)]
+                }
+                cnm2[need_c2] <- idd_env$class$class_name[idd_class_id_rows(cache, idd_env$class, cids2)]
+            }
+        }
+        parts[[length(parts) + 1L]] <- list(
+            object_id = oid2,
+            field_id = dt_value$field_id[s2],
+            value_id = dt_value$value_id[s2],
+            value_chr = dt_value$value_chr[s2],
+            src_enum = se2,
+            class_name = cnm2
+        )
+    }
+
+    src_sub <- if (length(parts) == 1L) {
+        p <- parts[[1L]]
+        setDT(p)
+        p
+    } else {
+        rbindlist(parts)
+    }
+
+    val_sub <- if (length(v_idx) == nrow(value)) value else value[v_idx]
+    get_value_reference_map(idd_env, src_sub, val_sub, all = all)
 }
 # }}}
 
