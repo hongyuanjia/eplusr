@@ -28,6 +28,7 @@
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/Idf.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/IdfGeometry.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/IdfObject.html</loc></url>
+<url><loc>https://hongyuanjia.github.io/eplusr/reference/IdfObjects.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/IdfSchedule.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/IdfViewer.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/ParametricJob.html</loc></url>
@@ -35,6 +36,7 @@
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/as.character.IddObject.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/as.character.Idf.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/as.character.IdfObject.html</loc></url>
+<url><loc>https://hongyuanjia.github.io/eplusr/reference/as.character.IdfObjects.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/as_EpwDate.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/assertion.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/assign_idf_value_default.html</loc></url>
@@ -59,6 +61,7 @@
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/format.IddObject.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/format.Idf.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/format.IdfObject.html</loc></url>
+<url><loc>https://hongyuanjia.github.io/eplusr/reference/format.IdfObjects.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/get_env.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/get_idd_class.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/get_idd_field.html</loc></url>
