@@ -166,10 +166,10 @@ read_lines <- function(input, trim = TRUE, encoding = "unknown", ...) {
 write_lines <- function(x, file = "", append = FALSE) {
     if (inherits(x, "data.table")) {
         assert_names(names(x), must.include = "string")
-        fwrite(x[, list(string)], file = file, col.names = FALSE, quote = FALSE, append = append)
+        fwrite(list(x[["string"]]), file = file, col.names = FALSE, quote = FALSE, append = append)
     } else {
         assert_character(x)
-        fwrite(data.table(x), file = file, col.names = FALSE, quote = FALSE, append = append)
+        fwrite(list(x), file = file, col.names = FALSE, quote = FALSE, append = append)
     }
 }
 # }}}

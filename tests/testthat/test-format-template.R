@@ -1,0 +1,370 @@
+test_that("flat vectorized get_idf_string() matches nested format_idf() byte-for-byte", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    ref_combine <- function(fmt, format, header) {
+        if (format == "sorted") {
+            combine_fmt <- function(lst) {
+                head <- if (is.null(lst[[1L]])) "" else c("", lst[[1L]], "")
+                c(head, unlist(lapply(lst[-1L], function(x) c(unlist(x, use.names = FALSE), "")), use.names = FALSE))
+            }
+        } else {
+            combine_fmt <- function(lst) c(unlist(lst, use.names = FALSE), "")
+        }
+        body <- unlist(lapply(fmt$format$fmt, combine_fmt), use.names = FALSE)
+        if (header) c(fmt$header, "", body) else if (format == "sorted") body[-1L] else body
+    }
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf"))
+    idf$set("Supply Fan 1" = list(fan_total_efficiency = 0.65))
+    idf$add(Material = list("NEW_MAT", "Rough", 0.2, 0.5, 1000, 900,
+        .comment = c("added comment line 1", "added comment line 2")))
+    idf$object("WD01")$comment(c("updated comment"))
+    idf$del(idf$object_id("Output:Variable")[[1L]][[1L]])
+    idf$rename(WD01_RENAMED = "WD01")
+    mat_ids <- idf$object_id("Material")[[1L]]
+    idf$reorder("Material", rev(mat_ids))
+    priv <- get_priv_env(idf)
+
+    for (fmt_opt in c("sorted", "new_top", "new_bot")) {
+        for (hdr in c(TRUE, FALSE)) {
+            for (cmt in c(TRUE, FALSE)) {
+                for (fld in c(TRUE, FALSE)) {
+                    for (ip in c(FALSE, TRUE)) {
+                        got <- get_idf_string(
+                            priv$idd_env(), priv$idf_env(), priv$m_log$order,
+                            format = fmt_opt, header = hdr, comment = cmt,
+                            field = fld, in_ip = ip, flat = TRUE
+                        )
+                        raw <- get_idf_string(
+                            priv$idd_env(), priv$idf_env(), priv$m_log$order,
+                            format = fmt_opt, header = hdr, comment = cmt,
+                            field = fld, in_ip = ip, flat = FALSE
+                        )
+                        exp <- ref_combine(raw, fmt_opt, hdr)
+                        expect_identical(got, exp)
+                    }
+                }
+            }
+        }
+    }
+
+    # Edge cases: sep_at = 0, sep_at = -1, leading = 0, subset class/object, empty dt_order
+    for (sa in c(-1L, 0L, 15L)) {
+        for (ld in c(0L, 2L)) {
+            got <- get_idf_string(
+                priv$idd_env(), priv$idf_env(), priv$m_log$order,
+                class = "Material", leading = ld, sep_at = sa, flat = TRUE
+            )
+            raw <- get_idf_string(
+                priv$idd_env(), priv$idf_env(), priv$m_log$order,
+                class = "Material", leading = ld, sep_at = sa, flat = FALSE
+            )
+            expect_identical(got, ref_combine(raw, "sorted", TRUE))
+        }
+    }
+
+    empty_ord <- priv$idf_env()$object[0, list(object_id, object_order = integer())]
+    for (fmt_opt in c("sorted", "new_top", "new_bot")) {
+        got <- get_idf_string(priv$idd_env(), priv$idf_env(), empty_ord, format = fmt_opt, flat = TRUE)
+        raw <- get_idf_string(priv$idd_env(), priv$idf_env(), empty_ord, format = fmt_opt, flat = FALSE)
+        expect_identical(got, ref_combine(raw, fmt_opt, TRUE))
+    }
+
+    # Zero-object idf_env handled cleanly
+    e_zero <- list2env(list(
+        object = priv$idf_env()$object[0],
+        value = priv$idf_env()$value[0],
+        reference = priv$idf_env()$reference[0]
+    ), parent = emptyenv())
+    expect_identical(get_idf_string(priv$idd_env(), e_zero, header = FALSE), character())
+    expect_equal(length(get_idf_string(priv$idd_env(), e_zero, header = TRUE)), 6L)
+})
+
+test_that("Seed-Delta save_idf_from_template() matches idf$save() byte-for-byte across all formats and branches", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    read_bytes <- function(path) readBin(path, "raw", n = file.info(path)$size + 16L)
+
+    seed_path <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    other_path <- copy_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    seed <- read_idf(seed_path)
+    tpl <- idf_format_template(seed)
+
+    # Branch 1: unchanged clone (no-op / baseline case) across all save_format options
+    for (fmt_opt in c("sorted", "new_top", "new_bot", "asis")) {
+        cl_tpl <- stamp_idf_lineage(seed$clone(deep = TRUE), tpl)
+        cl_ref <- seed$clone(deep = TRUE)
+        f_tpl <- tempfile(fileext = ".idf")
+        f_ref <- tempfile(fileext = ".idf")
+        on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+
+        save_idf_from_template(cl_tpl, tpl, f_tpl, format = fmt_opt, overwrite = TRUE)
+        cl_ref$save(f_ref, format = fmt_opt, overwrite = TRUE, copy_external = FALSE)
+        expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+        expect_false(cl_tpl$is_unsaved())
+    }
+
+    # Branch 2: mutated descendant (set + add + comment + del + rename + reorder + max-ID delete/re-add)
+    mutate_model <- function(idf) {
+        idf$set("Supply Fan 1" = list(fan_total_efficiency = 0.72))
+        idf$add(Material = list("DELTA_MAT", "Rough", 0.15, 0.4, 900, 850,
+            .comment = c("delta comment 1", "delta comment 2")))
+        idf$object("WD01")$comment(c("modified comment"))
+        idf$rename(WD01_REN = "WD01")
+        # Delete max-id object (just added) and add another to test ID reuse
+        max_id <- max(idf$object_id("Material")[[1L]])
+        idf$del(max_id)
+        idf$add(Material = list("REUSED_ID_MAT", "Smooth", 0.25, 0.6, 1100, 950))
+        idf$del(idf$object_id("Output:Variable")[[1L]][[1L]])
+        mat_ids <- idf$object_id("Material")[[1L]]
+        idf$reorder("Material", rev(mat_ids))
+        idf
+    }
+
+    for (fmt_opt in c("sorted", "new_top", "new_bot", "asis")) {
+        cl_tpl <- mutate_model(stamp_idf_lineage(seed$clone(deep = TRUE), tpl))
+        cl_ref <- mutate_model(seed$clone(deep = TRUE))
+        f_tpl <- tempfile(fileext = ".idf")
+        f_ref <- tempfile(fileext = ".idf")
+        on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+
+        save_idf_from_template(cl_tpl, tpl, f_tpl, format = fmt_opt, overwrite = TRUE)
+        cl_ref$save(f_ref, format = fmt_opt, overwrite = TRUE, copy_external = FALSE)
+        expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+
+        # Verify modified/added objects are genuinely at top (new_top) or bottom (new_bot)
+        if (fmt_opt == "new_top") {
+            lines <- read_lines(f_tpl)$string
+            pos_mod <- grep("REUSED_ID_MAT", lines, fixed = TRUE)[[1L]]
+            pos_orig <- grep("1Zone|Building,|Version,", lines)[[1L]]
+            expect_lt(pos_mod, pos_orig)
+        } else if (fmt_opt == "new_bot") {
+            lines <- read_lines(f_tpl)$string
+            pos_mod <- grep("REUSED_ID_MAT", lines, fixed = TRUE)[[1L]]
+            pos_ver <- grep("^Version,$", lines)[[1L]]
+            expect_gt(pos_mod, pos_ver)
+        }
+    }
+
+    # Branch 2 with nested deep clone inside measure (lineage token preserved)
+    cl_nested <- stamp_idf_lineage(seed$clone(deep = TRUE), tpl)$clone(deep = TRUE)
+    expect_identical(get_priv_env(cl_nested)$m_log$seed_lineage, tpl$lineage_id)
+    cl_nested$set("Supply Fan 1" = list(fan_total_efficiency = 0.55))
+    cl_ref <- seed$clone(deep = TRUE)
+    cl_ref$set("Supply Fan 1" = list(fan_total_efficiency = 0.55))
+    f_tpl <- tempfile(fileext = ".idf")
+    f_ref <- tempfile(fileext = ".idf")
+    on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+    save_idf_from_template(cl_nested, tpl, f_tpl, format = "new_top", overwrite = TRUE)
+    cl_ref$save(f_ref, format = "new_top", overwrite = TRUE, copy_external = FALSE)
+    expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+
+    # Branch 2 after idf$unique() deletes a referenced duplicate object
+    seed_dup <- empty_idf(LATEST_EPLUS_VER)
+    seed_dup$add(
+        Material = list("DUP_A", "Rough", 0.1, 0.5, 1000, 900),
+        Material = list("DUP_B", "Rough", 0.1, 0.5, 1000, 900),
+        Construction = list("CONS_DUP", "DUP_B")
+    )
+    f_seed_dup <- tempfile(fileext = ".idf")
+    seed_dup$save(f_seed_dup, overwrite = TRUE)
+    seed_dup <- read_idf(f_seed_dup)
+    tpl_dup <- idf_format_template(seed_dup)
+    cl_tpl <- stamp_idf_lineage(seed_dup$clone(deep = TRUE), tpl_dup)
+    cl_tpl$unique(class = "Material")
+    cl_ref <- seed_dup$clone(deep = TRUE)
+    cl_ref$unique(class = "Material")
+    f_tpl <- tempfile(fileext = ".idf")
+    f_ref <- tempfile(fileext = ".idf")
+    on.exit(unlink(c(f_seed_dup, f_tpl, f_ref)), add = TRUE)
+    save_idf_from_template(cl_tpl, tpl_dup, f_tpl, format = "sorted", overwrite = TRUE)
+    cl_ref$save(f_ref, format = "sorted", overwrite = TRUE, copy_external = FALSE)
+    expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+
+    # Branch 2 with seed natively saved in new_top and new_bot ("asis" preservation)
+    for (native_fmt in c("new_top", "new_bot")) {
+        f_seed_nat <- tempfile(fileext = ".idf")
+        on.exit(unlink(f_seed_nat), add = TRUE)
+        seed$clone(deep = TRUE)$save(f_seed_nat, format = native_fmt, overwrite = TRUE, copy_external = FALSE)
+        seed_nat <- read_idf(f_seed_nat)
+        tpl_nat <- idf_format_template(seed_nat, format = "asis")
+
+        cl_tpl <- stamp_idf_lineage(seed_nat$clone(deep = TRUE), tpl_nat)
+        cl_tpl$set("Supply Fan 1" = list(fan_total_efficiency = 0.81))
+        cl_ref <- seed_nat$clone(deep = TRUE)
+        cl_ref$set("Supply Fan 1" = list(fan_total_efficiency = 0.81))
+
+        f_tpl <- tempfile(fileext = ".idf")
+        f_ref <- tempfile(fileext = ".idf")
+        on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+        save_idf_from_template(cl_tpl, tpl_nat, f_tpl, format = "asis", overwrite = TRUE)
+        cl_ref$save(f_ref, format = "asis", overwrite = TRUE, copy_external = FALSE)
+        expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+    }
+
+    # Branch 3: foreign Idf read from disk (no lineage token -> must NOT splice seed blocks)
+    foreign <- read_idf(other_path)
+    foreign_ref <- read_idf(other_path)
+    f_tpl <- tempfile(fileext = ".idf")
+    f_ref <- tempfile(fileext = ".idf")
+    on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+    save_idf_from_template(foreign, tpl, f_tpl, format = "sorted", overwrite = TRUE)
+    foreign_ref$save(f_ref, format = "sorted", overwrite = TRUE, copy_external = FALSE)
+    expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+
+    # Branch 3: empty_idf() returned by measure
+    emp <- empty_idf(LATEST_EPLUS_VER)
+    emp_ref <- empty_idf(LATEST_EPLUS_VER)
+    f_tpl <- tempfile(fileext = ".idf")
+    f_ref <- tempfile(fileext = ".idf")
+    on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+    save_idf_from_template(emp, tpl, f_tpl, format = "new_top", overwrite = TRUE)
+    emp_ref$save(f_ref, format = "new_top", overwrite = TRUE, copy_external = FALSE)
+    expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+
+    # Branch 3: measure calls idf$save(other_tmp) internally (m_path changed)
+    cl_saved <- stamp_idf_lineage(seed$clone(deep = TRUE), tpl)
+    cl_saved$set("Supply Fan 1" = list(fan_total_efficiency = 0.62))
+    f_mid <- tempfile(fileext = ".idf")
+    cl_saved$save(f_mid, overwrite = TRUE, copy_external = FALSE)
+    cl_ref <- seed$clone(deep = TRUE)
+    cl_ref$set("Supply Fan 1" = list(fan_total_efficiency = 0.62))
+    f_tpl <- tempfile(fileext = ".idf")
+    f_ref <- tempfile(fileext = ".idf")
+    on.exit(unlink(c(f_mid, f_tpl, f_ref)), add = TRUE)
+    save_idf_from_template(cl_saved, tpl, f_tpl, format = "new_bot", overwrite = TRUE)
+    cl_ref$save(f_ref, format = "new_bot", overwrite = TRUE, copy_external = FALSE)
+    expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+
+    # Branch 3: view_in_ip = TRUE falls back cleanly to SI output
+    with_option(list(view_in_ip = TRUE), {
+        seed_ip <- read_idf(seed_path)
+        tpl_ip <- idf_format_template(seed_ip)
+        cl_tpl <- stamp_idf_lineage(seed_ip$clone(deep = TRUE), tpl_ip)
+        cl_tpl$set("Supply Fan 1" = list(fan_total_efficiency = 0.77))
+        cl_ref <- seed_ip$clone(deep = TRUE)
+        cl_ref$set("Supply Fan 1" = list(fan_total_efficiency = 0.77))
+        f_tpl <- tempfile(fileext = ".idf")
+        f_ref <- tempfile(fileext = ".idf")
+        on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+        save_idf_from_template(cl_tpl, tpl_ip, f_tpl, format = "sorted", overwrite = TRUE)
+        cl_ref$save(f_ref, format = "sorted", overwrite = TRUE, copy_external = FALSE)
+        expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+    })
+})
+
+test_that("Seed-Delta save_idf_patch_from_template() matches idf$update() + idf$save() byte-for-byte", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    read_bytes <- function(path) readBin(path, "raw", n = file.info(path)$size + 16L)
+
+    seed_path <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    seed <- read_idf(seed_path)
+    tpl <- idf_format_template(seed)
+
+    fan_id <- seed$object("Supply Fan 1")$id()
+    mat_ids <- c(seed$object("GP01")$id(), seed$object("GP02")$id())
+
+    # Patch existing numeric + character fields across multiple classes
+    dt_patch <- data.table(
+        object_id = c(fan_id, fan_id, mat_ids[[1L]], mat_ids[[2L]]),
+        class_name = c("Fan:VariableVolume", "Fan:VariableVolume", "Material", "Material"),
+        field_index = c(3L, 2L, 3L, 3L),
+        value_chr = c("0.75", "Always On", "0.025", "0.035"),
+        value_num = c(0.75, NA_real_, 0.025, 0.035)
+    )
+    dt_upd <- data.table(
+        id = dt_patch$object_id,
+        class = dt_patch$class_name,
+        index = dt_patch$field_index,
+        value = dt_patch$value_chr
+    )
+
+    for (fmt_opt in c("sorted", "new_top", "new_bot", "asis")) {
+        f_tpl <- tempfile(fileext = ".idf")
+        f_ref <- tempfile(fileext = ".idf")
+        on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+
+        save_idf_patch_from_template(tpl, seed, dt_patch, f_tpl, format = fmt_opt, overwrite = TRUE)
+        cl_ref <- seed$clone(deep = TRUE)
+        cl_ref$update(dt_upd)
+        cl_ref$save(f_ref, format = fmt_opt, overwrite = TRUE, copy_external = FALSE)
+        expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+    }
+
+    # Patch an unmaterialized optional field beyond current max field_index
+    # Create a seed with a 6-field Material (fields 7-9 omitted), then patch field 9
+    seed_opt <- empty_idf(LATEST_EPLUS_VER)
+    seed_opt$add(Material = list("SHORT_MAT", "Rough", 0.1, 0.5, 1000, 900))
+    f_seed_opt <- tempfile(fileext = ".idf")
+    seed_opt$save(f_seed_opt, overwrite = TRUE)
+    seed_opt <- read_idf(f_seed_opt)
+    tpl_opt <- idf_format_template(seed_opt)
+    mat_id <- seed_opt$object("SHORT_MAT")$id()
+
+    dt_patch_opt <- data.table(
+        object_id = mat_id,
+        class_name = "Material",
+        field_index = 9L,
+        value_chr = "0.65",
+        value_num = 0.65
+    )
+    dt_upd_opt <- data.table(id = mat_id, class = "Material", index = 9L, value = "0.65")
+    f_tpl <- tempfile(fileext = ".idf")
+    f_ref <- tempfile(fileext = ".idf")
+    on.exit(unlink(c(f_seed_opt, f_tpl, f_ref)), add = TRUE)
+    save_idf_patch_from_template(tpl_opt, seed_opt, dt_patch_opt, f_tpl, format = "new_top", overwrite = TRUE)
+    cl_ref <- seed_opt$clone(deep = TRUE)
+    cl_ref$update(dt_upd_opt)
+    cl_ref$save(f_ref, format = "new_top", overwrite = TRUE, copy_external = FALSE)
+    expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+
+    # Fallback parity: Name field change updates referencing objects
+    dt_patch_nm <- data.table(
+        object_id = mat_ids[[1L]],
+        field_index = 1L,
+        value_chr = "GP01_RENAMED",
+        value_num = NA_real_
+    )
+    dt_upd_nm <- data.table(id = mat_ids[[1L]], class = "Material", index = 1L, value = "GP01_RENAMED")
+    f_tpl <- tempfile(fileext = ".idf")
+    f_ref <- tempfile(fileext = ".idf")
+    on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+    save_idf_patch_from_template(tpl, seed, dt_patch_nm, f_tpl, format = "new_top", overwrite = TRUE)
+    cl_ref <- seed$clone(deep = TRUE)
+    cl_ref$update(dt_upd_nm)
+    cl_ref$save(f_ref, format = "new_top", overwrite = TRUE, copy_external = FALSE)
+    expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+
+    # Fallback parity: omitted value_num column and NA value_chr
+    dt_patch_nonum <- data.table(
+        object_id = fan_id,
+        field_index = 3L,
+        value_chr = "0.62"
+    )
+    dt_upd_nonum <- data.table(id = fan_id, class = "Fan:VariableVolume", index = 3L, value = "0.62")
+    f_tpl <- tempfile(fileext = ".idf")
+    f_ref <- tempfile(fileext = ".idf")
+    on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+    save_idf_patch_from_template(tpl, seed, dt_patch_nonum, f_tpl, format = "sorted", overwrite = TRUE)
+    cl_ref <- seed$clone(deep = TRUE)
+    cl_ref$update(dt_upd_nonum)
+    cl_ref$save(f_ref, format = "sorted", overwrite = TRUE, copy_external = FALSE)
+    expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+
+    # Error contracts match save_idf()
+    expect_error(
+        save_idf_patch_from_template(tpl, seed, dt_patch[0], tempfile(fileext = ".txt")),
+        class = "eplusr_error_idf_save_ext"
+    )
+    f_exist <- tempfile(fileext = ".idf")
+    file.create(f_exist)
+    on.exit(unlink(f_exist), add = TRUE)
+    expect_error(
+        save_idf_patch_from_template(tpl, seed, dt_patch[0], f_exist, overwrite = FALSE),
+        class = "eplusr_error_idf_save_exist"
+    )
+})
