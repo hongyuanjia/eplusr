@@ -3283,7 +3283,7 @@ match_idd_field <- function(idd_env, dt_field, rle = dt_field$rleid, cache = NUL
 }
 # }}}
 # expand_idf_dots_object {{{
-#' Parse object values given in a list of Idf or IdfObject format
+#' Parse object values given in a list of Idf, IdfObject, or IdfObjects format
 #'
 #' @param idd_env An environment or list contains IDD tables including class,
 #'        field, and reference.
@@ -3291,7 +3291,7 @@ match_idd_field <- function(idd_env, dt_field, rle = dt_field$rleid, cache = NUL
 #' @param idf_env An environment or list contains IDF tables including object,
 #'        value, and reference.
 #'
-#' @param ... Lists of [Idf]s or [IdfObject]s.
+#' @param ... Lists of [Idf]s, [IdfObject]s, or [IdfObjects].
 #'
 #' @param .unique If `TRUE`, make sure there are no duplicated objects in the
 #'        input. If `FALSE`, duplicates are kept. If `NULL`, duplicates are
@@ -3335,8 +3335,33 @@ expand_idf_dots_object <- function(idd_env, idf_env, ..., .unique = TRUE, .stric
              idf_env = list(get_priv_env(x)$idf_env())
         )
     }
+    # extract IdfObjects meta without materializing individual IdfObjects
+    extract_idfobjects <- function(x) {
+        priv <- get_priv_env(x)
+        ids <- priv$m_object_id
+        n <- length(ids)
+        if (!n) return(list())
+        parent <- get_priv_env(priv$m_parent)
+        ver <- parent$m_version
+        uid <- parent$uuid()
+        idd <- priv$idd_env()
+        idf <- priv$idf_env()
+        list(list(
+            version = rep(ver, n),
+            uuid = rep(uid, n),
+            object_id = ids,
+            idd_env = rep(list(idd), n),
+            idf_env = rep(list(idf), n)
+        ))
+    }
     extract_data <- function(x) {
-        if (is_idf(x)) extract_idf(x) else if (is_idfobject(x)) extract_idfobj(x)
+        if (is_idf(x)) {
+            list(extract_idf(x))
+        } else if (is_idfobject(x)) {
+            list(extract_idfobj(x))
+        } else if (is_idfobjects(x)) {
+            extract_idfobjects(x)
+        }
     }
 
     len <- rep(1L, length(l))
@@ -3347,14 +3372,27 @@ expand_idf_dots_object <- function(idd_env, idf_env, ..., .unique = TRUE, .stric
             extract_idf(ll)
         } else if (is_idfobject(ll)) {
             extract_idfobj(ll)
-        } else {
-            if (!test_list(ll, c("Idf", "IdfObject"), any.missing = FALSE, all.missing = FALSE)) {
+        } else if (is_idfobjects(ll)) {
+            d <- extract_idfobjects(ll)
+            if (!length(d)) {
                 abort(paste0("Assertion on 'Input' failed, element ", i, ": ",
-                    "Must be an 'Idf' or 'IdfObject', or a list of them."), "dots_format")
+                    "'IdfObjects' must not be empty."), "dots_format")
             }
-            d <- lapply(ll, extract_data)
+            len[[i]] <<- length(get_priv_env(ll)$m_object_id)
+            is_nest[[i]] <<- TRUE
+            d
+        } else {
+            if (!test_list(ll, c("Idf", "IdfObject", "IdfObjects"), any.missing = FALSE, all.missing = FALSE)) {
+                abort(paste0("Assertion on 'Input' failed, element ", i, ": ",
+                    "Must be an 'Idf', 'IdfObject', or 'IdfObjects', or a list of them."), "dots_format")
+            }
+            d <- unlist(lapply(ll, extract_data), recursive = FALSE)
+            if (!length(d)) {
+                abort(paste0("Assertion on 'Input' failed, element ", i, ": ",
+                    "Input list must contain at least one object."), "dots_format")
+            }
             # update actual object number
-            len[[i]] <<- length(d)
+            len[[i]] <<- sum(viapply(d, function(el) length(el$object_id)))
             is_nest[[i]] <<- TRUE
             d
         }

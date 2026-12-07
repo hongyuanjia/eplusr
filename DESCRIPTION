@@ -35,7 +35,7 @@ Imports:
     lubridate,
     processx (>= 3.2.0),
     R6,
-    S7 (>= 0.2.1),
+    S7 (>= 1.0.0),
     stringi
 Suggests:
     chromote,
@@ -74,6 +74,7 @@ Collate:
     'idfobj-sch.R'
     'impl-idfobj.R'
     'idfobj.R'
+    'idfobjs.R'
     'impl-geom.R'
     'impl-iddobj.R'
     'impl-idfobj-sch.R'
