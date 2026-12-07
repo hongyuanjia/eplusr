@@ -1068,7 +1068,7 @@ epgroup_kill <- function(self, private) {
 }
 # }}}
 # epgroup_status {{{
-epgroup_status <- function(self, private) {
+epgroup_status <- function(self, private, include_job_status = TRUE) {
     status <- list(
         run_before = FALSE, # if the model has been run before
         alive = FALSE, # if simulation is still running
@@ -1081,7 +1081,7 @@ epgroup_status <- function(self, private) {
     proc <- private$m_job
 
     if (is.null(private$m_job)) {
-        if (!is.null(private$m_model_store) && private$m_model_store$case_count()) {
+        if (include_job_status && !is.null(private$m_model_store) && private$m_model_store$case_count()) {
             status$job_status <- data.table(
                 index = seq_len(private$m_model_store$case_count()),
                 status = "idle",
@@ -1124,17 +1124,22 @@ epgroup_status <- function(self, private) {
             # retrieve results
             res <- tryCatch(proc$get_result(), error = function(e) data.table())
 
+            has_jobs <- is.list(res) && !is.data.frame(res) &&
+                inherits(res$jobs, "data.table") && nrow(res$jobs) > 0L
+
             if (!is.null(res)) {
                 # update job
                 private$m_job <- res
 
                 # process the raw table
-                status$job_status <- post_process_sim_state(res)
+                if (include_job_status) {
+                    status$job_status <- if (has_jobs) post_process_sim_state(res) else data.table()
+                }
             }
 
             # only if all simulation ran successfully
             if (!is.na(exit_status) && exit_status == 0L &&
-                nrow(status$job_status) && all(status$job_status$exit_status == 0L)) {
+                has_jobs && all(res$jobs$exit_status == 0L)) {
                 status$successful <- TRUE
             } else {
                 status$successful <- FALSE
@@ -1144,7 +1149,9 @@ epgroup_status <- function(self, private) {
     } else {
         status$alive <- FALSE
         status$successful <- all(proc$jobs$exit_status == 0L)
-        status$job_status <- post_process_sim_state(proc)
+        if (include_job_status) {
+            status$job_status <- post_process_sim_state(proc)
+        }
     }
 
     status
@@ -1152,7 +1159,7 @@ epgroup_status <- function(self, private) {
 # }}}
 # epgroup_output_dir {{{
 epgroup_output_dir <- function(self, private, which = NULL) {
-    epgroup_job_from_which(self, private, which, keep_unsucess = TRUE)$output_dir
+    epgroup_resolve_outputs(self, private, which, keep_unsucess = TRUE)$jobs$output_dir
 }
 # }}}
 # epgroup_list_files {{{
@@ -1160,105 +1167,144 @@ epgroup_list_files <- function(self, private, which = NULL, simplify = FALSE, fu
     assert_flag(simplify)
     assert_flag(full)
 
-    jobs <- epgroup_job_from_which(self, private, which, keep_unsucess = TRUE)
-
-    jobs <- jobs[, .SD, .SDcols = c("index", "output_dir", "result")]
-    set(jobs, NULL, "file", lapply(jobs$result, "[[", "file"))
-    set(jobs, NULL, "result", NULL)
+    out <- epgroup_resolve_outputs(self, private, which, keep_unsucess = TRUE)
+    jobs <- out$jobs
+    res_files <- lapply(jobs$result, `[[`, "file")
+    out_dirs <- jobs$output_dir
 
     if (simplify) {
-        files <- lapply(jobs$file, function(f) {
-            files <- unlist(f, FALSE, FALSE)
-            files[!is.na(files)]
+        files <- lapply(res_files, function(f) {
+            v <- unlist(f, recursive = FALSE, use.names = FALSE)
+            if (!length(v)) return(character(0L))
+            v[collapse::whichNA(v, invert = TRUE)]
         })
 
         if (full) {
-            files <- apply2(jobs$output_dir, files, use.names = FALSE,
-                function(dir, file) normalizePath(file.path(dir, file), mustWork = FALSE)
-            )
+            lens <- lengths(files)
+            if (sum(lens)) {
+                all_paths <- normalizePath(
+                    file.path(
+                        rep.int(out_dirs, lens),
+                        unlist(files, recursive = FALSE, use.names = FALSE)
+                    ),
+                    mustWork = FALSE
+                )
+                ends <- cumsum(lens)
+                starts <- ends - lens + 1L
+                for (i in collapse::whichv(lens > 0L, TRUE)) {
+                    files[[i]] <- all_paths[starts[[i]]:ends[[i]]]
+                }
+            }
         }
-    } else {
-        if (!full) {
-            files <- jobs[, by = "index", {
-                list(type = names(file[[1L]]), file = file[[1L]])
-            }]
-        } else {
-            files <- jobs[, by = "index", {
-                file <- file[[1L]]
-                type <- names(file)
-                file <- lapply(file, function(f) {
-                    if (all(is.na(f))) {
-                        f
-                    } else {
-                        normalizePath(file.path(output_dir, f), mustWork = FALSE)
-                    }
-                })
 
-                list(type = type, file = file)
-            }]
+        return(files)
+    }
+
+    job_idx <- jobs$index
+    if (length(job_idx) > 1L && collapse::any_duplicated(job_idx)) {
+        keep_u <- collapse::whichv(collapse::fduplicated(job_idx), FALSE)
+        job_idx <- job_idx[keep_u]
+        res_files <- res_files[keep_u]
+        out_dirs <- out_dirs[keep_u]
+    }
+
+    n_per <- lengths(res_files)
+    if (!sum(n_per)) {
+        return(data.table(index = integer(), type = character(), file = list()))
+    }
+
+    index_col <- rep.int(job_idx, n_per)
+    type_col <- unlist(lapply(res_files, names), recursive = FALSE, use.names = FALSE)
+    file_col <- unlist(res_files, recursive = FALSE, use.names = FALSE)
+
+    if (full) {
+        dir_col <- rep.int(out_dirs, n_per)
+        elem_lens <- lengths(file_col)
+        if (sum(elem_lens)) {
+            flat_f <- unlist(file_col, recursive = FALSE, use.names = FALSE)
+            non_na <- collapse::whichNA(flat_f, invert = TRUE)
+            if (length(non_na)) {
+                flat_dir <- rep.int(dir_col, elem_lens)
+                flat_f[non_na] <- normalizePath(
+                    file.path(flat_dir[non_na], flat_f[non_na]),
+                    mustWork = FALSE
+                )
+                flat_slot <- rep.int(seq_along(file_col), elem_lens)
+                hit_slots <- collapse::funique(flat_slot[non_na])
+                is_single <- elem_lens[hit_slots] == 1L
+                single_slots <- hit_slots[is_single]
+                ends <- cumsum(elem_lens)
+                if (length(single_slots)) {
+                    file_col[single_slots] <- as.list(flat_f[ends[single_slots]])
+                }
+                multi_slots <- hit_slots[!is_single]
+                if (length(multi_slots)) {
+                    starts <- ends - elem_lens + 1L
+                    for (s in multi_slots) {
+                        file_col[[s]] <- flat_f[starts[[s]]:ends[[s]]]
+                    }
+                }
+            }
         }
     }
 
-    files
+    data.table(index = index_col, type = type_col, file = file_col)
 }
 # }}}
 # epgroup_locate_output {{{
 epgroup_locate_output <- function(self, private, which = NULL, suffix = ".err", strict = TRUE, keep_unsucess = FALSE) {
-    job <- epgroup_job_from_which(self, private, which, keep_unsucess = keep_unsucess)
-
-    out <- paste0(tools::file_path_sans_ext(job$model), suffix)
-
-    if (strict && any(!file.exists(out))) {
-        msg <- job[!file.exists(out), get_sim_status_string("MISSING", index, model, weather)]
-        stop("Path does not exist for job:\n", paste0(msg, collapse = "\n"), call. = FALSE)
-    }
-
-    out
+    epgroup_resolve_outputs(self, private, which, suffix = suffix, strict = strict, keep_unsucess = keep_unsucess)$paths
 }
 # }}}
 # epgroup_output_errors {{{
 epgroup_output_errors <- function(self, private, which, info = FALSE) {
     # continue to parse err file for jobs having non-zero exits (#24)
-    path_err <- epgroup_locate_output(self, private, which, ".err", keep_unsucess = TRUE)
+    out <- epgroup_resolve_outputs(self, private, which, suffix = ".err", keep_unsucess = TRUE)
 
-    err <- lapply(path_err, parse_err_file)
+    err <- lapply(out$paths, parse_err_file)
+    if (!info) {
+        err <- lapply(err, function(x) {
+            if (!nrow(x)) return(x)
+            collapse::ss(x, collapse::whichv(x$level != "Info", TRUE), check = FALSE)
+        })
+    }
 
-    names(err) <- epgroup_case_from_which(self, private, which, name = TRUE)
-
-    if (!info) err <- lapply(err, function(x) x[!(level == "Info")])
-
-    err
+    setattr(err, "names", out$case)
 }
 # }}}
 # epgroup_list_table {{{
 epgroup_list_table <- function(self, private, which = NULL) {
-    cases <- epgroup_case_from_which(self, private, which, name = TRUE)
-    lists <- lapply(epgroup_sql_path(self, private, which), list_sql_table)
-    setattr(lists, "names", cases)[]
+    out <- epgroup_resolve_outputs(self, private, which, suffix = ".sql")
+    lists <- sql_batch_list_table(out$paths)
+    setattr(lists, "names", out$case)[]
 }
 # }}}
 # epgroup_read_table {{{
 epgroup_read_table <- function(self, private, which = NULL, table) {
-    tables <- lapply(epgroup_sql_path(self, private, which), read_sql_table, table)
-    epgroup_combine_data(self, private, which, tables)[]
+    out <- epgroup_resolve_outputs(self, private, which, suffix = ".sql")
+    tables <- sql_batch_read_table(out$paths, table)
+    epgroup_bind_case_tables(tables, out$index, out$case)[]
 }
 # }}}
 # epgroup_read_rdd {{{
 epgroup_read_rdd <- function(self, private, which = NULL) {
-    rdds <- lapply(epgroup_rdd_path(self, private, which, "rdd"), read_rdd)
-    epgroup_combine_data(self, private, which, rdds)[]
+    out <- epgroup_resolve_outputs(self, private, which, suffix = ".rdd")
+    rdds <- lapply(out$paths, read_rdd)
+    epgroup_bind_case_tables(rdds, out$index, out$case)[]
 }
 # }}}
 # epgroup_read_mdd {{{
 epgroup_read_mdd <- function(self, private, which = NULL) {
-    mdds <- lapply(epgroup_rdd_path(self, private, which, "mdd"), read_mdd)
-    epgroup_combine_data(self, private, which, mdds)[]
+    out <- epgroup_resolve_outputs(self, private, which, suffix = ".mdd")
+    mdds <- lapply(out$paths, read_mdd)
+    epgroup_bind_case_tables(mdds, out$index, out$case)[]
 }
 # }}}
 # epgroup_report_data_dict {{{
 epgroup_report_data_dict <- function(self, private, which) {
-    dicts <- lapply(epgroup_sql_path(self, private, which), get_sql_report_data_dict)
-    epgroup_combine_data(self, private, which, dicts)[]
+    out <- epgroup_resolve_outputs(self, private, which, suffix = ".sql")
+    dicts <- sql_batch_report_data_dict(out$paths)
+    epgroup_bind_case_tables(dicts, out$index, out$case)[]
 }
 # }}}
 # epgroup_report_data {{{
@@ -1267,43 +1313,32 @@ epgroup_report_data <- function(self, private, which = NULL, key_value = NULL,
                                  period = NULL, month = NULL, day = NULL, hour = NULL, minute = NULL,
                                  interval = NULL, simulation_days = NULL, day_type = NULL,
                                  environment_name = NULL) {
-    rbindlist(Map(get_sql_report_data,
-        sql = epgroup_sql_path(self, private, which),
-        index = epgroup_case_from_which(self, private, which, name = FALSE),
-        case = epgroup_case_from_which(self, private, which, name = TRUE),
-        MoreArgs = list(
-            key_value = key_value, name = name, all = all, wide = wide, year = year,
-            tz = tz, period = period, month = month, day = day, hour = hour, minute = minute,
-            interval = interval, simulation_days = simulation_days, day_type = day_type,
-            environment_name = environment_name
-        ),
-        USE.NAMES = FALSE
-    ), fill = TRUE)
+    out <- epgroup_resolve_outputs(self, private, which, suffix = ".sql")
+    sql_batch_report_data(
+        sqls = out$paths,
+        index = out$index,
+        case = out$case,
+        key_value = key_value, name = name, year = year, tz = tz,
+        all = all, wide = wide, period = period, month = month, day = day,
+        hour = hour, minute = minute, interval = interval,
+        simulation_days = simulation_days, day_type = day_type,
+        environment_name = environment_name
+    )
 }
 # }}}
 # epgroup_tabular_data {{{
 epgroup_tabular_data <- function(self, private, which = NULL, report_name = NULL, report_for = NULL,
                                   table_name = NULL, column_name = NULL, row_name = NULL,
                                   wide = FALSE, string_value = !wide) {
-    l <- Map(get_sql_tabular_data,
-        sql = epgroup_sql_path(self, private, which),
-        index = epgroup_case_from_which(self, private, which, name = FALSE),
-        case = epgroup_case_from_which(self, private, which, name = TRUE),
-        MoreArgs = list(
-            report_name = report_name, report_for = report_for,
-            table_name = table_name, column_name = column_name, row_name = row_name,
-            wide = wide, string_value = string_value
-        )
+    out <- epgroup_resolve_outputs(self, private, which, suffix = ".sql")
+    sql_batch_tabular_data(
+        sqls = out$paths,
+        index = out$index,
+        case = out$case,
+        report_name = report_name, report_for = report_for,
+        table_name = table_name, column_name = column_name, row_name = row_name,
+        wide = wide, string_value = string_value
     )
-
-    if (!wide) return(rbindlist(l, fill = TRUE))
-
-    nm_all <- unique(unlist(lapply(l, names)))
-    names(nm_all) <- nm_all
-
-    lapply(nm_all, function(nm) {
-        rbindlist(lapply(l, function(lst) lst[[nm]]), fill = TRUE)
-    })
 }
 # }}}
 # epgroup_print {{{
@@ -1410,16 +1445,51 @@ epgroup_retrieve_data <- function(self, private, status) {
                 )
             }
             if (is.null(private$m_log$end_time)) {
-                end_times <- private$m_job[!is.na(end_time), end_time]
-                if (length(end_times)) private$m_log$end_time <- max(end_times)
+                jobs_dt <- if (is.list(private$m_job) && !is.data.frame(private$m_job)) private$m_job$jobs else private$m_job
+                if (inherits(jobs_dt, "data.table") && has_names(jobs_dt, "end_time")) {
+                    end_times <- jobs_dt[!is.na(end_time), end_time]
+                    if (length(end_times)) private$m_log$end_time <- max(end_times)
+                }
             }
         }
     }
 }
 # }}}
-# epgroup_job_from_which {{{
-epgroup_job_from_which <- function(self, private, which, keep_unsucess = FALSE) {
-    status <- epgroup_status(self, private)
+# epgroup_resolve_which {{{
+epgroup_resolve_which <- function(self, private, which = NULL) {
+    nms <- private$m_model_store$case_names()
+    n <- length(nms)
+
+    if (is.null(which)) {
+        return(list(index = seq_len(n), case = nms))
+    }
+
+    if (is.character(which)) {
+        valid <- collapse::fmatch(stri_trans_tolower(which), stri_trans_tolower(nms))
+        if (anyNA(valid)) {
+            stop("Invalid job name found: ",
+                collapse_chr(which[is.na(valid)]), ".", call. = FALSE)
+        }
+        idx <- valid
+    } else if (checkmate::test_integerish(which, lower = 1L, any.missing = FALSE)) {
+        idx <- as.integer(which)
+        valid <- idx <= n
+        if (any(!valid)) {
+            stop("Invalid job index found for current parametric job: ",
+                collapse_chr(which[!valid]), ".", call. = FALSE)
+        }
+    } else {
+        stop("'which' should either be a character or an integer vector.",
+            call. = FALSE)
+    }
+
+    list(index = idx, case = nms[idx])
+}
+# }}}
+# epgroup_resolve_outputs {{{
+epgroup_resolve_outputs <- function(self, private, which = NULL, suffix = NULL,
+                                     strict = TRUE, keep_unsucess = FALSE) {
+    status <- epgroup_status(self, private, include_job_status = FALSE)
 
     if (!isTRUE(status$run_before))
         stop("Parametric job did not run before. Please run it using `$run()` ",
@@ -1440,16 +1510,14 @@ epgroup_job_from_which <- function(self, private, which, keep_unsucess = FALSE) 
     # if success, retrieve data
     epgroup_retrieve_data(self, private, status)
 
-    jobs <- private$m_job$jobs
-
-    idx <- epgroup_case_from_which(self, private, which, name = FALSE)
-
-    job <- jobs[idx]
+    resolved <- epgroup_resolve_which(self, private, which)
+    jobs <- collapse::ss(private$m_job$jobs, resolved$index, check = FALSE)
 
     # setting `keep_unsucess` to TRUE makes it possible to continue to parse
     # some output files such like .err files. (#24)
-    if (nrow(job[status != "completed"])) {
-        incomplete <- job[status != "completed"]
+    bad <- collapse::whichv(jobs$status, "completed", invert = TRUE)
+    if (length(bad)) {
+        incomplete <- collapse::ss(jobs, bad, check = FALSE)
         msg <- incomplete[, get_sim_status_string(rpad(toupper(status)), index, model, weather)]
         if (keep_unsucess) {
             warn(paste0("Some of jobs failed to complete. ",
@@ -1464,63 +1532,81 @@ epgroup_job_from_which <- function(self, private, which, keep_unsucess = FALSE) 
         }
     }
 
-    job
+    paths <- NULL
+    if (!is.null(suffix)) {
+        paths <- if (length(jobs$model)) {
+            paste0(tools::file_path_sans_ext(jobs$model), suffix)
+        } else {
+            character(0L)
+        }
+
+        if (strict && length(paths)) {
+            miss <- collapse::whichv(file.exists(paths), FALSE)
+            if (length(miss)) {
+                msg <- collapse::ss(jobs, miss, check = FALSE)[,
+                    get_sim_status_string("MISSING", index, model, weather)
+                ]
+                stop("Path does not exist for job:\n", paste0(msg, collapse = "\n"), call. = FALSE)
+            }
+        }
+    }
+
+    list(
+        index = resolved$index,
+        case = resolved$case,
+        jobs = jobs,
+        paths = paths
+    )
+}
+# }}}
+# epgroup_job_from_which {{{
+epgroup_job_from_which <- function(self, private, which, keep_unsucess = FALSE) {
+    epgroup_resolve_outputs(self, private, which, keep_unsucess = keep_unsucess)$jobs
 }
 # }}}
 # epgroup_case_from_which {{{
 #' @importFrom checkmate test_names
 epgroup_case_from_which <- function(self, private, which = NULL, name = FALSE) {
-    nms <- private$m_model_store$case_names()
-
-    if (is.null(which)) {
-        if (name) return(nms) else return(seq_along(nms))
-    }
-
-    if (is.character(which)) {
-        valid <- chmatch(stri_trans_tolower(which), stri_trans_tolower(nms))
-        if (anyNA(valid))
-            stop("Invalid job name found: ",
-                collapse_chr(which[is.na(valid)]), ".", call. = FALSE)
-
-        idx <- valid
-    } else if (checkmate::test_integerish(which, lower = 1L, any.missing = FALSE)) {
-        valid <- which <= length(nms)
-        if (any(!valid))
-            stop("Invalid job index found for current parametric job: ",
-                collapse_chr(which[!valid]), ".", call. = FALSE)
-        idx <- which
-    } else {
-        stop("'which' should either be a character or an integer vector.",
-            call. = FALSE)
-    }
-
-    if (name) nms[idx] else idx
+    resolved <- epgroup_resolve_which(self, private, which)
+    if (name) resolved$case else resolved$index
 }
 # }}}
 # epgroup_sql_path {{{
 epgroup_sql_path <- function(self, private, which) {
-    epgroup_locate_output(self, private, which, ".sql")
+    epgroup_resolve_outputs(self, private, which, suffix = ".sql")$paths
 }
 # }}}
 # epgroup_rdd_path {{{
 epgroup_rdd_path <- function(self, private, which, type = c("rdd", "mdd")) {
     type <- match.arg(type)
-    epgroup_locate_output(self, private, which, paste0(".", type))
+    epgroup_resolve_outputs(self, private, which, suffix = paste0(".", type))$paths
+}
+# }}}
+# epgroup_bind_case_tables {{{
+epgroup_bind_case_tables <- function(data, index, case, fill = TRUE) {
+    if (!length(data)) return(data.table())
+
+    index <- as.integer(index)
+    case <- as.character(case)
+
+    res <- rbindlist(unname(data), idcol = ".eplusr_case_id", fill = fill)
+    if (!ncol(res)) {
+        return(data.table(index = integer(), case = character()))
+    }
+
+    cid <- res[[".eplusr_case_id"]]
+    set(res, NULL, "index", index[cid])
+    set(res, NULL, "case", case[cid])
+    set(res, NULL, ".eplusr_case_id", NULL)
+    setcolorder(res, c("index", "case"))
+
+    res
 }
 # }}}
 # epgroup_combine_data {{{
 epgroup_combine_data <- function(self, private, which, data, fill = TRUE) {
-    index <- epgroup_case_from_which(self, private, which, name = FALSE)
-    cases <- epgroup_case_from_which(self, private, which, name = TRUE)
-
-    # add case
-    for (idx in seq_along(cases)) {
-        set(data[[idx]], NULL, "index", index[idx])
-        set(data[[idx]], NULL, "case", cases[idx])
-        setcolorder(data[[idx]], c("index", "case"))
-    }
-
-    rbindlist(data, fill = fill)
+    resolved <- epgroup_resolve_which(self, private, which)
+    epgroup_bind_case_tables(data, resolved$index, resolved$case, fill = fill)
 }
 # }}}
 
@@ -1565,7 +1651,7 @@ epgroup_print_case_lines <- function(lines, max = epgroup_print_max_cases(),
 
 # epgroup_print_status {{{
 epgroup_print_status <- function(self, private, epw = TRUE) {
-    status <- epgroup_status(self, private)
+    status <- epgroup_status(self, private, include_job_status = FALSE)
     epgroup_retrieve_data(self, private, status)
 
     n_case <- private$m_model_store$case_count()

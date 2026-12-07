@@ -218,4 +218,288 @@ test_that("Group methods", {
     # }}}
 })
 
+test_that("epgroup_bind_case_tables() preserves column order, types, empty tables, and which ordering", {
+    # Normal binding with reversed which ordering and numeric index coercion
+    res <- epgroup_bind_case_tables(
+        list(
+            data.table(a = 1:2, b = c("x", "y")),
+            data.table(a = 3L, b = "z")
+        ),
+        index = c(3, 1),
+        case = c("case_3", "case_1")
+    )
+    expect_s3_class(res, "data.table")
+    expect_equal(names(res), c("index", "case", "a", "b"))
+    expect_type(res$index, "integer")
+    expect_equal(res$index, c(3L, 3L, 1L))
+    expect_equal(res$case, c("case_3", "case_3", "case_1"))
+    expect_equal(res$a, c(1L, 2L, 3L))
+
+    # Named input list still resolves by integer position (not character names)
+    res_named <- epgroup_bind_case_tables(
+        list(
+            foo = data.table(val = 10L),
+            foo = data.table(val = 20L)
+        ),
+        index = c(2L, 5L),
+        case = c("c2", "c5")
+    )
+    expect_equal(res_named$index, c(2L, 5L))
+    expect_equal(res_named$case, c("c2", "c5"))
+
+    # Overwrites existing `index` column (as in read_rdd/read_mdd) and returns plain data.table
+    rdd1 <- data.table(index = 1:2, variable = c("v1", "v2"))
+    data.table::setattr(rdd1, "class", c("RddFile", class(rdd1)))
+    rdd2 <- data.table(index = 1L, variable = "v3")
+    data.table::setattr(rdd2, "class", c("RddFile", class(rdd2)))
+    res_rdd <- epgroup_bind_case_tables(list(rdd1, rdd2), c(4L, 2L), c("c4", "c2"))
+    expect_identical(class(res_rdd), c("data.table", "data.frame"))
+    expect_equal(names(res_rdd), c("index", "case", "variable"))
+    expect_equal(res_rdd$index, c(4L, 4L, 2L))
+    expect_equal(res_rdd$case, c("c4", "c4", "c2"))
+
+    # Empty table behaviors
+    expect_equal(epgroup_bind_case_tables(list(), integer(), character()), data.table())
+
+    res_all_empty <- epgroup_bind_case_tables(
+        list(
+            data.table(a = integer(), b = character()),
+            data.table(a = integer(), b = character())
+        ),
+        index = c(1L, 2L),
+        case = c("c1", "c2")
+    )
+    expect_equal(nrow(res_all_empty), 0L)
+    expect_equal(names(res_all_empty), c("index", "case", "a", "b"))
+    expect_type(res_all_empty$index, "integer")
+    expect_type(res_all_empty$case, "character")
+
+    res_mixed <- epgroup_bind_case_tables(
+        list(
+            data.table(a = integer(), b = character()),
+            data.table(a = 7L, b = "ok")
+        ),
+        index = c(1L, 2L),
+        case = c("c1", "c2")
+    )
+    expect_equal(nrow(res_mixed), 1L)
+    expect_equal(res_mixed$index, 2L)
+    expect_equal(res_mixed$case, "c2")
+
+    res_zero_col <- epgroup_bind_case_tables(
+        list(data.table(), data.table()),
+        index = c(1L, 2L),
+        case = c("c1", "c2")
+    )
+    expect_equal(nrow(res_zero_col), 0L)
+    expect_equal(names(res_zero_col), c("index", "case"))
+
+    # Fill mismatched columns
+    res_fill <- epgroup_bind_case_tables(
+        list(data.table(a = 1L), data.table(b = "x")),
+        index = c(2L, 1L),
+        case = c("c2", "c1")
+    )
+    expect_equal(names(res_fill), c("index", "case", "a", "b"))
+    expect_equal(res_fill$index, c(2L, 1L))
+})
+
+test_that("epgroup_resolve_outputs() and epgroup_list_files() resolve in one pass and handle edge cases", {
+    tmp_dir <- tempfile("group_resolve_")
+    dir.create(tmp_dir, recursive = TRUE)
+    tmp_dir <- normalizePath(tmp_dir, mustWork = TRUE)
+    on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
+
+    d1 <- file.path(tmp_dir, "case_a")
+    d2 <- file.path(tmp_dir, "case_b")
+    d3 <- file.path(tmp_dir, "case_c")
+    dir.create(d1)
+    dir.create(d2)
+    dir.create(d3)
+
+    m1 <- normalizePath(file.path(d1, "case_a.idf"), mustWork = FALSE)
+    m2 <- normalizePath(file.path(d2, "case_b.idf"), mustWork = FALSE)
+    m3 <- normalizePath(file.path(d3, "case_c.idf"), mustWork = FALSE)
+    file.create(file.path(d1, "case_a.err"), file.path(d1, "case_a.sql"))
+    file.create(file.path(d2, "case_b.err"))
+    file.create(file.path(d3, "case_c.err"))
+
+    make_mock_priv <- function(cases_valid = TRUE, killed = NULL, run = TRUE) {
+        store <- list(
+            case_names = function() c("Case_A", "Case_B", "Case_C"),
+            case_count = function() 3L,
+            cases_valid = function() cases_valid
+        )
+        now <- Sys.time()
+        jobs_dt <- data.table(
+            index = 1:3,
+            status = c("completed", "completed", "failed"),
+            model = c(m1, m2, m3),
+            weather = rep(NA_character_, 3L),
+            energyplus_exe = rep("energyplus", 3L),
+            exit_status = c(0L, 0L, 1L),
+            start_time = rep(now, 3L),
+            end_time = rep(now, 3L),
+            output_dir = normalizePath(c(d1, d2, d3), mustWork = FALSE),
+            stdout = vector("list", 3L),
+            stderr = vector("list", 3L),
+            result = list(
+                list(output_dir = normalizePath(d1, mustWork = FALSE),
+                     file = list(ads = NA_character_, err = "case_a.err", table = c("a1.csv", "a2.csv")),
+                     run = NULL),
+                list(output_dir = normalizePath(d2, mustWork = FALSE),
+                     file = list(ads = NA_character_, err = "case_b.err", table = "b1.csv"),
+                     run = NULL),
+                list(output_dir = normalizePath(d3, mustWork = FALSE),
+                     file = NULL,
+                     run = NULL)
+            )
+        )
+        priv <- new.env(parent = emptyenv())
+        priv$m_model_store <- store
+        priv$m_epws_path <- NULL
+        priv$m_log <- new.env(parent = emptyenv())
+        priv$m_log$killed <- killed
+        priv$m_log$end_time <- now
+        priv$m_job <- if (run) list(jobs = jobs_dt, options = list()) else NULL
+        priv
+    }
+
+    # Guard errors: not run, terminated, changed_after warning
+    priv_unrun <- make_mock_priv(run = FALSE)
+    expect_error(epgroup_resolve_outputs(NULL, priv_unrun), "did not run before")
+
+    priv_term <- make_mock_priv(killed = TRUE)
+    expect_error(epgroup_resolve_outputs(NULL, priv_term), "terminated before")
+
+    priv_changed <- make_mock_priv(cases_valid = FALSE)
+    expect_warning(
+        out_ch <- epgroup_resolve_outputs(NULL, priv_changed, which = 1L, suffix = ".err"),
+        "changed since last run"
+    )
+    expect_equal(out_ch$index, 1L)
+    expect_equal(out_ch$case, "Case_A")
+
+    # Single-pass resolution with reversed case-insensitive names and suffix
+    priv <- make_mock_priv()
+    out <- epgroup_resolve_outputs(NULL, priv, which = c("case_b", "case_a"), suffix = ".err")
+    expect_equal(out$index, c(2L, 1L))
+    expect_equal(out$case, c("Case_B", "Case_A"))
+    expect_equal(out$paths, c(file.path(normalizePath(d2), "case_b.err"),
+                              file.path(normalizePath(d1), "case_a.err")))
+
+    # Invalid which errors
+    expect_error(epgroup_resolve_outputs(NULL, priv, which = "no_such_case"), "Invalid job name")
+    expect_error(epgroup_resolve_outputs(NULL, priv, which = 99L), "Invalid job index")
+    expect_error(epgroup_resolve_outputs(NULL, priv, which = TRUE), "character or an integer")
+
+    # Failed job aborts when keep_unsucess = FALSE, warns when TRUE
+    expect_error(epgroup_resolve_outputs(NULL, priv, which = 3L), class = "eplusr_error_job_error")
+    expect_warning(
+        out_fail <- epgroup_resolve_outputs(NULL, priv, which = 3L, suffix = ".err", keep_unsucess = TRUE),
+        class = "eplusr_warning_job_error"
+    )
+    expect_equal(out_fail$index, 3L)
+
+    # Missing output file error with strict = TRUE, allowed with strict = FALSE
+    expect_error(epgroup_resolve_outputs(NULL, priv, which = 2L, suffix = ".sql", strict = TRUE), "Path does not exist")
+    out_ns <- epgroup_resolve_outputs(NULL, priv, which = 2L, suffix = ".sql", strict = FALSE)
+    expect_equal(out_ns$paths, file.path(normalizePath(d2), "case_b.sql"))
+
+    # Empty which produces length-0 paths (not ".sql")
+    out_empty <- epgroup_resolve_outputs(NULL, priv, which = integer(0L), suffix = ".sql")
+    expect_identical(out_empty$index, integer(0L))
+    expect_identical(out_empty$case, character(0L))
+    expect_identical(out_empty$paths, character(0L))
+
+    # epgroup_list_files across all 4 (simplify, full) combinations including multi-file and NULL result
+    lf_sf <- epgroup_list_files(NULL, priv, which = c(2L, 1L), simplify = FALSE, full = FALSE)
+    expect_s3_class(lf_sf, "data.table")
+    expect_equal(names(lf_sf), c("index", "type", "file"))
+    expect_equal(lf_sf$index, c(2L, 2L, 2L, 1L, 1L, 1L))
+    expect_equal(lf_sf$file[[6L]], c("a1.csv", "a2.csv"))
+
+    lf_ft <- epgroup_list_files(NULL, priv, which = c(2L, 1L), simplify = FALSE, full = TRUE)
+    expect_true(is.na(lf_ft$file[[1L]]))
+    expect_equal(lf_ft$file[[2L]], normalizePath(file.path(d2, "case_b.err"), mustWork = FALSE))
+    expect_equal(lf_ft$file[[6L]], normalizePath(file.path(d1, c("a1.csv", "a2.csv")), mustWork = FALSE))
+
+    lf_ts <- epgroup_list_files(NULL, priv, which = c(2L, 1L), simplify = TRUE, full = FALSE)
+    expect_equal(lf_ts, list(c("case_b.err", "b1.csv"), c("case_a.err", "a1.csv", "a2.csv")))
+
+    lf_tf <- epgroup_list_files(NULL, priv, which = c(2L, 1L), simplify = TRUE, full = TRUE)
+    expect_equal(lf_tf[[1L]], normalizePath(file.path(d2, c("case_b.err", "b1.csv")), mustWork = FALSE))
+    expect_equal(lf_tf[[2L]], normalizePath(file.path(d1, c("case_a.err", "a1.csv", "a2.csv")), mustWork = FALSE))
+
+    # Duplicate which indices in list_files(simplify = FALSE) match grouped-by-index contract
+    lf_dup <- epgroup_list_files(NULL, priv, which = c(1L, 1L), simplify = FALSE, full = FALSE)
+    expect_equal(nrow(lf_dup), 3L)
+})
+
+test_that("Multi-case ParametricJob output methods preserve exact schemas and which ordering", {
+    skip_on_cran()
+    skip_if_not_integration()
+
+    eplusr_option(verbose_info = FALSE)
+
+    path <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    param <- param_job(path, NULL)
+    param$apply_measure(function(idf, num) idf, num = 1:2, .names = c("alpha", "beta"))
+    param$run(dir = tempfile("param_out_"), echo = FALSE)
+
+    # $errors() returns named list of ErrFile objects in requested which order
+    errs <- param$errors(c("beta", "alpha"), info = FALSE)
+    expect_type(errs, "list")
+    expect_equal(names(errs), c("beta", "alpha"))
+    expect_s3_class(errs[[1L]], "ErrFile")
+    expect_s3_class(errs[[2L]], "ErrFile")
+    expect_false(any(errs[[1L]]$level == "Info"))
+
+    errs_info <- param$errors(c(2L, 1L), info = TRUE)
+    expect_equal(names(errs_info), c("beta", "alpha"))
+    expect_true(nrow(errs_info[[1L]]) >= nrow(errs[[1L]]))
+
+    # $list_table()
+    tbls <- param$list_table(c(2L, 1L))
+    expect_equal(names(tbls), c("beta", "alpha"))
+    expect_true("Zones" %in% tbls[[1L]])
+
+    # $read_table(), $read_rdd(), $read_mdd(), $report_data_dict()
+    zones <- param$read_table(c(2L, 1L), "Zones")
+    expect_equal(names(zones)[1:2], c("index", "case"))
+    expect_equal(unique(zones$index), c(2L, 1L))
+    expect_equal(unique(zones$case), c("beta", "alpha"))
+
+    rdd <- param$read_rdd(c(2L, 1L))
+    expect_s3_class(rdd, "data.table")
+    expect_equal(names(rdd)[1:2], c("index", "case"))
+    expect_equal(unique(rdd$index), c(2L, 1L))
+    expect_equal(unique(rdd$case), c("beta", "alpha"))
+
+    mdd <- param$read_mdd(c(2L, 1L))
+    expect_s3_class(mdd, "data.table")
+    expect_equal(names(mdd)[1:2], c("index", "case"))
+    expect_equal(unique(mdd$index), c(2L, 1L))
+
+    dict <- param$report_data_dict(c(2L, 1L))
+    expect_equal(names(dict)[1:2], c("index", "case"))
+    expect_equal(unique(dict$index), c(2L, 1L))
+
+    # $report_data() and $tabular_data() via sql_batch_* seam
+    rd <- param$report_data(c(2L, 1L), name = "Electricity:Facility")
+    expect_equal(names(rd)[1:2], c("index", "case"))
+    expect_equal(unique(rd$index), c(2L, 1L))
+    expect_equal(unique(rd$case), c("beta", "alpha"))
+
+    td_long <- param$tabular_data(c(2L, 1L), table_name = "Site and Source Energy")
+    expect_equal(names(td_long)[1:2], c("index", "case"))
+    expect_equal(unique(td_long$index), c(2L, 1L))
+
+    td_wide <- param$tabular_data(c(2L, 1L), row_name = "Total Site Energy", wide = TRUE)
+    expect_type(td_wide, "list")
+    expect_equal(names(td_wide[[1L]])[1:2], c("index", "case"))
+    expect_equal(td_wide[[1L]]$index, c(2L, 1L))
+    expect_equal(td_wide[[1L]]$case, c("beta", "alpha"))
+})
+
 # vim: set fdm=marker:

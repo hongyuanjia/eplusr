@@ -73,7 +73,7 @@ test_that("DuckDB SQLite attach failure reports attach context", {
     )
     expect_equal(length(calls), 2L)
     expect_equal(calls[[1L]], "LOAD sqlite")
-    expect_match(calls[[2L]], "^ATTACH '.+' AS eplus_sql \\(TYPE sqlite\\)$")
+    expect_match(calls[[2L]], "^ATTACH '.+' AS eplus_sql \\(TYPE sqlite, READ_ONLY\\)$")
 })
 
 test_that("DuckDB SQLite connection attaches output database", {
@@ -89,11 +89,11 @@ test_that("DuckDB SQLite connection attaches output database", {
         },
         .package = "duckdb"
     )
-    on.exit(duckdb::dbDisconnect(con), add = TRUE)
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
 
     expect_true(duckdb::dbIsValid(con))
     expect_equal(calls[[1L]], "LOAD sqlite")
-    expect_match(calls[[2L]], "^ATTACH '.+' AS eplus_sql \\(TYPE sqlite\\)$")
+    expect_match(calls[[2L]], "^ATTACH '.+' AS eplus_sql \\(TYPE sqlite, READ_ONLY\\)$")
     expect_equal(calls[[3L]], "USE eplus_sql")
 })
 
@@ -301,6 +301,557 @@ test_that("Data extraction", {
 
     clean_wd(example$idf)
     unlink(c(example$idf, example$epw))
+})
+
+# Helper to build a lightweight EnergyPlus-schema SQLite fixture using DuckDB
+make_test_eplus_sql <- function(
+    path = tempfile(fileext = ".sql"),
+    env_name = "RUN PERIOD 1",
+    month = c(1L, 1L, 1L, 1L),
+    day = c(1L, 1L, 1L, 1L),
+    hour = c(1L, 2L, 3L, 4L),
+    minute = c(0L, 0L, 0L, 0L),
+    day_type = rep("Sunday", length(hour)),
+    values = seq_len(length(hour)) * 10.0,
+    tabular_rows = NULL
+) {
+    con <- duckdb::dbConnect(suppressMessages(duckdb::duckdb()), dbdir = ":memory:")
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    duckdb::sql_exec("LOAD sqlite", conn = con)
+    duckdb::sql_exec(
+        paste0("ATTACH ", duckdb::dbQuoteLiteral(con, path), " AS w (TYPE sqlite)"),
+        conn = con
+    )
+    on.exit(tryCatch(duckdb::sql_exec("DETACH w", conn = con), error = function(e) NULL), add = TRUE)
+
+    duckdb::sql_exec(
+        "CREATE TABLE w.EnvironmentPeriods (EnvironmentPeriodIndex INTEGER, SimulationIndex INTEGER, EnvironmentName VARCHAR, EnvironmentType INTEGER)",
+        conn = con
+    )
+    duckdb::sql_exec(
+        sprintf("INSERT INTO w.EnvironmentPeriods VALUES (1, 1, '%s', 3)", gsub("'", "''", env_name, fixed = TRUE)),
+        conn = con
+    )
+
+    duckdb::sql_exec(
+        "CREATE TABLE w.ReportDataDictionary (ReportDataDictionaryIndex INTEGER, IsMeter INTEGER, Type VARCHAR, IndexGroup VARCHAR, TimestepType VARCHAR, KeyValue VARCHAR, Name VARCHAR, ReportingFrequency VARCHAR, ScheduleName VARCHAR, Units VARCHAR)",
+        conn = con
+    )
+    duckdb::sql_exec(
+        paste(
+            "INSERT INTO w.ReportDataDictionary VALUES",
+            "(1, 1, 'Sum', 'Facility:Electricity', 'Zone', '', 'Electricity:Facility', 'Hourly', '', 'J'),",
+            "(2, 0, 'Avg', 'Zone', 'Zone', 'Environment', 'Site Outdoor Air Drybulb Temperature', 'Hourly', '', 'C'),",
+            "(3, 1, 'Sum', 'Facility:Gas', 'Zone', '', 'NaturalGas:Facility', 'Hourly', '', 'J')"
+        ),
+        conn = con
+    )
+
+    n_t <- length(hour)
+    time_df <- data.frame(
+        TimeIndex = seq_len(n_t),
+        Year = rep(0L, n_t),
+        Month = as.integer(month),
+        Day = as.integer(day),
+        Hour = as.integer(hour),
+        Minute = as.integer(minute),
+        Dst = rep(0L, n_t),
+        Interval = rep(60L, n_t),
+        IntervalType = rep(1L, n_t),
+        SimulationDays = rep(1L, n_t),
+        DayType = as.character(day_type),
+        EnvironmentPeriodIndex = rep(1L, n_t),
+        WarmupFlag = rep(0L, n_t),
+        stringsAsFactors = FALSE
+    )
+    duckdb::duckdb_register(con, "tmp_time", time_df, overwrite = TRUE)
+    duckdb::sql_exec("CREATE TABLE w.Time AS SELECT * FROM tmp_time", conn = con)
+    duckdb::duckdb_unregister(con, "tmp_time")
+
+    rd_df <- data.frame(
+        ReportDataIndex = seq_len(n_t * 3L),
+        TimeIndex = rep(seq_len(n_t), times = 3L),
+        ReportDataDictionaryIndex = rep(1:3, each = n_t),
+        Value = c(values, values + 100, values + 200),
+        stringsAsFactors = FALSE
+    )
+    duckdb::duckdb_register(con, "tmp_rd", rd_df, overwrite = TRUE)
+    duckdb::sql_exec("CREATE TABLE w.ReportData AS SELECT * FROM tmp_rd", conn = con)
+    duckdb::duckdb_unregister(con, "tmp_rd")
+
+    # TabularData + Strings
+    if (is.null(tabular_rows)) {
+        tabular_rows <- data.frame(
+            report_name = c("ABUPS", "ABUPS"),
+            report_for = c("Entire Facility", "Entire Facility"),
+            table_name = c("End Uses", "End Uses"),
+            column_name = c("Electricity", "Note"),
+            row_name = c("Heating", "Heating"),
+            units = c("GJ", ""),
+            value = c("12.5", "ok"),
+            stringsAsFactors = FALSE
+        )
+    }
+    all_str <- unique(c(
+        tabular_rows$report_name, tabular_rows$report_for, tabular_rows$table_name,
+        tabular_rows$column_name, tabular_rows$row_name, tabular_rows$units
+    ))
+    str_df <- data.frame(
+        StringIndex = seq_along(all_str),
+        Value = all_str,
+        stringsAsFactors = FALSE
+    )
+    td_df <- data.frame(
+        TabularDataIndex = seq_len(nrow(tabular_rows)),
+        ReportNameIndex = match(tabular_rows$report_name, all_str),
+        ReportForStringIndex = match(tabular_rows$report_for, all_str),
+        TableNameIndex = match(tabular_rows$table_name, all_str),
+        ColumnNameIndex = match(tabular_rows$column_name, all_str),
+        RowNameIndex = match(tabular_rows$row_name, all_str),
+        UnitsIndex = match(tabular_rows$units, all_str),
+        Value = as.character(tabular_rows$value),
+        stringsAsFactors = FALSE
+    )
+    duckdb::duckdb_register(con, "tmp_str", str_df, overwrite = TRUE)
+    duckdb::duckdb_register(con, "tmp_td", td_df, overwrite = TRUE)
+    duckdb::sql_exec("CREATE TABLE w.Strings AS SELECT * FROM tmp_str", conn = con)
+    duckdb::sql_exec("CREATE TABLE w.TabularData AS SELECT * FROM tmp_td", conn = con)
+    duckdb::duckdb_unregister(con, "tmp_str")
+    duckdb::duckdb_unregister(con, "tmp_td")
+
+    path
+}
+
+test_that("Single-case and batch SQL calls reuse a single DuckDB session and detach cleanly", {
+    skip_on_cran()
+
+    f1 <- make_test_eplus_sql(values = c(1, 2, 3, 4))
+    f2 <- make_test_eplus_sql(values = c(10, 20, 30, 40))
+    f3 <- make_test_eplus_sql(values = c(100, 200, 300, 400))
+    on.exit(unlink(c(f1, f2, f3)), add = TRUE)
+
+    trace_duckdb <- function(expr) {
+        exec_calls <- character()
+        connect_count <- 0L
+        shutdown_count <- 0L
+        orig_connect <- duckdb::dbConnect
+        orig_disconnect <- duckdb::dbDisconnect
+        orig_exec <- duckdb::sql_exec
+
+        res <- with_mocked_bindings(
+            force(expr),
+            dbConnect = function(...) {
+                connect_count <<- connect_count + 1L
+                orig_connect(...)
+            },
+            dbDisconnect = function(conn, shutdown = FALSE, ...) {
+                if (isTRUE(shutdown)) shutdown_count <<- shutdown_count + 1L
+                orig_disconnect(conn, shutdown = shutdown, ...)
+            },
+            sql_exec = function(sql, conn) {
+                exec_calls <<- c(exec_calls, as.character(sql))
+                orig_exec(sql, conn = conn)
+            },
+            .package = "duckdb"
+        )
+        list(res = res, exec = exec_calls, connects = connect_count, shutdowns = shutdown_count)
+    }
+
+    # Single-case get_sql_report_data opens 1 DuckDB session instead of 4
+    tr_single <- trace_duckdb(get_sql_report_data(f1, case = "c1"))
+    expect_equal(tr_single$connects, 1L)
+    expect_equal(tr_single$shutdowns, 1L)
+    expect_equal(sum(tr_single$exec == "LOAD sqlite"), 1L)
+    expect_equal(sum(grepl("^ATTACH '.+' AS eplus_sql \\(TYPE sqlite, READ_ONLY\\)$", tr_single$exec)), 1L)
+    expect_equal(sum(tr_single$exec == "USE memory"), 1L)
+    expect_equal(sum(tr_single$exec == "DETACH eplus_sql"), 1L)
+    expect_equal(nrow(tr_single$res), 12L)
+
+    # Batch list_table / read_table / report_data_dict / report_data / tabular_data
+    tr_list <- trace_duckdb(sql_batch_list_table(c(f1, f2, f3)))
+    expect_equal(tr_list$connects, 1L)
+    expect_equal(tr_list$shutdowns, 1L)
+    expect_equal(sum(tr_list$exec == "LOAD sqlite"), 1L)
+    expect_equal(sum(grepl("^ATTACH ", tr_list$exec)), 3L)
+    expect_equal(sum(tr_list$exec == "DETACH eplus_sql"), 3L)
+    expect_equal(length(tr_list$res), 3L)
+
+    tr_tbl <- trace_duckdb(sql_batch_read_table(c(f1, f2, f3), "EnvironmentPeriods"))
+    expect_equal(tr_tbl$connects, 1L)
+    expect_equal(tr_tbl$shutdowns, 1L)
+    expect_equal(sum(tr_tbl$exec == "LOAD sqlite"), 1L)
+    expect_equal(length(tr_tbl$res), 3L)
+    expect_true(all(vapply(tr_tbl$res, inherits, logical(1), "data.table")))
+
+    tr_dict <- trace_duckdb(sql_batch_report_data_dict(c(f1, f2, f3)))
+    expect_equal(tr_dict$connects, 1L)
+    expect_equal(tr_dict$shutdowns, 1L)
+    expect_equal(sum(tr_dict$exec == "LOAD sqlite"), 1L)
+    expect_equal(length(tr_dict$res), 3L)
+
+    tr_rd <- trace_duckdb(sql_batch_report_data(
+        c(f1, f2, f3),
+        index = 1:3,
+        case = c("a", "b", "c"),
+        name = "Electricity:Facility"
+    ))
+    expect_equal(tr_rd$connects, 1L)
+    expect_equal(tr_rd$shutdowns, 1L)
+    expect_equal(sum(tr_rd$exec == "LOAD sqlite"), 1L)
+    expect_equal(sum(grepl("^ATTACH ", tr_rd$exec)), 3L)
+    expect_equal(sum(tr_rd$exec == "DETACH eplus_sql"), 3L)
+    expect_equal(nrow(tr_rd$res), 12L)
+    expect_equal(names(tr_rd$res)[1:2], c("index", "case"))
+    expect_equal(tr_rd$res$value, c(1, 2, 3, 4, 10, 20, 30, 40, 100, 200, 300, 400))
+
+    tr_tab <- trace_duckdb(sql_batch_tabular_data(
+        c(f1, f2, f3),
+        index = 1:3,
+        case = c("a", "b", "c")
+    ))
+    expect_equal(tr_tab$connects, 1L)
+    expect_equal(tr_tab$shutdowns, 1L)
+    expect_equal(sum(tr_tab$exec == "LOAD sqlite"), 1L)
+    expect_equal(sum(grepl("^ATTACH ", tr_tab$exec)), 3L)
+    expect_equal(sum(tr_tab$exec == "DETACH eplus_sql"), 3L)
+    expect_equal(nrow(tr_tab$res), 6L)
+})
+
+test_that("ReportData filter pushdown uses typed integer predicates and registered SEMI JOIN", {
+    skip_on_cran()
+
+    f1 <- make_test_eplus_sql(
+        hour = 1:6,
+        month = rep(1L, 6L),
+        day = rep(1L, 6L),
+        minute = rep(0L, 6L),
+        day_type = rep("Sunday", 6L),
+        values = as.double(1:6)
+    )
+    on.exit(unlink(f1), add = TRUE)
+
+    capture_queries <- function(expr) {
+        queries <- character()
+        registered <- character()
+        unregistered <- character()
+        orig_query <- duckdb::sql_query
+        orig_reg <- duckdb::duckdb_register
+        orig_unreg <- duckdb::duckdb_unregister
+
+        res <- with_mocked_bindings(
+            force(expr),
+            sql_query = function(sql, conn) {
+                queries <<- c(queries, as.character(sql))
+                orig_query(sql, conn = conn)
+            },
+            duckdb_register = function(conn, name, df, ...) {
+                registered <<- c(registered, name)
+                orig_reg(conn, name, df, ...)
+            },
+            duckdb_unregister = function(conn, name, ...) {
+                unregistered <<- c(unregistered, name)
+                orig_unreg(conn, name, ...)
+            },
+            .package = "duckdb"
+        )
+        list(res = res, queries = queries, registered = registered, unregistered = unregistered)
+    }
+
+    # Single dict index + contiguous time range -> typed = and BETWEEN, zero IN ('...')
+    c1 <- capture_queries(get_sql_report_data(f1, name = "Electricity:Facility", hour = 2:4))
+    rd_q1 <- c1$queries[grepl("FROM ReportData\\b", c1$queries)]
+    expect_length(rd_q1, 1L)
+    expect_match(rd_q1, "rd\\.TimeIndex BETWEEN 2 AND 4")
+    expect_match(rd_q1, "rd\\.ReportDataDictionaryIndex = 1")
+    expect_false(grepl("IN \\(", rd_q1))
+    expect_length(c1$registered, 0L)
+    expect_equal(c1$res$value, c(2, 3, 4))
+
+    # Non-contiguous time indices + non-contiguous dict indices -> SEMI JOIN + unregistered cleanly
+    c2 <- capture_queries(get_sql_report_data(
+        f1,
+        name = c("Electricity:Facility", "NaturalGas:Facility"),
+        hour = c(1L, 3L, 6L)
+    ))
+    rd_q2 <- c2$queries[grepl("FROM ReportData\\b", c2$queries)]
+    expect_length(rd_q2, 1L)
+    expect_match(rd_q2, "SEMI JOIN temp\\.main\\.__eplusr_time_idx")
+    expect_match(rd_q2, "SEMI JOIN temp\\.main\\.__eplusr_dict_idx")
+    expect_false(grepl("IN \\(", rd_q2))
+    expect_setequal(c2$registered, c("__eplusr_time_idx", "__eplusr_dict_idx"))
+    expect_setequal(c2$unregistered, c("__eplusr_time_idx", "__eplusr_dict_idx"))
+    expect_equal(nrow(c2$res), 6L)
+    expect_equal(c2$res$value, c(1, 3, 6, 201, 203, 206))
+
+    # Empty match avoids scanning ReportData at all
+    c3 <- capture_queries(get_sql_report_data(f1, name = "NonExistentVar"))
+    expect_false(any(grepl("FROM ReportData\\b", c3$queries)))
+    expect_equal(nrow(c3$res), 0L)
+    expect_equal(names(c3$res), c("case", "datetime", "key_value", "name", "units", "value"))
+})
+
+test_that("Cross-case Time grid memoization reuses datetimes for identical grids and separates differing grids", {
+    skip_on_cran()
+
+    # Identical Time grids across 3 cases
+    f1 <- make_test_eplus_sql(values = c(1, 2, 3, 4))
+    f2 <- make_test_eplus_sql(values = c(5, 6, 7, 8))
+    f3 <- make_test_eplus_sql(values = c(9, 10, 11, 12))
+    # Same calendar grid, different environment_name (hits Level-2 datetime cache)
+    f4 <- make_test_eplus_sql(env_name = "RUN PERIOD ALT", values = c(13, 14, 15, 16))
+    # Different Time grid (month 7 instead of month 1, different hours)
+    f5 <- make_test_eplus_sql(
+        month = c(7L, 7L, 7L, 7L),
+        day = c(15L, 15L, 15L, 15L),
+        hour = c(10L, 11L, 12L, 13L),
+        day_type = rep("Saturday", 4L),
+        values = c(21, 22, 23, 24)
+    )
+    on.exit(unlink(c(f1, f2, f3, f4, f5)), add = TRUE)
+
+    count_dt_create <- function(expr) {
+        n_calls <- 0L
+        orig <- stringi::stri_datetime_create
+        res <- with_mocked_bindings(
+            force(expr),
+            stri_datetime_create = function(...) {
+                n_calls <<- n_calls + 1L
+                orig(...)
+            },
+            .package = "stringi"
+        )
+        list(res = res, n_calls = n_calls)
+    }
+
+    # 3 identical grids -> stri_datetime_create called ONCE
+    r_same <- count_dt_create(sql_batch_report_data(
+        c(f1, f2, f3),
+        index = 1:3,
+        case = c("c1", "c2", "c3"),
+        name = "Electricity:Facility"
+    ))
+    expect_equal(r_same$n_calls, 1L)
+    expect_equal(nrow(r_same$res), 12L)
+    expect_equal(
+        r_same$res[case == "c1", datetime],
+        r_same$res[case == "c3", datetime]
+    )
+
+    # Identical calendar grid with different environment_name -> still 1 stri_datetime_create call,
+    # while environment_name is preserved accurately per case
+    r_env <- count_dt_create(sql_batch_report_data(
+        c(f1, f4),
+        index = 1:2,
+        case = c("c1", "c4"),
+        name = "Electricity:Facility",
+        all = TRUE
+    ))
+    expect_equal(r_env$n_calls, 1L)
+    expect_equal(unique(r_env$res[case == "c1", environment_name]), "RUN PERIOD 1")
+    expect_equal(unique(r_env$res[case == "c4", environment_name]), "RUN PERIOD ALT")
+
+    # Differing Time grids -> 2 stri_datetime_create calls and distinct accurate datetimes
+    r_diff <- count_dt_create(sql_batch_report_data(
+        c(f1, f5),
+        index = 1:2,
+        case = c("jan", "jul"),
+        name = "Electricity:Facility",
+        all = TRUE
+    ))
+    expect_equal(r_diff$n_calls, 2L)
+    expect_equal(unique(lubridate::month(r_diff$res[case == "jan", datetime])), 1L)
+    expect_equal(unique(lubridate::month(r_diff$res[case == "jul", datetime])), 7L)
+    expect_equal(lubridate::hour(r_diff$res[case == "jul", datetime]), 10:13)
+
+    # Wide report_data across identical grids also reuses cached grid without mutating cache
+    r_wide <- count_dt_create(sql_batch_report_data(
+        c(f1, f2),
+        index = 1:2,
+        case = c("c1", "c2"),
+        name = "Electricity:Facility",
+        wide = TRUE,
+        all = TRUE
+    ))
+    expect_equal(r_wide$n_calls, 1L)
+    expect_equal(nrow(r_wide$res), 8L)
+    expect_equal(names(r_wide$res)[1:2], c("index", "case"))
+})
+
+test_that("Batch tabular_data pivots once with uniform types, ordering, and row-name isolation", {
+    skip_on_cran()
+
+    # Case 1 has placeholder "-" in ValueCol (unitless) and empty row_name fill
+    t1 <- data.frame(
+        report_name = rep("ABUPS", 6L),
+        report_for = rep("Entire Facility", 6L),
+        table_name = rep("Summary", 6L),
+        column_name = c("ValueCol", "ValueCol", "LabelCol", "LabelCol", "Energy", "Energy"),
+        row_name = c("GroupA", "", "GroupA", "", "GroupA", ""),
+        units = c("", "", "", "", "GJ", "GJ"),
+        value = c("-", "-", "Alpha", "Beta", "10.0", "20.0"),
+        stringsAsFactors = FALSE
+    )
+    # Case 2 has numeric values in ValueCol and starts with empty row_name (must NOT inherit Case 1's "GroupA")
+    t2 <- data.frame(
+        report_name = rep("ABUPS", 6L),
+        report_for = rep("Entire Facility", 6L),
+        table_name = rep("Summary", 6L),
+        column_name = c("ValueCol", "ValueCol", "LabelCol", "LabelCol", "Energy", "Energy"),
+        row_name = c("", "GroupB", "", "GroupB", "", "GroupB"),
+        units = c("", "", "", "", "GJ", "GJ"),
+        value = c("42.5", "100", "Gamma", "Delta", "-", "35.5"),
+        stringsAsFactors = FALSE
+    )
+
+    f1 <- make_test_eplus_sql(tabular_rows = t1)
+    f2 <- make_test_eplus_sql(tabular_rows = t2)
+    on.exit(unlink(c(f1, f2)), add = TRUE)
+
+    # wide = FALSE
+    long_dt <- sql_batch_tabular_data(
+        c(f2, f1),
+        index = c(2L, 1L),
+        case = c("second", "first"),
+        wide = FALSE
+    )
+    expect_equal(names(long_dt), c(
+        "index", "case", "report_name", "report_for", "table_name",
+        "column_name", "row_name", "units", "value"
+    ))
+    expect_equal(nrow(long_dt), 12L)
+    expect_equal(unique(long_dt$case), c("second", "first"))
+
+    # wide = TRUE, string_value = FALSE -> uniform numeric column even when case 1 has only "-"
+    wide_res <- sql_batch_tabular_data(
+        c(f2, f1),
+        index = c(2L, 1L),
+        case = c("second", "first"),
+        wide = TRUE,
+        string_value = FALSE
+    )
+    expect_equal(names(wide_res), "ABUPS.Entire Facility.Summary")
+    tbl <- wide_res[[1L]]
+    expect_equal(names(tbl), c(
+        "index", "case", "report_name", "report_for", "table_name",
+        "row_name", "ValueCol", "LabelCol", "Energy [GJ]"
+    ))
+    # Preserves input ordering: case 2 ("second") before case 1 ("first")
+    expect_equal(tbl$index, c(2L, 2L, 1L, 1L))
+    expect_equal(tbl$case, c("second", "second", "first", "first"))
+    # Uniform numeric types across cases
+    expect_type(tbl$ValueCol, "double")
+    expect_type(tbl$`Energy [GJ]`, "double")
+    expect_type(tbl$LabelCol, "character")
+    expect_equal(tbl$ValueCol, c(42.5, 100, NA_real_, NA_real_))
+    expect_equal(tbl$`Energy [GJ]`, c(NA_real_, 35.5, 10.0, 20.0))
+    # Downward fill isolated per case: Case 2 row 1 stays "", Case 1 row 2 fills to "GroupA"
+    expect_equal(tbl$row_name, c("", "GroupB", "GroupA", "GroupA"))
+
+    # Duplicate case indices (e.g. which = c(1, 1)) do not collide in dcast
+    dup_res <- sql_batch_tabular_data(
+        c(f1, f1),
+        index = c(1L, 1L),
+        case = c("first", "first"),
+        wide = TRUE,
+        string_value = FALSE
+    )
+    expect_equal(nrow(dup_res[[1L]]), 4L)
+    expect_equal(dup_res[[1L]]$`Energy [GJ]`, c(10.0, 20.0, 10.0, 20.0))
+
+    # Empty matches
+    expect_equal(
+        sql_batch_tabular_data(c(f1, f2), index = 1:2, case = c("a", "b"), table_name = "Missing", wide = TRUE),
+        list()
+    )
+    empty_long <- sql_batch_tabular_data(c(f1, f2), index = 1:2, case = c("a", "b"), table_name = "Missing", wide = FALSE)
+    expect_equal(nrow(empty_long), 0L)
+    expect_equal(names(empty_long), c(
+        "index", "case", "report_name", "report_for", "table_name",
+        "column_name", "row_name", "units", "value"
+    ))
+})
+
+test_that("Batch SQL error paths cleanly detach attached file and shut down DuckDB", {
+    skip_on_cran()
+
+    f1 <- make_test_eplus_sql()
+    f2 <- make_test_eplus_sql()
+    on.exit(unlink(c(f1, f2)), add = TRUE)
+
+    exec_calls <- character()
+    shutdown_count <- 0L
+    orig_exec <- duckdb::sql_exec
+    orig_disconnect <- duckdb::dbDisconnect
+
+    expect_error(
+        with_mocked_bindings(
+            sql_batch_read_table(c(f1, f2), "NoSuchTableXYZ"),
+            sql_exec = function(sql, conn) {
+                exec_calls <<- c(exec_calls, as.character(sql))
+                orig_exec(sql, conn = conn)
+            },
+            dbDisconnect = function(conn, shutdown = FALSE, ...) {
+                if (isTRUE(shutdown)) shutdown_count <<- shutdown_count + 1L
+                orig_disconnect(conn, shutdown = shutdown, ...)
+            },
+            .package = "duckdb"
+        ),
+        "no such table: NoSuchTableXYZ",
+        class = "eplusr_error_sql_table"
+    )
+
+    expect_equal(shutdown_count, 1L)
+    expect_equal(sum(exec_calls == "USE memory"), 1L)
+    expect_equal(sum(exec_calls == "DETACH eplus_sql"), 1L)
+})
+
+test_that("Batch SQL helpers match single-case outputs identically on real EnergyPlus SQLite", {
+    skip_on_cran()
+
+    bundle <- latest_output_bundle()
+    sql_path <- bundle$job$locate_output(".sql")
+    sqls <- c(sql_path, sql_path)
+    idx <- c(2L, 5L)
+    cases <- c("case_b", "case_e")
+
+    # report_data parity: long, all = TRUE, wide = TRUE
+    rd_single_1 <- get_sql_report_data(sql_path, index = 2L, case = "case_b", tz = "UTC")
+    rd_single_2 <- get_sql_report_data(sql_path, index = 5L, case = "case_e", tz = "UTC")
+    rd_batch <- sql_batch_report_data(sqls, index = idx, case = cases, tz = "UTC")
+    expect_equal(rd_batch, rbindlist(list(rd_single_1, rd_single_2)))
+
+    rd_all_single <- rbindlist(list(
+        get_sql_report_data(sql_path, index = 2L, case = "case_b", all = TRUE, tz = "UTC"),
+        get_sql_report_data(sql_path, index = 5L, case = "case_e", all = TRUE, tz = "UTC")
+    ))
+    rd_all_batch <- sql_batch_report_data(sqls, index = idx, case = cases, all = TRUE, tz = "UTC")
+    expect_equal(rd_all_batch, rd_all_single)
+
+    rd_wide_single <- rbindlist(list(
+        get_sql_report_data(sql_path, index = 2L, case = "case_b", wide = TRUE, tz = "UTC"),
+        get_sql_report_data(sql_path, index = 5L, case = "case_e", wide = TRUE, tz = "UTC")
+    ))
+    rd_wide_batch <- sql_batch_report_data(sqls, index = idx, case = cases, wide = TRUE, tz = "UTC")
+    expect_equal(rd_wide_batch, rd_wide_single)
+
+    # tabular_data parity: long and wide
+    tab_long_single <- rbindlist(list(
+        get_sql_tabular_data(sql_path, index = 2L, case = "case_b", table_name = "Site and Source Energy"),
+        get_sql_tabular_data(sql_path, index = 5L, case = "case_e", table_name = "Site and Source Energy")
+    ))
+    tab_long_batch <- sql_batch_tabular_data(sqls, index = idx, case = cases, table_name = "Site and Source Energy")
+    expect_equal(tab_long_batch, tab_long_single)
+
+    tab_wide_single_1 <- get_sql_tabular_data(sql_path, index = 2L, case = "case_b", wide = TRUE, string_value = FALSE)
+    tab_wide_single_2 <- get_sql_tabular_data(sql_path, index = 5L, case = "case_e", wide = TRUE, string_value = FALSE)
+    tab_wide_batch <- sql_batch_tabular_data(sqls, index = idx, case = cases, wide = TRUE, string_value = FALSE)
+    expect_equal(names(tab_wide_batch), names(tab_wide_single_1))
+    for (nm in names(tab_wide_batch)) {
+        expect_equal(
+            tab_wide_batch[[nm]],
+            rbindlist(list(tab_wide_single_1[[nm]], tab_wide_single_2[[nm]]), fill = TRUE)
+        )
+    }
 })
 
 # vim: set fdm=marker:

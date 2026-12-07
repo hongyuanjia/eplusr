@@ -66,17 +66,11 @@ read_err <- function(path) {
 
 # parse_err_file {{{
 parse_err_file <- function(path) {
-    # data
-    err <- data.table(index = integer(), envir_index = integer(),
-        envir = character(), level_index = integer(), level = character(),
-        message = character()
-    )
-
     is_trans <- tolower(tools::file_ext(path)) == "vcperr"
 
     # attributes
     if (is_trans) {
-        cls <- c("TransitionErrFile", "ErrFile", class(data.table()))
+        cls <- c("TransitionErrFile", "ErrFile", "data.table", "data.frame")
 
         att <- list(
             path = normalizePath(path, mustWork = FALSE),
@@ -85,7 +79,7 @@ parse_err_file <- function(path) {
             successful = FALSE
         )
     } else {
-        cls <- c("ErrFile", class(data.table()))
+        cls <- c("ErrFile", "data.table", "data.frame")
 
         att <- list(
             path = normalizePath(path, mustWork = FALSE),
@@ -95,26 +89,34 @@ parse_err_file <- function(path) {
         )
     }
 
-    # return empty err
-    if (!file.exists(path)) {
+    make_empty <- function() {
+        err <- data.table(index = integer(), envir_index = integer(),
+            envir = character(), level_index = integer(), level = character(),
+            message = character()
+        )
         for (i in names(att)) setattr(err, i, att[[i]])
         setattr(err, "class", cls)
-        return(err)
+        err
     }
-
-    # read err file
-    err_dt <- read_lines(path, trim = TRUE)
 
     # return empty err
-    if (!nrow(err_dt)) {
-        for (i in names(att)) setattr(err, i, att[[i]])
-        setattr(err, "class", cls)
-        return(err)
-    }
+    if (!file.exists(path)) return(make_empty())
+
+    # read err file lines directly as character vector
+    lines <- tryCatch(
+        readLines(path, warn = FALSE),
+        error = function(e) abort(paste0("Failed to read input file. ", conditionMessage(e)), "read_lines")
+    )
+    if (!length(lines)) return(make_empty())
+
+    lines <- stringi::stri_trim_both(lines)
+    keep_nz <- collapse::whichv(lines, "", invert = TRUE)
+    if (!length(keep_nz)) return(make_empty())
+    if (length(keep_nz) < length(lines)) lines <- lines[keep_nz]
 
     # parse header line
-    if (err_dt[1L, stri_detect_fixed(string, "Program Version")]) {
-        err_head <- stri_split_fixed(err_dt$string[[1L]], ",")[[1L]]
+    if (stri_detect_fixed(lines[[1L]], "Program Version")) {
+        err_head <- stri_split_fixed(lines[[1L]], ",")[[1L]]
 
         # EnergyPlus {{{
         if (!is_trans) {
@@ -125,25 +127,29 @@ parse_err_file <- function(path) {
 
             # simulation date time
             d <- stri_match_first_regex(err_head[4L], "YMD=(\\d{4}\\.\\d{2}\\.\\d{2} \\d{2}:\\d{2})")[, 2L]
-            if(!is.na(d)) att$datetime <- lubridate::ymd_hm(d, tz = Sys.timezone())
+            if (!is.na(d)) att$datetime <- as.POSIXct(d, format = "%Y.%m.%d %H:%M", tz = Sys.timezone())
 
             # IDD version
             v <- stri_match_first_regex(err_head[5L], "IDD_Version (\\d{1,2}\\.\\d\\.\\d)")[, 2L]
             if (!is.na(v)) att$idd_version <- standardize_ver(v)
+
+            lines <- lines[-1L]
         # }}}
         # IDFVersionUpdater {{{
         } else {
             trans_ver <- stri_match_first_regex(err_head[2L], "Conversion (\\d{1,2}\\.\\d) => (\\d{1,2}\\.\\d)")
             if (!is.na(trans_ver[, 2L])) att$from <- standardize_ver(trans_ver[, 2L])
             if (!is.na(trans_ver[, 3L])) att$to <- standardize_ver(trans_ver[, 3L])
-            att$successful <- stri_detect_fixed(err_dt[.N, string], "Conversion Completed Successfully")
-            err_dt <- err_dt[-.N]
+            n_lines <- length(lines)
+            att$successful <- stri_detect_fixed(lines[[n_lines]], "Conversion Completed Successfully")
+            if (n_lines <= 2L) return(make_empty())
+            lines <- lines[2L:(n_lines - 1L)]
         }
         # }}}
-
-        # exclude header line
-        err_dt <- err_dt[-1L]
     }
+
+    n <- length(lines)
+    if (!n) return(make_empty())
 
     # extract message
     # first need to check if string starts with "**", in case of style below
@@ -152,54 +158,91 @@ parse_err_file <- function(path) {
     # ...Summary ...
     # ..... Reference ...
     # ..... Last severe ...
-    err_dt[stri_startswith_fixed(string, "**"),
-        `:=`(prefix = stri_sub(string, to = 13L), message = stri_sub(string, 15L)
-        )
-    ]
-    # recurring error messages
-    err_dt[stri_startswith_fixed(message, " **"),
-        `:=`(prefix = stri_sub(message, to = 14L), message = stri_sub(message, 16)
-        )
-    ]
+    prefix <- rep.int("**   ~~~   **", n)
+    message <- lines
 
-    err_dt[J(NA_character_), on = "prefix", `:=`(prefix = "**   ~~~   **", message = string)]
+    i_star <- collapse::whichv(stri_startswith_fixed(lines, "**"), TRUE)
+    if (length(i_star)) {
+        s_star <- lines[i_star]
+        prefix[i_star] <- stri_sub(s_star, 1L, 13L)
+        msg_star <- stri_sub(s_star, 15L)
+        message[i_star] <- msg_star
+
+        # recurring error messages
+        i_rec <- collapse::whichv(stri_startswith_fixed(msg_star, " **"), TRUE)
+        if (length(i_rec)) {
+            idx_rec <- i_star[i_rec]
+            msg_rec <- msg_star[i_rec]
+            prefix[idx_rec] <- stri_sub(msg_rec, 1L, 14L)
+            message[idx_rec] <- stri_sub(msg_rec, 16L)
+        }
+    }
 
     # exclude empty lines
-    err_dt <- err_dt[!J(""), on = "message"]
+    keep_msg <- collapse::whichv(message, "", invert = TRUE)
+    if (!length(keep_msg)) return(make_empty())
+    if (length(keep_msg) < n) {
+        prefix <- prefix[keep_msg]
+        message <- message[keep_msg]
+        n <- length(keep_msg)
+    }
 
     # check if simulation complete successfully
-    if (nrow(err_dt[stri_detect_regex(message, "^(EnergyPlus|(GroupdTempCalc\\S*)) Completed Successfully")])) {
+    if (any(stri_startswith_fixed(message, "EnergyPlus Completed Successfully")) ||
+        (any(stri_startswith_fixed(message, "GroupdTempCalc")) &&
+         any(stri_detect_regex(message, "^GroupdTempCalc\\S* Completed Successfully")))) {
         att$successful <- TRUE
-    } else if (nrow(err_dt[stri_startswith_fixed(message, "EnergyPlus Terminated")])) {
+    } else if (any(stri_startswith_fixed(message, "EnergyPlus Terminated"))) {
         att$terminated <- TRUE
     }
 
     # exclude unuseful lines
-    l_end <- err_dt[stri_detect_regex(message, "(Final|(EnergyPlus Warmup|Sizing)) Error Summary"), which = TRUE]
-    if (length(l_end)) err_dt <- err_dt[-(min(l_end):.N)]
+    i_sum <- collapse::whichv(stri_detect_fixed(message, "Error Summary"), TRUE)
+    if (length(i_sum)) {
+        i_end <- i_sum[stri_detect_regex(message[i_sum], "(Final|(EnergyPlus Warmup|Sizing)) Error Summary")]
+        if (length(i_end)) {
+            end_pos <- i_end[[1L]] - 1L
+            if (end_pos <= 0L) return(make_empty())
+            keep_end <- seq_len(end_pos)
+            prefix <- prefix[keep_end]
+            message <- message[keep_end]
+            n <- end_pos
+        }
+    }
 
-    # extract envir
-    err_dt[stri_startswith_fixed(message, "Beginning"), `:=`(envir = stri_sub(message, 11L))]
-    err_dt[stri_startswith_fixed(message, "===== Recurring Error Summary ====="), `:=`(envir = "Recurring Errors")]
+    # extract envir and fill downwards without grouped cumsum
+    i_beg <- collapse::whichv(stri_startswith_fixed(message, "Beginning"), TRUE)
+    i_rec_hdr <- collapse::whichv(stri_startswith_fixed(message, "===== Recurring Error Summary ====="), TRUE)
 
-    # set envir index
-    err_dt[!is.na(envir), envir_index := .I]
+    if (!length(i_beg) && !length(i_rec_hdr)) {
+        envir_index <- rep.int(1L, n)
+        envir <- rep.int("Simulation Initiation", n)
+    } else {
+        env_marker <- rep.int(NA_character_, n)
+        if (length(i_beg)) env_marker[i_beg] <- stri_sub(message[i_beg], 11L)
+        if (length(i_rec_hdr)) env_marker[i_rec_hdr] <- "Recurring Errors"
 
-    # fill downwards
-    err_dt[, `:=`(envir_index = envir_index[1L], envir = envir[1L]),
-        by = list(cumsum(!is.na(envir_index)))]
+        hdr_pos <- collapse::whichNA(env_marker, invert = TRUE)
+        n_hdr <- length(hdr_pos)
+        seg_lens <- c(hdr_pos, n + 1L) - c(0L, hdr_pos) - 1L
+        if (!sum(seg_lens)) return(make_empty())
 
-    # for those simulation without sizing and etc.
-    err_dt[J(NA_integer_), on = "envir_index", `:=`(envir = "Simulation Initiation", envir_index = 0L)]
+        has_init <- seg_lens[[1L]] > 0L
+        seg_env_idx <- if (has_init) seq_len(n_hdr + 1L) else seq.int(0L, n_hdr)
+        seg_env_nm <- c("Simulation Initiation", env_marker[hdr_pos])
 
-    # exclude envir lines
-    err_dt <- err_dt[!line %in% err_dt[envir_index > 0L, line[1L], by = c("envir_index")]$V1]
+        prefix <- prefix[-hdr_pos]
+        message <- message[-hdr_pos]
+        n <- length(message)
+        envir_index <- rep.int(seg_env_idx, seg_lens)
+        envir <- rep.int(seg_env_nm, seg_lens)
+    }
 
-    # make sure envir index starts from 1L
-    if (!min(err_dt$envir_index)) set(err_dt, NULL, "envir_index", err_dt$envir_index + 1L)
-
-    # extract log level
-    err_dt[, level := stri_match_first_regex(prefix, "[^~\\s\\*]+")[, 1L]]
+    # extract log level via unique prefixes
+    g_pref <- collapse::GRP(prefix, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+    u_pref <- if (is.list(g_pref$groups)) g_pref$groups[[1L]] else g_pref$groups
+    u_level <- stri_match_first_regex(u_pref, "[^~\\s\\*]+")[, 1L]
+    level <- u_level[g_pref$group.id]
 
     # different message types {{{
     # separate message
@@ -249,40 +292,88 @@ parse_err_file <- function(path) {
     # *************  **   ~~~   **   Max=34813.033168 {C}  Min=125.270579 {C}
     # }}}
 
-    l <- err_dt[(stri_startswith_fixed(message, "The following") & envir != "Recurring Errors") |
-                stri_endswith_fixed(message, "is shown.") |
-                stri_startswith_fixed(message, ".."), which = TRUE
-    ]
-    if (length(l)) set(err_dt, l, "prefix", "**   ~~~   **")
+    # mark normal informative 13-star messages unless they are continuations
+    i_star13 <- collapse::whichv(prefix, "*************")
+    if (length(i_star13)) {
+        m13 <- message[i_star13]
+        is_cont <- (stri_startswith_fixed(m13, "The following") & envir[i_star13] != "Recurring Errors") |
+                   stri_endswith_fixed(m13, "is shown.") |
+                   stri_startswith_fixed(m13, "..")
+        i_info <- i_star13[collapse::whichv(is_cont, FALSE)]
+        if (length(i_info)) level[i_info] <- "Info"
+    }
 
-    # mark normal informative message and number all messages
-    err_dt[!is.na(level) | prefix == stringi::stri_dup("*", 13L), index := .I]
-    err_dt[!is.na(index) & prefix == stringi::stri_dup("*", 13L), level := "Info"]
-    err_dt[!is.na(level), index := .I]
+    # number all messages and fill downwards without grouped cumsum
+    msg_pos <- collapse::whichNA(level, invert = TRUE)
+    n_msg <- length(msg_pos)
+    if (!n_msg) {
+        index <- rep.int(NA_integer_, n)
+        level <- rep.int(NA_character_, n)
+        level_index <- rep.int(NA_integer_, n)
+    } else {
+        msg_level <- level[msg_pos]
+        msg_index <- seq_len(n_msg)
+        msg_level_index <- data.table::rowid(msg_level)
 
-    # number messages of different level
-    err_dt[!is.na(index), level_index := seq_len(.N), by = c("level")]
-    err_dt[, index := index[1L], by = list(cumsum(!is.na(index)))]
-
-    err_dt[, `:=`(level = level[1L], level_index = level_index[1L]),
-        by = list(cumsum(!is.na(level_index)))]
+        seg_lens <- diff(c(msg_pos, n + 1L))
+        n_lead <- msg_pos[[1L]] - 1L
+        if (n_lead > 0L) {
+            seg_lens <- c(n_lead, seg_lens)
+            index <- rep.int(c(NA_integer_, msg_index), seg_lens)
+            level <- rep.int(c(NA_character_, msg_level), seg_lens)
+            level_index <- rep.int(c(NA_integer_, msg_level_index), seg_lens)
+        } else {
+            index <- rep.int(msg_index, seg_lens)
+            level <- rep.int(msg_level, seg_lens)
+            level_index <- rep.int(msg_level_index, seg_lens)
+        }
+    }
 
     # extract total recurring times
-    err_dt[J("Recurring Errors"), on = "envir", by = "level_index",
-        num := {
-            num <- stri_match_first_regex(message, "This error occurred (\\d+) total times;")[, 2L]
-            num <- as.integer(num)
-            if (any(!is.na(num))) num <- rep(num[!is.na(num)], length.out = .N)
-            num
+    i_rec_env <- collapse::whichv(envir, "Recurring Errors")
+    if (length(i_rec_env)) {
+        num <- rep.int(NA_integer_, n)
+        rec_msg <- message[i_rec_env]
+        i_hit <- collapse::whichv(stri_detect_fixed(rec_msg, "total times;"), TRUE)
+        if (length(i_hit)) {
+            rec_cnt <- as.integer(stri_match_first_regex(rec_msg[i_hit], "This error occurred (\\d+) total times;")[, 2L])
+            ok <- collapse::whichNA(rec_cnt, invert = TRUE)
+            if (length(ok)) {
+                i_hit <- i_hit[ok]
+                rec_cnt <- rec_cnt[ok]
+                rec_lidx <- level_index[i_rec_env]
+                hit_lidx <- rec_lidx[i_hit]
+                if (!collapse::any_duplicated(hit_lidx)) {
+                    m <- collapse::fmatch(rec_lidx, hit_lidx)
+                    has_m <- collapse::whichNA(m, invert = TRUE)
+                    if (length(has_m)) num[i_rec_env[has_m]] <- rec_cnt[m[has_m]]
+                } else {
+                    g_rec <- collapse::GRP(rec_lidx, sort = FALSE, return.groups = FALSE, return.order = FALSE)
+                    rec_vals <- rep.int(NA_integer_, length(i_rec_env))
+                    rec_vals[i_hit] <- rec_cnt
+                    for (sp in collapse::gsplit(seq_along(i_rec_env), g_rec)) {
+                        v <- rec_vals[sp]
+                        v_ok <- v[!is.na(v)]
+                        if (length(v_ok)) num[i_rec_env[sp]] <- rep(v_ok, length.out = length(sp))
+                    }
+                }
+            }
         }
-    ]
 
-    set(err_dt, NULL, c("string", "line", "prefix"), NULL)
-    setcolorder(err_dt, c("index", "envir_index", "envir", "level_index", "level", "message"))
+        err_dt <- data.table(
+            index = index, envir_index = envir_index, envir = envir,
+            level_index = level_index, level = level, message = message,
+            num = num
+        )
+    } else {
+        err_dt <- data.table(
+            index = index, envir_index = envir_index, envir = envir,
+            level_index = level_index, level = level, message = message
+        )
+    }
 
     # assign attributes
     for (i in names(att)) setattr(err_dt, i, att[[i]])
-
     setattr(err_dt, "class", cls)
 
     err_dt
