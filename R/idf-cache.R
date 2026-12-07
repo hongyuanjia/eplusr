@@ -1,6 +1,148 @@
 #' @include impl-idf.R
 NULL
 
+# IDF STATE-STORE
+# idf_table_address {{{
+idf_table_address <- function(dt) {
+    if (is.null(dt)) "" else data.table::address(dt)
+}
+# }}}
+# idf_state_get {{{
+idf_state_get <- function(idf_env) {
+    if (!is.environment(idf_env)) return(NULL)
+    st <- get0(".idf_state", envir = idf_env, inherits = FALSE)
+    if (is.environment(st) && isTRUE(st$managed)) st else NULL
+}
+# }}}
+# idf_state_init {{{
+idf_state_init <- function(idf_env) {
+    if (!is.environment(idf_env)) return(invisible(idf_env))
+    st <- new.env(hash = FALSE, parent = emptyenv())
+    st$managed <- TRUE
+    st$generation <- 1L
+    st$shared_obj <- FALSE
+    st$shared_val <- FALSE
+    st$shared_ref <- FALSE
+    st$obj_addr <- idf_table_address(idf_env$object)
+    st$val_addr <- idf_table_address(idf_env$value)
+    st$ref_addr <- idf_table_address(idf_env$reference)
+    idf_env$.idf_state <- st
+    invisible(idf_env)
+}
+# }}}
+# idf_state_bump {{{
+idf_state_bump <- function(idf_env, invalidate_cache = TRUE) {
+    st <- idf_state_get(idf_env)
+    if (!is.null(st)) {
+        st$generation <- st$generation + 1L
+        cur_obj <- idf_table_address(idf_env$object)
+        cur_val <- idf_table_address(idf_env$value)
+        cur_ref <- idf_table_address(idf_env$reference)
+        if (!identical(cur_obj, st$obj_addr)) {
+            st$obj_addr <- cur_obj
+            st$shared_obj <- FALSE
+        }
+        if (!identical(cur_val, st$val_addr)) {
+            st$val_addr <- cur_val
+            st$shared_val <- FALSE
+        }
+        if (!identical(cur_ref, st$ref_addr)) {
+            st$ref_addr <- cur_ref
+            st$shared_ref <- FALSE
+        }
+    }
+    if (isTRUE(invalidate_cache)) invalidate_idf_cache(idf_env)
+    invisible(idf_env)
+}
+# }}}
+# idf_state_detach {{{
+idf_state_detach <- function(idf_env, tables = c("object", "value", "reference"),
+                             bump = FALSE, invalidate_cache = bump) {
+    st <- idf_state_get(idf_env)
+    if (is.null(st)) return(invisible(idf_env))
+
+    detached <- FALSE
+    if ("object" %chin% tables && isTRUE(st$shared_obj)) {
+        idf_env$object <- copy(idf_env$object)
+        st$shared_obj <- FALSE
+        st$obj_addr <- idf_table_address(idf_env$object)
+        detached <- TRUE
+    }
+    if ("value" %chin% tables && isTRUE(st$shared_val)) {
+        idf_env$value <- copy(idf_env$value)
+        st$shared_val <- FALSE
+        st$val_addr <- idf_table_address(idf_env$value)
+        detached <- TRUE
+    }
+    if ("reference" %chin% tables && isTRUE(st$shared_ref)) {
+        idf_env$reference <- copy(idf_env$reference)
+        st$shared_ref <- FALSE
+        st$ref_addr <- idf_table_address(idf_env$reference)
+        detached <- TRUE
+    }
+
+    if (isTRUE(bump)) {
+        idf_state_bump(idf_env, invalidate_cache = isTRUE(invalidate_cache) || detached)
+    } else if (detached) {
+        invalidate_idf_cache(idf_env)
+    }
+    invisible(idf_env)
+}
+# }}}
+# idf_state_clone_cow {{{
+idf_state_clone_cow <- function(src_env) {
+    if (!is.environment(src_env)) return(src_env)
+    src_st <- idf_state_get(src_env)
+    if (is.null(src_st)) {
+        idf_state_init(src_env)
+        src_st <- idf_state_get(src_env)
+    }
+
+    obj_addr <- idf_table_address(src_env$object)
+    val_addr <- idf_table_address(src_env$value)
+    ref_addr <- idf_table_address(src_env$reference)
+
+    src_st$shared_obj <- TRUE
+    src_st$shared_val <- TRUE
+    src_st$shared_ref <- TRUE
+    src_st$obj_addr <- obj_addr
+    src_st$val_addr <- val_addr
+    src_st$ref_addr <- ref_addr
+
+    dst_env <- new.env(parent = emptyenv())
+    dst_env$object <- src_env$object
+    dst_env$value <- src_env$value
+    dst_env$reference <- src_env$reference
+
+    dst_st <- new.env(hash = FALSE, parent = emptyenv())
+    dst_st$managed <- TRUE
+    dst_st$generation <- src_st$generation
+    dst_st$shared_obj <- TRUE
+    dst_st$shared_val <- TRUE
+    dst_st$shared_ref <- TRUE
+    dst_st$obj_addr <- obj_addr
+    dst_st$val_addr <- val_addr
+    dst_st$ref_addr <- ref_addr
+    dst_env$.idf_state <- dst_st
+
+    if (exists(".idf_cache", envir = src_env, inherits = FALSE)) {
+        dst_env$.idf_cache <- get(".idf_cache", envir = src_env, inherits = FALSE)
+    }
+
+    dst_env
+}
+# }}}
+# idf_state_commit {{{
+idf_state_commit <- function(idf_env, object = NULL, value = NULL, reference = NULL,
+                             invalidate_cache = TRUE) {
+    if (!is.null(object)) idf_env$object <- object
+    if (!is.null(value)) idf_env$value <- value
+    if (!is.null(reference)) idf_env$reference <- reference
+    idf_state_bump(idf_env, invalidate_cache = invalidate_cache)
+    invisible(idf_env)
+}
+# }}}
+
 # invalidate_idf_cache {{{
 invalidate_idf_cache <- function(idf_env) {
     if (is.environment(idf_env) && exists(".idf_cache", envir = idf_env, inherits = FALSE)) {
@@ -76,19 +218,40 @@ get_idf_cache <- function(idf_env) {
     n_obj <- nrow(obj)
     n_val <- nrow(val)
 
-    obj_ids <- .subset2(obj, "object_id")
-    val_ids <- .subset2(val, "value_id")
-    val_oids <- .subset2(val, "object_id")
+    st <- idf_state_get(idf_env)
+    managed <- !is.null(st)
 
-    if (is.environment(idf_env)) {
+    if (managed) {
+        obj_addr <- idf_table_address(obj)
+        val_addr <- idf_table_address(val)
         cache <- get0(".idf_cache", envir = idf_env, inherits = FALSE)
         if (!is.null(cache) &&
+            isTRUE(cache$managed) &&
+            identical(cache$generation, st$generation) &&
             identical(cache$n_obj, n_obj) &&
             identical(cache$n_val, n_val) &&
-            identical(obj_ids, cache$obj_ids_snap) &&
-            identical(val_oids, cache$val_oids_snap) &&
-            identical(val_ids, cache$val_ids_snap)) {
+            identical(cache$obj_addr, obj_addr) &&
+            identical(cache$val_addr, val_addr)) {
             return(cache)
+        }
+        obj_ids <- .subset2(obj, "object_id")
+        val_ids <- .subset2(val, "value_id")
+        val_oids <- .subset2(val, "object_id")
+    } else {
+        obj_ids <- .subset2(obj, "object_id")
+        val_ids <- .subset2(val, "value_id")
+        val_oids <- .subset2(val, "object_id")
+        if (is.environment(idf_env)) {
+            cache <- get0(".idf_cache", envir = idf_env, inherits = FALSE)
+            if (!is.null(cache) &&
+                !isTRUE(cache$managed) &&
+                identical(cache$n_obj, n_obj) &&
+                identical(cache$n_val, n_val) &&
+                identical(obj_ids, cache$obj_ids_snap) &&
+                identical(val_oids, cache$val_oids_snap) &&
+                identical(val_ids, cache$val_ids_snap)) {
+                return(cache)
+            }
         }
     }
 
@@ -152,28 +315,222 @@ get_idf_cache <- function(idf_env) {
         val_id_seq <- FALSE
     }
 
-    cache <- list(
-        n_obj = n_obj,
-        n_val = n_val,
-        obj_ids_snap = copy(obj_ids),
-        val_ids_snap = copy(val_ids),
-        val_oids_snap = copy(val_oids),
-        obj_id_seq = obj_id_seq,
-        oid_to_row = oid_to_row,
-        max_oid = max_oid,
-        val_vid_seq = val_vid_seq,
-        val_sorted = val_sorted,
-        val_starts = val_starts,
-        val_ends = val_ends,
-        val_sizes = val_sizes,
-        val_ids = val_grp_ids,
-        n_val_grp = n_val_grp,
-        val_id_seq = val_id_seq,
-        val_oid_to_grp = val_oid_to_grp,
-        max_val_oid = max_val_oid
-    )
+    cache <- new.env(hash = TRUE, parent = emptyenv(), size = 32L)
+    cache$managed <- managed
+    cache$n_obj <- n_obj
+    cache$n_val <- n_val
+    if (managed) {
+        cache$generation <- st$generation
+        cache$obj_addr <- obj_addr
+        cache$val_addr <- val_addr
+    } else {
+        cache$obj_ids_snap <- copy(obj_ids)
+        cache$val_ids_snap <- copy(val_ids)
+        cache$val_oids_snap <- copy(val_oids)
+    }
+    cache$obj_id_seq <- obj_id_seq
+    cache$oid_to_row <- oid_to_row
+    cache$max_oid <- max_oid
+    cache$val_vid_seq <- val_vid_seq
+    cache$val_sorted <- val_sorted
+    cache$val_starts <- val_starts
+    cache$val_ends <- val_ends
+    cache$val_sizes <- val_sizes
+    cache$val_ids <- val_grp_ids
+    cache$n_val_grp <- n_val_grp
+    cache$val_id_seq <- val_id_seq
+    cache$val_oid_to_grp <- val_oid_to_grp
+    cache$max_val_oid <- max_val_oid
+    cache$ref_by_oid <- NULL
+    cache$ref_by_src_oid <- NULL
+
     if (is.environment(idf_env)) idf_env$.idf_cache <- cache
     cache
+}
+# }}}
+# build_idf_ref_index {{{
+build_idf_ref_index <- function(ref, by, managed = FALSE) {
+    n_ref <- nrow(ref)
+    ref_addr <- idf_table_address(ref)
+    col <- .subset2(ref, by)
+
+    if (!n_ref) {
+        return(list(
+            managed = managed,
+            n_ref = 0L,
+            ref_addr = ref_addr,
+            col_snap = if (managed) NULL else copy(col),
+            is_sorted = TRUE,
+            starts = integer(0L),
+            ends = integer(0L),
+            sizes = integer(0L),
+            rows = NULL,
+            grp_ids = integer(0L),
+            n_grp = 0L,
+            id_to_grp = NULL,
+            max_id = 0L,
+            na_gi = 0L
+        ))
+    }
+
+    is_sorted <- is.integer(col) && !anyNA(col) && !is.unsorted(col)
+    na_gi <- 0L
+    rows <- NULL
+
+    if (is_sorted) {
+        g <- collapse::GRP(col, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+        grp_ids <- grp_group_values(g)
+        starts <- g$group.starts
+        sizes <- g$group.sizes
+        ends <- starts + sizes - 1L
+        n_grp <- g$N.groups
+    } else {
+        has_na <- anyNA(col)
+        na_rows <- if (has_na) collapse::whichNA(col) else integer(0L)
+        non_na <- if (length(na_rows)) seq_len(n_ref)[-na_rows] else seq_len(n_ref)
+        col_ok <- if (length(na_rows)) col[non_na] else col
+
+        if (length(col_ok)) {
+            g <- collapse::GRP(col_ok, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+            grp_ids <- grp_group_values(g)
+            sizes <- g$group.sizes
+            ends <- cumsum(sizes)
+            starts <- ends - sizes + 1L
+            n_grp <- g$N.groups
+            ord <- collapse::radixorder(g$group.id)
+            rows <- if (length(na_rows)) non_na[ord] else ord
+        } else {
+            grp_ids <- integer(0L)
+            starts <- integer(0L)
+            ends <- integer(0L)
+            sizes <- integer(0L)
+            n_grp <- 0L
+            rows <- integer(0L)
+        }
+
+        if (length(na_rows)) {
+            n_ok <- length(rows)
+            na_gi <- n_grp + 1L
+            starts <- c(starts, n_ok + 1L)
+            ends <- c(ends, n_ok + length(na_rows))
+            sizes <- c(sizes, length(na_rows))
+            rows <- c(rows, na_rows)
+        }
+    }
+
+    id_to_grp <- NULL
+    max_id <- 0L
+    if (n_grp > 0L && is.integer(grp_ids)) {
+        rng <- collapse::frange(grp_ids, na.rm = FALSE)
+        dense_cap <- max(65536, 4 * n_grp)
+        if (!anyNA(rng) && rng[[1L]] >= 1L && rng[[2L]] <= dense_cap) {
+            max_id <- rng[[2L]]
+            id_to_grp <- rep.int(NA_integer_, max_id)
+            id_to_grp[grp_ids] <- seq_len(n_grp)
+        }
+    }
+
+    list(
+        managed = managed,
+        n_ref = n_ref,
+        ref_addr = ref_addr,
+        col_snap = if (managed) NULL else copy(col),
+        is_sorted = is_sorted,
+        starts = starts,
+        ends = ends,
+        sizes = sizes,
+        rows = rows,
+        grp_ids = grp_ids,
+        n_grp = n_grp,
+        id_to_grp = id_to_grp,
+        max_id = max_id,
+        na_gi = na_gi
+    )
+}
+# }}}
+# get_idf_ref_index {{{
+get_idf_ref_index <- function(idf_env, by = c("object_id", "src_object_id"), cache = NULL) {
+    by <- match.arg(by)
+    ref <- idf_env$reference
+    n_ref <- nrow(ref)
+    if (is.null(cache)) cache <- get_idf_cache(idf_env)
+
+    slot <- if (identical(by, "object_id")) "ref_by_oid" else "ref_by_src_oid"
+    idx <- cache[[slot]]
+    managed <- isTRUE(cache$managed)
+
+    if (!is.null(idx) && identical(idx$n_ref, n_ref)) {
+        if (managed) {
+            if (isTRUE(idx$managed) && identical(idx$ref_addr, idf_table_address(ref))) {
+                return(idx)
+            }
+        } else {
+            if (!isTRUE(idx$managed) && identical(.subset2(ref, by), idx$col_snap)) {
+                return(idx)
+            }
+        }
+    }
+
+    idx <- build_idf_ref_index(ref, by, managed = managed)
+    if (is.environment(cache)) cache[[slot]] <- idx
+    idx
+}
+# }}}
+# idf_ref_grp_idx {{{
+idf_ref_grp_idx <- function(idx, ids_int) {
+    n <- length(ids_int)
+    if (!n) return(integer(0L))
+    if (!idx$n_grp && !idx$na_gi) return(rep.int(NA_integer_, n))
+
+    gi <- if (idx$n_grp) {
+        idf_lookup_index(ids_int, FALSE, 0L, idx$id_to_grp, idx$max_id, idx$grp_ids)
+    } else {
+        rep.int(NA_integer_, n)
+    }
+
+    if (idx$na_gi > 0L && anyNA(ids_int)) {
+        gi[collapse::whichNA(ids_int)] <- idx$na_gi
+    }
+    gi
+}
+# }}}
+# idf_ref_rows {{{
+idf_ref_rows <- function(idf_env, ids, by = c("object_id", "src_object_id"),
+                         order = c("input", "table"), cache = NULL) {
+    by <- match.arg(by)
+    order <- idf_parse_order(order)
+    n <- length(ids)
+    if (!n) return(integer(0L))
+
+    ref <- idf_env$reference
+    if (!nrow(ref)) return(integer(0L))
+
+    ids_int <- idf_coerce_ids(ids)
+    idx <- get_idf_ref_index(idf_env, by = by, cache = cache)
+
+    if (n == 1L) {
+        gi <- idf_ref_grp_idx(idx, ids_int)
+        if (is.na(gi)) return(integer(0L))
+        pos <- seq.int(idx$starts[[gi]], idx$ends[[gi]])
+        return(if (idx$is_sorted) pos else idx$rows[pos])
+    }
+
+    gi <- idf_ref_grp_idx(idx, ids_int)
+    if (anyNA(gi)) gi <- gi[!is.na(gi)]
+    if (!length(gi)) return(integer(0L))
+
+    if (identical(order, "table")) {
+        if (length(gi) > 1L) gi <- collapse::funique(gi)
+        if (idx$is_sorted && length(gi) > 1L) gi <- sort.int(gi)
+        pos <- sequence(idx$sizes[gi], from = idx$starts[gi])
+        if (idx$is_sorted) return(pos)
+        rows <- idx$rows[pos]
+        if (length(rows) > 1L) rows <- sort.int(rows)
+        return(rows)
+    }
+
+    pos <- sequence(idx$sizes[gi], from = idx$starts[gi])
+    if (idx$is_sorted) pos else idx$rows[pos]
 }
 # }}}
 # idf_object_rows {{{
@@ -430,14 +787,71 @@ idf_value_slice <- function(idf_env, ids, nomatch = NULL, order = c("input", "ta
 # }}}
 # idf_ref_slice {{{
 idf_ref_slice <- function(idf_env, ids, by = c("object_id", "src_object_id", "value_id", "src_value_id"),
-                          nomatch = 0L, order = c("input", "table")) {
+                          nomatch = 0L, order = c("input", "table"), cache = NULL) {
     by <- match.arg(by)
     order <- idf_parse_order(order)
     drop_nomatch <- idf_parse_nomatch(nomatch)
     ref <- idf_env$reference
-    if (!length(ids)) return(collapse::ss(ref, integer(0L), check = FALSE))
+    n <- length(ids)
+    if (!n) return(collapse::ss(ref, integer(0L), check = FALSE))
     ids_int <- idf_coerce_ids(ids)
-    idf_table_slice_by(ref, by, ids_int, drop_nomatch = drop_nomatch, order = order)
+
+    if (!identical(by, "object_id") && !identical(by, "src_object_id")) {
+        return(idf_table_slice_by(ref, by, ids_int, drop_nomatch = drop_nomatch, order = order))
+    }
+
+    if (drop_nomatch) {
+        rows <- idf_ref_rows(idf_env, ids_int, by = by, order = order, cache = cache)
+        return(collapse::ss(ref, rows, check = FALSE))
+    }
+
+    idx <- get_idf_ref_index(idf_env, by = by, cache = cache)
+    gi <- idf_ref_grp_idx(idx, ids_int)
+
+    if (identical(order, "table")) {
+        na_mask <- is.na(gi)
+        gi_ok <- gi[!na_mask]
+        if (length(gi_ok) > 1L) gi_ok <- collapse::funique(gi_ok)
+        if (idx$is_sorted && length(gi_ok) > 1L) gi_ok <- sort.int(gi_ok)
+        hit_rows <- if (length(gi_ok)) {
+            pos <- sequence(idx$sizes[gi_ok], from = idx$starts[gi_ok])
+            if (idx$is_sorted) {
+                pos
+            } else {
+                r <- idx$rows[pos]
+                if (length(r) > 1L) sort.int(r) else r
+            }
+        } else {
+            integer(0L)
+        }
+        miss <- if (any(na_mask)) collapse::funique(ids_int[na_mask]) else integer(0L)
+        return(idf_slice_table_order_na(ref, by, hit_rows, miss))
+    }
+
+    if (n == 1L) {
+        if (is.na(gi)) {
+            out <- collapse::ss(ref, NA_integer_, check = TRUE)
+            set(out, 1L, by, ids_int[[1L]])
+            return(out)
+        }
+        pos <- seq.int(idx$starts[[gi]], idx$ends[[gi]])
+        rows <- if (idx$is_sorted) pos else idx$rows[pos]
+        return(collapse::ss(ref, rows, check = FALSE))
+    }
+
+    ok <- !is.na(gi)
+    gi_ok <- gi[ok]
+    matched_rows <- if (length(gi_ok)) {
+        pos <- sequence(idx$sizes[gi_ok], from = idx$starts[gi_ok])
+        if (idx$is_sorted) pos else idx$rows[pos]
+    } else {
+        integer(0L)
+    }
+    idf_slice_rows_na_pad(
+        ref, by, ids_int, gi,
+        if (length(gi_ok)) idx$sizes[gi_ok] else integer(0L),
+        matched_rows
+    )
 }
 # }}}
 

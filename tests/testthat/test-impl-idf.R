@@ -2144,7 +2144,7 @@ test_that("Dup", {
         "RunPeriod.*R31LAYER 1"
     )
     expect_type(dup, "list")
-    expect_equal(names(dup), c("object", "value", "reference", "changed", "updated"))
+    expect_equal(names(dup), c("object", "value", "reference", "modified"))
     expect_equal(nrow(dup$object), nrow(idf_env$object) + 4L)
     expect_equal(
         ignore_attr = TRUE,
@@ -2179,8 +2179,7 @@ test_that("Dup", {
         )
     )
     expect_equal(nrow(dup$reference), 21)
-    expect_equal(dup$changed, new_obj)
-    expect_equal(dup$updated, integer())
+    expect_equal(dup$modified, new_obj)
 })
 # }}}
 
@@ -2236,8 +2235,7 @@ test_that("Add", {
     expect_equal(nrow(l$object), n_obj)
     expect_equal(nrow(l$value), n_val)
     expect_equal(nrow(l$reference), n_ref)
-    expect_equal(l$changed, integer())
-    expect_equal(l$updated, integer())
+    expect_equal(l$modified, integer())
 
     # can handle references
     expect_equal(
@@ -2309,8 +2307,7 @@ test_that("Add", {
             src_enum = c(NA, NA, NA, 2L, 2L)
         )
     )
-    expect_equal(l$changed, new_obj)
-    expect_equal(l$updated, integer())
+    expect_equal(l$modified, new_obj)
 })
 # }}}
 
@@ -2355,8 +2352,7 @@ test_that("Set", {
     expect_equal(nrow(rp$value), n_val)
     expect_equal(rp$value$value_chr[21L], "Test")
     expect_equal(nrow(rp$reference), n_ref)
-    expect_equal(rp$changed, 8L)
-    expect_equal(rp$updated, integer())
+    expect_equal(rp$modified, 8L)
 
     expect_type(type = "list",
         {
@@ -2370,14 +2366,13 @@ test_that("Set", {
     expect_equal(floor$object$object_name_lower[16], "flr")
     expect_equal(nrow(floor$value), n_val)
     expect_equal(floor$value$value_chr[114], "Flr")
-    expect_equal(floor$reference[20:21],
+    expect_equal(floor$reference[J(c(115L, 228L)), on = "value_id"],
         data.table(object_id = c(16L, 25L), value_id = c(115L, 228L),
             src_object_id = c(14L, 16L), src_value_id = c(103L, 114L),
             src_enum = 2L
         )
     )
-    expect_equal(floor$changed, 16L)
-    expect_equal(floor$updated, 25L)
+    expect_equal(floor$modified, c(16L, 25L))
 
     # delete fields
     expect_type(type = "list",
@@ -2393,8 +2388,7 @@ test_that("Set", {
     expect_equal(nrow(rp$value), n_val)
     expect_equal(rp$value$value_chr[21L], "name")
     expect_equal(nrow(rp$reference), n_ref)
-    expect_equal(rp$changed, 8L)
-    expect_equal(rp$updated, integer())
+    expect_equal(rp$modified, 8L)
 
     expect_type(type = "list",
         {
@@ -2419,14 +2413,13 @@ test_that("Set", {
     expect_equal(mat$object$object_name_lower[12:13], c("r13layer", "r31layer"))
     expect_equal(get_idf_value(idd_env, mat, "Material:NoMass", field = "roughness")$value_chr, rep("smooth", 2))
     expect_equal(get_idf_value(idd_env, mat, "Material:NoMass", field = "thermal_absorptance")$value_num, rep(0.8, 2))
-    expect_equal(mat$reference[20:21],
+    expect_equal(mat$reference[J(c(113L, 117L)), on = "value_id"],
         data.table(object_id = c(15L, 17L), value_id = c(113L, 117L),
             src_object_id = c(12L, 13L), src_value_id = c(91L, 97L),
             src_enum = 2L
         )
     )
-    expect_equal(mat$changed, 12:13)
-    expect_equal(mat$updated, c(15L, 17L))
+    expect_equal(mat$modified, 12:13)
 
     # can handle references
     expect_type(type = "list",
@@ -2438,7 +2431,7 @@ test_that("Set", {
             l <- set_idf_object(idd_env, idf_env, l$object, l$value, level = "none")
         }
     )
-    expect_equal(l$reference[19:21],
+    expect_equal(l$reference[J(c(117L, 115L, 251L)), on = "value_id"],
         data.table(
             object_id = c(17L, 16L, 26L),
             value_id = c(117L, 115L, 251L),
@@ -2447,8 +2440,7 @@ test_that("Set", {
             src_enum = c(2L, NA, 2L)
         )
     )
-    expect_equal(l$changed, c(17L, 16L))
-    expect_equal(l$updated, 26L)
+    expect_equal(l$modified, c(17L, 16L))
 })
 # }}}
 
@@ -2467,8 +2459,7 @@ test_that("Del", {
     expect_error(del_idf_object(idd_env, idf_env, get_idf_object(idd_env, idf_env, object = c("R13WALL", "FLOOR", "ROOF31"))), class = "eplusr_error_del_referenced")
     expect_message({del <- with_verbose(del_idf_object(idd_env, idf_env, get_idf_object(idd_env, idf_env, object = c(21:26, 14)), ref_to = TRUE, ref_by = TRUE, recursive = TRUE))}, "relation")
     expect_equal(setdiff(idf_env$object$object_id, del$object$object_id), c(14:17, 21:26))
-    expect_equal(del$changed, c(21:26, 14:17))
-    expect_equal(del$updated, integer())
+    expect_equal(del$modified, c(21:26, 14:17))
 
     expect_message({
         obj <- get_idf_object(idd_env, idf_env, object = "R13LAYER")
@@ -2523,22 +2514,19 @@ test_that("Purge", {
     expect_equal(pu$object, idf_env$object)
     expect_equal(pu$value, idf_env$value)
     expect_equal(pu$reference, idf_env$reference)
-    expect_equal(pu$changed, integer())
-    expect_equal(pu$updated, integer())
+    expect_equal(pu$modified, integer())
 
     expect_type(pu <- purge_idf_object(idd_env, idf_env, get_idf_object(idd_env, idf_env, "Material:NoMass")), "list")
     expect_equal(pu$object, idf_env$object)
     expect_equal(pu$value, idf_env$value)
     expect_equal(pu$reference, idf_env$reference)
-    expect_equal(pu$changed, integer())
-    expect_equal(pu$updated, integer())
+    expect_equal(pu$modified, integer())
 
     expect_type(pu <- purge_idf_object(idd_env, idf_env, get_idf_object(idd_env, idf_env, "RunPeriod")), "list")
     expect_equal(setdiff(idf_env$object$object_id, pu$object$object_id), 8L)
     expect_equal(nrow(pu$value), nrow(idf_env$value) - nrow(get_idf_value(idd_env, idf_env, object = 8L)))
     expect_equal(pu$reference, idf_env$reference)
-    expect_equal(pu$changed, 8L)
-    expect_equal(pu$updated, integer())
+    expect_equal(pu$modified, 8L)
 })
 # }}}
 
@@ -2573,17 +2561,31 @@ test_that("Unique", {
     ref <- set(ori_val[, list(object_id, value_id)], NULL,
         c("new_object_id", "new_value_id"), new_val[, list(object_id, value_id)]
     )
+    l$reference <- data.table::copy(l$reference)
     l$reference[ref, on = c("src_value_id" = "value_id"),
         `:=`(src_object_id = i.new_object_id, src_value_id = i.new_value_id)]
 
-    expect_message(l <- with_verbose(unique_idf_object(idd_env, l, get_idf_object(idd_env, l))),
+    # When referencing objects' value_chr already matches the kept unique object,
+    # only the deleted duplicate objects are in `modified`
+    expect_message(l_same <- with_verbose(unique_idf_object(idd_env, l, get_idf_object(idd_env, l))),
         "have been removed"
     )
-    expect_equal(l$object, idf_env$object)
-    expect_equal(l$value, idf_env$value)
-    expect_equal(l$reference, idf_env$reference)
-    expect_equal(l$changed, next_ids(idf_env$object, 2L))
-    expect_equal(l$updated, c(15L, 17L))
+    expect_equal(l_same$object, idf_env$object)
+    expect_equal(l_same$value, idf_env$value)
+    expect_equal(l_same$reference, idf_env$reference)
+    expect_equal(l_same$modified, next_ids(idf_env$object, 2L))
+
+    # When referencing objects actually pointed to the duplicate names, rewriting
+    # their value_chr includes them in `modified`
+    l$value <- data.table::copy(l$value)
+    l$value[J(c(113L, 117L)), on = "value_id", value_chr := c("R13LAYER_1", "R31LAYER_1")]
+    expect_message(l_chg <- with_verbose(unique_idf_object(idd_env, l, get_idf_object(idd_env, l))),
+        "have been removed"
+    )
+    expect_equal(l_chg$object, idf_env$object)
+    expect_equal(l_chg$value, idf_env$value)
+    expect_equal(l_chg$reference, idf_env$reference)
+    expect_equal(l_chg$modified, c(next_ids(idf_env$object, 2L), 15L, 17L))
 })
 # }}}
 
@@ -2656,8 +2658,7 @@ test_that("Rename", {
         },
         c(rep("r13", 4), "flr", "roof", "r31")
     )
-    expect_equal(l$changed, c(15:17, 13L))
-    expect_equal(l$updated, 21:26)
+    expect_equal(l$modified, c(15:17, 13L, 21:26))
 })
 # }}}
 

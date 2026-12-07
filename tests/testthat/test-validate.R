@@ -413,6 +413,48 @@ test_that("validate_objects() is strictly read-only on idf_env and idd_env", {
     v_swc <- idf_swc$validate(level = custom_validate(choice = TRUE))
     expect_equal(nrow(v_swc$invalid_choice), 0L)
 })
+
+test_that("validate_objects() and check_invalid_reference() return pure ref_delta without mutating idf_env$reference", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idf_env <- get_priv_env(idf)$idf_env()
+    idd_env <- get_priv_env(idf)$idd_env()
+
+    ref_addr0 <- data.table::address(idf_env$reference)
+    ref_snap0 <- data.table::copy(idf_env$reference)
+
+    # Valid new referencing object: standalone validate_objects() exposes ref_delta
+    # and leaves idf_env$reference 100% untouched (same pointer & identical rows)
+    l <- expand_idf_dots_value(idd_env, idf_env, Construction = list("PureConst", "R13LAYER"))
+    l$object <- assign_new_id(idf_env, l$object, "object")
+    data.table::set(l$value, NULL, "object_id", l$object$object_id[l$value$rleid])
+    l$value <- assign_new_id(idf_env, l$value, "value")
+
+    v_ok <- validate_objects(idd_env, idf_env, l$object, l$value, reference = TRUE)
+    expect_equal(count_check_error(v_ok), 0L)
+    expect_identical(data.table::address(idf_env$reference), ref_addr0)
+    expect_identical(idf_env$reference, ref_snap0)
+
+    rd <- attr(v_ok, "ref_delta", exact = TRUE)
+    expect_s3_class(rd, "data.table")
+    expect_equal(nrow(rd), 1L)
+    expect_identical(rd$object_id, l$object$object_id)
+    expect_identical(rd$src_object_id, 12L)
+
+    # Invalid reference: no ref_delta attached and idf_env$reference untouched
+    l_bad <- expand_idf_dots_value(idd_env, idf_env, Construction = list("BadConst", "NoSuchMat"))
+    l_bad$object <- assign_new_id(idf_env, l_bad$object, "object")
+    data.table::set(l_bad$value, NULL, "object_id", l_bad$object$object_id[l_bad$value$rleid])
+    l_bad$value <- assign_new_id(idf_env, l_bad$value, "value")
+
+    v_bad <- validate_objects(idd_env, idf_env, l_bad$object, l_bad$value, reference = TRUE)
+    expect_equal(nrow(v_bad$invalid_reference), 1L)
+    expect_null(attr(v_bad, "ref_delta", exact = TRUE))
+    expect_identical(data.table::address(idf_env$reference), ref_addr0)
+    expect_identical(idf_env$reference, ref_snap0)
+})
 # }}}
 
 # vim: set fdm=marker:

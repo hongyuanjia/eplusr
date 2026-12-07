@@ -367,4 +367,29 @@ test_that("Seed-Delta save_idf_patch_from_template() matches idf$update() + idf$
         save_idf_patch_from_template(tpl, seed, dt_patch[0], f_exist, overwrite = FALSE),
         class = "eplusr_error_idf_save_exist"
     )
+
+    # Verify non-name patch on a referenced material bumps ONLY the patched material
+    # (never untouched referencing Construction objects) across new_top/new_bot/sorted
+    mat_ref_id <- seed$object("WD01")$id()
+    dt_patch_mat <- data.table(
+        object_id = mat_ref_id,
+        class_name = "Material",
+        field_index = 3L,
+        value_chr = "0.022",
+        value_num = 0.022
+    )
+    dt_upd_mat <- data.table(id = mat_ref_id, class = "Material", index = 3L, value = "0.022")
+    cl_check <- seed$clone(deep = TRUE)
+    cl_check$update(dt_upd_mat)
+    ord_check <- get_priv_env(cl_check)$m_log$order
+    expect_identical(ord_check$order_ids, mat_ref_id)
+    expect_identical(ord_check$order_val, 1L)
+    for (fmt_opt in c("sorted", "new_top", "new_bot")) {
+        f_tpl <- tempfile(fileext = ".idf")
+        f_ref <- tempfile(fileext = ".idf")
+        on.exit(unlink(c(f_tpl, f_ref)), add = TRUE)
+        save_idf_patch_from_template(tpl, seed, dt_patch_mat, f_tpl, format = fmt_opt, overwrite = TRUE)
+        cl_check$save(f_ref, format = fmt_opt, overwrite = TRUE, copy_external = FALSE)
+        expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+    }
 })

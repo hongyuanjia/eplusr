@@ -568,4 +568,73 @@ test_that("weather dictionaries instantiate without cloneability diagnostics", {
     }
 })
 
+test_that("Epw$clone(deep = TRUE) CoW isolation on comment, period normalization, and num-field repair", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    e_orig <- read_epw(path_epw)
+    orig_env <- get_priv_env(e_orig)$idf_env()
+
+    e_cl <- e_orig$clone(deep = TRUE)
+    cl_env <- get_priv_env(e_cl)$idf_env()
+
+    # Tables are shared CoW right after deep clone
+    expect_identical(data.table::address(cl_env$object), data.table::address(orig_env$object))
+    expect_identical(data.table::address(cl_env$value), data.table::address(orig_env$value))
+    expect_identical(data.table::address(cl_env$reference), data.table::address(orig_env$reference))
+
+    # No-op read via $period() preserves CoW sharing
+    expect_s3_class(e_cl$period(), "data.table")
+    expect_identical(data.table::address(cl_env$value), data.table::address(orig_env$value))
+
+    # $comment1() on clone detaches value only and isolates source
+    orig_c1 <- e_orig$comment1()
+    e_cl$comment1("clone comment 1")
+    expect_false(identical(data.table::address(cl_env$value), data.table::address(orig_env$value)))
+    expect_identical(e_cl$comment1(), "clone comment 1")
+    expect_identical(e_orig$comment1(), orig_c1)
+
+    # Unpadded DATA PERIODS date ("1/1"): parse_epw_header_period() on clone
+    # must detach value and never mutate source's shared value table
+    e_unpad <- read_epw(path_epw)
+    unpad_env <- get_priv_env(e_unpad)$idf_env()
+    p_val <- get_idf_value(get_priv_env(e_unpad)$idd_env(), unpad_env, EPW_CLASS$period)
+    start_vid <- p_val$value_id[p_val$field_index == 5L][[1L]]
+    row_s <- idf_value_id_rows(unpad_env, start_vid)
+    data.table::set(unpad_env$value, row_s, "value_chr", "1/1")
+    idf_state_bump(unpad_env)
+
+    e_unpad_cl <- e_unpad$clone(deep = TRUE)
+    unpad_cl_env <- get_priv_env(e_unpad_cl)$idf_env()
+    expect_identical(data.table::address(unpad_cl_env$value), data.table::address(unpad_env$value))
+
+    expect_s3_class(e_unpad_cl$period(), "data.table")
+    expect_false(identical(data.table::address(unpad_cl_env$value), data.table::address(unpad_env$value)))
+    expect_identical(unpad_cl_env$value$value_chr[[row_s]], " 1/ 1")
+    expect_identical(unpad_env$value$value_chr[[row_s]], "1/1")
+
+    # update_epw_header_num_field() on clone detaches value without mutating source
+    e_num <- read_epw(path_epw)
+    num_env <- get_priv_env(e_num)$idf_env()
+    num_idd <- get_priv_env(e_num)$idd_env()
+    p_obj0 <- get_idf_object(num_idd, num_env, EPW_CLASS$period)
+    p_dt0 <- get_idf_value(num_idd, num_env, EPW_CLASS$period, property = "extensible_group")
+    row_n <- idf_value_id_rows(num_env, p_dt0$value_id[[1L]])
+    data.table::set(num_env$value, row_n, c("value_chr", "value_num"), list("99", 99))
+    idf_state_bump(num_env)
+
+    num_cl <- e_num$clone(deep = TRUE)
+    num_cl_env <- get_priv_env(num_cl)$idf_env()
+    expect_identical(data.table::address(num_cl_env$value), data.table::address(num_env$value))
+    p_dt_cl <- get_idf_value(num_idd, num_cl_env, EPW_CLASS$period, property = "extensible_group")
+    expect_warning(
+        update_epw_header_num_field(num_cl_env, p_obj0, p_dt_cl, i = 1L, strict = FALSE),
+        class = "eplusr_warning_parse_epw_header_num_field"
+    )
+    expect_false(identical(data.table::address(num_cl_env$value), data.table::address(num_env$value)))
+    expect_identical(num_cl_env$value$value_chr[[row_n]], "1")
+    expect_identical(num_env$value$value_chr[[row_n]], "99")
+})
+
 # vim: set fdm=marker:

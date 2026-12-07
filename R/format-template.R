@@ -123,7 +123,7 @@ idf_format_template <- function(
     priv <- get_priv_env(idf)
     idd_env <- priv$idd_env()
     idf_env <- priv$idf_env()
-    dt_order <- copy(priv$m_log$order)
+    ord <- as_idf_order(priv$m_log$order)
 
     target_format <- if (identical(format, "asis")) {
         priv$m_log$save_format
@@ -147,10 +147,8 @@ idf_format_template <- function(
         field = field, in_ip = FALSE, eol = eol, fmt_cache = fmt_cache
     )
 
-    m_ord <- collapse::fmatch(blk$object_id, dt_order$object_id)
-    seed_order_val <- dt_order$object_order[m_ord]
-    seed_order_all_zero <- length(seed_order_val) == 0L || all(!is.na(seed_order_val) & seed_order_val == 0L)
-    seed_max_rank <- if (nrow(dt_order)) max(dt_order$object_rank) else 0L
+    seed_order_all_zero <- is.null(ord) || !length(ord$order_ids) || all(ord$order_val == 0L)
+    seed_max_rank <- if (is.null(ord)) 0L else ord$max_rank
 
     ref_dt <- idf_env$reference
     has_ref <- nrow(ref_dt) > 0L && any(!is.na(ref_dt$src_object_id))
@@ -158,7 +156,7 @@ idf_format_template <- function(
     seed_ref_oids <- if (has_ref) ref_dt$object_id[!is.na(ref_dt$src_object_id)] else integer()
 
     default_blocks <- assemble_idf_blocks(
-        blk$blocks, blk$object_id, blk$class_id, dt_order,
+        blk$blocks, blk$object_id, blk$class_id, ord,
         fmt_cache = fmt_cache, idd_env = idd_env,
         save_format = target_format, header = header, view_in_ip = FALSE, eol = eol
     )
@@ -171,8 +169,7 @@ idf_format_template <- function(
         seed_view_in_ip = priv$m_log$view_in_ip,
         seed_save_format = priv$m_log$save_format,
         seed_has_external = idf_has_external_dep_class(idd_env, idf_env),
-        seed_order = dt_order,
-        seed_order_val = seed_order_val,
+        seed_order = ord,
         seed_order_all_zero = seed_order_all_zero,
         seed_max_rank = seed_max_rank,
         seed_ref_src_oids = seed_ref_src_oids,
@@ -265,9 +262,9 @@ save_idf_from_template <- function(
         return(invisible(out_path))
     }
 
-    # Branch 2: mutated descendant -> splice dirty/added objects using m_log$order
-    res_order <- priv$m_log$order
-    if (is.null(res_order) || nrow(res_order) != nrow(idf_env$object)) {
+    # Branch 2: mutated descendant -> splice dirty/added objects using compact m_log$order
+    res_order <- as_idf_order(priv$m_log$order)
+    if (is.null(res_order) || length(res_order$object_id) != nrow(idf_env$object)) {
         return(idf$save(path = path, format = format, overwrite = overwrite, copy_external = copy_external))
     }
 
@@ -281,9 +278,21 @@ save_idf_from_template <- function(
 
     res_ids <- res_order$object_id
     m_seed <- collapse::fmatch(res_ids, template$obj_ids)
-    is_dirty <- is.na(m_seed) |
-        (res_order$object_order != template$seed_order_val[m_seed]) |
-        (res_order$object_rank > template$seed_max_rank)
+    is_dirty <- is.na(m_seed)
+    if (length(res_order$order_ids)) {
+        nz_ids <- res_order$order_ids[res_order$order_val != 0L]
+        if (length(nz_ids)) {
+            m_nz <- idf_order_lookup_pos(res_order, nz_ids)
+            ok_nz <- m_nz[collapse::whichNA(m_nz, invert = TRUE)]
+            if (length(ok_nz)) is_dirty[ok_nz] <- TRUE
+        }
+    }
+    if (!is.null(res_order$object_rank)) {
+        hi_rk <- collapse::whichv(res_order$object_rank > template$seed_max_rank, TRUE)
+        if (length(hi_rk)) is_dirty[hi_rk] <- TRUE
+    } else if (length(res_ids) > template$seed_max_rank) {
+        is_dirty[seq.int(template$seed_max_rank + 1L, length(res_ids))] <- TRUE
+    }
 
     # Operations like idf$unique() delete duplicate objects and rewrite
     # referencing objects' values without bumping their object_order. Mark any
@@ -535,25 +544,11 @@ save_idf_patch_from_template <- function(
     m_tpl <- collapse::fmatch(dirty_blk$object_id, template$obj_ids)
     obj_blocks[m_tpl] <- dirty_blk$blocks
 
-    # Bump object_order by +1L for patched objects and any referencing objects
-    # (matching set_idf_object() -> log_add_order(c(changed, updated)) in idf$update())
-    dt_order <- copy(template$seed_order)
-    ref_dt <- idf_env$reference
-    ref_oids <- if (nrow(ref_dt)) {
-        idx_ref <- ref_dt$src_object_id %iin% dirty_ids
-        if (length(idx_ref)) collapse::funique(ref_dt$object_id[idx_ref]) else integer()
-    } else {
-        integer()
-    }
-    bump_ids <- collapse::funique(c(dirty_ids, ref_oids))
-    m_ord <- collapse::fmatch(bump_ids, dt_order$object_id)
-    ok_ord <- m_ord[!is.na(m_ord)]
-    if (length(ok_ord)) {
-        set(dt_order, ok_ord, "object_order", dt_order$object_order[ok_ord] + 1L)
-    }
+    # Bump object_order by +1L for truly patched objects only
+    patch_order <- idf_order_add(as_idf_order(template$seed_order), dirty_ids)
 
     out_blocks <- assemble_idf_blocks(
-        obj_blocks, template$obj_ids, template$obj_class_ids, dt_order,
+        obj_blocks, template$obj_ids, template$obj_class_ids, patch_order,
         fmt_cache = fmt_cache, idd_env = idd_env,
         save_format = target_format, header = template$header,
         view_in_ip = FALSE, eol = template$eol

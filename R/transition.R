@@ -1144,10 +1144,16 @@ trans_funs$f850t860 <- function(idf) {
 
     # SPECIAL
     # replace all "Coil:Heating:Gas" with "Coil:Heating:Fuel"
-    get_priv_env(idf)$idf_env()$value[
-        stri_detect_fixed(value_chr, "coil:heating:gas", case_insensitive = TRUE),
-        value_chr := "Coil:Heating:Fuel"
-    ]
+    idf_env <- get_priv_env(idf)$idf_env()
+    i_chg <- collapse::whichv(
+        stri_detect_fixed(.subset2(idf_env$value, "value_chr"), "coil:heating:gas", case_insensitive = TRUE),
+        TRUE
+    )
+    if (length(i_chg)) {
+        idf_state_detach(idf_env, "value")
+        set(idf_env$value, i_chg, "value_chr", "Coil:Heating:Fuel")
+        idf_state_bump(idf_env)
+    }
 
     new_idf <- trans_preprocess(idf, "8.6", target_cls)
 
@@ -5216,6 +5222,7 @@ trans_preprocess <- function(idf, version, class = NULL) {
     }
 
     priv <- get_priv_env(new_idf)
+    idf_state_detach(priv$idf_env())
 
     # use old class name in object and value table
     old_idd_env <- priv$idd_env()
@@ -5325,7 +5332,7 @@ trans_preprocess <- function(idf, version, class = NULL) {
         value_chr = as.character(priv$m_version[, 1:2]),
         value_num = NA_real_
     )]
-    invalidate_idf_cache(priv$idf_env())
+    idf_state_bump(priv$idf_env())
 
     # remove path
     priv$m_path <- NULL
@@ -5865,7 +5872,9 @@ trans_process_load <- function(new_idf, old_idf, dt, empty = TRUE) {
     input <- dt[, list(rleid = .GRP), by = list(object_id = id, class)]
     input[old, on = "object_id", comment := i.comment]
 
-    get_priv_env(new_idf)$idf_env()$object[
+    new_idf_env <- get_priv_env(new_idf)$idf_env()
+    idf_state_detach(new_idf_env, "object")
+    new_idf_env$object[
         !new_before, on = "object_id", `:=`(comment = {
             if (.N == nrow(input)) {
                 if (.N == 1L) {
@@ -5888,6 +5897,7 @@ trans_process_load <- function(new_idf, old_idf, dt, empty = TRUE) {
                 list(comment)
             }
     })]
+    idf_state_bump(new_idf_env)
 
     new_idf
 }

@@ -553,7 +553,11 @@ validate_objects <- function
     if (isTRUE(range)) check_invalid_range(idd_env, idf_env, env_in)
     if (isTRUE(reference)) check_invalid_reference(idd_env, idf_env, env_in)
 
-    env_in$validity
+    validity <- env_in$validity
+    if (!is.null(env_in$ref_delta)) {
+        setattr(validity, "ref_delta", env_in$ref_delta)
+    }
+    validity
 }
 # }}}
 
@@ -1070,8 +1074,8 @@ check_invalid_reference <- function(idd_env, idf_env, env_in) {
     bad_sub <- find_invalid_ref_sub_idx(val_vid, ref_map)
 
     if (!length(bad_sub)) {
-        # if checking new/modified objects, update reference map
-        idf_env$reference <- append_dt(idf_env$reference, ref_map, "value_id")
+        # expose pure reference delta without mutating idf_env$reference
+        env_in$ref_delta <- ref_map
         return(env_in)
     }
 

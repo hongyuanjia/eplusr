@@ -1737,11 +1737,13 @@ idfobj_comment <- function(self, private, comment, append = TRUE, width = 0L) {
     log_unsaved(private$log_env())
     log_new_uuid(private$log_env())
 
-    # update object in parent
+    # update object in parent (detach CoW object table only)
+    idf_state_detach(idf_env, "object")
     row <- idf_object_rows(idf_env, obj$object_id)
     if (length(row) && !anyNA(row)) {
         set(idf_env$object, row, "comment", list(obj$comment))
     }
+    idf_state_bump(idf_env)
 
     self
 }

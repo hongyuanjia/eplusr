@@ -405,6 +405,102 @@ test_that("idf-cache detects interior edits/reorders and supports table ordering
         idf_env$reference[object_id %in% c(2L, 4L)]
     )
 })
+
+test_that("managed O(1) generation cache and lazy reference slice indices", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # Managed state-store metadata initialized on Idf$new()
+    st <- idf_state_get(idf_env)
+    expect_true(is.environment(st))
+    expect_true(isTRUE(st$managed))
+    expect_identical(st$generation, 1L)
+    expect_false(st$shared_obj)
+    expect_false(st$shared_val)
+    expect_false(st$shared_ref)
+
+    # Managed cache uses O(1) generation/address validation without vector snapshots
+    c1 <- get_idf_cache(idf_env)
+    expect_true(isTRUE(c1$managed))
+    expect_identical(c1$generation, 1L)
+    expect_null(c1$obj_ids_snap)
+    expect_null(c1$val_ids_snap)
+    expect_null(c1$val_oids_snap)
+    expect_identical(get_idf_cache(idf_env), c1)
+
+    # Lazy reference indices are NULL until queried
+    expect_null(c1$ref_by_oid)
+    expect_null(c1$ref_by_src_oid)
+
+    # Querying by object_id populates only ref_by_oid; zero secondary index
+    data.table::setattr(idf_env$reference, "index", NULL)
+    r_oid <- idf_ref_slice(idf_env, c(25L, 16L, 999L, 25L), by = "object_id", nomatch = 0L, order = "input")
+    expect_false(is.null(c1$ref_by_oid))
+    expect_null(c1$ref_by_src_oid)
+    expect_null(attr(idf_env$reference, "index", exact = TRUE))
+
+    ref_copy <- data.table::copy(idf_env$reference)
+    expect_equal(
+        r_oid,
+        ref_copy[data.table::J(c(25L, 16L, 999L, 25L)), on = "object_id", nomatch = 0L, allow.cartesian = TRUE],
+        ignore_attr = TRUE
+    )
+
+    # Querying by src_object_id populates ref_by_src_oid; handles NA src_object_id
+    r_src <- idf_ref_slice(idf_env, c(16L, 12L, 999L), by = "src_object_id", nomatch = NA, order = "input")
+    expect_false(is.null(c1$ref_by_src_oid))
+    expect_null(attr(idf_env$reference, "index", exact = TRUE))
+    expect_equal(
+        r_src,
+        ref_copy[data.table::J(c(16L, 12L, 999L)), on = "src_object_id", nomatch = NA, allow.cartesian = TRUE],
+        ignore_attr = TRUE
+    )
+
+    # Unmanaged bare env with NA src_object_id, unsorted rows, and in-place mutation invalidation
+    bare <- new.env(parent = emptyenv())
+    bare$object <- data.table::data.table(
+        object_id = 1:4, class_id = rep(1L, 4L),
+        object_name = paste0("o", 1:4), object_name_lower = paste0("o", 1:4),
+        comment = rep(list(NULL), 4L)
+    )
+    bare$value <- data.table::data.table(
+        value_id = 1:4, value_chr = paste0("v", 1:4), value_num = NA_real_,
+        object_id = 1:4, field_id = rep(1L, 4L)
+    )
+    bare$reference <- data.table::data.table(
+        object_id = c(3L, 1L, 3L, 2L),
+        value_id = c(30L, 10L, 31L, 20L),
+        src_object_id = c(2L, NA_integer_, 1L, NA_integer_),
+        src_value_id = c(2L, NA_integer_, 1L, NA_integer_),
+        src_enum = c(2L, NA_integer_, 2L, NA_integer_)
+    )
+    cb <- get_idf_cache(bare)
+    expect_false(isTRUE(cb$managed))
+    expect_false(is.null(cb$obj_ids_snap))
+
+    for (col in c("object_id", "src_object_id")) {
+        ref_b <- data.table::copy(bare$reference)
+        for (probe in list(integer(0L), 3L, NA_integer_, 99L, c(3L, NA_integer_, 1L, 99L, 3L))) {
+            for (nm in list(0L, NA)) {
+                got_in <- idf_ref_slice(bare, probe, by = col, nomatch = nm, order = "input")
+                exp_in <- ref_b[data.table::J(probe), on = col, nomatch = nm, allow.cartesian = TRUE]
+                data.table::setcolorder(exp_in, names(ref_b))
+                expect_equal(got_in, exp_in, ignore_attr = TRUE)
+            }
+        }
+        got_tbl <- idf_ref_slice(bare, c(3L, 1L, 3L), by = col, nomatch = 0L, order = "table")
+        expect_equal(got_tbl, ref_b[ref_b[[col]] %in% c(1L, 3L)], ignore_attr = TRUE)
+    }
+
+    # In-place interior mutation of bare$reference auto-invalidates lazy ref index
+    data.table::set(bare$reference, 2L, "src_object_id", 4L)
+    expect_identical(idf_ref_slice(bare, 4L, by = "src_object_id", nomatch = 0L)$value_id, 10L)
+    expect_identical(idf_ref_slice(bare, NA_integer_, by = "src_object_id", nomatch = 0L)$value_id, 20L)
+    expect_null(attr(bare$reference, "index", exact = TRUE))
+})
 # }}}
 
 # vim: set fdm=marker:

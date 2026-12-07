@@ -1755,6 +1755,115 @@ test_that("Idf inspection and print helpers are strictly read-only on core table
     expect_null(attr(idd_env$class, "index"))
     expect_null(attr(idd_env$group, "index"))
 })
+
+test_that("CoW $clone(deep = TRUE) shares tables and isolates bidirectional mutations", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    src <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    src_env <- get_priv_env(src)$idf_env()
+    # Warm cache before cloning so .idf_cache is shared too
+    c_src <- get_idf_cache(src_env)
+
+    cl <- src$clone(deep = TRUE)
+    cl_env <- get_priv_env(cl)$idf_env()
+
+    # Tables and cache are shared immediately after deep clone
+    expect_identical(data.table::address(cl_env$object), data.table::address(src_env$object))
+    expect_identical(data.table::address(cl_env$value), data.table::address(src_env$value))
+    expect_identical(data.table::address(cl_env$reference), data.table::address(src_env$reference))
+    expect_true(isTRUE(idf_state_get(src_env)$shared_obj))
+    expect_true(isTRUE(idf_state_get(cl_env)$shared_obj))
+    expect_identical(get_idf_cache(cl_env), c_src)
+
+    # 1. $comment() on clone detaches ONLY object table; value & reference stay shared
+    cl_cmt <- src$clone(deep = TRUE)
+    cl_cmt_env <- get_priv_env(cl_cmt)$idf_env()
+    cl_cmt$object("R13LAYER")$comment("clone only comment")
+    expect_false(identical(data.table::address(cl_cmt_env$object), data.table::address(src_env$object)))
+    expect_identical(data.table::address(cl_cmt_env$value), data.table::address(src_env$value))
+    expect_identical(data.table::address(cl_cmt_env$reference), data.table::address(src_env$reference))
+    expect_identical(cl_cmt$object("R13LAYER")$comment(), "clone only comment")
+    expect_null(src$object("R13LAYER")$comment())
+
+    # 2. Numeric $set() on clone detaches ONLY value table; object & reference stay shared
+    cl_set <- src$clone(deep = TRUE)
+    cl_set_env <- get_priv_env(cl_set)$idf_env()
+    orig_r <- src$object("R13LAYER")$Thermal_Resistance
+    cl_set$set(R13LAYER = list(Thermal_Resistance = 3.5))
+    expect_identical(data.table::address(cl_set_env$object), data.table::address(src_env$object))
+    expect_false(identical(data.table::address(cl_set_env$value), data.table::address(src_env$value)))
+    expect_identical(data.table::address(cl_set_env$reference), data.table::address(src_env$reference))
+    expect_equal(cl_set$object("R13LAYER")$Thermal_Resistance, 3.5)
+    expect_equal(src$object("R13LAYER")$Thermal_Resistance, orig_r)
+
+    # 3. $rename() on clone detaches object & value, keeps reference shared, never affects source
+    cl_ren <- src$clone(deep = TRUE)
+    cl_ren_env <- get_priv_env(cl_ren)$idf_env()
+    cl_ren$rename(R13_CLONE = "R13LAYER")
+    expect_false(identical(data.table::address(cl_ren_env$object), data.table::address(src_env$object)))
+    expect_false(identical(data.table::address(cl_ren_env$value), data.table::address(src_env$value)))
+    expect_identical(data.table::address(cl_ren_env$reference), data.table::address(src_env$reference))
+    expect_true(cl_ren$is_valid_name("R13_CLONE"))
+    expect_false(src$is_valid_name("R13_CLONE"))
+    expect_true(src$is_valid_name("R13LAYER"))
+    expect_identical(cl_ren$object("R13WALL")$Outside_Layer, "R13_CLONE")
+    expect_identical(src$object("R13WALL")$Outside_Layer, "R13LAYER")
+
+    # 4. $add(), $dup(), $del(), $update(), $load() on clone never mutate source
+    n_src0 <- src$object_num()
+    cl_ops <- src$clone(deep = TRUE)
+    cl_ops$add(Material_NoMass = list("MAT_ADD", "Rough", 1.5))
+    cl_ops$dup(MAT_DUP = "MAT_ADD")
+    cl_ops$update(data.table::data.table(id = cl_ops$object("MAT_ADD")$id(), class = "Material:NoMass", index = 3L, value = "2.5"))
+    cl_ops$load("Material:NoMass, MAT_LOAD, Smooth, 1.8;")
+    cl_ops$del("MAT_DUP")
+    expect_identical(src$object_num(), n_src0)
+    expect_false(src$is_valid_name("MAT_ADD"))
+    expect_false(src$is_valid_name("MAT_LOAD"))
+    expect_equal(cl_ops$object("MAT_ADD")$Thermal_Resistance, 2.5)
+    expect_true(cl_ops$is_valid_name("MAT_LOAD"))
+
+    # 5. Bidirectional: mutating SOURCE after clone NEVER mutates clone
+    src2 <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    cl2 <- src2$clone(deep = TRUE)
+    src2$set(R13LAYER = list(Thermal_Resistance = 9.9))
+    src2$rename(FLOOR_SRC = "FLOOR")
+    src2$object("R13LAYER")$comment("src mutated")
+    src2$add(Material_NoMass = list("SRC_ONLY", "Rough", 1.1))
+    expect_equal(cl2$object("R13LAYER")$Thermal_Resistance, orig_r)
+    expect_true(cl2$is_valid_name("FLOOR"))
+    expect_false(cl2$is_valid_name("FLOOR_SRC"))
+    expect_null(cl2$object("R13LAYER")$comment())
+    expect_false(cl2$is_valid_name("SRC_ONLY"))
+
+    # 6. IdfScheduleCompact mutation on clone does not affect source
+    sch_src <- empty_idf(LATEST_EPLUS_VER)
+    sch_src$add(ScheduleTypeLimits = list("Any"))
+    s0 <- schedule_compact(sch_src, "SchA", new = TRUE)
+    s0$type_limits("Any")
+    s0$set(alldays = list(..24 = 1.0))
+    sch_cl <- sch_src$clone(deep = TRUE)
+    s1 <- schedule_compact(sch_cl, "SchA")
+    s1$set(alldays = list(..24 = 0.25))
+    expect_equal(schedule_compact(sch_src, "SchA")$extract()$value, 1.0)
+    expect_equal(schedule_compact(sch_cl, "SchA")$extract()$value, 0.25)
+
+    # 7. ParametricJob$apply_measure() leaves seed untouched with CoW clones
+    f_seed <- tempfile(fileext = ".idf")
+    on.exit(unlink(f_seed), add = TRUE)
+    src$save(f_seed, overwrite = TRUE, copy_external = FALSE)
+    param <- param_job(f_seed, NULL)
+    set_r <- function(idf, r) {
+        idf$set(R13LAYER = list(Thermal_Resistance = r))
+        idf
+    }
+    param$apply_measure(set_r, r = c(2.0, 4.0))
+    expect_equal(param$seed()$object("R13LAYER")$Thermal_Resistance, orig_r)
+    models <- param$models()
+    expect_equal(models[[1L]]$object("R13LAYER")$Thermal_Resistance, 2.0)
+    expect_equal(models[[2L]]$object("R13LAYER")$Thermal_Resistance, 4.0)
+})
 # }}}
 
 # vim: set fdm=marker:

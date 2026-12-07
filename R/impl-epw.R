@@ -565,7 +565,9 @@ parse_epw_header_period <- function(idd_env, header, strict = FALSE, transform =
             )
             invld[J(i, 4L), on = c("extensible_group", "extensible_field_index"),
                 value_chr := format(end_day[i])]
+            idf_state_detach(header, "value")
             header$value[invld, on = "value_id", value_chr := i.value_chr]
+            idf_state_bump(header)
         }
     }
     if (any(mism <- !is_epwdate_type(start_day, "ymd") & is_epwdate_type(end_day, "ymd"))) {
@@ -581,7 +583,9 @@ parse_epw_header_period <- function(idd_env, header, strict = FALSE, transform =
         )
         invld[J(i, 4L), on = c("extensible_group", "extensible_field_index"),
             value_chr := format(end_day[i])]
+        idf_state_detach(header, "value")
         header$value[invld, on = "value_id", value_chr := i.value_chr]
+        idf_state_bump(header)
     }
 
     if (any(mism <- is_epwdate_type(start_day, "ymd") & start_day_of_week != wday(start_day))) {
@@ -665,12 +669,25 @@ parse_epw_header_period <- function(idd_env, header, strict = FALSE, transform =
     }
     # }}}
 
-    # update format
-    i <- collapse::whichv(val$extensible_field_index, 3L)
-    if (length(i)) set(val, i, "value_chr", format(start_day))
-    i <- collapse::whichv(val$extensible_field_index, 4L)
-    if (length(i)) set(val, i, "value_chr", format(end_day))
-    header$value[val, on = "value_id", value_chr := i.value_chr]
+    # update format (only detach/write when formatted values actually differ)
+    i3 <- collapse::whichv(val$extensible_field_index, 3L)
+    if (length(i3)) set(val, i3, "value_chr", format(start_day))
+    i4 <- collapse::whichv(val$extensible_field_index, 4L)
+    if (length(i4)) set(val, i4, "value_chr", format(end_day))
+    m_hdr <- idf_value_id_rows(header, val$value_id)
+    ok_hdr <- collapse::whichNA(m_hdr, invert = TRUE)
+    if (length(ok_hdr)) {
+        rows_h <- m_hdr[ok_hdr]
+        new_chr <- val$value_chr[ok_hdr]
+        old_chr <- .subset2(header$value, "value_chr")[rows_h]
+        same_chr <- (is.na(old_chr) & is.na(new_chr)) | (!is.na(old_chr) & !is.na(new_chr) & old_chr == new_chr)
+        chg <- collapse::whichv(same_chr, FALSE)
+        if (length(chg)) {
+            idf_state_detach(header, "value")
+            set(header$value, rows_h[chg], "value_chr", new_chr[chg])
+            idf_state_bump(header)
+        }
+    }
 
     if (!transform) return(header)
 
@@ -784,8 +801,14 @@ update_epw_header_num_field <- function(header, dt_object, dt_value, i = 1L, str
         set(dt_value, i, "value_chr", as.character(num))
 
         # update the value table
-        header$value[dt_value[i], on = "value_id", `:=`(
-            value_chr = i.value_chr, value_num = i.value_num)]
+        idf_state_detach(header, "value")
+        m_hdr <- idf_value_id_rows(header, dt_value$value_id[i])
+        ok_hdr <- collapse::whichNA(m_hdr, invert = TRUE)
+        if (length(ok_hdr)) {
+            set(header$value, m_hdr[ok_hdr], c("value_chr", "value_num"),
+                list(dt_value$value_chr[i[ok_hdr]], dt_value$value_num[i[ok_hdr]]))
+        }
+        idf_state_bump(header)
     }
 
     header
@@ -2417,9 +2440,13 @@ merge_epw_new_data <- function(idd_env, epw_header, epw_data, matched, data, tar
             }
         }
         # reset leap year indicator
+        idf_state_detach(header, "value")
         id <- get_idf_value(idd_env, header, EPW_CLASS$holiday, field = 1L)$value_id
         i <- header$value$value_id %iin% id
-        if (length(i)) set(header$value, i, "value_chr", ifelse(leapyear, "Yes", "No"))
+        if (length(i)) {
+            set(header$value, i, "value_chr", ifelse(leapyear, "Yes", "No"))
+            idf_state_bump(header)
+        }
     }
     # }}}
 
@@ -2627,24 +2654,28 @@ format_epw <- function(idd_env, epw_header, epw_data, fmt_digit = TRUE, fill = F
 # format_epw_header {{{
 format_epw_header <- function(idd_env, header) {
     val <- get_idf_value(idd_env, header, property = c("choice", "type", "extensible_group"))
-    header$value <- standardize_idf_value(idd_env, header, val, type = "choice")
-
-    # store original numeric values
-    val_num <- val$value_num
+    hdr <- list2env(
+        list(
+            object = header$object,
+            value = standardize_idf_value(idd_env, header, val, type = "choice"),
+            reference = header$reference
+        ),
+        parent = emptyenv()
+    )
 
     # format location header
-    loc_i <- collapse::whichv(header$value$class_name, EPW_CLASS$location)
+    loc_i <- collapse::whichv(hdr$value$class_name, EPW_CLASS$location)
     if (length(loc_i)) {
-        fn <- header$value$field_name[loc_i]
+        fn <- hdr$value$field_name[loc_i]
         i <- loc_i[fn %iin% c("Latitude", "Longitude")]
-        if (length(i)) set(header$value, i, "value_chr", fmt_dbl(header$value$value_num[i]))
+        if (length(i)) set(hdr$value, i, "value_chr", fmt_dbl(hdr$value$value_num[i]))
         i <- loc_i[fn %iin% c("Time Zone", "Elevation")]
-        if (length(i)) set(header$value, i, "value_chr", fmt_dbl(header$value$value_num[i], 1L))
+        if (length(i)) set(hdr$value, i, "value_chr", fmt_dbl(hdr$value$value_num[i], 1L))
     }
 
     # format design condition
     idx_int <- c(2L, 9L, 16L, 18L, 33L, 47L, 49L)
-    header$value[class_name == EPW_CLASS$design & extensible_group > 0L, by = "extensible_group",
+    hdr$value[class_name == EPW_CLASS$design & extensible_group > 0L, by = "extensible_group",
         value_chr := {
             value_chr[!is.na(value_num)] <- round(value_num[!is.na(value_num)], 1L)
             value_chr[idx_int] <- as.character(value_num[idx_int])
@@ -2653,7 +2684,7 @@ format_epw_header <- function(idd_env, header) {
     ]
 
     # format typical periods
-    header$value[class_name == EPW_CLASS$typical & extensible_group > 0L, by = "extensible_group",
+    hdr$value[class_name == EPW_CLASS$typical & extensible_group > 0L, by = "extensible_group",
         value_chr := {
             value_chr[c(3L, 4L)] <- format(epw_date(value_chr[c(3L, 4L)]), m_spc = FALSE)
             value_chr
@@ -2661,7 +2692,7 @@ format_epw_header <- function(idd_env, header) {
     ]
 
     # format ground temp
-    header$value[class_name == EPW_CLASS$ground & extensible_group > 0L & !is.na(value_num), by = "extensible_group",
+    hdr$value[class_name == EPW_CLASS$ground & extensible_group > 0L & !is.na(value_num), by = "extensible_group",
         value_chr := {
             num <- round(value_num, 2L)
             idx <- c(5L:16L)[!is.na(num[5L:16L])]
@@ -2673,25 +2704,19 @@ format_epw_header <- function(idd_env, header) {
     ]
 
     # format data period
-    header$value[class_name == EPW_CLASS$period & extensible_group > 0L, by = "extensible_group",
+    hdr$value[class_name == EPW_CLASS$period & extensible_group > 0L, by = "extensible_group",
         value_chr := {
             value_chr[c(3L, 4L)] <- format(epw_date(value_chr[c(3L, 4L)]), m_spc = TRUE)
             value_chr
         }
     ]
 
-    set(header$value, NULL, "value_num", NULL)
+    set(hdr$value, NULL, "value_num", NULL)
 
-    fmt <- get_idf_string(idd_env, header, header = FALSE, comment = FALSE,
+    fmt <- get_idf_string(idd_env, hdr, header = FALSE, comment = FALSE,
         format = "new_top", leading = 0, sep_at = -1, flat = FALSE
     )
     fmt <- lapply(fmt$format$fmt, "[[", 2L)
-
-    # assign numeric value back
-    set(header$value, NULL, "value_num", val_num)
-    cols <- c("value_id", "value_chr", "value_num", "object_id", "field_id")
-    set(header$value, NULL, setdiff(names(header$value), cols), NULL)
-    setcolorder(header$value, cols)
 
     vcapply(fmt, function(s) {
         # remove trailing semicolon
