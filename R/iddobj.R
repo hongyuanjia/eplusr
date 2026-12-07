@@ -1475,15 +1475,22 @@ iddobj_parent <- function(self, private) {
     private$m_parent
 }
 # }}}
+# iddobj_class_row {{{
+iddobj_class_row <- function(private) {
+    idd_env <- private$idd_env()
+    idd_class_id_rows(get_idd_cache(idd_env), idd_env$class, private$m_class_id)
+}
+# }}}
 # iddobj_group_index {{{
 iddobj_group_index <- function(self, private) {
-    private$idd_env()$class[class_id == private$m_class_id, group_id]
+    private$idd_env()$class$group_id[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_group_name {{{
 iddobj_group_name <- function(self, private) {
     grp_id <- iddobj_group_index(self, private)
-    private$idd_env()$group[J(grp_id), on = "group_id", group_name]
+    grp_dt <- private$idd_env()$group
+    grp_dt$group_name[[collapse::fmatch(grp_id, grp_dt$group_id)]]
 }
 # }}}
 # iddobj_class_index {{{
@@ -1493,47 +1500,48 @@ iddobj_class_index <- function(self, private) {
 # }}}
 # iddobj_class_name {{{
 iddobj_class_name <- function(self, private) {
-    private$idd_env()$class[J(private$m_class_id), on = "class_id", class_name]
+    private$idd_env()$class$class_name[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_class_data {{{
 iddobj_class_data <- function(self, private) {
-    private$idd_env()$class[J(private$m_class_id), on = "class_id"]
+    cls_dt <- private$idd_env()$class
+    collapse::ss(cls_dt, iddobj_class_row(private), check = FALSE)
 }
 # }}}
 # iddobj_class_format {{{
 iddobj_class_format <- function(self, private) {
-    iddobj_class_data(self, private)$format
+    private$idd_env()$class$format[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_min_fields {{{
 iddobj_min_fields <- function(self, private) {
-    iddobj_class_data(self, private)$min_fields
+    private$idd_env()$class$min_fields[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_num_fields {{{
 iddobj_num_fields <- function(self, private) {
-    iddobj_class_data(self, private)$num_fields
+    private$idd_env()$class$num_fields[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_memo {{{
 iddobj_memo <- function(self, private) {
-    iddobj_class_data(self, private)$memo[[1L]]
+    private$idd_env()$class$memo[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_num_extensible {{{
 iddobj_num_extensible <- function(self, private) {
-    iddobj_class_data(self, private)$num_extensible
+    private$idd_env()$class$num_extensible[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_first_extensible_index {{{
 iddobj_first_extensible_index <- function(self, private) {
-    iddobj_class_data(self, private)$first_extensible
+    private$idd_env()$class$first_extensible[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_extensible_group_num {{{
 iddobj_extensible_group_num <- function(self, private) {
-    iddobj_class_data(self, private)$num_extensible_group
+    private$idd_env()$class$num_extensible_group[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_add_extensible_group {{{
@@ -1564,22 +1572,22 @@ iddobj_del_extensible_group <- function(self, private, num) {
 # }}}
 # iddobj_has_name {{{
 iddobj_has_name <- function(self, private) {
-    iddobj_class_data(self, private)$has_name
+    private$idd_env()$class$has_name[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_is_required {{{
 iddobj_is_required <- function(self, private) {
-    iddobj_class_data(self, private)$required_object
+    private$idd_env()$class$required_object[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_is_unique {{{
 iddobj_is_unique <- function(self, private) {
-    iddobj_class_data(self, private)$unique_object
+    private$idd_env()$class$unique_object[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_is_extensible {{{
 iddobj_is_extensible <- function(self, private) {
-    iddobj_class_data(self, private)$num_extensible > 0L
+    private$idd_env()$class$num_extensible[[iddobj_class_row(private)]] > 0L
 }
 # }}}
 # iddobj_field_data {{{
@@ -1657,8 +1665,8 @@ iddobj_field_range <- function(self, private, which = NULL) {
             "minimum", "lower_incbounds", "maximum", "upper_incbounds"), underscore = TRUE)
 
     # set limits to Inf for numeric values that do not have ranges
-    fld[J(c(IDDFIELD_TYPE$integer, IDDFIELD_TYPE$real), FALSE), on = c("type_enum", "has_range"),
-        `:=`(maximum = Inf, minimum = -Inf)]
+    idx_inf <- collapse::whichv((fld$type_enum == IDDFIELD_TYPE$integer | fld$type_enum == IDDFIELD_TYPE$real) & !fld$has_range, TRUE)
+    if (length(idx_inf)) set(fld, idx_inf, c("maximum", "minimum"), list(Inf, -Inf))
 
     fld[, `:=`(range = list(ranger(minimum, lower_incbounds, maximum, upper_incbounds))), by = field_id]
 
@@ -1736,7 +1744,7 @@ iddobj_is_valid_field_name <- function(self, private, name, strict = FALSE) {
 # iddobj_is_valid_field_index {{{
 iddobj_is_valid_field_index <- function(self, private, index) {
     index <- assert_integerish(index, lower = 1L, any.missing = FALSE, coerce = TRUE)
-    index <= iddobj_class_data(self, private)$num_fields
+    index <= private$idd_env()$class$num_fields[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_is_autosizable_field {{{
@@ -1856,7 +1864,8 @@ iddobj_print <- function(self, private, brief = FALSE) {
     # property {{{
     cli::cat_rule("PROPERTIES")
 
-    grp <- private$idd_env()$group[J(cls$group_id), on = "group_id", group_name]
+    grp_dt <- private$idd_env()$group
+    grp <- grp_dt$group_name[[collapse::fmatch(cls$group_id, grp_dt$group_id)]]
     cli::cat_line("  * ", c(
         paste0("Group: ", surround(grp)),
         paste0("Unique: ", cls$unique_object),

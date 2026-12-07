@@ -32,7 +32,7 @@ get_geom_class <- function(idf, object = NULL) {
     cls[type == "RoofCeiling", subtype := "Roof"]
     cls[type == "Shading", category := "Shading"]
     cls[type == "Daylighting", category := "Daylighting"]
-    cls <- setcolorder(cls[!J(NA_character_), on = "category"], "category")
+    cls <- setcolorder(cls[collapse::whichNA(cls$category, invert = TRUE)], "category")
 
     if (is.null(object)) return(cls)
 
@@ -137,9 +137,12 @@ get_zone_transformation <- function(idf) {
             warn(paste0("Zone below has unknown origin. (0, 0, 0) will be used:\n",
                 collapse_chr(mis_origin$name)
             ), "geom_no_zone_origin")
-            zone[J(NA_real_), on = "x", x := 0.0]
-            zone[J(NA_real_), on = "y", y := 0.0]
-            zone[J(NA_real_), on = "z", z := 0.0]
+            i <- collapse::whichNA(zone$x)
+            if (length(i)) set(zone, i, "x", 0.0)
+            i <- collapse::whichNA(zone$y)
+            if (length(i)) set(zone, i, "y", 0.0)
+            i <- collapse::whichNA(zone$z)
+            if (length(i)) set(zone, i, "z", 0.0)
         }
 
         if (anyNA(zone$dir_relative_north)) {
@@ -147,7 +150,8 @@ get_zone_transformation <- function(idf) {
                 collapse_chr(zone[is.na(dir_relative_north), name])
             ), "geom_no_zone_north")
 
-            zone[J(NA_real_), on = "dir_relative_north", dir_relative_north := 0.0]
+            i <- collapse::whichNA(zone$dir_relative_north)
+            if (length(i)) set(zone, i, "dir_relative_north", 0.0)
         }
     }
     zone
@@ -241,7 +245,10 @@ extract_geom_surface <- function(idf, geom_class = NULL, object = NULL) {
 # extract_geom_surface_detailed {{{
 extract_geom_surface_detailed <- function(idf, geom_class = NULL, object = NULL) {
     if (is.null(geom_class)) geom_class <- get_geom_class(idf, object)
-    geom_class <- geom_class[J("Surface", "Detailed"), on = c("category", "subtype"), nomatch = NULL]
+    geom_class <- geom_class[intersect(
+        collapse::whichv(geom_class$category, "Surface"),
+        collapse::whichv(geom_class$subtype, "Detailed")
+    )]
 
     if (!nrow(geom_class)) return(list(meta = data.table(), vertices = data.table()))
 
@@ -262,7 +269,7 @@ extract_geom_surface_detailed <- function(idf, geom_class = NULL, object = NULL)
     )[field_name %chin% fld | extensible_group > 0L]
 
     # meta
-    meta <- dt[J(0L), on = "extensible_group"]
+    meta <- dt[collapse::whichv(dt$extensible_group, 0L)]
     meta <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), meta, keep = FALSE)
     meta <- dcast.data.table(meta, object_id + class_name ~ field_name, value.var = "value_chr")
     setnames(meta, lower_name(names(meta)))
@@ -276,7 +283,7 @@ extract_geom_surface_detailed <- function(idf, geom_class = NULL, object = NULL)
     setnames(meta, c("object_id", "class_name"), c("id", "class"))
 
     # vertices
-    vertices <- dt[!J(0L), on = "extensible_group"]
+    vertices <- dt[collapse::whichv(dt$extensible_group, 0L, invert = TRUE)]
     vertices[, by = c("object_id", "extensible_group"),
         extensible_group_index := seq_len(.N)]
     vertices <- dcast.data.table(vertices, object_id + extensible_group ~ extensible_group_index,
@@ -337,18 +344,23 @@ extract_geom_surface_simple <- function(idf, geom_class = NULL, object = NULL) {
     set(dt, NULL, c("azimuth", "tilt", "length", "height", "x0", "y0", "z0"), NULL)
 
     # complete column
-    geom_class[J(c("Exterior", "")), on = "subtype", `:=`(
-        outside_boundary_condition = "Outdoors",
-        sun_exposure = "SunExposed", wind_exposure = "WindExposed"
-    )]
-    geom_class[J(c("Adiabatic", "Ground", "GroundContact")), on = "subtype", `:=`(
-        outside_boundary_condition = gsub("Contact", "", subtype, fixed = TRUE),
-        sun_exposure = "NoSun", wind_exposure = "NoWind"
-    )]
-    geom_class[J(c("Interzone")), on = "subtype", `:=`(
-        outside_boundary_condition = "Surface",
-        sun_exposure = "NoSun", wind_exposure = "NoWind"
-    )]
+    set(geom_class, NULL, c("outside_boundary_condition", "sun_exposure", "wind_exposure"),
+        list(NA_character_, NA_character_, NA_character_))
+    i <- geom_class$subtype %iin% c("Exterior", "")
+    if (length(i)) {
+        set(geom_class, i, c("outside_boundary_condition", "sun_exposure", "wind_exposure"),
+            list("Outdoors", "SunExposed", "WindExposed"))
+    }
+    i <- geom_class$subtype %iin% c("Adiabatic", "Ground", "GroundContact")
+    if (length(i)) {
+        set(geom_class, i, c("outside_boundary_condition", "sun_exposure", "wind_exposure"),
+            list(gsub("Contact", "", geom_class$subtype[i], fixed = TRUE), "NoSun", "NoWind"))
+    }
+    i <- collapse::whichv(geom_class$subtype, "Interzone")
+    if (length(i)) {
+        set(geom_class, i, c("outside_boundary_condition", "sun_exposure", "wind_exposure"),
+            list("Surface", "NoSun", "NoWind"))
+    }
 
     dt[geom_class, on = c("class_name" = "class"),
         `:=`(outside_boundary_condition = i.outside_boundary_condition,
@@ -390,7 +402,10 @@ extract_geom_subsurface_detailed <- function(idf, geom_class = NULL, object = NU
     if (is.null(geom_class)) geom_class <- get_geom_class(idf, object)
 
     # currently only 'FenestrationSurface:Detailed' is the defailed geometry
-    geom_class <- geom_class[J("SubSurface", "Detailed"), on = c("category", "subtype"), nomatch = NULL]
+    geom_class <- geom_class[intersect(
+        collapse::whichv(geom_class$category, "SubSurface"),
+        collapse::whichv(geom_class$subtype, "Detailed")
+    )]
 
     if (!nrow(geom_class)) return(list(meta = data.table(), vertices = data.table()))
 
@@ -402,7 +417,7 @@ extract_geom_subsurface_detailed <- function(idf, geom_class = NULL, object = NU
     # meta
     # NOTE: Always check 'FenestrationSurface:Detailed' class when adding
     # compatibility for new EnergyPlus versions
-    meta <- dt[J(1:5), on = "field_index"]
+    meta <- dt[dt$field_index %iin% 1:5]
     meta <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), meta, keep = FALSE)
     meta <- dcast.data.table(meta, object_id + class_name ~ field_name, value.var = "value_chr")
     setnames(meta, lower_name(names(meta)))
@@ -445,7 +460,8 @@ extract_geom_subsurface_simple <- function(idf, geom_class = NULL, object = NULL
     dt <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), dt, keep = FALSE)
 
     # remove uncessary fields
-    dt <- dt[!J(c("Frame and Divider Name", "Multiplier", "Shading Control Name")), on = "field_name"]
+    drop <- dt$field_name %iin% c("Frame and Divider Name", "Multiplier", "Shading Control Name")
+    if (length(drop)) dt <- dt[-drop]
 
     # change to wide
     dt <- dcast.data.table(dt, object_id + class_name ~ field_name, value.var = "value_chr")
@@ -540,7 +556,10 @@ extract_geom_shading <- function(idf, geom_class = NULL, object = NULL, subsurfa
 # extract_geom_shading_detailed {{{
 extract_geom_shading_detailed <- function(idf, geom_class = NULL, object = NULL) {
     if (is.null(geom_class)) geom_class <- get_geom_class(idf, object)
-    geom_class <- geom_class[J("Shading", "Detailed"), on = c("category", "misc"), nomatch = NULL]
+    geom_class <- geom_class[intersect(
+        collapse::whichv(geom_class$category, "Shading"),
+        collapse::whichv(geom_class$misc, "Detailed")
+    )]
 
     if (!nrow(geom_class)) return(list(meta = data.table(), vertices = data.table()))
 
@@ -551,7 +570,7 @@ extract_geom_shading_detailed <- function(idf, geom_class = NULL, object = NULL)
     )[field_name %chin% c("Name", "Base Surface Name") | extensible_group > 0L]
 
     # meta
-    meta <- dt[J(0L), on = "extensible_group"]
+    meta <- dt[collapse::whichv(dt$extensible_group, 0L)]
     meta <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), meta, keep = FALSE)
     meta <- dcast.data.table(meta, object_id + class_name ~ field_name, value.var = "value_chr")
     setnames(meta, lower_name(names(meta)))
@@ -564,7 +583,7 @@ extract_geom_shading_detailed <- function(idf, geom_class = NULL, object = NULL)
     setnames(meta, c("id", "name", "class", "surface_type", "base_surface_name"))
 
     # vertices
-    vertices <- dt[!J(0L), on = "extensible_group"]
+    vertices <- dt[collapse::whichv(dt$extensible_group, 0L, invert = TRUE)]
     vertices[, by = c("object_id", "extensible_group"),
         extensible_group_index := seq_len(.N)]
     vertices <- dcast.data.table(vertices, object_id + extensible_group ~ extensible_group_index,
@@ -622,8 +641,8 @@ extract_geom_shading_simple <- function(idf, geom_class = NULL, object = NULL, s
     meta_overhang <- data.table()
     vertices_overhang <- data.table()
     if ("Overhang" %chin% geom_class$subtype) {
-        overhang <- dt[J("OverhangShading"), on = "surface_type"]
-        meta_overhang <- overhang[J(2L), on = "field_index"]
+        overhang <- dt[collapse::whichv(dt$surface_type, "OverhangShading")]
+        meta_overhang <- overhang[collapse::whichv(overhang$field_index, 2L)]
         set(meta_overhang, NULL, value = NULL,
             setdiff(names(meta_overhang),
                 c("object_id", "object_name", "class_name", "surface_type", "value_chr"))
@@ -633,8 +652,10 @@ extract_geom_shading_simple <- function(idf, geom_class = NULL, object = NULL, s
         set(meta_overhang, NULL, "surface_type", "ZoneShading")
 
         # calculate vertices
-        vertices_overhang <- overhang[!J(1:2), on = "field_index"]
-        vertices_overhang[J(7L), on = "field_index", field_name := "Depth"]
+        drop <- overhang$field_index %iin% 1:2
+        vertices_overhang <- if (length(drop)) overhang[-drop] else copy(overhang)
+        i <- collapse::whichv(vertices_overhang$field_index, 7L)
+        if (length(i)) set(vertices_overhang, i, "field_name", "Depth")
         vertices_overhang <- dcast.data.table(vertices_overhang, object_id + object_name + class_name + surface_type ~ field_name, value.var = "value_num")
         setnames(vertices_overhang, lower_name(names(vertices_overhang)))
         setnames(vertices_overhang, gsub("_(from|above){0,1}_window(_or){0,1}_door(_width){0,1}", "", names(vertices_overhang)))
@@ -642,7 +663,7 @@ extract_geom_shading_simple <- function(idf, geom_class = NULL, object = NULL, s
 
         # get parent subsurface vertices
         if (any(!is.na(meta_overhang$window_or_door_name))) {
-            nm_subsurf<- meta_overhang[!J(NA_character_), on = "window_or_door_name", unique(window_or_door_name)]
+            nm_subsurf <- unique(meta_overhang$window_or_door_name[collapse::whichNA(meta_overhang$window_or_door_name, invert = TRUE)])
             if (is.null(subsurface)) {
                 subsurf <- extract_geom_subsurface(idf, object = nm_subsurf)
             } else {
@@ -673,8 +694,11 @@ extract_geom_shading_simple <- function(idf, geom_class = NULL, object = NULL, s
                 `:=`(min_x = i.min_x, max_x = i.max_x, min_y = i.min_y, max_y = i.max_y)]
 
             # get depth for overhang projection
-            vertices_overhang[J("Shading:Overhang:Projection"), on = "class_name",
-                depth := depth * (max_y - min_y)]
+            i <- collapse::whichv(vertices_overhang$class_name, "Shading:Overhang:Projection")
+            if (length(i)) {
+                set(vertices_overhang, i, "depth",
+                    vertices_overhang$depth[i] * (vertices_overhang$max_y[i] - vertices_overhang$min_y[i]))
+            }
 
             # transform vertices
             subsurf$trans[subsurf$meta, on = "id", window_or_door_name := i.name]
@@ -703,8 +727,8 @@ extract_geom_shading_simple <- function(idf, geom_class = NULL, object = NULL, s
     meta_fin <- data.table()
     vertices_fin <- data.table()
     if ("Fin" %chin% geom_class$subtype) {
-        fin <- dt[J("FinShading"), on = "surface_type"]
-        meta_fin <- fin[J(2L), on = "field_index"]
+        fin <- dt[collapse::whichv(dt$surface_type, "FinShading")]
+        meta_fin <- fin[collapse::whichv(fin$field_index, 2L)]
         set(meta_fin, NULL, value = NULL,
             setdiff(names(meta_fin),
                 c("object_id", "object_name", "class_name", "surface_type", "value_chr"))
@@ -714,8 +738,13 @@ extract_geom_shading_simple <- function(idf, geom_class = NULL, object = NULL, s
         set(meta_fin, NULL, "surface_type", "ZoneShading")
 
         # calculate vertices
-        vertices_fin <- fin[!J(1:2), on = "field_index"]
-        vertices_fin[J("Shading:Fin:Projection"), on = "class_name", field_name := gsub("((Left|Right) Depth).*", "\\1", field_name)]
+        drop <- fin$field_index %iin% 1:2
+        vertices_fin <- if (length(drop)) fin[-drop] else copy(fin)
+        i <- collapse::whichv(vertices_fin$class_name, "Shading:Fin:Projection")
+        if (length(i)) {
+            set(vertices_fin, i, "field_name",
+                gsub("((Left|Right) Depth).*", "\\1", vertices_fin$field_name[i]))
+        }
         vertices_fin <- dcast.data.table(vertices_fin, object_id + object_name + class_name + surface_type ~ field_name, value.var = "value_num")
         setnames(vertices_fin, lower_name(names(vertices_fin)))
         setnames(vertices_fin, gsub("_from.+", "", names(vertices_fin)))
@@ -724,7 +753,7 @@ extract_geom_shading_simple <- function(idf, geom_class = NULL, object = NULL, s
 
         # get parent subsurface vertices
         if (any(!is.na(meta_fin$window_or_door_name))) {
-            nm_subsurf <- meta_fin[!J(NA_character_), on = "window_or_door_name", unique(window_or_door_name)]
+            nm_subsurf <- unique(meta_fin$window_or_door_name[collapse::whichNA(meta_fin$window_or_door_name, invert = TRUE)])
             if (is.null(subsurface)) {
                 subsurf <- extract_geom_subsurface(idf, object = nm_subsurf)
             } else {
@@ -757,10 +786,12 @@ extract_geom_shading_simple <- function(idf, geom_class = NULL, object = NULL, s
                 `:=`(min_x = i.min_x, max_x = i.max_x, min_y = i.min_y, max_y = i.max_y)]
 
             # get depth for fin projection
-            vertices_fin[J("Shading:Fin:Projection"), on = "class_name",
-                `:=`(left_depth = left_depth * (max_y - min_y),
-                     right_depth = right_depth * (max_y - min_y))
-            ]
+            i <- collapse::whichv(vertices_fin$class_name, "Shading:Fin:Projection")
+            if (length(i)) {
+                dy <- vertices_fin$max_y[i] - vertices_fin$min_y[i]
+                set(vertices_fin, i, c("left_depth", "right_depth"),
+                    list(vertices_fin$left_depth[i] * dy, vertices_fin$right_depth[i] * dy))
+            }
 
             # transform vertices
             subsurf$trans[subsurf$meta, on = "id", window_or_door_name := i.name]
@@ -835,7 +866,10 @@ extract_geom_daylighting_point <- function(idf, geom_class = NULL, object = NULL
     # 'Daylighting:Controls' and DE daylighting in
     # 'Daylighting:DELight:ReferencePoint'
     if (idf$version() > "8.5") {
-        geom_class <- geom_class[J("Daylighting", "ReferencePoint"), on = c("category", "subtype"), nomatch = NULL]
+        geom_class <- geom_class[intersect(
+            collapse::whichv(geom_class$category, "Daylighting"),
+            collapse::whichv(geom_class$subtype, "ReferencePoint")
+        )]
 
         if (!nrow(geom_class)) return(list(meta = data.table(), vertices = data.table()))
 
@@ -844,7 +878,7 @@ extract_geom_daylighting_point <- function(idf, geom_class = NULL, object = NULL
             class = geom_class$class, object = geom_class$id, all = TRUE)
 
         # meta
-        meta <- dt[J(2L), on = "field_index"]
+        meta <- dt[collapse::whichv(dt$field_index, 2L)]
         meta <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), meta, keep = FALSE)
         set(meta, NULL, setdiff(names(meta), c("class_name", "object_id", "object_name", "value_chr")), NULL)
         # NOTE: In EnergyPlus v9.6, 2nd field 'Zone Name' has been changed to
@@ -853,8 +887,9 @@ extract_geom_daylighting_point <- function(idf, geom_class = NULL, object = NULL
         setcolorder(meta, c("id", "name"))
 
         # vertices
-        vertices <- dt[!J(1:2), on = "field_index", by = "object_id",
-            list(index = field_index - 2L, value_num)]
+        drop <- dt$field_index %iin% 1:2
+        vsub <- if (length(drop)) dt[-drop] else dt
+        vertices <- vsub[, by = "object_id", list(index = field_index - 2L, value_num)]
         vertices <- dcast.data.table(vertices, object_id ~ index, value.var = "value_num")
         setnames(vertices, c("id", "x", "y", "z"))
         set(vertices, NULL, "index", 1L)
@@ -863,13 +898,16 @@ extract_geom_daylighting_point <- function(idf, geom_class = NULL, object = NULL
         meta <- data.table()
         vertices <- data.table()
         # points in 'Daylighting:Controls'
-        if (nrow(ctrl <- geom_class[J("Daylighting", "Controls"), on = c("category", "subtype"), nomatch = NULL])) {
+        if (nrow(ctrl <- geom_class[intersect(
+            collapse::whichv(geom_class$category, "Daylighting"),
+            collapse::whichv(geom_class$subtype, "Controls")
+        )])) {
             # extract data
             dt <- get_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(),
                 class = ctrl$class, object = ctrl$object, field = c(1:8))
 
             # meta
-            meta <- dt[J(1L), on = "field_index"]
+            meta <- dt[collapse::whichv(dt$field_index, 1L)]
             meta <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), meta, keep = FALSE)
             set(meta, NULL, setdiff(names(meta), c("class_name", "object_id", "object_name", "value_chr")), NULL)
             setnames(meta, c("class", "id", "name", "zone_name"))
@@ -882,20 +920,25 @@ extract_geom_daylighting_point <- function(idf, geom_class = NULL, object = NULL
             )]
 
             # vertices
-            vertices <- dt[!J(1:2), on = "field_index", by = "object_id",
+            drop <- dt$field_index %iin% 1:2
+            vsub <- if (length(drop)) dt[-drop] else dt
+            vertices <- vsub[, by = "object_id",
                 list(index = rep(1:2, each = 3L), field = rep(c("x", "y", "z"), 2L), value_num)]
             vertices <- dcast.data.table(vertices, object_id + index ~ field, value.var = "value_num")
             setnames(vertices, "object_id", "id")
         }
 
         # points in 'Daylighting:DELight:ReferencePoint'
-        if (nrow(ctrl <- geom_class[J("DELight", "ReferencePoint"), on = c("subtype", "misc"), nomatch = NULL])) {
+        if (nrow(ctrl <- geom_class[intersect(
+            collapse::whichv(geom_class$subtype, "DELight"),
+            collapse::whichv(geom_class$misc, "ReferencePoint")
+        )])) {
             # extract data
             dt <- get_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(),
                 class = ctrl$class, object = ctrl$object, field = 1:5)
 
             # meta
-            meta2 <- dt[J(2L), on = "field_index"]
+            meta2 <- dt[collapse::whichv(dt$field_index, 2L)]
             meta2 <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), meta2, keep = FALSE)
             set(meta2, NULL, setdiff(names(meta2), c("class_name", "object_id", "object_name", "value_chr")), NULL)
             setnames(meta2, c("class", "id", "name", "delight_name"))
@@ -912,7 +955,9 @@ extract_geom_daylighting_point <- function(idf, geom_class = NULL, object = NULL
             }
 
             # vertices
-            vertices2 <- dt[!J(1:2), on = "field_index", by = "object_id",
+            drop <- dt$field_index %iin% 1:2
+            vsub <- if (length(drop)) dt[-drop] else dt
+            vertices2 <- vsub[, by = "object_id",
                 list(index = field_index - 2L, value_num)]
             vertices2 <- dcast.data.table(vertices2, object_id ~ index, value.var = "value_num")
             setnames(vertices2, c("id", "x", "y", "z"))
@@ -1040,7 +1085,8 @@ convert_geom_simple <- function(idf, geom, target_class, field_keep = NULL, firs
         `:=`(value_chr = as.character(i.value), value_num = i.value)]
 
     # set value id for all new fields to negative
-    val[J(NA_integer_), on = "value_id", value_id := -seq_len(.N)]
+    i <- collapse::whichNA(val$value_id)
+    if (length(i)) set(val, i, "value_id", -seq_len(length(i)))
     # }}}
 
     list(object = obj, value = val, map = map)
@@ -1158,7 +1204,8 @@ convert_geom_shading_simple <- function(idf, geom = NULL) {
             set(fin_left$object, NULL, c("object_name", "object_name_lower"), NULL)
             setnames(fin_left$object, c("new_object_name", "new_object_name_lower"), c("object_name", "object_name_lower"))
             fin_left$value[fin_left$object, on = "object_id", object_name := i.object_name]
-            fin_left$value[J(1L), on = "field_index", value_chr := object_name]
+            i <- collapse::whichv(fin_left$value$field_index, 1L)
+            if (length(i)) set(fin_left$value, i, "value_chr", fin_left$value$object_name[i])
             set(fin_left$map, NULL, "new_name", fin_left$object$object_name)
 
             fin_right <- convert_geom_simple(idf,
@@ -1180,7 +1227,8 @@ convert_geom_shading_simple <- function(idf, geom = NULL) {
             set(fin_right$object, NULL, c("object_name", "object_name_lower"), NULL)
             setnames(fin_right$object, c("new_object_name", "new_object_name_lower"), c("object_name", "object_name_lower"))
             fin_right$value[fin_right$object, on = "object_id", object_name := i.object_name]
-            fin_right$value[J(1L), on = "field_index", value_chr := object_name]
+            i <- collapse::whichv(fin_right$value$field_index, 1L)
+            if (length(i)) set(fin_right$value, i, "value_chr", fin_right$value$object_name[i])
             set(fin_right$map, NULL, "new_name", fin_right$object$object_name)
 
             set(fin_right$object, NULL, "object_id", -fin_right$object$object_id)
@@ -1232,14 +1280,16 @@ subset_geom <- function(geoms, type = c("all", "floor", "wall", "roof", "window"
         if (nrow(geoms$surface)) {
             if ("Roof" %chin% dshow_surf) dshow_surf <- c(dshow_surf, "Ceiling")
             if (length(dshow_surf)) {
-                geoms$surface <- geoms$surface[!J(dshow_surf), on = "surface_type"]
+                drop <- geoms$surface$surface_type %iin% dshow_surf
+                if (length(drop)) geoms$surface <- geoms$surface[-drop]
             }
         }
 
         if (nrow(geoms$subsurface)) {
             if ("Door" %chin% dshow_subsurf) dshow_subsurf <- c(dshow_subsurf, "GlassDoor")
             if (length(dshow_subsurf)) {
-                geoms$subsurface <- geoms$subsurface[!J(dshow_subsurf), on = "surface_type"]
+                drop <- geoms$subsurface$surface_type %iin% dshow_subsurf
+                if (length(drop)) geoms$subsurface <- geoms$subsurface[-drop]
             }
         }
 
@@ -1604,7 +1654,7 @@ remove_incomplete_vertices <- function(vertices) {
 reverse_idf_detailed_vertices <- function(idf, geom_class = NULL) {
     if (is.null(geom_class)) geom_class <- get_geom_class(idf)
 
-    detailed <- geom_class[J("Detailed"), on = "subtype", nomatch = NULL]
+    detailed <- geom_class[collapse::whichv(geom_class$subtype, "Detailed")]
     if (!nrow(detailed)) return(idf)
 
     # only works for detailed geometry classes

@@ -44,19 +44,37 @@ get_iddobj_relation <- function(idd_env, class_id, field_id = NULL,
 # get_iddobj_possible {{{
 get_iddobj_possible <- function(idd_env, class_id = NULL, field_id = NULL) {
     all <- if (is.null(field_id)) TRUE else FALSE
+    cache <- get_idd_cache(idd_env)
     if (all) {
-        cls_id <- class_id
-        fld <- idd_env$field[J(cls_id), on = "class_id"]
+        cls_id <- as.integer(class_id)
+        if (cache$can_index_field && (!length(cls_id) || all(!is.na(cls_id) & cls_id >= 1L & cls_id <= cache$n_class))) {
+            counts <- idd_env$class$num_fields[cls_id]
+            exp <- expand_idd_field_rows(cache, cls_id, counts)
+            fld <- collapse::ss(idd_env$field, exp$fld_rows, check = FALSE)
+        } else {
+            fld <- idd_env$field[J(cls_id), on = "class_id"]
+        }
     } else {
-        fld_id <- field_id
-        fld <- idd_env$field[J(fld_id), on = "field_id"]
+        fld_id <- as.integer(field_id)
+        fld_rows <- if (cache$field_id_seq && (!length(fld_id) || all(!is.na(fld_id) & fld_id >= 1L & fld_id <= cache$n_field))) {
+            fld_id
+        } else {
+            collapse::fmatch(fld_id, idd_env$field$field_id)
+        }
+        if (!anyNA(fld_rows)) {
+            fld <- collapse::ss(idd_env$field, fld_rows, check = FALSE)
+        } else {
+            fld <- idd_env$field[J(fld_id), on = "field_id"]
+        }
     }
     fld <- add_class_name(idd_env, fld)
 
     # auto fields
     set(fld, NULL, "auto", NA_character_)
-    fld[J(TRUE), on = "autosizable", `:=`(auto = "Autosize")]
-    fld[J(TRUE), on = "autocalculatable", `:=`(auto = "Autocalculate")]
+    idx_auto <- collapse::whichv(fld$autosizable, TRUE)
+    if (length(idx_auto)) set(fld, idx_auto, "auto", "Autosize")
+    idx_calc <- collapse::whichv(fld$autocalculatable, TRUE)
+    if (length(idx_calc)) set(fld, idx_calc, "auto", "Autocalculate")
 
     # default
     fld <- field_default_to_unit(idd_env, fld, "si", if (in_ip_mode()) "ip" else "si")

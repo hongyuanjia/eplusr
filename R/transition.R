@@ -226,7 +226,7 @@ trans_funs$f720t800 <- function(idf) {
     dt3 <- trans_action(idf, "EnergyManagementSystem:OutputVariable", add = list(6L))
     if (nrow(dt3)) {
         # add unit if applicable
-        units <- dt3[J(1L), on = "index"][, c("value", "unit") := {
+        units <- dt3[collapse::whichv(dt3$index, 1L)][, c("value", "unit") := {
             as.data.table(stri_match_first_regex(value, "^(.+)\\s+\\[(.*)\\]$"))[, 2:3]
         }][!is.na(value)]
 
@@ -241,7 +241,7 @@ trans_funs$f720t800 <- function(idf) {
     dt4 <- trans_action(idf, "EnergyManagementSystem:MeteredOutputVariable", add = list(9L))
     if (nrow(dt4)) {
         # add unit if applicable
-        units <- dt4[J(1L), on = "index"][, c("value", "unit") := {
+        units <- dt4[collapse::whichv(dt4$index, 1L)][, c("value", "unit") := {
             as.data.table(stri_match_first_regex(value, "^(.+)\\s+\\[(.*)\\]$"))[, 2:3]
         }][!is.na(value)]
 
@@ -303,15 +303,17 @@ trans_funs$f720t800 <- function(idf) {
         dt9[, value := {value[12L] <- value[7L]; value}, by = "id"]
 
         # create corresponding SetpointManager:Schedule objects
-        dt9_spm <- trans_action(idf, c("SetpointManager:Scheduled" = "HeatExchanger:Hydronic"), min_fields = 8L)[
-            J(c(1L, 2L, 4L, 8L)), on = "index"]
-        dt9_spm[J(1L), on = "index", value := {
-            if (any(!is.na(value))) {
-                value[!is.na(value)] <- paste0(value[!is.na(value)], " Setpoint Manager")
-            }
-            value
-        }]
-        dt9_spm[J(2L), on = "index", value := "Temperature"]
+        dt9_spm <- trans_action(idf, c("SetpointManager:Scheduled" = "HeatExchanger:Hydronic"), min_fields = 8L)
+        dt9_spm <- dt9_spm[dt9_spm$index %iin% c(1L, 2L, 4L, 8L)]
+        i1 <- collapse::whichv(dt9_spm$index, 1L)
+        if (length(i1)) {
+            v <- dt9_spm$value[i1]
+            ok <- collapse::whichNA(v, invert = TRUE)
+            if (length(ok)) v[ok] <- paste0(v[ok], " Setpoint Manager")
+            set(dt9_spm, i1, "value", v)
+        }
+        i2 <- collapse::whichv(dt9_spm$index, 2L)
+        if (length(i2)) set(dt9_spm, i2, "value", "Temperature")
         dt9_spm[, index := seq_len(.N), by = "id"]
         new_idf$load(dt9_spm, .unique = FALSE, .default = FALSE)
     }
@@ -796,7 +798,7 @@ trans_funs$f820t830 <- function(idf) {
         insert = list(20L)
     )
     if (nrow(dt4)) {
-        dt4[J(c(13L:14L)), on = "index", value := {
+        dt4[dt4$index %iin% 13L:14L, value := {
             val <- suppressWarnings(as.double(value))
             value[1L] <- sprintf("%.5f", val[[2L]] / val[[1L]])
             value[2L] <- NA_character_
@@ -927,14 +929,17 @@ trans_funs$f830t840 <- function(idf) {
     # 9: Site:GroundDomain:Slab {{{
     dt9 <- trans_action(idf, "Site:GroundDomain:Slab", all = TRUE)
     if (nrow(dt9)) {
-        dt9_2 <- dt9[J(c(1L, 5L:7L, 10L:12L)), on = "index"]
+        dt9_2 <- dt9[dt9$index %iin% c(1L, 5L:7L, 10L:12L)]
         set(dt9_2, NULL, "index", rowidv(dt9_2, "id"))
         set(dt9_2, NULL, "class", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
-        dt9_2[J(1L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
+        i1 <- collapse::whichv(dt9_2$index, 1L)
+        if (length(i1)) set(dt9_2, i1, "value", paste("KATemp", seq_along(i1) + ka_num))
 
-        dt9_1 <- dt9[!J(12L), on = "index"][
-            J(10L), on = "index", value := "Site:GroundTemperature:Undisturbed:KusudaAchenbach"][
-            J(11L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
+        dt9_1 <- dt9[collapse::whichv(dt9$index, 12L, invert = TRUE)]
+        i10 <- collapse::whichv(dt9_1$index, 10L)
+        if (length(i10)) set(dt9_1, i10, "value", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
+        i11 <- collapse::whichv(dt9_1$index, 11L)
+        if (length(i11)) set(dt9_1, i11, "value", paste("KATemp", seq_along(i11) + ka_num))
         set(dt9_1, NULL, "index", rowidv(dt9_1, "id"))
 
         dt9 <- rbindlist(list(dt9_1, dt9_2))
@@ -944,14 +949,17 @@ trans_funs$f830t840 <- function(idf) {
     # 10: Site:GroundDomain:Basement {{{
     dt10 <- trans_action(idf, "Site:GroundDomain:Basement", all = TRUE)
     if (nrow(dt10)) {
-        dt10_2 <- dt10[J(c(1L, 5L:7L, 10L:12L)), on = "index"]
+        dt10_2 <- dt10[dt10$index %iin% c(1L, 5L:7L, 10L:12L)]
         set(dt10_2, NULL, "index", rowidv(dt10_2, "id"))
         set(dt10_2, NULL, "class", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
-        dt10_2[J(1L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
+        i1 <- collapse::whichv(dt10_2$index, 1L)
+        if (length(i1)) set(dt10_2, i1, "value", paste("KATemp", seq_along(i1) + ka_num))
 
-        dt10_1 <- dt10[!J(12L), on = "index"][
-            J(10L), on = "index", value := "Site:GroundTemperature:Undisturbed:KusudaAchenbach"][
-            J(11L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
+        dt10_1 <- dt10[collapse::whichv(dt10$index, 12L, invert = TRUE)]
+        i10 <- collapse::whichv(dt10_1$index, 10L)
+        if (length(i10)) set(dt10_1, i10, "value", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
+        i11 <- collapse::whichv(dt10_1$index, 11L)
+        if (length(i11)) set(dt10_1, i11, "value", paste("KATemp", seq_along(i11) + ka_num))
         set(dt10_1, NULL, "index", rowidv(dt10_1, "id"))
 
         dt10 <- rbindlist(list(dt10_1, dt10_2))
@@ -961,14 +969,17 @@ trans_funs$f830t840 <- function(idf) {
     # 11: PipingSystem:Underground:Domain {{{
     dt11 <- trans_action(idf, "PipingSystem:Underground:Domain", all = TRUE)
     if (nrow(dt11)) {
-        dt11_2 <- dt11[J(c(1L, 14L:16L, 19L:21L)), on = "index"]
+        dt11_2 <- dt11[dt11$index %iin% c(1L, 14L:16L, 19L:21L)]
         set(dt11_2, NULL, "index", rowidv(dt11_2, "id"))
         set(dt11_2, NULL, "class", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
-        dt11_2[J(1L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
+        i1 <- collapse::whichv(dt11_2$index, 1L)
+        if (length(i1)) set(dt11_2, i1, "value", paste("KATemp", seq_along(i1) + ka_num))
 
-        dt11_1 <- dt11[!J(21L), on = "index"][
-            J(19L), on = "index", value := "Site:GroundTemperature:Undisturbed:KusudaAchenbach"][
-            J(20L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
+        dt11_1 <- dt11[collapse::whichv(dt11$index, 21L, invert = TRUE)]
+        i19 <- collapse::whichv(dt11_1$index, 19L)
+        if (length(i19)) set(dt11_1, i19, "value", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
+        i20 <- collapse::whichv(dt11_1$index, 20L)
+        if (length(i20)) set(dt11_1, i20, "value", paste("KATemp", seq_along(i20) + ka_num))
         set(dt11_1, NULL, "index", rowidv(dt11_1, "id"))
 
         dt11 <- rbindlist(list(dt11_1, dt11_2))
@@ -978,11 +989,12 @@ trans_funs$f830t840 <- function(idf) {
     # 12: Pipe:Underground {{{
     dt12 <- trans_action(idf, "Pipe:Underground", all = TRUE)
     if (nrow(dt12)) {
-        dt12_2 <- dt12[J(c(1L:3L, 8L:11L)), on = "index"]
+        dt12_2 <- dt12[dt12$index %iin% c(1L:3L, 8L:11L)]
         set(dt12_2, NULL, "index", rowidv(dt12_2, "id"))
         set(dt12_2, NULL, "class", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
-        dt12_2[J(1L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
-        dt12_2[J(c(2L:4L)), on = "index", value := {
+        i1 <- collapse::whichv(dt12_2$index, 1L)
+        if (length(i1)) set(dt12_2, i1, "value", paste("KATemp", seq_along(i1) + ka_num))
+        dt12_2[dt12_2$index %iin% 2L:4L, value := {
             # get material properties
             mat <- with_silent(idf$object(.BY$id)$ref_to_object(8L, "Material")[[1L]])
             if (length(mat)) {
@@ -991,9 +1003,11 @@ trans_funs$f830t840 <- function(idf) {
             value
         }, by = "id"]
 
-        dt12_1 <- dt12[!J(11L), on = "index"][
-            J(9L), on = "index", value := "Site:GroundTemperature:Undisturbed:KusudaAchenbach"][
-            J(10L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
+        dt12_1 <- dt12[collapse::whichv(dt12$index, 11L, invert = TRUE)]
+        i9 <- collapse::whichv(dt12_1$index, 9L)
+        if (length(i9)) set(dt12_1, i9, "value", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
+        i10 <- collapse::whichv(dt12_1$index, 10L)
+        if (length(i10)) set(dt12_1, i10, "value", paste("KATemp", seq_along(i10) + ka_num))
         set(dt12_1, NULL, "index", rowidv(dt12_1, "id"))
 
         dt12 <- rbindlist(list(dt12_1, dt12_2))
@@ -1003,14 +1017,17 @@ trans_funs$f830t840 <- function(idf) {
     # 13: GroundHeatExchanger:HorizontalTrench {{{
     dt13 <- trans_action(idf, "GroundHeatExchanger:HorizontalTrench", all = TRUE)
     if (nrow(dt13)) {
-        dt13_2 <- dt13[J(c(1L, 11L:13L, 19L:21L)), on = "index"]
+        dt13_2 <- dt13[dt13$index %iin% c(1L, 11L:13L, 19L:21L)]
         set(dt13_2, NULL, "index", rowidv(dt13_2, "id"))
         set(dt13_2, NULL, "class", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
-        dt13_2[J(1L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
+        i1 <- collapse::whichv(dt13_2$index, 1L)
+        if (length(i1)) set(dt13_2, i1, "value", paste("KATemp", seq_along(i1) + ka_num))
 
-        dt13_1 <- dt13[!J(21L), on = "index"][
-            J(19L), on = "index", value := "Site:GroundTemperature:Undisturbed:KusudaAchenbach"][
-            J(20L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
+        dt13_1 <- dt13[collapse::whichv(dt13$index, 21L, invert = TRUE)]
+        i19 <- collapse::whichv(dt13_1$index, 19L)
+        if (length(i19)) set(dt13_1, i19, "value", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
+        i20 <- collapse::whichv(dt13_1$index, 20L)
+        if (length(i20)) set(dt13_1, i20, "value", paste("KATemp", seq_along(i20) + ka_num))
         set(dt13_1, NULL, "index", rowidv(dt13_1, "id"))
 
         dt13 <- rbindlist(list(dt13_1, dt13_2))
@@ -1020,14 +1037,17 @@ trans_funs$f830t840 <- function(idf) {
     # 14: GroundHeatExchanger:Slinky {{{
     dt14 <- trans_action(idf, "GroundHeatExchanger:Slinky", all = TRUE)
     if (nrow(dt14)) {
-        dt14_2 <- dt14[J(c(1L, 5L:7L, 20L:22L)), on = "index"]
+        dt14_2 <- dt14[dt14$index %iin% c(1L, 5L:7L, 20L:22L)]
         set(dt14_2, NULL, "index", rowidv(dt14_2, "id"))
         set(dt14_2, NULL, "class", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
-        dt14_2[J(1L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
+        i1 <- collapse::whichv(dt14_2$index, 1L)
+        if (length(i1)) set(dt14_2, i1, "value", paste("KATemp", seq_along(i1) + ka_num))
 
-        dt14_1 <- dt14[!J(22L), on = "index"][
-            J(20L), on = "index", value := "Site:GroundTemperature:Undisturbed:KusudaAchenbach"][
-            J(21L), on = "index", value := paste("KATemp", seq.int(.N) + ka_num)]
+        dt14_1 <- dt14[collapse::whichv(dt14$index, 22L, invert = TRUE)]
+        i20 <- collapse::whichv(dt14_1$index, 20L)
+        if (length(i20)) set(dt14_1, i20, "value", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
+        i21 <- collapse::whichv(dt14_1$index, 21L)
+        if (length(i21)) set(dt14_1, i21, "value", paste("KATemp", seq_along(i21) + ka_num))
         set(dt14_1, NULL, "index", rowidv(dt14_1, "id"))
 
         dt14 <- rbindlist(list(dt14_1, dt14_2))
@@ -1230,30 +1250,25 @@ trans_funs$f850t860 <- function(idf) {
         }, by = "id"]
 
         # remove #2 ref point if applicable
-        obj_id <- dt14_1[J(17L:19L), on = "index", list(all(is.na(value))), by = "id"][V1 == TRUE, id]
+        obj_id <- dt14_1[dt14_1$index %iin% 17L:19L, list(all(is.na(value))), by = "id"][V1 == TRUE, id]
         if (length(obj_id)) {
             dt14_1 <- dt14_1[!data.table::CJ(id = obj_id, index = 17L:19L), on = c("id", "index")]
         }
 
-        dt14_1[J(5L), on = "index", value := {
-            if (is.na(value)) {
-                "Continuous"
-            } else if (value == "1") {
-                "Continuous"
-            } else if (value == "2") {
-                "Stepped"
-            } else if (value == "3") {
-                "ContinuousOff"
-            } else {
-                "Continuous"
-            }
-        }, by = "id"]
+        i5 <- collapse::whichv(dt14_1$index, 5L)
+        if (length(i5)) {
+            v5 <- dt14_1$value[i5]
+            new_v5 <- rep("Continuous", length(v5))
+            new_v5[collapse::whichv(v5, "2")] <- "Stepped"
+            new_v5[collapse::whichv(v5, "3")] <- "ContinuousOff"
+            set(dt14_1, i5, "value", new_v5)
+        }
 
         # add reference points
         dt14_2 <- trans_action(idf, all = TRUE,
             class = c("Daylighting:ReferencePoint" = "Daylighting:Controls")
         )
-        dt14_3 <- dt14_2[J(c(1L, 2L, 6L:8L)), on = "index"]
+        dt14_3 <- dt14_2[dt14_2$index %iin% c(1L, 2L, 6L:8L)]
 
         dt14_2 <- dt14_2[index <= 5L]
         dt14_2[, value := {
@@ -1262,13 +1277,13 @@ trans_funs$f850t860 <- function(idf) {
             value
         }, by = "id"]
 
-        obj_id <- dt14_3[J(2L, "2"), on = c("index", "value"), id, nomatch = 0L]
+        obj_id <- dt14_3$id[intersect(collapse::whichv(dt14_3$index, 2L), collapse::whichv(dt14_3$value, "2"))]
         if (!length(obj_id)) {
             dt14_3 <- data.table()
         } else {
-            dt14_3 <- dt14_3[J(obj_id), on = "id"][
-                J(c(6L:8L)), on = "index", index := c(3L:5L), by = "id"
-            ][, value := {
+            dt14_3 <- dt14_3[dt14_3$id %iin% obj_id]
+            dt14_3[dt14_3$index %iin% 6L:8L, index := c(3L:5L), by = "id"]
+            dt14_3[, value := {
                 value[2L] <- value[1L]
                 value[1L] <- if (is.na(value[1L])) "_DaylRefPt2" else paste0(value[1L], "_DaylRefPt2")
                 value
@@ -1291,7 +1306,8 @@ trans_funs$f850t860 <- function(idf) {
                 if (!length(zone)) NA_character_ else zone$value(2)[[1L]]
             }
         )
-        dt15[J(2L), on = "index", value := nm_zone]
+        i2 <- collapse::whichv(dt15$index, 2L)
+        if (length(i2)) set(dt15, i2, "value", nm_zone)
     }
     # }}}
     # 16: Daylighting:DElight:Controls {{{
@@ -1456,7 +1472,7 @@ trans_funs$f850t860 <- function(idf) {
         if (nrow(dt19_2)) {
             # DELight Reference Point
             if (nrow(dt15)) {
-                refpt <- dcast.data.table(dt15[J(c(1:2)), on = "index"], id + class ~ field, value.var = "value")
+                refpt <- dcast.data.table(dt15[dt15$index %iin% 1:2], id + class ~ field, value.var = "value")
                 # add control name
                 refpt[, `:=`(ctrlname = idf$object(id[[1L]])$value(2L)[[1L]]), by = "id"]
                 dt19_2 <- dt19_2[refpt, on = c("key_value" = "DElight Name"), list(id, class, index = 1L, value = ctrlname), nomatch = 0L]
@@ -1607,19 +1623,21 @@ trans_funs$f870t880 <- function(idf) {
         } else {
             # check if surface has a corresponding perimeter object
             # if not, give a warning and add one
-            dt3 <- rbindlist(lapply(obj_id,
-                function(i) {
+            dt3 <- rbindlist(lapply(split_trans_by_id(dt3[dt3$id %iin% obj_id]),
+                function(dt) {
+                    i <- dt$id[[1L]]
                     perim <- with_silent(idf$object(i)$ref_by_object(1L, class = "SurfaceProperty:ExposedFoundationPerimeter")[[1L]])
 
                     if (length(perim)) return(data.table())
 
-                    dt <- dt3[J(i), on = "id"]
                     n <- ceiling((nrow(dt) - 10L) / 3L)
                     dt <- dt[index <= 4L + n]
                     set(dt, NULL, "class", "SurfaceProperty:ExposedFoundationPerimeter")
 
-                    dt[J(2L), on = "index", value := "BySegment"]
-                    dt[J(c(3L, 4L)), on = "index", value := NA_character_]
+                    i2 <- collapse::whichv(dt$index, 2L)
+                    if (length(i2)) set(dt, i2, "value", "BySegment")
+                    i34 <- dt$index %iin% c(3L, 4L)
+                    if (length(i34)) set(dt, i34, "value", NA_character_)
                     dt[index > 4L, value := "Yes"]
 
                     warn(paste0(
@@ -1650,19 +1668,21 @@ trans_funs$f870t880 <- function(idf) {
         } else {
             # check if surface has a corresponding perimeter object
             # if not, give a warning and add one
-            dt4 <- rbindlist(lapply(obj_id,
-                function(i) {
+            dt4 <- rbindlist(lapply(split_trans_by_id(dt4[dt4$id %iin% obj_id]),
+                function(dt) {
+                    i <- dt$id[[1L]]
                     perim <- with_silent(idf$object(i)$ref_by_object(1L, class = "SurfaceProperty:ExposedFoundationPerimeter")[[1L]])
 
                     if (length(perim)) return(data.table())
-                    dt <- dt4[J(i), on = "id"]
                     n <- ceiling((nrow(dt) - 9L) / 3L)
                     dt <- dt[index <= 4L + n]
 
                     set(dt, NULL, "class", "SurfaceProperty:ExposedFoundationPerimeter")
 
-                    dt[J(2L), on = "index", value := "BySegment"]
-                    dt[J(c(3L, 4L)), on = "index", value := NA_character_]
+                    i2 <- collapse::whichv(dt$index, 2L)
+                    if (length(i2)) set(dt, i2, "value", "BySegment")
+                    i34 <- dt$index %iin% c(3L, 4L)
+                    if (length(i34)) set(dt, i34, "value", NA_character_)
                     dt[index > 4L, value := "Yes"]
                     warn(paste0(
                             "Foundation floors now require a ",
@@ -1781,10 +1801,14 @@ trans_funs$f880t890 <- function(idf) {
 
     if (nrow(dt2_2)) {
         dt2_2 <- dt2_2[index <= 11L]
-        dt2_2[J(1L), on = "index", value := {
-            paste(if (is.na(value)) "" else value, "Properties")
-        }, by = "id"]
-        dt2_2[J(4L), on = "index", value := as.character(as.double(value) * 2)]
+        i1 <- collapse::whichv(dt2_2$index, 1L)
+        if (length(i1)) {
+            v <- dt2_2$value[i1]
+            v[collapse::whichNA(v)] <- ""
+            set(dt2_2, i1, "value", paste(v, "Properties"))
+        }
+        i4 <- collapse::whichv(dt2_2$index, 4L)
+        if (length(i4)) set(dt2_2, i4, "value", as.character(as.double(dt2_2$value[i4]) * 2))
     }
     # }}}
     # Site:GroundTemperature:Undisturbed:KusudaAchenbach {{{
@@ -1799,16 +1823,19 @@ trans_funs$f880t890 <- function(idf) {
     )
     if (nrow(dt2_3)) {
         dt2_3 <- dt2_3[index <= 7L]
-        dt2_3[J(1L), on = "index", value := {
-            value[!is.na(value)] <- paste(value[!is.na(value)], "Ground Temps")
-            value
-        }]
-        dt2_3[J(4L), on = "index", value := {
-            val <- suppressWarnings(as.double(value))
-            val[is.na(val)] <- 0.0
-            val <- val / 920
-            sprintf("%.5f", val)
-        }, by = "id"]
+        i1 <- collapse::whichv(dt2_3$index, 1L)
+        if (length(i1)) {
+            v <- dt2_3$value[i1]
+            ok <- collapse::whichNA(v, invert = TRUE)
+            if (length(ok)) v[ok] <- paste(v[ok], "Ground Temps")
+            set(dt2_3, i1, "value", v)
+        }
+        i4 <- collapse::whichv(dt2_3$index, 4L)
+        if (length(i4)) {
+            val <- suppressWarnings(as.double(dt2_3$value[i4]))
+            val[collapse::whichNA(val)] <- 0.0
+            set(dt2_3, i4, "value", sprintf("%.5f", val / 920))
+        }
     }
     # }}}
     # GroundHeatExchanger:ResponseFactors {{{
@@ -1821,7 +1848,7 @@ trans_funs$f880t890 <- function(idf) {
     )
     if (nrow(dt2_4)) {
         dt2_4[index >= 19L, index := index - 14L]
-        dt2_4[J(c(1L, 2L)), on = "index", value := {
+        dt2_4[dt2_4$index %iin% c(1L, 2L), value := {
             nm <- if (is.na(value[1L])) "" else value[1L]
             value[1L] <- paste(nm, "Response Factors")
             value[2L] <- paste(nm, "Properties")
@@ -2114,7 +2141,10 @@ trans_funs$f890t900 <- function(idf) {
             },
             by = "id"
         ]
-        dt7 <- dt7[!J(c(15L:16L)), on = "index"][J(14L), on = "index", value := NA_character_]
+        drop <- dt7$index %iin% 15L:16L
+        if (length(drop)) dt7 <- dt7[-drop]
+        i14 <- collapse::whichv(dt7$index, 14L)
+        if (length(i14)) set(dt7, i14, "value", NA_character_)
     }
     # }}}
     # 8: Table:OneIndependentVariable {{{
@@ -2173,7 +2203,10 @@ trans_funs$f890t900 <- function(idf) {
                     # get surface name
                     surf <- zone[dep == 0L, list(id_surf = src_object_id, name_surf = value_chr)]
                     # get zone name
-                    zone <- zone[J(1L, "Zone"), on = c("dep", "src_class_name")][
+                    zone <- zone[intersect(
+                        collapse::whichv(zone$dep, 1L),
+                        collapse::whichv(zone$src_class_name, "Zone")
+                    )][
                         surf, on = c("object_id" = "id_surf"), list(id_zone = src_object_id, name_zone = value_chr)]
 
                     # combine
@@ -2244,7 +2277,9 @@ trans_funs$f890t900 <- function(idf) {
         dt11[fene_daylight_zone, on = "rleid", id := i.id_ctrl]
 
         # if unused, remove and throw a warning
-        if (nrow(empty <- dt11[J(2L, NA_character_), on = c("index", "value"), nomatch = 0L])) {
+        empty_i <- intersect(collapse::whichv(dt11$index, 2L), collapse::whichNA(dt11$value))
+        if (length(empty_i)) {
+            empty <- dt11[empty_i]
             warn(paste0(
                 "WindowProperty:ShadingControl = ",
                 collapse_chr(unique(empty[, {ifelse(is.na(name), "", (name))}])),
@@ -2361,24 +2396,27 @@ trans_funs$f910t920 <- function(idf) {
     # 2: RunPeriod {{{
     dt2 <- trans_action(idf, "RunPeriod")
     if (nrow(dt2)) {
-        dt2[J(1L), on = "index", value := {
+        i1 <- collapse::whichv(dt2$index, 1L)
+        if (length(i1)) {
+            value <- dt2$value[i1]
             # get exiting run period number
             existing <- stri_match_first_regex(stri_trans_tolower(value), "^runperiod (\\d+)$")[, 2L]
             existing <- as.integer(existing)
             # get number of run period without names
-            n <- sum(is.na(value))
-
-            # valid index left
-            valid <- setdiff(seq.int(.N), existing)
-            if (n >= length(valid)) {
-                new <- c(valid, seq(max(valid) + 1L, length.out = n - length(valid)))
-            } else {
-                new <- valid[seq.int(n)]
+            na_i <- collapse::whichNA(value)
+            n <- length(na_i)
+            if (n) {
+                # valid index left
+                valid <- setdiff(seq_along(value), existing)
+                if (n >= length(valid)) {
+                    new <- c(valid, seq(max(valid) + 1L, length.out = n - length(valid)))
+                } else {
+                    new <- valid[seq_len(n)]
+                }
+                value[na_i] <- paste("RUNPERIOD", new)
+                set(dt2, i1, "value", value)
             }
-
-            value[is.na(value)] <- paste("RUNPERIOD", new)
-            value
-        }]
+        }
     }
     # }}}
     # 3: Schedule:File {{{
@@ -2425,7 +2463,8 @@ trans_funs$f910t920 <- function(idf) {
             value[3] <- "Constant"
             value
         }, by = "id"]
-        dt[J(1L, NA_character_), on = c("index", "value"), value := ""]
+        i1_na <- intersect(collapse::whichv(dt$index, 1L), collapse::whichNA(dt$value))
+        if (length(i1_na)) set(dt, i1_na, "value", "")
         dt[, index := seq.int(.N), by = "id"]
     }
     # }}}
@@ -2435,13 +2474,15 @@ trans_funs$f910t920 <- function(idf) {
             dt <- dt[J(rep(1L, num + 1L)), on = "index"]
         } else if (is.data.frame(num)) {
             dt <- dt[num, on = c("id", "index")]
-            dt[dt[J(1L), on = "index"], on = "id", value := i.value]
+            dt[dt[collapse::whichv(dt$index, 1L)], on = "id", value := i.value]
         }
         dt[, index := seq.int(.N), by = "id"]
 
         set(dt, NULL, "class", "Table:IndependentVariableList")
-        dt[is.na(value), value := ""]
-        dt[J(1L), on = "index", value := paste0(value, "_IndependentVariableList")]
+        i_na <- collapse::whichNA(dt$value)
+        if (length(i_na)) set(dt, i_na, "value", "")
+        i1 <- collapse::whichv(dt$index, 1L)
+        if (length(i1)) set(dt, i1, "value", paste0(dt$value[i1], "_IndependentVariableList"))
 
         dt[index > 1L, value := paste0(value, "_IndependentVariable", seq.int(.N)), by = "id"]
         setorderv(dt, "id")
@@ -2454,8 +2495,9 @@ trans_funs$f910t920 <- function(idf) {
         dt <- if (is.null(i_expr)) copy(dt) else dt[eval(i_expr)]
         dt[, class := "Table:Lookup"]
 
-        dt[J(1L, NA_character_), on = c("index", "value"), value := ""]
-        dt[J(c(1L:2L)), on = "index", value := {
+        i1_na <- intersect(collapse::whichv(dt$index, 1L), collapse::whichNA(dt$value))
+        if (length(i1_na)) set(dt, i1_na, "value", "")
+        dt[dt$index %iin% 1L:2L, value := {
             value[2L] <- paste0(value[1L], "_IndependentVariableList")
             value
         }, by = "id"]
@@ -2473,9 +2515,12 @@ trans_funs$f910t920 <- function(idf) {
             reset = list(8L:10L, NA_character_)
         )
 
-        if (!is.null(del)) dt <- dt[!J(del), on = "index"]
+        if (!is.null(del)) {
+            drop <- dt$index %iin% del
+            if (length(drop)) dt <- dt[-drop]
+        }
 
-        dt[J(c(3L, 4L)), on = "index", value := {
+        dt[dt$index %iin% c(3L, 4L), value := {
             value[[1L]] <- if (is.na(value[[2L]])) NA_character_ else "DivisorOnly"
             value
         }, by = "id"]
@@ -2499,7 +2544,10 @@ trans_funs$f910t920 <- function(idf) {
 
         # assign to object table
         ids <- idf$object_id(class = class, simplify = TRUE)
-        get_priv_env(idf)$idf_env()$object[J(ids), on = "object_id", comment := list(cmt)]
+        obj_tbl <- get_priv_env(idf)$idf_env()$object
+        m <- collapse::fmatch(ids, obj_tbl$object_id)
+        ok <- collapse::whichNA(m, invert = TRUE)
+        if (length(ok)) set(obj_tbl, m[ok], "comment", list(cmt[ok]))
     }
     # }}}
     # warn_table_convert {{{
@@ -2539,7 +2587,7 @@ trans_funs$f910t920 <- function(idf) {
     # }}}
     # assert_integer {{{
     assert_integer <- function(dt, idx = NULL, col = "value", name) {
-        if (!is.null(idx)) dt <- dt[J(idx), on = "index"]
+        if (!is.null(idx)) dt <- dt[dt$index %iin% idx]
 
         set(dt, NULL, col, suppressWarnings(as.integer(dt[[col]])))
 
@@ -2565,7 +2613,8 @@ trans_funs$f910t920 <- function(idf) {
             min_max = 4L:5L, type = 8L
         )
         dt4_1 <- init_var_type(dt4_1, 3L)
-        dt4_1[J(1L), on = "index", value := paste0(value, "_IndependentVariable1")]
+        i1 <- collapse::whichv(dt4_1$index, 1L)
+        if (length(i1)) set(dt4_1, i1, "value", paste0(dt4_1$value[i1], "_IndependentVariable1"))
 
         # variable list
         dt4_2 <- init_list_dt(dt4, 1L)
@@ -2603,7 +2652,8 @@ trans_funs$f910t920 <- function(idf) {
         ## X
         dt5_11 <- init_var_dt(dt5, quote(index <= 10L), min_max = 4L:5L, type = 10L)
         dt5_11 <- init_var_type(dt5_11, 3L)
-        dt5_11[J(1L), on = "index", value := paste0(value, "_IndependentVariable1")]
+        i1 <- collapse::whichv(dt5_11$index, 1L)
+        if (length(i1)) set(dt5_11, i1, "value", paste0(dt5_11$value[i1], "_IndependentVariable1"))
         dt5_11 <- rbindlist(fill = TRUE, list(
             dt5_11,
             val[, by = "id", list(class = "Table:IndependentVariable",
@@ -2613,7 +2663,8 @@ trans_funs$f910t920 <- function(idf) {
         ## Y
         dt5_12 <- init_var_dt(dt5, quote(index <= 11L), min_max = 6L:7L, type = 11L)
         dt5_12 <- init_var_type(dt5_12, 3L)
-        dt5_12[J(1L), on = "index", value := paste0(value, "_IndependentVariable2")]
+        i1 <- collapse::whichv(dt5_12$index, 1L)
+        if (length(i1)) set(dt5_12, i1, "value", paste0(dt5_12$value[i1], "_IndependentVariable2"))
         dt5_12 <- rbindlist(fill = TRUE, list(
             dt5_12,
             val[, by = "id", list(class = "Table:IndependentVariable",
@@ -2652,7 +2703,7 @@ trans_funs$f910t920 <- function(idf) {
         warn_removed_as_comment(idf, "Table:MultiVariableLookup")
 
         # get sort order
-        asc <- dt6[J(c(7L, 8L)), on = "index",
+        asc <- dt6[dt6$index %iin% c(7L, 8L),
             list(asc = list(is.na(value) | stri_trans_tolower(value) == c("ascending", "ascending"))),
             by = "id"]$asc
 
@@ -2661,7 +2712,7 @@ trans_funs$f910t920 <- function(idf) {
 
         # independent variable {{{
         # get independent variable number
-        num_vars <- dt6[J(31L), on = "index"]
+        num_vars <- dt6[collapse::whichv(dt6$index, 31L)]
         set(num_vars, NULL, "value", suppressWarnings(as.integer(num_vars$value)))
         if (anyNA(num_vars$value)) {
             abort(paste0("Failed to get number of independent variables for 'Table:MultiVariableLookup' objects ",
@@ -2709,15 +2760,19 @@ trans_funs$f910t920 <- function(idf) {
             meta[, list(id, object_id)], on = "object_id"]
         dt6_11 <- dt6_1[meta_1, on = c("id", "index")][
             index %in% 8L:10L, value := NA_character_]
-        dt6_11[J(1L), on = "index", value := paste0(value, "_IndependentVariable", seq.int(.N)), by = "id"]
+        dt6_11[collapse::whichv(dt6_11$index, 1L), value := paste0(value, "_IndependentVariable", seq.int(.N)), by = "id"]
 
         # melt
         meta_2 <- melt.data.table(meta, id.vars = c("id", "idx_var", "object_id"),
             measure.vars = c("min", "max", "type"), value.name = "index"
         )
-        meta_2[J("min"), on = "variable", field_index := 4L]
-        meta_2[J("max"), on = "variable", field_index := 5L]
-        meta_2[J("type"), on = "variable", field_index := 7L]
+        set(meta_2, NULL, "field_index", NA_integer_)
+        i <- collapse::whichv(meta_2$variable, "min")
+        if (length(i)) set(meta_2, i, "field_index", 4L)
+        i <- collapse::whichv(meta_2$variable, "max")
+        if (length(i)) set(meta_2, i, "field_index", 5L)
+        i <- collapse::whichv(meta_2$variable, "type")
+        if (length(i)) set(meta_2, i, "field_index", 7L)
         dt6_12 <- dt6[meta_2[, list(id, index, object_id, field_index)], on = c("id", "index")]
         set(dt6_12, NULL, "index", NULL)
         setnames(dt6_12, "field_index", "index")
@@ -2951,7 +3006,7 @@ trans_funs$f920t930 <- function(idf) {
     fix_fuel_types <- function(dt, idx) {
         if (!nrow(dt)) return(dt)
 
-        input <- dt[J(idx), on = "index", nomatch = NULL]
+        input <- dt[dt$index %iin% idx]
         if (!nrow(input)) return(dt)
 
         set(input, NULL, "value", stri_trans_tolower(input$value))
@@ -3017,7 +3072,7 @@ trans_funs$f920t930 <- function(idf) {
     )
     if (nrow(dt2)) {
         # create a nwe inlet node name using the original zone supply air node
-        dt2[J(c(3L, 4L)), on = "index", by = "id", value := {
+        dt2[dt2$index %iin% c(3L, 4L), by = "id", value := {
             pre <- if (is.na(value[2L])) "" else value[2L]
             value[1L] <- paste0(pre, value[1L])
             value
@@ -3027,16 +3082,17 @@ trans_funs$f920t930 <- function(idf) {
         dt2_adu <- new_idf$to_table(init = TRUE, all = TRUE,
             class = rep("ZoneHVAC:AirDistributionUnit", length(unique(dt2$id)))
         )
-        dt2_adu[J(1L), on = "index", value := {
-            nm <- dt2[J(1L), on = "index", value]
-            nm[!is.na(nm)] <- paste(nm[!is.na(nm)], "ADU")
-            nm
-        }]
-        dt2_adu[J(2L), on = "index", value := dt2[J(4L), on = "index", value]]
-        dt2_adu[J(3L), on = "index", value := "AirTerminal:SingleDuct:ConstantVolume:NoReheat"]
-        dt2_adu[J(4L), on = "index", value := dt2[J(1L), on = "index", value]]
-        dt2_adu[J(5:6), on = "index", value := NA_character_]
-        dt2_adu[J(7L), on = "index", value := dt2[J(8L), on = "index", value]]
+        i1 <- collapse::whichv(dt2$index, 1L)
+        nm <- dt2$value[i1]
+        ok <- collapse::whichNA(nm, invert = TRUE)
+        if (length(ok)) nm[ok] <- paste(nm[ok], "ADU")
+        set(dt2_adu, collapse::whichv(dt2_adu$index, 1L), "value", nm)
+        set(dt2_adu, collapse::whichv(dt2_adu$index, 2L), "value", dt2$value[collapse::whichv(dt2$index, 4L)])
+        set(dt2_adu, collapse::whichv(dt2_adu$index, 3L), "value", "AirTerminal:SingleDuct:ConstantVolume:NoReheat")
+        set(dt2_adu, collapse::whichv(dt2_adu$index, 4L), "value", dt2$value[i1])
+        set(dt2_adu, dt2_adu$index %iin% 5:6, "value", NA_character_)
+        i8 <- collapse::whichv(dt2$index, 8L)
+        set(dt2_adu, collapse::whichv(dt2_adu$index, 7L), "value", if (length(i8)) dt2$value[i8] else NA_character_)
 
         # after creating ADU, remove the 7th field, i.e. design specification
         # sizing object
@@ -3044,7 +3100,7 @@ trans_funs$f920t930 <- function(idf) {
         dt2 <- rbindlist(list(dt2, dt2_adu))
 
         # all outlet nodes
-        nodes <- dt2[J(4L), on = "index"]
+        nodes <- dt2[collapse::whichv(dt2$index, 4L)]
         set(nodes, NULL, "value_lower", stri_trans_tolower(nodes$value))
 
         # all nodelists
@@ -3060,11 +3116,14 @@ trans_funs$f920t930 <- function(idf) {
         set(dt3, NULL, "value_lower", stri_trans_tolower(dt3$value))
         # calculate extensible group
         dt3[, by = "id", extensible_field_index := (index - 2L) %/% 6L * 6L + (index - 2L) %% 6L]
-        dt3[J(1:2), on = "index", extensible_field_index := 0L]
+        i12 <- dt3$index %iin% 1:2
+        if (length(i12)) set(dt3, i12, "extensible_field_index", 0L)
 
-        m <- dt3[J(1L, "airterminal:singleduct:uncontrolled"),
-            on = c("extensible_field_index", "value_lower"),
-            list(id, index)]
+        i_m <- intersect(
+            collapse::whichv(dt3$extensible_field_index, 1L),
+            collapse::whichv(dt3$value_lower, "airterminal:singleduct:uncontrolled")
+        )
+        m <- dt3[i_m, list(id, index)]
         dt3[m, on = c("id", "index"), value := "ZoneHVAC:AirDistributionUnit"]
         dt3[m[, index := index + 1L], on = c("id", "index"), value := {
             value[!is.na(value)] <- paste(value[!is.na(value)], "ADU")
@@ -3083,30 +3142,34 @@ trans_funs$f920t930 <- function(idf) {
         set(dt, NULL, "matched", FALSE)
         dt[nodes, on = "value_lower", matched := TRUE]
         # exclude specified fields
-        dt[J(index_exclude), on = "index", matched := FALSE]
+        i_ex <- dt$index %iin% index_exclude
+        if (length(i_ex)) set(dt, i_ex, "matched", FALSE)
         # exclude empty fields
-        dt[J(NA_character_), on = "value_lower", matched := FALSE]
-        dt[J(TRUE), on = "matched", value := paste(value, "ATInlet")]
+        i_na <- collapse::whichNA(dt$value_lower)
+        if (length(i_na)) set(dt, i_na, "matched", FALSE)
+        i_m <- collapse::whichv(dt$matched, TRUE)
+        if (length(i_m)) set(dt, i_m, "value", paste(dt$value[i_m], "ATInlet"))
 
         # check if the node is referenced by a node list
         if (!is.null(nodelists)) {
             # get matched node list id
-            dt[nodelists[J(1L), on = "index"], on = "value_lower", id_list := i.id]
+            dt[nodelists[collapse::whichv(nodelists$index, 1L)], on = "value_lower", id_list := i.id]
             # exclude specified fields
-            dt[J(index_exclude), on = "index", id_list := NA_integer_]
+            if (length(i_ex)) set(dt, i_ex, "id_list", NA_integer_)
             # exclude empty fields
-            dt[J(NA_character_), on = "value_lower", id_list := NA_integer_]
+            if (length(i_na)) set(dt, i_na, "id_list", NA_integer_)
 
             # extract all matched node lists that contain target nodes
             nl <- nodelists[J(dt[!is.na(id_list), id_list]), on = "id"][
                 nodes, on = "value_lower", matched := TRUE]
-            nl <- nl[J(TRUE), on = "matched", nomatch = NULL]
+            nl <- nl[collapse::whichv(nl$matched, TRUE)]
 
             # tag matched field in the whole nodelist table
             nodelists[nl, on = c("id", "index"), matched := TRUE]
 
             # append name suffix
-            dt[J(unique(nl$id)), on = "id_list", value := paste(value, "ATInlet")]
+            i_nl <- dt$id_list %iin% nl$id
+            if (length(i_nl)) set(dt, i_nl, "value", paste(dt$value[i_nl], "ATInlet"))
 
             set(dt, NULL, "id_list", NULL)
         }
@@ -3134,11 +3197,14 @@ trans_funs$f920t930 <- function(idf) {
         set(dt7, NULL, "value_lower", stri_trans_tolower(dt7$value))
         # calculate extensible group
         dt7[, by = "id", extensible_field_index := (index - 1L) %/% 4L * 4L + (index - 1L) %% 4L]
-        dt7[J(1L), on = "index", extensible_field_index := 0L]
+        i1 <- collapse::whichv(dt7$index, 1L)
+        if (length(i1)) set(dt7, i1, "extensible_field_index", 0L)
 
-        m <- dt7[J(1L, "airterminal:singleduct:uncontrolled"),
-            on = c("extensible_field_index", "value_lower"),
-            list(id, index)]
+        i_m <- intersect(
+            collapse::whichv(dt7$extensible_field_index, 1L),
+            collapse::whichv(dt7$value_lower, "airterminal:singleduct:uncontrolled")
+        )
+        m <- dt7[i_m, list(id, index)]
         dt7[m, on = c("id", "index"), value := "ZoneHVAC:AirDistributionUnit"]
         dt7[m[, index := index + 1L], on = c("id", "index"), value := {
             value[!is.na(value)] <- paste(value[!is.na(value)], "ADU")
@@ -3152,21 +3218,24 @@ trans_funs$f920t930 <- function(idf) {
     dt8 <- trans_action(idf, "AirflowNetwork:Distribution:Node")
     if (nrow(dt2) && nrow(dt8)) {
         # store original node name
-        val <- dt8[J(2L), on = "index", nomatch = NULL, value]
+        i2 <- collapse::whichv(dt8$index, 2L)
+        val <- dt8$value[i2]
         # store original data
         ori <- copy(dt8)
 
         dt8 <- replace_node(dt8, nodes, NULL, setdiff(1:4, 2L))
 
         # get matched object id
-        id_m <- dt8[J(2L), on = "index", nomatch = NULL, id[which(value != val)]]
+        id_m <- dt8$id[i2][which(dt8$value[i2] != val)]
 
         if (length(id_m)) {
             dt8 <- dt8[id %in% id_m]
-            dt8[J(1L), on = "index", value := {
-                value[is.na(value)] <- ""
-                paste(value, "ATInlet")
-            }]
+            i1 <- collapse::whichv(dt8$index, 1L)
+            if (length(i1)) {
+                v1 <- dt8$value[i1]
+                v1[collapse::whichNA(v1)] <- ""
+                set(dt8, i1, "value", paste(v1, "ATInlet"))
+            }
             set(dt8, NULL, "id", -dt8$id)
             dt8 <- rbindlist(list(ori, dt8))
         }
@@ -3176,7 +3245,8 @@ trans_funs$f920t930 <- function(idf) {
     dt9 <- trans_action(idf, "AirflowNetwork:Distribution:Linkage")
     if (nrow(dt2) && nrow(dt8) && any(dt8$id < 0)&& nrow(dt9)) {
         # store original node name
-        val <- dt9[J(3L), on = "index", nomatch = NULL, value]
+        i3 <- collapse::whichv(dt9$index, 3L)
+        val <- dt9$value[i3]
         # store original data
         ori <- copy(dt9)
 
@@ -3189,7 +3259,7 @@ trans_funs$f920t930 <- function(idf) {
         )
 
         # get matched object id
-        m <- dt9[J(3L), on = "index", nomatch = NULL, value != val]
+        m <- dt9$value[i3] != val
 
         if (any(m)) {
             # create new linkage
@@ -3225,11 +3295,16 @@ trans_funs$f920t930 <- function(idf) {
 
             # create a matching new duct for the new linkage
             dt9_2 <- idf$to_table(rel$src_object_id)
-            dt9_2[J(1L), on = "index", value := dt9_1[J(id_m, 4L), on = c("id", "index"), value]]
-            dt9_2[J(2L), on = "index", value := "0.0001"]
-            dt9_2[J(6L), on = "index", value := "0.0"]
-            dt9_2[J(7L), on = "index", value := "0.0000001"]
-            dt9_2[J(8L), on = "index", value := "0.0000001"]
+            i <- collapse::whichv(dt9_2$index, 1L)
+            if (length(i)) set(dt9_2, i, "value", dt9_1[J(id_m, 4L), on = c("id", "index"), value])
+            i <- collapse::whichv(dt9_2$index, 2L)
+            if (length(i)) set(dt9_2, i, "value", "0.0001")
+            i <- collapse::whichv(dt9_2$index, 6L)
+            if (length(i)) set(dt9_2, i, "value", "0.0")
+            i <- collapse::whichv(dt9_2$index, 7L)
+            if (length(i)) set(dt9_2, i, "value", "0.0000001")
+            i <- collapse::whichv(dt9_2$index, 8L)
+            if (length(i)) set(dt9_2, i, "value", "0.0000001")
 
             # update object id
             set(dt9_1, NULL, "id", -dt9_1$id)
@@ -3362,13 +3437,17 @@ trans_funs$f920t930 <- function(idf) {
     # 34: Output:Table:SummaryReports {{{
     dt34 <- trans_action(idf, "Output:Table:SummaryReports")
     if (nrow(dt34)) {
-        set(dt34, NULL, "value_lower", stri_trans_tolower(dt34$value))
-        dt34[J(c("abups", "beps")), on = "value_lower", value := "AnnualBuildingUtilityPerformanceSummary"]
-        dt34[J("ivrs"), on = "value_lower", value := "InputVerificationandResultsSummary"]
-        dt34[J("css"), on = "value_lower", value := "ComponentSizingSummary"]
-        dt34[J("shad"), on = "value_lower", value := "SurfaceShadowingSummary"]
-        dt34[J("eio"), on = "value_lower", value := "InitializationSummary"]
-        set(dt34, NULL, "value_lower", NULL)
+        vl <- stri_trans_tolower(dt34$value)
+        i <- vl %iin% c("abups", "beps")
+        if (length(i)) set(dt34, i, "value", "AnnualBuildingUtilityPerformanceSummary")
+        i <- collapse::whichv(vl, "ivrs")
+        if (length(i)) set(dt34, i, "value", "InputVerificationandResultsSummary")
+        i <- collapse::whichv(vl, "css")
+        if (length(i)) set(dt34, i, "value", "ComponentSizingSummary")
+        i <- collapse::whichv(vl, "shad")
+        if (length(i)) set(dt34, i, "value", "SurfaceShadowingSummary")
+        i <- collapse::whichv(vl, "eio")
+        if (length(i)) set(dt34, i, "value", "InitializationSummary")
     }
     # }}}
     # 35: ShadowCalculation {{{
@@ -3409,10 +3488,11 @@ trans_funs$f920t930 <- function(idf) {
 
     # create new NodeList if necessary {{{
     if (nrow(dt2) && any(nodelists$matched)) {
-        m <- nodelists[J(TRUE), on = "matched"]
-        nodelists[m, on = c("id", "index"), value := paste(value, "ATInlet")]
-        nodelists <- nodelists[J(unique(m$id)), on = "id"]
-        nodelists[J(1L), on = "index", value := paste(value, "ATInlet")]
+        i_m <- collapse::whichv(nodelists$matched, TRUE)
+        set(nodelists, i_m, "value", paste(nodelists$value[i_m], "ATInlet"))
+        nodelists <- nodelists[nodelists$id %iin% nodelists$id[i_m]]
+        i1 <- collapse::whichv(nodelists$index, 1L)
+        if (length(i1)) set(nodelists, i1, "value", paste(nodelists$value[i1], "ATInlet"))
         set(nodelists, NULL, c("matched", "value_lower"), NULL)
         dt2 <- rbindlist(list(dt2, nodelists))
     }
@@ -3610,7 +3690,8 @@ trans_funs$f940t950 <- function(idf) {
         # curve objects
         ind_curve <- unlist(lapply(pos, function(x) c(1L, x)), use.names = FALSE)
         dt_curve <- dt[J(ind_curve), on = "index"]
-        dt_curve[J(1L), on = "index", value := dt_name$value]
+        i1 <- collapse::whichv(dt_curve$index, 1L)
+        if (length(i1)) set(dt_curve, i1, "value", dt_name$value)
 
         # update curve object IDs
         set(dt_curve, NULL, "id", rep(NUM_ADDED - seq.int(num_objs * length(pos)), rep(num + 1L, num_objs)))
@@ -3657,7 +3738,8 @@ trans_funs$f940t950 <- function(idf) {
         insert = list(1)
     )
     if (nrow(dt4)) {
-        dt4[J(1L), on = "index", value := paste(name, "Heat Source")]
+        i1 <- collapse::whichv(dt4$index, 1L)
+        if (length(i1)) set(dt4, i1, "value", paste(dt4$name[i1], "Heat Source"))
         # new construction
         dt41 <- dt4[index == 2L | index >= 8L]
         set(dt41, NULL, "class", "Construction")
@@ -3699,12 +3781,14 @@ trans_funs$f940t950 <- function(idf) {
 
         # construct design name
         dt1[, index := seq.int(.N), by = "id"]
-        dt1[J(2L), on = "index", value := paste(value, "Design Object")]
+        i2 <- collapse::whichv(dt1$index, 2L)
+        if (length(i2)) set(dt1, i2, "value", paste(dt1$value[i2], "Design Object"))
 
         # construct design object
         set(dt2, NULL, "class", paste0(dt2$class, ":Design"))
         dt2[, index := seq.int(.N), by = "id"]
-        dt2[J(1L), on = "index", value := paste(value, "Design Object")]
+        i1 <- collapse::whichv(dt2$index, 1L)
+        if (length(i1)) set(dt2, i1, "value", paste(dt2$value[i1], "Design Object"))
         dt2[, by = "id", id := NUM_ADDED - .GRP]
         NUM_ADDED <<- min(dt2$id)
 
@@ -3816,7 +3900,8 @@ trans_funs$f950t960 <- function(idf) {
     if (nrow(dt11)) {
         id_target <- dt11[index == 9L & is.na(value), id]
         if (length(id_target)) {
-            dt11[J(id_target, 10L), on = c("id", "index"), value := "UHFCalc"]
+            i_hit <- intersect(dt11$id %iin% id_target, collapse::whichv(dt11$index, 10L))
+            if (length(i_hit)) set(dt11, i_hit, "value", "UHFCalc")
         }
     }
     # }}}
@@ -4034,8 +4119,8 @@ trans_funs$f2310t2320 <- function(idf) {
     new_idf <- trans_preprocess(idf, "23.2", target_cls)
 
     value_at <- function(dt, field_index) {
-        value <- dt[list(field_index), on = "index", value]
-        if (!length(value)) NA_character_ else value[[1L]]
+        i <- collapse::whichv(dt$index, as.integer(field_index))
+        if (!length(i)) NA_character_ else dt$value[[i[[1L]]]]
     }
 
     value_lower <- function(value) {
@@ -4044,12 +4129,13 @@ trans_funs$f2310t2320 <- function(idf) {
 
     replace_value <- function(dt, field_index, old, new) {
         if (!nrow(dt)) return(dt)
-        field_index <- field_index[field_index <= max(dt$index)]
+        field_index <- as.integer(field_index[field_index <= max(dt$index)])
         if (!length(field_index)) return(dt)
 
-        set(dt, NULL, "value_lower", value_lower(dt$value))
-        dt[J(field_index, value_lower(old)), on = c("index", "value_lower"), value := new]
-        set(dt, NULL, "value_lower", NULL)
+        i_idx <- dt$index %iin% field_index
+        if (!length(i_idx)) return(dt)
+        i_hit <- i_idx[value_lower(dt$value[i_idx]) %iin% value_lower(old)]
+        if (length(i_hit)) set(dt, i_hit, "value", new)
         dt
     }
 
@@ -4078,11 +4164,10 @@ trans_funs$f2310t2320 <- function(idf) {
         if (length(old_index) && any(use)) {
             old_index_use <- old_index[use]
             new_index_use <- new_index[use]
-            src <- obj[J(old_index_use), on = "index", nomatch = 0L]
-            if (nrow(src)) {
-                src[, old_index := index]
-                src[, index := new_index_use[match(old_index, old_index_use)]]
-                set(src, NULL, "old_index", NULL)
+            i_src <- obj$index %iin% old_index_use
+            if (length(i_src)) {
+                src <- collapse::ss(obj, i_src, check = FALSE)
+                set(src, NULL, "index", new_index_use[collapse::fmatch(src$index, old_index_use)])
                 rows[[length(rows) + 1L]] <- src
             }
         }
@@ -4108,16 +4193,15 @@ trans_funs$f2310t2320 <- function(idf) {
                          blank_value = rep(NA_character_, length(blank_index)),
                          max_index = NULL) {
         if (!nrow(dt)) return(dt)
-        rbindlist(lapply(unique(dt$id), function(obj_id) {
-            remap_object(dt[list(obj_id), on = "id"], old_index, new_index, blank_index, blank_value, max_index)
+        rbindlist(lapply(split_trans_by_id(dt), function(obj) {
+            remap_object(obj, old_index, new_index, blank_index, blank_value, max_index)
         }), use.names = TRUE)
     }
 
     parent_delete_shift_dt <- function(dt, keep_to, delete, reduce_if_gt = NULL) {
         if (!nrow(dt)) return(dt)
 
-        rbindlist(lapply(unique(dt$id), function(obj_id) {
-            obj <- dt[list(obj_id), on = "id"]
+        rbindlist(lapply(split_trans_by_id(dt), function(obj) {
             cur_args <- max(obj$index)
 
             if (is.null(reduce_if_gt) || cur_args > reduce_if_gt) {
@@ -4154,8 +4238,8 @@ trans_funs$f2310t2320 <- function(idf) {
                              max_cycling, heat_pump_time, fraction, delay,
                              create_h, create_c) {
             if (!nrow(dt)) return(NULL)
-            lapply(unique(dt$id), function(obj_id) {
-                obj <- dt[list(obj_id), on = "id"]
+            lapply(split_trans_by_id(dt), function(obj) {
+                obj_id <- obj$id[[1L]]
                 heating_type <- value_at(obj, h_type)
                 cooling_type <- value_at(obj, c_type)
                 data.table(
@@ -4285,8 +4369,7 @@ trans_funs$f2310t2320 <- function(idf) {
             new_index <- c(new_index, seq.int(32L + i * 12L, 41L + i * 12L))
         }
 
-        rbindlist(lapply(unique(dt$id), function(obj_id) {
-            obj <- dt[list(obj_id), on = "id"]
+        rbindlist(lapply(split_trans_by_id(dt), function(obj) {
             cur_args <- max(obj$index)
             new_args <- 4L + sum(cur_args >= seq.int(25L, 115L, by = 10L)) * 2L
             max_index <- cur_args + new_args
@@ -4319,8 +4402,7 @@ trans_funs$f2310t2320 <- function(idf) {
             new_index <- c(new_index, seq.int(25L + i * 9L, 31L + i * 9L))
         }
 
-        rbindlist(lapply(unique(dt$id), function(obj_id) {
-            obj <- dt[list(obj_id), on = "id"]
+        rbindlist(lapply(split_trans_by_id(dt), function(obj) {
             cur_args <- max(obj$index)
             new_args <- 1L + sum(cur_args >= seq.int(21L, 84L, by = 7L)) * 2L
             max_index <- cur_args + new_args
@@ -4338,8 +4420,7 @@ trans_funs$f2310t2320 <- function(idf) {
                              blank_index, value_index, max_index_fun) {
         if (!nrow(dt)) return(dt)
 
-        rbindlist(lapply(unique(dt$id), function(obj_id) {
-            obj <- dt[list(obj_id), on = "id"]
+        rbindlist(lapply(split_trans_by_id(dt), function(obj) {
             latent_match <- find_latent(latent, coil_type, value_at(obj, 1L), side)
             if (!nrow(latent_match)) return(obj)
 
@@ -4492,8 +4573,8 @@ trans_funs$f2320t2410 <- function(idf) {
     new_idf <- trans_preprocess(idf, "24.1", target_cls)
 
     value_at <- function(dt, field_index) {
-        value <- dt[list(field_index), on = "index", value]
-        if (!length(value)) NA_character_ else value[[1L]]
+        i <- collapse::whichv(dt$index, as.integer(field_index))
+        if (!length(i)) NA_character_ else dt$value[[i[[1L]]]]
     }
 
     value_lower <- function(value) {
@@ -4508,12 +4589,13 @@ trans_funs$f2320t2410 <- function(idf) {
 
     replace_value <- function(dt, field_index, old, new) {
         if (!nrow(dt)) return(dt)
-        field_index <- field_index[field_index <= max(dt$index)]
+        field_index <- as.integer(field_index[field_index <= max(dt$index)])
         if (!length(field_index)) return(dt)
 
-        set(dt, NULL, "value_lower", value_lower(dt$value))
-        dt[J(field_index, value_lower(old)), on = c("index", "value_lower"), value := new]
-        set(dt, NULL, "value_lower", NULL)
+        i_idx <- dt$index %iin% field_index
+        if (!length(i_idx)) return(dt)
+        i_hit <- i_idx[value_lower(dt$value[i_idx]) %iin% value_lower(old)]
+        if (length(i_hit)) set(dt, i_hit, "value", new)
         dt
     }
 
@@ -4528,11 +4610,10 @@ trans_funs$f2320t2410 <- function(idf) {
         if (length(old_index) && any(use)) {
             old_index_use <- old_index[use]
             new_index_use <- new_index[use]
-            src <- obj[J(old_index_use), on = "index", nomatch = 0L]
-            if (nrow(src)) {
-                src[, old_index := index]
-                src[, index := new_index_use[match(old_index, old_index_use)]]
-                set(src, NULL, "old_index", NULL)
+            i_src <- obj$index %iin% old_index_use
+            if (length(i_src)) {
+                src <- collapse::ss(obj, i_src, check = FALSE)
+                set(src, NULL, "index", new_index_use[collapse::fmatch(src$index, old_index_use)])
                 rows[[length(rows) + 1L]] <- src
             }
         }
@@ -4557,8 +4638,7 @@ trans_funs$f2320t2410 <- function(idf) {
     insert_field_dt <- function(dt, insert_at, value, do_insert = function(obj, cur_args) TRUE) {
         if (!nrow(dt)) return(dt)
 
-        rbindlist(lapply(unique(dt$id), function(obj_id) {
-            obj <- dt[list(obj_id), on = "id"]
+        rbindlist(lapply(split_trans_by_id(dt), function(obj) {
             cur_args <- max(obj$index)
             if (!do_insert(obj, cur_args)) return(obj)
 
@@ -4575,8 +4655,7 @@ trans_funs$f2320t2410 <- function(idf) {
     delete_field_dt <- function(dt, delete_at) {
         if (!nrow(dt)) return(dt)
 
-        rbindlist(lapply(unique(dt$id), function(obj_id) {
-            obj <- dt[list(obj_id), on = "id"]
+        rbindlist(lapply(split_trans_by_id(dt), function(obj) {
             cur_args <- max(obj$index)
             if (cur_args < delete_at) return(obj)
 
@@ -4596,13 +4675,13 @@ trans_funs$f2320t2410 <- function(idf) {
 
     old_field_default <- function(class, field_index) {
         idd_env <- get_priv_env(idf)$idd_env()
-        class_id <- idd_env$class[J(class), on = "class_name", class_id]
-        default <- idd_env$field[J(class_id, as.integer(field_index)), on = c("class_id", "field_index")]
+        class_id <- idd_env$class$class_id[collapse::fmatch(class, idd_env$class$class_name)]
+        i_fld <- if (is.na(class_id)) NA_integer_ else idd_field_rows_by_pos(idd_env, class_id, field_index)
 
-        if (nrow(default) && !is.na(default$default_chr[[1L]])) {
-            default$default_chr[[1L]]
-        } else if (nrow(default) && !is.na(default$default_num[[1L]])) {
-            as.character(default$default_num[[1L]])
+        if (!is.na(i_fld) && !is.na(.subset2(idd_env$field, "default_chr")[[i_fld]])) {
+            .subset2(idd_env$field, "default_chr")[[i_fld]]
+        } else if (!is.na(i_fld) && !is.na(.subset2(idd_env$field, "default_num")[[i_fld]])) {
+            as.character(.subset2(idd_env$field, "default_num")[[i_fld]])
         } else if (same_string(class, "HeatExchanger:AirToAir:SensibleAndLatent") && field_index %in% 4:11) {
             "0.0"
         } else {
@@ -4642,8 +4721,7 @@ trans_funs$f2320t2410 <- function(idf) {
         table_lookup_list <- "effectiveness_IndependentVariableList"
         table_variable <- "HxAirFlowRatio"
 
-        for (obj_id in unique(dt$id)) {
-            obj <- dt[list(obj_id), on = "id"]
+        for (obj in split_trans_by_id(dt)) {
             cur_args <- max(obj$index)
 
             effect_75 <- vapply(c(6L, 7L, 10L, 11L), function(field_index) {
@@ -4781,8 +4859,8 @@ trans_funs$f2410t2420 <- function(idf) {
     new_idf <- trans_preprocess(idf, "24.2", target_cls)
 
     value_at <- function(dt, field_index) {
-        value <- dt[list(as.integer(field_index)), on = "index", value]
-        if (!length(value)) NA_character_ else value[[1L]]
+        i <- collapse::whichv(dt$index, as.integer(field_index))
+        if (!length(i)) NA_character_ else dt$value[[i[[1L]]]]
     }
 
     trim_value <- function(value) {
@@ -4818,12 +4896,18 @@ trans_funs$f2410t2420 <- function(idf) {
     duplicate_field <- function(dt, field_index) {
         if (!nrow(dt)) return(dt)
 
-        out <- rbindlist(lapply(unique(dt$id), function(obj_id) {
-            obj <- copy(dt[list(obj_id), on = "id"])
+        out <- rbindlist(lapply(split_trans_by_id(dt), function(obj) {
             cur_args <- max(obj$index)
             if (cur_args < field_index) return(obj)
 
-            field <- obj[list(field_index), on = "index"][1L]
+            i_fld <- collapse::whichv(obj$index, as.integer(field_index))
+            field <- if (length(i_fld)) {
+                collapse::ss(obj, i_fld[[1L]], check = FALSE)
+            } else {
+                f <- collapse::ss(obj, 1L, check = FALSE)
+                set(f, NULL, c("index", "value"), list(as.integer(field_index), NA_character_))
+                f
+            }
             set(field, NULL, "field", NA_character_)
 
             obj[index >= field_index, index := index + 1L]
@@ -4849,7 +4933,7 @@ trans_funs$f2410t2420 <- function(idf) {
         fans <- trans_action(idf, "Fan:VariableVolume")
         if (!nrow(fans)) return(list())
 
-        objs <- lapply(unique(fans$id), function(obj_id) fans[list(obj_id), on = "id"])
+        objs <- split_trans_by_id(fans)
         names(objs) <- stri_trans_tolower(vapply(objs, function(obj) trim_value(value_at(obj, 1L)), character(1L)))
         objs
     }
@@ -4863,8 +4947,7 @@ trans_funs$f2410t2420 <- function(idf) {
         out <- list()
         fan_del_names <- character()
 
-        for (obj_id in unique(dt$id)) {
-            obj <- copy(dt[list(obj_id), on = "id"])
+        for (obj in split_trans_by_id(dt)) {
             fan_type <- value_at(obj, 14L)
             fan_name <- trim_value(value_at(obj, 15L))
 
@@ -4873,7 +4956,8 @@ trans_funs$f2410t2420 <- function(idf) {
                 next
             }
 
-            obj[list(14L), on = "index", value := "Fan:SystemModel"]
+            i14 <- collapse::whichv(obj$index, 14L)
+            if (length(i14)) set(obj, i14, "value", "Fan:SystemModel")
             out[[length(out) + 1L]] <- obj
 
             fan <- fans[[stri_trans_tolower(fan_name)]]
@@ -5047,7 +5131,8 @@ trans_funs$f2520t2610 <- function(idf) {
     delete_shift <- function(dt, drop_index) {
         if (!nrow(dt)) return(dt)
 
-        dt <- dt[!J(drop_index), on = "index"]
+        drop <- collapse::whichv(dt$index, as.integer(drop_index))
+        if (length(drop)) dt <- dt[-drop]
         dt[index > drop_index, index := index - 1L]
         dt
     }
@@ -5133,59 +5218,66 @@ trans_preprocess <- function(idf, version, class = NULL) {
     priv <- get_priv_env(new_idf)
 
     # use old class name in object and value table
-    add_joined_cols(priv$idd_env()$class, priv$idf_env()$object, "class_id", "class_name")
-    add_joined_cols(priv$idf_env()$object, priv$idf_env()$value, "object_id", "class_name")
+    old_idd_env <- priv$idd_env()
+    old_cls_dt <- old_idd_env$class
+    old_crows <- idd_class_id_rows(get_idd_cache(old_idd_env), old_cls_dt, .subset2(priv$idf_env()$object, "class_id"))
+    set(priv$idf_env()$object, NULL, "class_name", .subset2(old_cls_dt, "class_name")[old_crows])
 
     # add field index in value table
     set(priv$idf_env()$value, NULL, "field_index", rowidv(priv$idf_env()$value, "object_id"))
 
     # store old idd table for comparison on min fields requirements
-    old_class <- priv$idd_env()$class
+    old_class <- old_cls_dt
 
     # update IDD
     priv$m_idd <- new_idd
+    new_idd_env <- priv$idd_env()
+    new_cls_dt <- new_idd_env$class
 
     # update class id in object table
-    add_joined_cols(priv$idd_env()$class, priv$idf_env()$object, "class_name", "class_id")
+    m_new_cls <- collapse::fmatch(.subset2(priv$idf_env()$object, "class_name"), .subset2(new_cls_dt, "class_name"))
+    set(priv$idf_env()$object, NULL, "class_id", .subset2(new_cls_dt, "class_id")[m_new_cls])
 
-    # add class names in field table
-    add_joined_cols(priv$idd_env()$class, priv$idd_env()$field, "class_id", "class_name")
-    # update field id in value table
-    set(priv$idf_env()$value, NULL, "field_id",
-        priv$idd_env()$field[priv$idf_env()$value, on = c("class_name", "field_index"), "field_id"]
-    )
+    # update field id in value table via indexed IDD seam
+    val_orows <- idf_object_rows(priv$idf_env(), .subset2(priv$idf_env()$value, "object_id"))
+    val_cids <- .subset2(priv$idf_env()$object, "class_id")[val_orows]
+    val_frows <- idd_field_rows_by_pos(new_idd_env, val_cids, .subset2(priv$idf_env()$value, "field_index"))
+    set(priv$idf_env()$value, NULL, "field_id", .subset2(new_idd_env$field, "field_id")[val_frows])
 
     # check if there are newly added extensible groups
     if (anyNA(priv$idf_env()$value$field_id)) {
+        set(priv$idf_env()$value, NULL, "class_name", .subset2(priv$idf_env()$object, "class_name")[val_orows])
         # get id of object that has new extensible fields
         id_obj <- priv$idf_env()$value[is.na(field_id), unique(object_id)]
         # get field number per object
-        dt_obj <- priv$idf_env()$value[J(id_obj), on = "object_id", list(field_num = .N), by = c("class_name", "object_id")]
+        dt_obj <- priv$idf_env()$value[priv$idf_env()$value$object_id %iin% id_obj, list(field_num = .N), by = c("class_name", "object_id")]
 
         # merge with class table
-        dt_cls <- priv$idd_env()$class[dt_obj, on = "class_name"]
+        dt_cls <- new_cls_dt[dt_obj, on = "class_name"]
         # calculate num of group to add
         dt_cls[, `:=`(num = as.integer((field_num - num_fields) / num_extensible))]
         # add extensible groups
-        add_idd_extensible_group(priv$idd_env(), dt_cls)
+        add_idd_extensible_group(new_idd_env, dt_cls)
 
         # update field id in value table
-        set(priv$idf_env()$value, NULL, "field_id",
-            priv$idd_env()$field[priv$idf_env()$value, on = c("class_name", "field_index"), "field_id"]
-        )
+        val_frows <- idd_field_rows_by_pos(new_idd_env, val_cids, .subset2(priv$idf_env()$value, "field_index"))
+        set(priv$idf_env()$value, NULL, "field_id", .subset2(new_idd_env$field, "field_id")[val_frows])
+        set(priv$idf_env()$value, NULL, "class_name", NULL)
     }
 
-    # should remove class_name and field_index column before calling append_dt
-    set(priv$idf_env()$value, NULL, c("class_name", "field_index"), NULL)
+    # should remove field_index column before calling append_dt
+    set(priv$idf_env()$value, NULL, "field_index", NULL)
 
     # if min-fields increased, should add new fields
-    priv$idf_env()$object[old_class, on = "class_name", old_min_fields := i.min_fields]
-    priv$idf_env()$object[priv$idd_env()$class, on = "class_name", min_fields := i.min_fields]
+    set(priv$idf_env()$object, NULL, c("old_min_fields", "min_fields"), list(
+        .subset2(old_class, "min_fields")[old_crows],
+        .subset2(new_cls_dt, "min_fields")[m_new_cls]
+    ))
     # get objects in classes whose min-fields requirements increased
     obj <- priv$idf_env()$object[min_fields > old_min_fields]
     if (nrow(obj)) {
         # get current field num
-        obj[, field_num := priv$idf_env()$value[J(obj$object_id), on = "object_id", .N, by = "object_id"]$N]
+        set(obj, NULL, "field_num", idf_value_counts(priv$idf_env(), obj$object_id, nomatch = 0L))
 
         # check if there is a need to insert new fields
         if (nrow(obj <- obj[field_num < min_fields])) {
@@ -5217,7 +5309,7 @@ trans_preprocess <- function(idf, version, class = NULL) {
 
             # add necessary columns used for getting references
             add_field_property(idd_env, idf_env$value, "src_enum")
-            add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id")
+            add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id", unique_key = TRUE)
             add_class_name(idd_env, idf_env$value)
             ref <- get_value_reference_map(idd_env, idf_env$value, idf_env$value)
             set(idf_env$value, NULL, c("src_enum", "class_id", "class_name"), NULL)
@@ -5226,7 +5318,6 @@ trans_preprocess <- function(idf, version, class = NULL) {
     }
 
     set(priv$idf_env()$object, NULL, c("class_name", "old_min_fields", "min_fields"), NULL)
-    set(priv$idd_env()$field, NULL, c("class_name"), NULL)
 
     # update version
     priv$m_version <- priv$m_idd$version()
@@ -5234,6 +5325,7 @@ trans_preprocess <- function(idf, version, class = NULL) {
         value_chr = as.character(priv$m_version[, 1:2]),
         value_num = NA_real_
     )]
+    invalidate_idf_cache(priv$idf_env())
 
     # remove path
     priv$m_path <- NULL
@@ -5251,19 +5343,27 @@ trans_process <- function(new_idf, old_idf, dt) {
     if (!nrow(dt))  return(new_idf)
 
     # remove redundant empty fields
-    dt[get_priv_env(new_idf)$idd_env()$class, on = c("class" = "class_name"),
-        `:=`(class_id = i.class_id, min_fields = i.min_fields, num_extensible = i.num_extensible)
-        ]
-    dt[get_priv_env(new_idf)$idd_env()$field, on = c("class_id", index = "field_index"),
-        `:=`(extensible_group = i.extensible_group, required_field = i.required_field)
-    ]
+    idd_env <- get_priv_env(new_idf)$idd_env()
+    cls_dt <- idd_env$class
+    fld_dt <- idd_env$field
+    m_cls <- collapse::fmatch(.subset2(dt, "class"), .subset2(cls_dt, "class_name"))
+    cids <- .subset2(cls_dt, "class_id")[m_cls]
+    frows <- idd_field_rows_by_pos(idd_env, cids, .subset2(dt, "index"))
+    set(dt, NULL, c("class_id", "min_fields", "num_extensible", "extensible_group", "required_field"), list(
+        cids,
+        .subset2(cls_dt, "min_fields")[m_cls],
+        .subset2(cls_dt, "num_extensible")[m_cls],
+        .subset2(fld_dt, "extensible_group")[frows],
+        .subset2(fld_dt, "required_field")[frows]
+    ))
 
     # check if there are newly added extensible groups
     # if detected, set extensible_group to a random number
     # since extensible_group is only used to detect if current field is
     # extensible, it will be enough to assign newly-added extensible fields with
     # a non-zero integer
-    dt[J(NA_integer_), on = "extensible_group", `:=`(required_field = FALSE, extensible_group = -1L)]
+    i_na <- collapse::whichNA(dt$extensible_group)
+    if (length(i_na)) set(dt, i_na, c("required_field", "extensible_group"), list(FALSE, -1L))
 
     # add fake value id
     dt[, value_id := .I]
@@ -5280,7 +5380,9 @@ trans_postprocess <- function(idf, from, to) {
     # reset_key {{{
     reset_key <- function(dt, field_index = 1L) {
         if (!nrow(dt)) return(dt)
-        dt[J(field_index, NA_character_), on = c("index", "value"), value := "*"]
+        i <- intersect(collapse::whichv(dt$index, as.integer(field_index)), collapse::whichNA(dt$value))
+        if (length(i)) set(dt, i, "value", "*")
+        dt
     }
     # }}}
     # update_var {{{
@@ -5297,7 +5399,8 @@ trans_postprocess <- function(idf, from, to) {
         # delete deprecatd variable first
         id_obj <- dt[mapping[!is.na(old) & is.na(new)], on = c(value_lower = "old"), unique(id)]
         id_del <<- c(id_del, id_obj[!is.na(id_obj)])
-        dt <- dt[!J(id_obj), on = "id"]
+        drop <- dt$id %iin% id_obj
+        if (length(drop)) dt <- dt[-drop]
 
         # remove delete rules
         mapping <- mapping[!is.na(new)]
@@ -5311,16 +5414,14 @@ trans_postprocess <- function(idf, from, to) {
         }
 
         # update variable names
-        dt[J(field_index), on = "index", value := {
+        i_idx <- dt$index %iin% as.integer(field_index)
+        if (length(i_idx)) {
             # from v7.2 to v8.0 there are duplicated old vars
             # use the first and then handle the other
-            mapping[J(value_lower), on = "old", mult = "first", {
-                updated <- new
-                # if no match, keep the old
-                updated[is.na(new)] <- value[is.na(new)]
-                updated
-            }]
-        }]
+            m <- collapse::fmatch(dt$value_lower[i_idx], mapping$old)
+            ok <- collapse::whichNA(m, invert = TRUE)
+            if (length(ok)) set(dt, i_idx[ok], "value", mapping$new[m[ok]])
+        }
 
         # special case from v7.2 to v8.0 {{{
         if (nrow(mapping) && unique(mapping$from) == "7.2") {
@@ -5346,7 +5447,7 @@ trans_postprocess <- function(idf, from, to) {
                 dup <- mapping[duplicated(old)]
 
                 # update variable names
-                sec <- dt[J(field_index), on = "index", nomatch = 0L]
+                sec <- dt[dt$index %iin% as.integer(field_index)]
 
                 if (nrow(sec)) {
                     sec <- sec[, value := {
@@ -5382,10 +5483,11 @@ trans_postprocess <- function(idf, from, to) {
 
                     # duplicate 10 times
                     if (length(id_wild)) {
-                        obj_wild <- dt[J(id_wild), on = "id"]
+                        obj_wild <- dt[dt$id %iin% id_wild]
                         # remove the original
                         id_del <<- c(id_del, id_wild[!is.na(id_wild)])
-                        dt <- dt[!J(id_wild), on = "id"]
+                        drop <- dt$id %iin% id_wild
+                        if (length(drop)) dt <- dt[-drop]
 
                         # get the smallest negative id in case processes above
                         # also assign negative id for distinguishing purpose
@@ -5395,15 +5497,19 @@ trans_postprocess <- function(idf, from, to) {
                             dt = obj_wild
                         ))
 
-                        obj_wild[J("condfd nodal temperature"), on = "value_lower",
-                            value := paste0("CondFD Surface Temperature Node ", rep(1L:10L, each = length(id_wild)))
-                        ]
+                        i_cond <- collapse::whichv(obj_wild$value_lower, "condfd nodal temperature")
+                        if (length(i_cond)) {
+                            set(obj_wild, i_cond, "value",
+                                paste0("CondFD Surface Temperature Node ", rep(1L:10L, each = length(id_wild))))
+                        }
 
                         dt <- rbindlist(list(dt, obj_wild))
                     }
 
-                    nodal <- nodal[!J(id_wild), on = "id"]
-                    key <- key[!J(id_wild), on = "id"]
+                    drop <- nodal$id %iin% id_wild
+                    if (length(drop)) nodal <- nodal[-drop]
+                    drop <- key$id %iin% id_wild
+                    if (length(drop)) key <- key[-drop]
 
                     # use the key if given
                     key[, c("key_value", "variable") := as.data.table(stri_match_first_regex(value, "(.*)#(.*)"))[, 1L:2L]]
@@ -5434,7 +5540,7 @@ trans_postprocess <- function(idf, from, to) {
             field_index <- as.integer(c(field_index, seq.int(n) * step + field_index))
         }
 
-        meters <- dt[J(field_index), on = "index", nomatch = NULL]
+        meters <- dt[dt$index %iin% as.integer(field_index)]
 
         # only consider meters contain ":"
         set(meters, NULL, "num", stri_count_fixed(meters$value, ":") + 1L)
@@ -5443,7 +5549,8 @@ trans_postprocess <- function(idf, from, to) {
 
         # exclude custom meters if necessary
         set(meters, NULL, "value_lower", stri_trans_tolower(meters$value))
-        meters <- meters[!J(exclude), on = "value_lower"]
+        drop <- meters$value_lower %iin% exclude
+        if (length(drop)) meters <- meters[-drop]
         if (!nrow(meters)) return(dt)
 
         # split by ":"
@@ -5483,7 +5590,10 @@ trans_postprocess <- function(idf, from, to) {
 
     f <- as.double(as.character(standardize_ver(from)[, 1:2]))
     t <- as.double(as.character(standardize_ver(to)[, 1:2]))
-    rep_vars <- REPORTVAR_RULES[J(f, t), on = c("from", "to")]
+    rep_vars <- REPORTVAR_RULES[intersect(
+        collapse::whichv(REPORTVAR_RULES$from, f),
+        collapse::whichv(REPORTVAR_RULES$to, t)
+    )]
     if (nrow(rep_vars)) set(rep_vars, NULL, "old", stri_trans_tolower(rep_vars$old))
 
     # 1: Output:Variable {{{
@@ -5577,6 +5687,13 @@ trans_postprocess <- function(idf, from, to) {
 }
 # }}}
 
+# split_trans_by_id {{{
+split_trans_by_id <- function(dt) {
+    if (!nrow(dt)) return(list())
+    g <- collapse::GRP(dt$id, sort = FALSE, return.groups = FALSE, return.order = FALSE)
+    lapply(collapse::gsplit(seq_len(nrow(dt)), g), function(rows) collapse::ss(dt, rows, check = FALSE))
+}
+# }}}
 # trans_action {{{
 #' @importFrom checkmate assert_true test_names
 trans_action <- function(idf, class, min_fields = 1L, all = FALSE, align = TRUE, ...) {
@@ -5595,9 +5712,6 @@ trans_action <- function(idf, class, min_fields = 1L, all = FALSE, align = TRUE,
         dt <- rbindlist(list(dt, miss))
     }
 
-    setindexv(dt, c("index"))
-    setindexv(dt, c("id"))
-    setindexv(dt, c("id", "index"))
     if (!is.null(names(class))) set(dt, NULL, "class", names(class))
 
     trans_action_dt(dt, ...)
@@ -5617,22 +5731,25 @@ trans_action_dt <- function(dt, ...) {
         new1 <- data.table()
         if (action == "reset") {
             if (length(content) == 2L) {
-                dt[J(content[[1L]]), on = "index", `:=`(value = content[[2L]])]
+                i_idx <- dt$index %iin% as.integer(content[[1L]])
+                if (length(i_idx)) set(dt, i_idx, "value", content[[2L]])
             } else if (length(content) >= 3L) {
                 # step
                 if (length(content) == 4L) {
                     n_grp <- (nrow(dt) - content[[1L]]) %/% content[[4L]]
                     content[[1L]] <- content[[1L]] + c(0L, seq_len(n_grp) * content[[4L]])
                 }
-                set(dt, NULL, "value_lower", stri_trans_tolower(dt$value))
-                dt[J(content[[1L]], stri_trans_tolower(content[[2L]])), on = c("index", "value_lower"),
-                    `:=`(value = content[[3L]])
-                ]
-                set(dt, NULL, "value_lower", NULL)
+                i_idx <- dt$index %iin% as.integer(content[[1L]])
+                if (length(i_idx)) {
+                    vl <- stri_trans_tolower(dt$value[i_idx])
+                    i_hit <- i_idx[vl %iin% stri_trans_tolower(content[[2L]])]
+                    if (length(i_hit)) set(dt, i_hit, "value", content[[3L]])
+                }
             }
         } else if (action == "offset") {
             # delete original first
-            dt <- dt[!J(setdiff(content[[2L]], content[[1L]])), on = "index"]
+            drop <- dt$index %iin% as.integer(setdiff(content[[2L]], content[[1L]]))
+            if (length(drop)) dt <- dt[-drop]
             dt[J(content[[1L]]), on = "index", `:=`(index = content[[2L]]), by = "id"]
         } else if (action == "add") {
             # if no new value is given, assign NA
@@ -5688,7 +5805,8 @@ trans_action_dt <- function(dt, ...) {
             }, by = "id"]
         } else if (action == "delete") {
             if (length(content) < 2L) {
-                dt <- dt[!J(content[[1L]]), on = "index"]
+                drop <- dt$index %iin% as.integer(content[[1L]])
+                if (length(drop)) dt <- dt[-drop]
             } else {
                 dt <- dt[index < content[[1L]] | (index - content[[1L]]) %% content[[2L]] != 0L]
             }
@@ -5698,10 +5816,6 @@ trans_action_dt <- function(dt, ...) {
     }
 
     new_dt <- rbindlist(list(dt, new), use.names = TRUE)
-    setorderv(new_dt, c("id", "index"))
-    setindexv(new_dt, c("index"))
-    setindexv(new_dt, c("id"))
-    setindexv(new_dt, c("id", "index"))
     setorderv(new_dt, c("id", "index"))
     new_dt
 }
@@ -5736,7 +5850,8 @@ trans_process_load <- function(new_idf, old_idf, dt, empty = TRUE) {
     if (!nrow(dt)) return(new_idf)
 
     # get object table from old input
-    old <- get_priv_env(old_idf)$idf_env()$object[J(unique(dt$id)), on = "object_id", nomatch = 0L]
+    old_obj <- get_priv_env(old_idf)$idf_env()$object
+    old <- old_obj[old_obj$object_id %iin% dt$id]
 
     # get object table before inserting new objects
     new_before <- get_priv_env(new_idf)$idf_env()$object

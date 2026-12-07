@@ -12,6 +12,22 @@
 NULL
 
 # OBJECT
+# idf_match_object_by_key {{{
+idf_match_object_by_key <- function(obj_dt, col_vec, key_dt, key_col, err_col = key_col) {
+    keys <- .subset2(key_dt, key_col)
+    matched <- if (nrow(obj_dt) && length(keys)) idf_unsorted_match_rows(col_vec, keys) else NULL
+    if (is.null(matched)) {
+        check_bad_key(set(copy(key_dt), NULL, "check", NA_integer_), "check", err_col)
+    }
+    m <- matched$m
+    if (anyNA(m)) {
+        check_bad_key(set(copy(key_dt), NULL, "check", m), "check", err_col)
+    }
+    counts <- matched$g$group.sizes[m]
+    rows <- unlist(matched$grp_rows[m], use.names = FALSE)
+    list(obj = collapse::ss(obj_dt, rows, check = FALSE), counts = counts)
+}
+# }}}
 # get_idf_object {{{
 #' Get object data
 #'
@@ -57,24 +73,25 @@ get_idf_object <- function(idd_env, idf_env, class = NULL, object = NULL, proper
             col_key <- col_on
             if (col_on == "class_id") {
                 cls_in <- add_class_name(idd_env, cls_in)
-                set(cls_in, NULL, "original", NULL)
             } else {
-                # get class id
-                cls_in <- join_from_input(
-                    idd_env$class[, .SD, .SDcols = c("group_id", "class_id", unique(c("class_name", col_on)))],
-                    cls_in, "group_id"
+                cls_res <- get_idd_class(idd_env, class, underscore = underscore)
+                cls_in <- data.table(
+                    class_id = cls_res$class_id,
+                    rleid = cls_res$rleid,
+                    class_name = cls_res$class_name,
+                    original = cls_in$original
                 )
-                set(cls_in, NULL, intersect(names(cls_in), c("group_id", "class_name_us")), NULL)
-                col_on <- "class_id"
             }
 
-            col_add <- setdiff(names(idf_env$object), names(cls_in))
-
-            obj <- idf_env$object[, .SD, .SDcols = c(col_on, col_add)][, check := .I][
-                cls_in, on = col_on, allow.cartesian = TRUE
-            ]
-            check_bad_key(obj, "check", col_key)
-            set(obj, NULL, "check", NULL)
+            obj_dt <- idf_env$object
+            matched <- idf_match_object_by_key(
+                obj_dt, .subset2(obj_dt, "class_id"), cls_in, "class_id", col_key
+            )
+            obj <- matched$obj
+            counts <- matched$counts
+            set(obj, NULL, c("rleid", "class_name"),
+                list(rep.int(.subset2(cls_in, "rleid"), counts), rep.int(.subset2(cls_in, "class_name"), counts))
+            )
 
             if (!is.null(property)) obj <- add_class_property(idd_env, obj, property)
         }
@@ -82,63 +99,92 @@ get_idf_object <- function(idd_env, idf_env, class = NULL, object = NULL, proper
     } else {
         obj_in <- recognize_input(object, "object", lower = ignore_case)
         obj_in <- del_redundant_cols(idf_env$object, obj_in)
+        col_on <- names(obj_in)[[1L]]
+        obj_dt <- idf_env$object
+
         # if no class is specified
         if (is.null(class)) {
-            obj <- join_from_input(idf_env$object, obj_in, "class_id")
+            if (col_on == "object_id") {
+                rows <- idf_object_rows(idf_env, .subset2(obj_in, "object_id"))
+                if (anyNA(rows)) {
+                    check_bad_key(set(copy(obj_in), NULL, "check", rows), "check", col_on)
+                }
+                obj <- collapse::ss(obj_dt, rows, check = FALSE)
+                set(obj, NULL, "rleid", .subset2(obj_in, "rleid"))
+            } else {
+                matched <- idf_match_object_by_key(obj_dt, .subset2(obj_dt, col_on), obj_in, col_on)
+                obj <- matched$obj
+                set(obj, NULL, "rleid", rep.int(.subset2(obj_in, "rleid"), matched$counts))
+            }
             obj <- add_class_name(idd_env, obj)
             # add property if necessary
             if (!is.null(property)) obj <- add_class_property(idd_env, obj, property)
         # if class is specified
         } else {
             set(obj_in, NULL, "original", NULL)
-            cls_in <- recognize_input(class, "class", underscore)
-            if (names(cls_in)[[1L]] == "class_id") {
-                cls_in <- add_class_name(idd_env, cls_in)
-                set(cls_in, NULL, "original", NULL)
-            } else {
-                # get class id
-                cls_in <- join_from_input(
-                    idd_env$class[, .SD, .SDcols = c("group_id", "class_id", unique(c("class_name", names(cls_in)[[1L]])))],
-                    cls_in, "group_id"
-                )
-                set(cls_in, NULL, intersect(names(cls_in), c("group_id", "class_name_us")), NULL)
-            }
-
-            # add property if necessary
-            if (!is.null(property)) cls_in <- add_class_property(idd_env, cls_in, property)
-            # delete rleid in class
-            set(cls_in, NULL, "rleid", NULL)
+            cls_in <- get_idd_class(idd_env, class, property = property, underscore = underscore)
+            drop_cls <- if ("group_id" %chin% property) "rleid" else c("group_id", "rleid")
+            set(cls_in, NULL, intersect(names(cls_in), drop_cls), NULL)
 
             # if only one class is specified, recycle
-            if (nrow(cls_in) == 1L) cls_in <- cls_in[rep(1L, nrow(obj_in))]
+            if (nrow(cls_in) == 1L) cls_in <- collapse::ss(cls_in, rep.int(1L, nrow(obj_in)), check = FALSE)
             assert_same_len(cls_in, obj_in, .var.name = "class and object")
 
-            col_on <- names(obj_in)[[1L]]
-
-            # combine all input
-            obj_in <- cbind(cls_in, obj_in)
-
-            # add an indicator column to check if bad key is found
-            set(idf_env$object, NULL, "ind", 0L)
-            on.exit(set(idf_env$object, NULL, "ind", NULL), add = TRUE)
-
-            obj <- idf_env$object[obj_in, on = c("class_id", col_on), allow.cartesian = TRUE]
-
-            check_bad_key(obj, "ind", col_on, sprintf("in Class '%s'", cls_in$class_name))
-            set(obj, NULL, "ind", NULL)
+            extra_cols <- setdiff(names(cls_in), "class_id")
+            if (col_on == "object_id") {
+                rows <- idf_object_rows(idf_env, .subset2(obj_in, "object_id"))
+                bad <- is.na(rows) | (.subset2(obj_dt, "class_id")[rows] != .subset2(cls_in, "class_id"))
+                if (any(bad)) {
+                    chk <- copy(obj_in)
+                    set(chk, NULL, "ind", ifelse(bad, NA_integer_, 0L))
+                    check_bad_key(chk, "ind", col_on, sprintf("in Class '%s'", .subset2(cls_in, "class_name")))
+                }
+                obj <- collapse::ss(obj_dt, rows, check = FALSE)
+                set(obj, NULL, "rleid", .subset2(obj_in, "rleid"))
+                if (length(extra_cols)) {
+                    set(obj, NULL, extra_cols, lapply(extra_cols, function(col) .subset2(cls_in, col)))
+                }
+            } else {
+                cls_ids <- .subset2(cls_in, "class_id")
+                hit <- if (nrow(obj_dt) && length(cls_ids)) .subset2(obj_dt, "class_id") %iin% cls_ids else integer(0L)
+                if (!length(hit)) {
+                    chk <- copy(obj_in)
+                    set(chk, NULL, "ind", NA_integer_)
+                    check_bad_key(chk, "ind", col_on, sprintf("in Class '%s'", .subset2(cls_in, "class_name")))
+                }
+                g <- collapse::GRP(
+                    list(.subset2(obj_dt, "class_id")[hit], .subset2(obj_dt, col_on)[hit]),
+                    sort = FALSE, return.groups = TRUE, return.order = FALSE
+                )
+                grp_rows <- collapse::gsplit(hit, g)
+                m <- collapse::fmatch(list(cls_ids, .subset2(obj_in, col_on)), g$groups, overid = 2L)
+                if (anyNA(m)) {
+                    chk <- copy(obj_in)
+                    set(chk, NULL, "ind", m)
+                    check_bad_key(chk, "ind", col_on, sprintf("in Class '%s'", .subset2(cls_in, "class_name")))
+                }
+                counts <- g$group.sizes[m]
+                rows <- unlist(grp_rows[m], use.names = FALSE)
+                obj <- collapse::ss(obj_dt, rows, check = FALSE)
+                set(obj, NULL, "rleid", rep.int(.subset2(obj_in, "rleid"), counts))
+                if (length(extra_cols)) {
+                    set(obj, NULL, extra_cols, lapply(extra_cols, function(col) rep.int(.subset2(cls_in, col), counts)))
+                }
+            }
         }
 
         # stop if there are objects that have the same name {{{
         if (!test_same_len(obj, object)) {
-            mult_rleid <- obj[, .N, by = rleid][N > 1L, rleid]
-            mult <- obj[J(mult_rleid), on = "rleid"]
+            g_rl <- collapse::GRP(.subset2(obj, "rleid"), sort = FALSE, return.groups = TRUE, return.order = FALSE)
+            mult_rleid <- grp_group_values(g_rl)[g_rl$group.sizes > 1L]
+            mult <- collapse::ss(obj, .subset2(obj, "rleid") %iin% mult_rleid, check = FALSE)
 
             set(mult, NULL, "object",
                 get_object_info(mult, c("id", "class"), numbered = FALSE, prefix = "")
             )
 
             m <- mult[, list(m = paste("Name", surround(object_name[1L]), "matches", collapse_chr(object, NULL))),
-                by = c("rleid", "object_name_lower")][, m := paste0(" #", rpad(rleid), "| ",m)]$m
+                by = c("rleid", "object_name_lower")][, m := paste0(" #", rpad(rleid), "| ", m)]$m
 
             abort(paste0("Input object name matched multiple results. Please use object ID instead:\n",
                 paste0(m, collapse = "\n")), "multi_match_by_name")
@@ -153,17 +199,22 @@ get_idf_object <- function(idd_env, idf_env, class = NULL, object = NULL, proper
 # add_idf_object_rank {{{
 add_idf_object_rank <- function(dt_object, dt_order = NULL) {
     if (is.null(dt_order)) {
-        set(dt_object, NULL, "object_rank", dt_object$object_id)
+        set(dt_object, NULL, "object_rank", .subset2(dt_object, "object_id"))
         return(dt_object)
     }
 
-    dt_order <- copy(dt_order)
-    if (!has_names(dt_order, "object_rank")) {
-        set(dt_order, NULL, "object_rank", seq_len(nrow(dt_order)))
+    ord_rank <- if (has_names(dt_order, "object_rank")) {
+        .subset2(dt_order, "object_rank")
+    } else {
+        seq_len(nrow(dt_order))
     }
 
-    dt_object[dt_order, on = "object_id", object_rank := i.object_rank]
-    dt_object[is.na(object_rank), object_rank := object_id]
+    obj_ids <- .subset2(dt_object, "object_id")
+    m <- collapse::fmatch(obj_ids, .subset2(dt_order, "object_id"))
+    rank <- ord_rank[m]
+    na_idx <- collapse::whichNA(rank)
+    if (length(na_idx)) rank[na_idx] <- obj_ids[na_idx]
+    set(dt_object, NULL, "object_rank", rank)
     dt_object
 }
 # }}}
@@ -236,10 +287,14 @@ get_idf_object_name <- function(idd_env, idf_env, class = NULL, simplify = FALSE
 get_idf_object_num <- function(idd_env, idf_env, class = NULL) {
     if (is.null(class)) return(nrow(idf_env$object))
 
-    cls_in <- fast_subset(get_idd_class(idd_env, class), c("rleid", "class_id"))
-
-    idf_env$object[cls_in, on = "class_id", allow.cartesian = TRUE][
-        , .N, by = list(rleid, found = !is.na(object_id))][found == FALSE, N := 0L]$N
+    cls_ids <- get_idd_class(idd_env, class)$class_id
+    obj_cids <- .subset2(idf_env$object, "class_id")
+    if (!length(obj_cids)) return(integer(length(cls_ids)))
+    g <- collapse::GRP(obj_cids, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+    m <- collapse::fmatch(cls_ids, grp_group_values(g))
+    out <- g$group.sizes[m]
+    out[is.na(out)] <- 0L
+    out
 }
 # }}}
 # get_object_info {{{
@@ -615,18 +670,21 @@ get_idf_object_multi_scope <- function(idd_env, idf_env, object = NULL, class = 
     }
     if (!is.null(group)) {
         assert_valid_type(group, "Group Name", type = "name")
-
-        add_class_property(idd_env, idf_env$object, "group_name")
-
         grp_in <- recognize_input(group, "group")
-        obj_grp <- join_from_input(idf_env$object, grp_in, "object_id")
+        idd_cache <- get_idd_cache(idd_env)
+        cls_dt <- idd_env$class
+        grp_dt <- idd_env$group
+        obj_dt <- idf_env$object
 
-        # clean
-        set(idf_env$object, NULL, "group_name", NULL)
+        cls_rows <- idd_class_id_rows(idd_cache, cls_dt, .subset2(obj_dt, "class_id"))
+        grp_ids <- .subset2(cls_dt, "group_id")[cls_rows]
+        grp_rows <- collapse::fmatch(grp_ids, .subset2(grp_dt, "group_id"))
+        obj_grp_nm <- .subset2(grp_dt, "group_name")[grp_rows]
 
-        # add class name to make sure results have same columns as 'get_idf_object()'
-        set(obj_grp, NULL, "group_name", NULL)
-        add_class_property(idd_env, obj_grp, "class_name")
+        matched <- idf_match_object_by_key(obj_dt, obj_grp_nm, grp_in, "group_name")
+        obj_grp <- matched$obj
+        set(obj_grp, NULL, "rleid", rep.int(.subset2(grp_in, "rleid"), matched$counts))
+        add_class_name(idd_env, obj_grp)
 
         obj <- rbindlist(list(obj, obj_grp), use.names = TRUE)
     }
@@ -684,40 +742,140 @@ get_idf_value <- function(idd_env, idf_env, class = NULL, object = NULL, field =
     obj <- get_idf_object(idd_env, idf_env, class, object, NULL, underscore, ignore_case)
     set(obj, NULL, c("object_name_lower", "comment"), NULL)
 
+    idf_cache <- get_idf_cache(idf_env)
+    idd_cache <- get_idd_cache(idd_env)
+    n_obj <- nrow(obj)
+
     # if field is not specified
     if (is.null(field)) {
-        val <- idf_env$value[obj, on = "object_id", allow.cartesian = TRUE]
+        obj_ids <- .subset2(obj, "object_id")
+        val <- idf_value_slice(idf_env, obj_ids, nomatch = NA, cache = idf_cache)
+
+        # Compute exact row count emitted per obj row
+        counts <- idf_value_counts(idf_env, obj_ids, nomatch = 1L, cache = idf_cache)
 
         # if just want to get the value, no special treatment is required
         if (!(all || complete || align)) {
-            add_joined_cols(idd_env$field, val, "field_id", c("field_index", "field_name", property))
+            set(val, NULL, c("rleid", "class_id", "class_name", "object_name"),
+                list(
+                    rep.int(.subset2(obj, "rleid"), counts),
+                    rep.int(.subset2(obj, "class_id"), counts),
+                    rep.int(.subset2(obj, "class_name"), counts),
+                    rep.int(.subset2(obj, "object_name"), counts)
+                )
+            )
+            add_field_property(idd_env, val, c("field_index", "field_name", property))
             setcolorder(val, c("rleid", "class_id", "class_name", "object_id",
                 "object_name", "field_id", "field_index", "field_name", "value_id",
                 "value_chr", "value_num"))
             return(val)
         }
 
-        # as class name already exist in fld
-        set(obj, NULL, "class_name", NULL)
+        num <- counts
+        if (align && n_obj > 1L) {
+            num <- collapse::fmax(counts, .subset2(obj, "class_id"), TRA = "fill", na.rm = FALSE)
+        }
 
-        # find field number per object
-        set(obj, NULL, "num", val[, .N, by = c("rleid", "object_id")]$N)
+        # O(1) indexed field expansion + integer slot alignment path
+        fld_dt <- idd_env$field
+        cls_dt <- idd_env$class
+        can_fast_prop <- is.null(property) || all(property %chin% names(fld_dt))
+        if (n_obj > 0L && idd_cache$can_index_field && can_fast_prop) {
+            obj_cids <- .subset2(obj, "class_id")
+            target_num <- NULL
+            target_frows <- NULL
+            slot_offset <- NULL
 
-        # if align is TRUE, make sure all objects in one class have same field number
-        if (align) {
-            obj[, num := rep(max(num), .N), by = "class_id"]
-
-            # if neither all nor complete is TRUE, then have to manually create
-            # field index, otherwise only the last field will be returned
-            if (!(all || complete)) {
-                obj <- obj[, {
-                    num <- seq.int(num)
-                    list(rleid = rep(rleid, length(num)),
-                         object_name = rep(object_name, length(num)),
-                         num = num
-                    )
-                }, by = c("class_id", "object_id")]
+            if (all || complete) {
+                exp_res <- expand_idd_fields(idd_env, obj_cids, num, all = all, cache = idd_cache)
+                idd_cache <- get_idd_cache(idd_env)
+                fld_dt <- idd_env$field
+                target_num <- exp_res$acc_num
+                target_frows <- exp_res$fld_rows
+                slot_offset <- exp_res$slot_offset
+            } else if (all(num <= .subset2(cls_dt, "num_fields")[obj_cids])) {
+                target_num <- num
+                slot_offset <- cumsum(target_num) - target_num
+                target_frows <- idd_field_rows(idd_cache, rep.int(obj_cids, target_num), sequence(target_num))
             }
+
+            if (!is.null(target_num)) {
+                val_fids <- .subset2(val, "field_id")
+                val_vids <- .subset2(val, "value_id")
+                v_frows <- idd_field_id_rows(idd_cache, fld_dt, val_fids)
+                v_fidx <- .subset2(fld_dt, "field_index")[v_frows]
+
+                # Zero-copy shortcut when val already matches expanded layout 1-to-1
+                if (identical(counts, target_num) && !anyNA(val_vids) &&
+                    identical(v_fidx, sequence(target_num))) {
+                    set(val, NULL, c("rleid", "class_id", "class_name", "object_name"),
+                        list(
+                            rep.int(.subset2(obj, "rleid"), counts),
+                            rep.int(obj_cids, counts),
+                            rep.int(.subset2(obj, "class_name"), counts),
+                            rep.int(.subset2(obj, "object_name"), counts)
+                        )
+                    )
+                    add_field_property(idd_env, val, c("field_index", "field_name", property))
+                    setcolorder(val, c("rleid", "class_id", "class_name", "object_id",
+                        "object_name", "field_id", "field_index", "field_name", "value_id",
+                        "value_chr", "value_num"))
+                    return(val)
+                }
+
+                # Integer slot placement (replaces 3-key data.table join)
+                val_obj_idx <- rep.int(seq_len(n_obj), counts)
+                ok_v <- !is.na(val_vids) & !is.na(v_fidx) & v_fidx >= 1L & v_fidx <= target_num[val_obj_idx]
+                pos_v <- if (any(ok_v)) slot_offset[val_obj_idx[ok_v]] + v_fidx[ok_v] else integer(0L)
+                if (!collapse::any_duplicated(pos_v)) {
+                    total_n <- length(target_frows)
+                    out_vid <- rep.int(NA_integer_, total_n)
+                    out_chr <- rep.int(NA_character_, total_n)
+                    out_num <- rep.int(NA_real_, total_n)
+                    if (length(pos_v)) {
+                        out_vid[pos_v] <- val_vids[ok_v]
+                        out_chr[pos_v] <- .subset2(val, "value_chr")[ok_v]
+                        out_num[pos_v] <- .subset2(val, "value_num")[ok_v]
+                    }
+                    na_pos <- collapse::whichNA(out_vid)
+                    if (length(na_pos)) out_vid[na_pos] <- -seq_along(na_pos)
+
+                    out_list <- list(
+                        rleid = rep.int(.subset2(obj, "rleid"), target_num),
+                        class_id = rep.int(obj_cids, target_num),
+                        class_name = rep.int(.subset2(obj, "class_name"), target_num),
+                        object_id = rep.int(obj_ids, target_num),
+                        object_name = rep.int(.subset2(obj, "object_name"), target_num),
+                        field_id = .subset2(fld_dt, "field_id")[target_frows],
+                        field_index = .subset2(fld_dt, "field_index")[target_frows],
+                        field_name = .subset2(fld_dt, "field_name")[target_frows],
+                        value_id = out_vid,
+                        value_chr = out_chr,
+                        value_num = out_num
+                    )
+                    if (!is.null(property)) {
+                        extra_prop <- setdiff(property, names(out_list))
+                        for (p in extra_prop) {
+                            out_list[[p]] <- .subset2(fld_dt, p)[target_frows]
+                        }
+                    }
+                    return(setDT(out_list))
+                }
+            }
+        }
+
+        # Fallback for non-canonical IDD tables or duplicate field_id rows
+        set(val, NULL, "rleid", rep.int(.subset2(obj, "rleid"), counts))
+        set(obj, NULL, "class_name", NULL)
+        set(obj, NULL, "num", num)
+        if (align && !(all || complete)) {
+            obj <- obj[, {
+                num <- seq.int(num)
+                list(rleid = rep(rleid, length(num)),
+                     object_name = rep(object_name, length(num)),
+                     num = num
+                )
+            }, by = c("class_id", "object_id")]
         }
     # if field is specified
     } else {
@@ -733,63 +891,92 @@ get_idf_value <- function(idd_env, idf_env, class = NULL, object = NULL, field =
         # if class or object is a scalar, then this means that field should be
         # applied to every target object
         if (length(class) == 1L || length(object) == 1L) {
-            obj <- obj[,
-                list(rleid = rep(rleid, length(field)),
-                    object_name = rep(object_name, length(field)),
-                    num = field
-                ),
-                by = c("class_id", "object_id")
-            ]
+            n_fld_in <- length(field)
+            obj <- data.table(
+                class_id = rep(.subset2(obj, "class_id"), each = n_fld_in),
+                object_id = rep(.subset2(obj, "object_id"), each = n_fld_in),
+                rleid = rep(.subset2(obj, "rleid"), each = n_fld_in),
+                object_name = rep(.subset2(obj, "object_name"), each = n_fld_in),
+                num = rep.int(field, n_obj)
+            )
         } else {
             if (!test_same_len(class, field) && !test_same_len(object, field)) {
                 abort("'field' should have same length as 'class' or 'object'",
                     "invalid_field_length"
                 )
             }
-            set(obj, NULL, "num", field[obj$rleid])
+            set(obj, NULL, "num", field[.subset2(obj, "rleid")])
         }
     }
 
-    fld <- get_idd_field(idd_env, obj$class_id, obj$num,
+    fld <- get_idd_field(idd_env, .subset2(obj, "class_id"), .subset2(obj, "num"),
         property = property, all = all, complete = complete)
     set(fld, NULL, "field_in", NULL)
 
     # get the actual field number per input class
-    set(obj, NULL, "num_fld", fld[, .N, by = "rleid"]$N)
-    set(obj, NULL, "max_fld", fld[, max(field_index), by = "rleid"]$V1)
+    g_fld <- collapse::GRP(.subset2(fld, "rleid"), sort = FALSE, return.groups = FALSE, return.order = FALSE)
+    num_fld <- g_fld$group.sizes
+    max_fld <- collapse::fmax(.subset2(fld, "field_index"), g_fld, use.g.names = FALSE, na.rm = FALSE)
+    set(obj, NULL, "num_fld", num_fld)
+    set(obj, NULL, "max_fld", max_fld)
 
     # correct rleid and add object id and name in fld
     set(fld, NULL, c("object_id", "object_name"),
-        obj[, list(rep(object_id, num_fld), rep(object_name, num_fld))]
+        list(rep.int(.subset2(obj, "object_id"), num_fld), rep.int(.subset2(obj, "object_name"), num_fld))
     )
 
     # merge value and field
-    ## just for efficiency
     if (is.null(field)) {
-        set(fld, NULL, "rleid", obj$rleid[fld$rleid])
-
-        # remove these columns as them already exist in fld
-        set(val, NULL, c("class_id", "class_name", "object_name"), NULL)
-
+        set(fld, NULL, "rleid", .subset2(obj, "rleid")[.subset2(fld, "rleid")])
         val <- val[fld, on = c("rleid", "object_id", "field_id")]
     } else {
         # if special treatment is required, use the max field number
         if (align) {
             nom <- NA
-            set(fld, NULL, "rleid", obj[, list(rep(rleid, num_fld))])
+            set(fld, NULL, "rleid", rep.int(.subset2(obj, "rleid"), num_fld))
         } else if (all || complete) {
             nom <- NA
             id <- obj[, .I[which.max(max_fld)], by = c("rleid", "object_id")]$V1
-            fld <- fld[J(id), on = c("rleid")]
-            set(fld, NULL, "rleid", obj[id, list(rep(rleid, num_fld))])
+            fld <- collapse::ss(fld, .subset2(fld, "rleid") %iin% id, check = FALSE)
+            set(fld, NULL, "rleid", rep.int(.subset2(obj, "rleid")[id], num_fld[id]))
         } else {
             nom <- 0L
-            set(fld, NULL, "rleid", obj[, list(rep(rleid, num_fld))])
+            set(fld, NULL, "rleid", rep.int(.subset2(obj, "rleid"), num_fld))
         }
-        val <- idf_env$value[fld, on = c("object_id", "field_id"), nomatch = nom]
+
+        u_oids <- collapse::funique(.subset2(fld, "object_id"))
+        sub_val <- idf_value_slice(idf_env, u_oids, nomatch = 0L, cache = idf_cache)
+        sub_keys <- list(.subset2(sub_val, "object_id"), .subset2(sub_val, "field_id"))
+        if (!collapse::any_duplicated(sub_keys)) {
+            m_val <- collapse::fmatch(list(.subset2(fld, "object_id"), .subset2(fld, "field_id")), sub_keys, overid = 2L)
+            if (identical(nom, 0L)) {
+                keep <- collapse::whichNA(m_val, invert = TRUE)
+                val <- collapse::ss(fld, keep, check = FALSE)
+                m_k <- m_val[keep]
+                set(val, NULL, c("value_id", "value_chr", "value_num"),
+                    list(
+                        .subset2(sub_val, "value_id")[m_k],
+                        .subset2(sub_val, "value_chr")[m_k],
+                        .subset2(sub_val, "value_num")[m_k]
+                    )
+                )
+            } else {
+                val <- fld
+                set(val, NULL, c("value_id", "value_chr", "value_num"),
+                    list(
+                        .subset2(sub_val, "value_id")[m_val],
+                        .subset2(sub_val, "value_chr")[m_val],
+                        .subset2(sub_val, "value_num")[m_val]
+                    )
+                )
+            }
+        } else {
+            val <- sub_val[fld, on = c("object_id", "field_id"), nomatch = nom]
+        }
     }
 
-    val[J(NA_integer_), on = "value_id", value_id := -.I]
+    na_vid <- collapse::whichNA(.subset2(val, "value_id"))
+    if (length(na_vid)) set(val, na_vid, "value_id", -seq_along(na_vid))
     setcolorder(val, c("rleid", "class_id", "class_name", "object_id",
         "object_name", "field_id", "field_index", "field_name", "value_id",
         "value_chr", "value_num"))
@@ -4032,10 +4219,28 @@ dup_idf_object <- function(idd_env, idf_env, dt_object, level = eplusr_option("v
     # extract value reference
     # directly copy old field references excepting the name field
     dt_id <- fast_subset(val, c("object_id", "value_id", "new_value_id"))
-    setnames(dt_id, "object_id", "new_object_id")
-    ref <- idf_env$reference[dt_id, on = "value_id", nomatch = 0L]
-    set(ref, NULL, c("object_id", "value_id"), NULL)
-    setnames(ref, c("new_object_id", "new_value_id"), c("object_id", "value_id"))
+    ref_dt <- idf_env$reference
+    dt_vids <- .subset2(dt_id, "value_id")
+    matched_r <- if (nrow(ref_dt) && length(dt_vids)) idf_unsorted_match_rows(.subset2(ref_dt, "value_id"), dt_vids) else NULL
+    if (!is.null(matched_r)) {
+        m_r <- matched_r$m
+        ok_r <- collapse::whichNA(m_r, invert = TRUE)
+        if (length(ok_r)) {
+            m_ok <- m_r[ok_r]
+            cnt_r <- matched_r$g$group.sizes[m_ok]
+            ref <- collapse::ss(ref_dt, unlist(matched_r$grp_rows[m_ok], use.names = FALSE), check = FALSE)
+            set(ref, NULL, c("object_id", "value_id"),
+                list(
+                    rep.int(.subset2(dt_id, "object_id")[ok_r], cnt_r),
+                    rep.int(.subset2(dt_id, "new_value_id")[ok_r], cnt_r)
+                )
+            )
+        } else {
+            ref <- collapse::ss(ref_dt, integer(0L), check = FALSE)
+        }
+    } else {
+        ref <- collapse::ss(ref_dt, integer(0L), check = FALSE)
+    }
     setcolorder(ref, names(idf_env$reference))
 
     # remove original ids
@@ -4048,10 +4253,9 @@ dup_idf_object <- function(idd_env, idf_env, dt_object, level = eplusr_option("v
     # object names can be referred by other existing objects
     add_field_property(idd_env, val, "src_enum")
     if (nrow(src_val <- val[src_enum > IDDFIELD_SOURCE$none])) {
-        add_field_property(idd_env, idf_env$value, "type_enum")
-        src <- get_value_reference_map(idd_env, src_val, idf_env$value, all = FALSE)[
-            !J(NA_integer_), on = "value_id"]
-        set(idf_env$value, NULL, "type_enum", NULL)
+        src <- get_value_reference_map(idd_env, src_val, idf_env$value, all = FALSE)
+        ok_src <- collapse::whichNA(.subset2(src, "value_id"), invert = TRUE)
+        if (length(ok_src) < nrow(src)) src <- collapse::ss(src, ok_src, check = FALSE)
         ref <- rbindlist(list(ref, src))
     }
 
@@ -5160,16 +5364,36 @@ remove_empty_fields <- function(idd_env, idf_env, dt_value) {
 #' @keywords internal
 #' @export
 remove_duplicated_objects <- function(idd_env, idf_env, dt_object, dt_value) {
-    # extract all object values in the same class
+    # extract all object values in the same class without mutating idf_env$value
     # in order to distinguish input from original IDF, set id of objects
     # from IDF Editor to negative also note that dcast will automatically
     # order object id, so this makes that input objects are always in the
     # bottom.
-    add_joined_cols(idd_env$field, idf_env$value, "field_id", "field_index")
-    add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id")
-    val_idf <- idf_env$value[J(unique(dt_object$class_id)), on = "class_id",
-        list(class_id, object_id = -object_id, field_index, value_chr), nomatch = 0L]
-    set(idf_env$value, NULL, c("class_id", "field_index"), NULL)
+    cls_ids <- collapse::funique(.subset2(dt_object, "class_id"))
+    obj_dt <- idf_env$object
+    hit_obj <- if (nrow(obj_dt) && length(cls_ids)) .subset2(obj_dt, "class_id") %iin% cls_ids else integer(0L)
+    if (length(hit_obj)) {
+        idf_cache <- get_idf_cache(idf_env)
+        match_oids <- .subset2(obj_dt, "object_id")[hit_obj]
+        match_cids <- .subset2(obj_dt, "class_id")[hit_obj]
+        val_sub <- idf_value_slice(idf_env, match_oids, nomatch = 0L, cache = idf_cache)
+        if (nrow(val_sub)) {
+            idd_cache <- get_idd_cache(idd_env)
+            fld_dt <- idd_env$field
+            frows <- idd_field_id_rows(idd_cache, fld_dt, .subset2(val_sub, "field_id"))
+            m_o <- collapse::fmatch(.subset2(val_sub, "object_id"), match_oids)
+            val_idf <- data.table(
+                class_id = match_cids[m_o],
+                object_id = -.subset2(val_sub, "object_id"),
+                field_index = .subset2(fld_dt, "field_index")[frows],
+                value_chr = .subset2(val_sub, "value_chr")
+            )
+        } else {
+            val_idf <- data.table()
+        }
+    } else {
+        val_idf <- data.table()
+    }
 
     # get all input value
     val_in <- dt_value[, list(class_id, object_id, field_index, value_chr)]
@@ -5265,12 +5489,14 @@ get_idf_relation <- function(idd_env, idf_env, object_id = NULL, value_id = NULL
     direction <- match.arg(direction)
     class_ref <- match.arg(class_ref)
 
+    idf_cache <- get_idf_cache(idf_env)
+
     # if no value id is given
     if (is.null(value_id)) {
         # if no object id is given
         if (is.null(object_id)) {
             # use all objects in current IDF
-            id <- idf_env$object$object_id
+            id <- .subset2(idf_env$object, "object_id")
         } else {
             # use specified object IDs
             id <- object_id
@@ -5289,38 +5515,35 @@ get_idf_relation <- function(idd_env, idf_env, object_id = NULL, value_id = NULL
             obj_id <- object_id
             val_id <- value_id
 
-            # find value ids
-            id <- idf_env$value[J(obj_id, val_id), on = c("object_id", "value_id"), value_id]
+            # find value ids without mutating idf_env$value index
+            sub_val <- idf_value_slice(idf_env, collapse::funique(obj_id), nomatch = 0L, cache = idf_cache)
+            id <- sub_val[J(obj_id, val_id), on = c("object_id", "value_id"), value_id]
         }
         col_on <- "value_id"
     }
 
     if (keep_all) {
-        # make sure all input IDs appear in the result
-        val <- idf_env$value[J(id), on = col_on, .SD, .SDcols = c("value_id", "object_id")]
+        # make sure all input IDs appear in the result without mutating idf_env$value index
+        if (col_on == "object_id") {
+            v_sub <- idf_value_slice(idf_env, id, nomatch = NA, cache = idf_cache)
+            val <- data.table(value_id = .subset2(v_sub, "value_id"), object_id = .subset2(v_sub, "object_id"))
+        } else {
+            m_v <- idf_value_id_rows(idf_env, id, cache = idf_cache)
+            val <- data.table(value_id = as.integer(id), object_id = .subset2(idf_env$value, "object_id")[m_v])
+        }
     }
 
     if (direction == "ref_by") col_on <- paste0("src_", col_on)
 
-    all_ref <- idf_env$reference
-
-    if (class_ref == "none") {
-        both <- FALSE
-        all_ref <- all_ref[!J(IDDFIELD_SOURCE$class), on = "src_enum"]
-    } else if (class_ref == "all") {
-        both <- FALSE
-    } else if (class_ref == "both") {
-        both <- TRUE
-        all_ref[idf_env$value, on = "value_id", field_id := i.field_id]
-        all_ref[idf_env$value, on = c("src_value_id" = "value_id"), src_field_id := i.field_id]
-        on.exit(set(all_ref, NULL, c("field_id", "src_field_id"), NULL), add = TRUE)
-    }
-
     # init depth
     dep <- 0L
 
-    # get first directly ref
-    cur_ref <- all_ref[J(id), on = col_on, nomatch = NULL]
+    # get first directly ref (strictly read-only on idf_env$reference)
+    cur_ref <- idf_ref_slice(idf_env, id, by = col_on, nomatch = 0L)
+    if (identical(class_ref, "none") && nrow(cur_ref)) {
+        keep_cr <- collapse::whichv(.subset2(cur_ref, "src_enum"), IDDFIELD_SOURCE$class, invert = TRUE)
+        if (length(keep_cr) < nrow(cur_ref)) cur_ref <- collapse::ss(cur_ref, keep_cr, check = FALSE)
+    }
     set(cur_ref, NULL, "dep", if (nrow(cur_ref)) dep else integer())
 
     if (direction == "ref_to") {
@@ -5338,30 +5561,24 @@ get_idf_relation <- function(idd_env, idf_env, object_id = NULL, value_id = NULL
     cls_id <- NULL
     if (!is.null(group)) {
         grp_id <- get_idd_group_index(idd_env, group)
-        cls_id <- idd_env$class[J(grp_id), on = "group_id"]$class_id
+        cls_id <- idd_env$class$class_id[idd_env$class$group_id %iin% grp_id]
     }
     if (!is.null(class)) {
         cls_id <- unique(c(cls_id, get_idd_class(idd_env, class)$class_id))
     }
     obj_id <- NULL
     if (!is.null(cls_id)) {
-        obj_id <- idf_env$object[J(cls_id), on = "class_id", nomatch = 0L, object_id]
+        obj_id <- .subset2(idf_env$object, "object_id")[.subset2(idf_env$object, "class_id") %iin% cls_id]
     }
     if (!is.null(object)) {
         obj_id <- unique(c(obj_id, get_idf_object(idd_env, idf_env, object = object)$object_id))
     }
     if (depth == 0L && !is.null(obj_id)) {
-        cur_ref <- cur_ref[J(obj_id), on = col_ref, nomatch = 0L]
+        cur_ref <- idf_table_slice_by(cur_ref, col_ref, as.integer(obj_id), drop_nomatch = TRUE)
     }
 
-    # no matched objects found for specified classes or groups
-    if (!is.null(obj_id) && !length(obj_id)) all_ref <- all_ref[0L]
-
-    ref <- get_recursive_relation(all_ref, cur_ref, dep, depth, col_ref,
-        col_rev, obj_id, both = both, match_all = match_all)
-
-    # remove redundant columns
-    if (both) set(ref, NULL, c("field_id", "src_field_id"), NULL)
+    ref <- idf_recursive_relation(idf_env, cur_ref, dep, depth, col_ref,
+        col_rev, obj_id, class_ref = class_ref, match_all = match_all, cache = idf_cache)
 
     # keep all input
     if (keep_all) ref <- combine_input_and_relation(val, ref, "idf", direction)
@@ -5377,19 +5594,193 @@ get_idf_relation <- function(idd_env, idf_env, object_id = NULL, value_id = NULL
     ref
 }
 # }}}
+# idf_filter_both_class_ref {{{
+idf_filter_both_class_ref <- function(dt, idf_env, col_rev, col_val, cache = NULL) {
+    if (!nrow(dt)) return(dt)
+    src_enm <- .subset2(dt, "src_enum")
+    if (!collapse::anyv(src_enm, IDDFIELD_SOURCE$class)) return(dt)
+
+    cls_i <- collapse::whichv(src_enm, IDDFIELD_SOURCE$class)
+    fld_i <- collapse::whichv(src_enm, IDDFIELD_SOURCE$field)
+    if (!length(fld_i)) {
+        return(collapse::ss(dt, collapse::whichv(src_enm, IDDFIELD_SOURCE$class, invert = TRUE), check = FALSE))
+    }
+
+    rev_v <- .subset2(dt, col_rev)
+    val_v <- .subset2(dt, col_val)
+    v_rows <- idf_value_id_rows(idf_env, val_v, cache = cache)
+    fld_v <- .subset2(idf_env$value, "field_id")[v_rows]
+
+    m <- collapse::fmatch(
+        list(rev_v[cls_i], fld_v[cls_i], val_v[cls_i]),
+        list(rev_v[fld_i], fld_v[fld_i], val_v[fld_i]),
+        overid = 2L
+    )
+    drop_i <- cls_i[collapse::whichNA(m)]
+    if (length(drop_i)) {
+        keep <- rep.int(TRUE, nrow(dt))
+        keep[drop_i] <- FALSE
+        return(collapse::ss(dt, collapse::whichv(keep, TRUE), check = FALSE))
+    }
+    dt
+}
+# }}}
+# idf_recursive_relation {{{
+idf_recursive_relation <- function(idf_env, init_ref, init_dep, max_dep,
+                                   col_ref, col_rev, include = NULL,
+                                   class_ref = c("both", "none", "all"),
+                                   match_all = FALSE, cache = NULL) {
+    class_ref <- match.arg(class_ref)
+    both <- identical(class_ref, "both")
+    col_val <- if (substring(col_ref, 1L, 3L) == "src") "src_value_id" else "value_id"
+
+    if (both) {
+        init_ref <- idf_filter_both_class_ref(init_ref, idf_env, col_rev, col_val, cache = cache)
+    }
+
+    parent <- .subset2(init_ref, col_rev)
+    del <- list()
+    dep <- init_dep
+
+    ref <- init_ref
+    cur_ref <- init_ref
+    has_any_ref <- nrow(idf_env$reference) > 0L && (is.null(include) || length(include) > 0L)
+
+    while (dep < max_dep && nrow(cur_ref)) {
+        if (!match_all && !is.null(include)) {
+            hit_inc <- .subset2(cur_ref, col_ref) %iin% include
+            skip <- if (length(hit_inc)) collapse::funique(.subset2(cur_ref, col_rev)[hit_inc]) else integer(0L)
+            if (length(skip)) {
+                drop_cur <- .subset2(cur_ref, col_rev) %iin% skip
+                if (length(drop_cur)) {
+                    keep_c <- rep.int(TRUE, nrow(cur_ref))
+                    keep_c[drop_cur] <- FALSE
+                    cur_ref <- collapse::ss(cur_ref, collapse::whichv(keep_c, TRUE), check = FALSE)
+                }
+
+                if (dep == 0L) {
+                    ref_in_skip <- .subset2(ref, col_rev) %iin% skip
+                    if (length(ref_in_skip)) {
+                        ref_in_inc <- .subset2(ref, col_ref)[ref_in_skip] %iin% include
+                        drop_ref <- if (length(ref_in_inc)) ref_in_skip[-ref_in_inc] else ref_in_skip
+                        if (length(drop_ref)) {
+                            keep_r <- rep.int(TRUE, nrow(ref))
+                            keep_r[drop_ref] <- FALSE
+                            ref <- collapse::ss(ref, collapse::whichv(keep_r, TRUE), check = FALSE)
+                        }
+                    }
+                }
+            }
+        }
+        if (!nrow(cur_ref)) break
+
+        if (has_any_ref) {
+            next_ids <- collapse::funique(.subset2(cur_ref, col_ref))
+            new_ref <- idf_ref_slice(idf_env, next_ids, by = col_rev, nomatch = 0L)
+            if (identical(class_ref, "none") && nrow(new_ref)) {
+                keep_nr <- collapse::whichv(.subset2(new_ref, "src_enum"), IDDFIELD_SOURCE$class, invert = TRUE)
+                if (length(keep_nr) < nrow(new_ref)) new_ref <- collapse::ss(new_ref, keep_nr, check = FALSE)
+            } else if (both) {
+                new_ref <- idf_filter_both_class_ref(new_ref, idf_env, col_rev, col_val, cache = cache)
+            }
+        } else {
+            new_ref <- collapse::ss(idf_env$reference, integer(0L), check = FALSE)
+        }
+
+        if (!is.null(include)) {
+            del <- c(del,
+                list(setattr(setdiff(.subset2(cur_ref, col_ref), c(include, .subset2(new_ref, col_rev))), "dep", dep))
+            )
+        }
+
+        cur_ref <- new_ref
+        dep <- dep + 1L
+        set(cur_ref, NULL, "dep", if (nrow(cur_ref)) dep else integer(0L))
+        ref <- rbindlist(list(ref, cur_ref))
+
+        if (nrow(cur_ref) && length(parent)) {
+            drop_self <- .subset2(cur_ref, col_ref) %iin% parent
+            if (length(drop_self)) {
+                keep_s <- rep.int(TRUE, nrow(cur_ref))
+                keep_s[drop_self] <- FALSE
+                cur_ref <- collapse::ss(cur_ref, collapse::whichv(keep_s, TRUE), check = FALSE)
+            }
+        }
+    }
+
+    if (!is.null(include) && nrow(ref)) {
+        ref <- del_recursive_relation(ref, del, include, col_ref, col_rev)
+    }
+
+    ref
+}
+# }}}
 # add_idf_relation_format_cols {{{
 add_idf_relation_format_cols <- function(idd_env, idf_env, ref) {
-    # add all necessary columns for printing
-    ref <- add_joined_cols(idf_env$object, ref, "object_id", c("class_id", "object_name"))
-    ref <- add_joined_cols(idf_env$value, ref, "value_id",
-        c("field_id", "value_chr", "value_num"))
-    ref <- add_joined_cols(idf_env$object, ref, c(src_object_id = "object_id"),
-        c(src_class_id = "class_id", src_object_name = "object_name"))
-    ref <- add_joined_cols(idf_env$value, ref, c(src_value_id = "value_id"),
-        c(src_field_id = "field_id", src_value_chr = "value_chr", src_value_num = "value_num"))
-    ref <- add_idd_relation_format_cols(idd_env, ref)
-    ref <- add_joined_cols(idd_env$field, ref, "field_id", "type_enum")
-    ref <- add_joined_cols(idd_env$field, ref, c(src_field_id = "field_id"), c(src_type_enum = "type_enum"))
+    idf_cache <- get_idf_cache(idf_env)
+    idd_cache <- get_idd_cache(idd_env)
+    obj_dt <- idf_env$object
+    val_dt <- idf_env$value
+    cls_dt <- idd_env$class
+    fld_dt <- idd_env$field
+
+    n_ref <- nrow(ref)
+    oids <- .subset2(ref, "object_id")
+    src_oids <- .subset2(ref, "src_object_id")
+    vids <- .subset2(ref, "value_id")
+    src_vids <- .subset2(ref, "src_value_id")
+
+    m_obj <- idf_object_rows(idf_env, oids, cache = idf_cache)
+    m_src_obj <- idf_object_rows(idf_env, src_oids, cache = idf_cache)
+
+    # Batch value_id & src_value_id lookup into a single pass
+    if (n_ref) {
+        m_all_val <- idf_value_id_rows(idf_env, c(vids, src_vids), cache = idf_cache)
+        m_val <- m_all_val[seq_len(n_ref)]
+        m_src_val <- m_all_val[seq.int(n_ref + 1L, 2L * n_ref)]
+    } else {
+        m_val <- integer(0L)
+        m_src_val <- integer(0L)
+    }
+
+    cid <- .subset2(obj_dt, "class_id")[m_obj]
+    src_cid <- .subset2(obj_dt, "class_id")[m_src_obj]
+    fid <- .subset2(val_dt, "field_id")[m_val]
+    src_fid <- .subset2(val_dt, "field_id")[m_src_val]
+
+    c_rows <- idd_class_id_rows(idd_cache, cls_dt, cid)
+    src_c_rows <- idd_class_id_rows(idd_cache, cls_dt, src_cid)
+    f_rows <- idd_field_id_rows(idd_cache, fld_dt, fid)
+    src_f_rows <- idd_field_id_rows(idd_cache, fld_dt, src_fid)
+
+    set(ref, NULL,
+        c("class_id", "class_name", "object_name",
+          "field_id", "field_index", "field_name",
+          "value_chr", "value_num", "type_enum",
+          "src_class_id", "src_class_name", "src_object_name",
+          "src_field_id", "src_field_index", "src_field_name",
+          "src_value_chr", "src_value_num", "src_type_enum"),
+        list(
+            cid,
+            .subset2(cls_dt, "class_name")[c_rows],
+            .subset2(obj_dt, "object_name")[m_obj],
+            fid,
+            .subset2(fld_dt, "field_index")[f_rows],
+            .subset2(fld_dt, "field_name")[f_rows],
+            .subset2(val_dt, "value_chr")[m_val],
+            .subset2(val_dt, "value_num")[m_val],
+            .subset2(fld_dt, "type_enum")[f_rows],
+            src_cid,
+            .subset2(cls_dt, "class_name")[src_c_rows],
+            .subset2(obj_dt, "object_name")[m_src_obj],
+            src_fid,
+            .subset2(fld_dt, "field_index")[src_f_rows],
+            .subset2(fld_dt, "field_name")[src_f_rows],
+            .subset2(val_dt, "value_chr")[m_src_val],
+            .subset2(val_dt, "value_num")[m_src_val],
+            .subset2(fld_dt, "type_enum")[src_f_rows]
+        )
+    )
 
     setcolorder(ref,
         c("class_id", "class_name",
@@ -5428,13 +5819,19 @@ get_idf_node_relation <- function(idd_env, idf_env, object_id = NULL, value_id =
     assert_count(depth, null.ok = TRUE)
     if (is.null(depth)) depth <- Inf
 
-    # extract all node data
-    all_nodes <- add_field_property(idd_env, property = "type_enum",
-        idf_env$value[!J(NA_character_), on = "value_chr", .SD,
-            .SDcols = c("object_id", "field_id", "value_id", "value_chr")])
-    all_nodes <- all_nodes[J(IDDFIELD_TYPE$node), on = "type_enum", nomatch = 0L]
-    set(all_nodes, NULL, c("type_enum", "field_id"), NULL)
-    set(all_nodes, NULL, "value_chr", stri_trans_tolower(all_nodes$value_chr))
+    # extract all node data strictly read-only on idf_env$value
+    idf_cache <- get_idf_cache(idf_env)
+    idd_cache <- get_idd_cache(idd_env)
+    val_dt <- idf_env$value
+    fld_dt <- idd_env$field
+    f_rows <- idd_field_id_rows(idd_cache, fld_dt, .subset2(val_dt, "field_id"))
+    is_node <- .subset2(fld_dt, "type_enum")[f_rows] == IDDFIELD_TYPE$node
+    node_rows <- collapse::whichv(is_node & !is.na(.subset2(val_dt, "value_chr")), TRUE)
+    all_nodes <- data.table(
+        object_id = .subset2(val_dt, "object_id")[node_rows],
+        value_id = .subset2(val_dt, "value_id")[node_rows],
+        value_chr = stri_trans_tolower(.subset2(val_dt, "value_chr")[node_rows])
+    )
 
     # if no value id is given
     if (is.null(value_id)) {
@@ -5460,15 +5857,22 @@ get_idf_node_relation <- function(idd_env, idf_env, object_id = NULL, value_id =
             obj_id <- object_id
             val_id <- value_id
 
-            # find value ids
-            id <- idf_env$value[J(obj_id, val_id), on = c("object_id", "value_id"), value_id]
+            # find value ids without mutating idf_env$value index
+            sub_val <- idf_value_slice(idf_env, collapse::funique(obj_id), nomatch = 0L, cache = idf_cache)
+            id <- sub_val[J(obj_id, val_id), on = c("object_id", "value_id"), value_id]
         }
         col_on <- "value_id"
     }
 
     if (keep_all) {
-        # make sure all input IDs appear in the result
-        val <- idf_env$value[J(id), on = col_on, .SD, .SDcols = c("value_id", "object_id")]
+        # make sure all input IDs appear in the result without mutating idf_env$value index
+        if (col_on == "object_id") {
+            v_sub <- idf_value_slice(idf_env, id, nomatch = NA, cache = idf_cache)
+            val <- data.table(value_id = .subset2(v_sub, "value_id"), object_id = .subset2(v_sub, "object_id"))
+        } else {
+            m_v <- idf_value_id_rows(idf_env, id)
+            val <- data.table(value_id = as.integer(id), object_id = .subset2(val_dt, "object_id")[m_v])
+        }
     }
 
     # init depth
@@ -5491,14 +5895,14 @@ get_idf_node_relation <- function(idd_env, idf_env, object_id = NULL, value_id =
     cls_id <- NULL
     if (!is.null(group)) {
         grp_id <- get_idd_group_index(idd_env, group)
-        cls_id <- idd_env$class[J(grp_id), on = "group_id"]$class_id
+        cls_id <- idd_env$class$class_id[idd_env$class$group_id %iin% grp_id]
     }
     if (!is.null(class)) {
         cls_id <- unique(c(cls_id, get_idd_class(idd_env, class)$class_id))
     }
     obj_id <- NULL
     if (!is.null(cls_id)) {
-        obj_id <- idf_env$object[J(cls_id), on = "class_id", nomatch = 0L, object_id]
+        obj_id <- .subset2(idf_env$object, "object_id")[.subset2(idf_env$object, "class_id") %iin% cls_id]
     }
     if (!is.null(object)) {
         obj_id <- unique(c(obj_id, get_idf_object(idd_env, idf_env, object = object)$object_id))
@@ -5635,7 +6039,7 @@ read_idfeditor_copy <- function(idd_env, idf_env, version = NULL, in_ip = FALSE)
     add_class_name(idd_env, parsed$object)
     # add class id and field index
     add_joined_cols(parsed$object, parsed$value, "object_id", c("class_id", "class_name"))
-    add_joined_cols(idd_env$field, parsed$value, "field_id", c("field_index", "field_name"))
+    add_field_property(idd_env, parsed$value, c("field_index", "field_name"))
 
     # remove version object
     obj_ver <- parsed$object[class_name == "Version", object_id]
@@ -5734,25 +6138,30 @@ get_idf_table <- function(idd_env, idf_env, class = NULL, object = NULL,
                            force = FALSE, init = FALSE, dt_order = NULL) {
     group_ext <- match.arg(group_ext)
 
+    req_prop <- character(0L)
+    if (!string_value) req_prop <- c("units", "ip_units", "type_enum")
+    if (group_ext != "none") req_prop <- c(req_prop, "extensible_group")
+    prop_arg <- if (length(req_prop)) req_prop else NULL
+
     cols <- c("object_id", "object_name", "class_name",
               "field_index", "field_name",
-              "units", "ip_units", "type_enum", "extensible_group",
-              "value_chr", "value_num")
+              req_prop, "value_chr", if (!string_value) "value_num")
 
     if (init) {
         if (!is.null(object)) warn("'object' is ignored when 'init' is set to 'TRUE'.")
 
         val <- init_idf_value(idd_env, idf_env, class, complete = TRUE, all = all, id = TRUE,
-            property = c("units", "ip_units", "type_enum", "extensible_group")
+            property = prop_arg
         )
 
         # assign new object id
         set(val, NULL, "object_id", val$rleid + max(idf_env$object$object_id))
     } else {
         val <- get_idf_value(idd_env, idf_env, class = class, object = object,
-            property = c("units", "ip_units", "type_enum", "extensible_group"),
-            align = align, complete = TRUE, all = all, ignore_case = TRUE)[
-            , .SD, .SDcols = c("rleid", cols)]
+            property = prop_arg,
+            align = align, complete = TRUE, all = all, ignore_case = TRUE)
+        drop_cols <- setdiff(names(val), c("rleid", cols))
+        if (length(drop_cols)) set(val, NULL, drop_cols, NULL)
 
         if (is.null(object) && !is.null(dt_order) && nrow(val)) {
             add_idf_object_rank(val, dt_order)
@@ -5761,7 +6170,7 @@ get_idf_table <- function(idd_env, idf_env, class = NULL, object = NULL,
             } else {
                 setorderv(val, c("rleid", "object_rank", "object_id", "field_index"))
             }
-            val[, rleid := rleid(object_id)]
+            set(val, NULL, "rleid", rleid(.subset2(val, "object_id")))
             set(val, NULL, "object_rank", NULL)
         }
     }
@@ -5782,7 +6191,8 @@ get_idf_table <- function(idd_env, idf_env, class = NULL, object = NULL,
         c("id", "name", "class", "index", "field"))
 
     if (string_value) {
-        set(val, NULL, c("units", "ip_units", "type_enum", "value_num"), NULL)
+        del_sv <- intersect(c("units", "ip_units", "type_enum", "value_num"), names(val))
+        if (length(del_sv)) set(val, NULL, del_sv, NULL)
         setnames(val, "value_chr", "value")
     } else {
         lst <- get_value_list(val, unit = unit)
@@ -5959,8 +6369,10 @@ get_idf_string <- function(idd_env, idf_env, dt_order = NULL, class = NULL, obje
     if (flat) {
         if (any(!is.null(class), !is.null(object))) {
             obj <- get_idf_object(idd_env, idf_env, class, object, ignore_case = TRUE)
-            dt_val <- idf_env$value[J(obj$object_id), on = "object_id"]
-            dt_obj <- idf_env$object[J(obj$object_id), on = "object_id"]
+            idf_cache <- get_idf_cache(idf_env)
+            dt_val <- idf_value_slice(idf_env, obj$object_id, nomatch = NA, cache = idf_cache)
+            obj_rows <- idf_object_rows(idf_env, obj$object_id, cache = idf_cache)
+            dt_obj <- collapse::ss(idf_env$object, obj_rows, check = anyNA(obj_rows))
         } else {
             dt_val <- idf_env$value
             dt_obj <- idf_env$object
@@ -5975,11 +6387,15 @@ get_idf_string <- function(idd_env, idf_env, dt_order = NULL, class = NULL, obje
 
     if (any(!is.null(class), !is.null(object))) {
         obj <- get_idf_object(idd_env, idf_env, class, object, ignore_case = TRUE)
+        idf_cache <- get_idf_cache(idf_env)
         fmt <- with_nocolor(with_format_cols(idd_env, idf_env,
             with_option(list(view_in_ip = temp_ip),
                 format_idf(
-                    idf_env$value[J(obj$object_id), on = "object_id"],
-                    idf_env$object[J(obj$object_id), on = "object_id"],
+                    idf_value_slice(idf_env, obj$object_id, nomatch = NA, cache = idf_cache),
+                    {
+                        obj_rows <- idf_object_rows(idf_env, obj$object_id, cache = idf_cache)
+                        collapse::ss(idf_env$object, obj_rows, check = anyNA(obj_rows))
+                    },
                     dt_order, header = header, comment = comment,
                     save_format = format, leading = leading, sep_at = sep_at,
                     field = field
@@ -6024,12 +6440,11 @@ save_idf <- function(idd_env, idf_env, dt_order = NULL, path, in_ip = FALSE,
 get_idf_external_deps <- function(idd_env, idf_env, base_dir = NULL) {
     if (!idf_has_external_dep_class(idd_env, idf_env)) return(data.table())
 
-    # add class name
-    if (!has_names(idf_env$object, "class_name")) {
-        added <- TRUE
-        add_class_name(idd_env, idf_env$object)
-        on.exit(set(idf_env$object, NULL, "class_name", NULL), add = TRUE)
-    }
+    idd_cache <- get_idd_cache(idd_env)
+    cls_dt <- idd_env$class
+    obj_cls_nm <- .subset2(cls_dt, "class_name")[
+        idd_class_id_rows(idd_cache, cls_dt, .subset2(idf_env$object, "class_id"))
+    ]
 
     map <- data.table(
         class_name = IDF_EXTERNAL_DEP_CLASSES,
@@ -6047,7 +6462,7 @@ get_idf_external_deps <- function(idd_env, idf_env, base_dir = NULL) {
         )
     )
 
-    if (!nrow(map <- map[class_name %chin% idf_env$object$class_name])) return(data.table())
+    if (!nrow(map <- map[class_name %chin% obj_cls_nm])) return(data.table())
 
     # get full path of the base directory
     if (!is.null(base_dir)) {
@@ -6236,9 +6651,9 @@ order_idf_data <- function(lst) {
 # add_idf_format_cols {{{
 add_idf_format_cols <- function(idd_env, idf_env) {
     # add class_id, class_name and field_index columns
-    add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id")
-    add_joined_cols(idd_env$class, idf_env$value, "class_id", "class_name")
-    add_joined_cols(idd_env$field, idf_env$value, "field_id", c("field_index", "units", "ip_units", "field_name"))
+    add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id", unique_key = TRUE)
+    add_class_name(idd_env, idf_env$value)
+    add_field_property(idd_env, idf_env$value, c("field_index", "units", "ip_units", "field_name"))
 
     idf_env
 }

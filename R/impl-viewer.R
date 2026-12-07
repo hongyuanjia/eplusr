@@ -725,7 +725,7 @@ map_view_color <- function(geoms, type = "surface_type", x_ray = FALSE) {
         map <- data.table(
             surface_type = names(COLOR_MAP$surface_type),
             color = COLOR_MAP$surface_type
-        )[!J("Undefined"), on = "surface_type"]
+        )[collapse::whichv(surface_type, "Undefined", invert = TRUE)]
         map <- map[
           !(seq_len(nrow(map)) %% 3L == 1L)][
           , `:=`(surface_type = gsub("_.+", "", surface_type),
@@ -752,7 +752,8 @@ map_view_color <- function(geoms, type = "surface_type", x_ray = FALSE) {
                 )
             )
             geoms$subsurface[map, on = "surface_type", `:=`(color_ext = i.ext, color_int = i.int)]
-            geoms$subsurface[J(c("Window", "GlassDoor")), on = "surface_type", `:=`(alpha = 0.6)]
+            i <- geoms$subsurface$surface_type %iin% c("Window", "GlassDoor")
+            if (length(i)) set(geoms$subsurface, i, "alpha", 0.6)
         }
         if (nrow(geoms$shading)) {
             set(geoms$shading, NULL, c("color_ext", "color_int", "alpha"),
@@ -775,15 +776,17 @@ map_view_color <- function(geoms, type = "surface_type", x_ray = FALSE) {
                 list(COLOR_MAP$surface_type["Undefined"], alpha)
             )
             geoms$surface[map, on = c("outside_boundary_condition" = "boundary"), `:=`(color = i.color)]
-            geoms$surface[J("Outdoors", "SunExposed", "NoWind"),
-                on = c("outside_boundary_condition", "sun_exposure", "wind_exposure"),
-                `:=`(color = COLOR_MAP$boundary["Outdoors_Sun"])]
-            geoms$surface[J("Outdoors", "NoSun", "WindExposed"),
-                on = c("outside_boundary_condition", "sun_exposure", "wind_exposure"),
-                `:=`(color = COLOR_MAP$boundary["Outdoors_Wind"])]
-            geoms$surface[J("Outdoors", "SunExposed", "WindExposed"),
-                on = c("outside_boundary_condition", "sun_exposure", "wind_exposure"),
-                `:=`(color = COLOR_MAP$boundary["Outdoors_Sunwind"])]
+            out_i <- collapse::whichv(geoms$surface$outside_boundary_condition, "Outdoors")
+            if (length(out_i)) {
+                sun <- geoms$surface$sun_exposure[out_i]
+                wind <- geoms$surface$wind_exposure[out_i]
+                i <- out_i[which(sun == "SunExposed" & wind == "NoWind")]
+                if (length(i)) set(geoms$surface, i, "color", COLOR_MAP$boundary[["Outdoors_Sun"]])
+                i <- out_i[which(sun == "NoSun" & wind == "WindExposed")]
+                if (length(i)) set(geoms$surface, i, "color", COLOR_MAP$boundary[["Outdoors_Wind"]])
+                i <- out_i[which(sun == "SunExposed" & wind == "WindExposed")]
+                if (length(i)) set(geoms$surface, i, "color", COLOR_MAP$boundary[["Outdoors_Sunwind"]])
+            }
         }
         if (nrow(geoms$subsurface)) {
             set(geoms$subsurface, NULL, c("color", "alpha"),

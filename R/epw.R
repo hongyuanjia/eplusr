@@ -1350,6 +1350,7 @@ Epw <- R6::R6Class(classname = "Epw",
             private$m_idf_env$object <- lst$object
             private$m_idf_env$value <- lst$value
             private$m_idf_env$reference <- lst$reference
+            invalidate_idf_cache(private$m_idf_env)
         },
 
         deep_clone = function(name, value) epw_deep_clone(self, private, name, value)

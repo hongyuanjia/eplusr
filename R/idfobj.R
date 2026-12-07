@@ -64,7 +64,13 @@ IdfObject <- R6::R6Class(classname = "IdfObject",
             if (!is.null(class)) {
                 class <- assert_count(class, positive = TRUE, coerce = TRUE)
             } else {
-                class <- get_idf_object(private$idd_env(), private$idf_env(), NULL, object)$class_id
+                idf_env <- private$idf_env()
+                row <- idf_object_rows(idf_env, object)
+                if (!is.na(row)) {
+                    class <- .subset2(idf_env$object, "class_id")[[row]]
+                } else {
+                    class <- get_idf_object(private$idd_env(), idf_env, NULL, object)$class_id
+                }
             }
 
             private$m_object_id <- object
@@ -1686,21 +1692,26 @@ idfobj_id <- function(self, private) {
 # }}}
 # idfobj_name {{{
 idfobj_name <- function(self, private) {
-    private$idf_env()$object[J(private$m_object_id), on = "object_id", object_name]
+    idf_env <- private$idf_env()
+    row <- idf_object_rows(idf_env, private$m_object_id)
+    if (is.na(row)) NA_character_ else .subset2(idf_env$object, "object_name")[[row]]
 }
 # }}}
 # idfobj_group_name {{{
 idfobj_group_name <- function(self, private) {
-    private$idd_env()$group[
-        J(private$idd_env()$class[J(private$m_class_id), on = "class_id", group_id]),
-        on = "group_id",
-        group_name
-    ]
+    idd_env <- private$idd_env()
+    cls <- idd_env$class
+    cls_row <- idd_class_id_rows(get_idd_cache(idd_env), cls, private$m_class_id)
+    if (is.na(cls_row)) return(NA_character_)
+    idd_group_name_by_id(idd_env, .subset2(cls, "group_id")[[cls_row]])
 }
 # }}}
 # idfobj_class_name {{{
 idfobj_class_name <- function(self, private) {
-    private$idd_env()$class[J(private$m_class_id), on = "class_id", class_name]
+    idd_env <- private$idd_env()
+    cls <- idd_env$class
+    cls_row <- idd_class_id_rows(get_idd_cache(idd_env), cls, private$m_class_id)
+    if (is.na(cls_row)) NA_character_ else .subset2(cls, "class_name")[[cls_row]]
 }
 # }}}
 # idfobj_definition {{{
@@ -1711,12 +1722,14 @@ idfobj_definition <- function(self, private) {
 # idfobj_comment {{{
 #' @importFrom checkmate assert_character
 idfobj_comment <- function(self, private, comment, append = TRUE, width = 0L) {
+    idf_env <- private$idf_env()
     if (missing(comment)) {
-        return(private$idf_env()$object[J(private$m_object_id), on = "object_id"]$comment[[1L]])
+        row <- idf_object_rows(idf_env, private$m_object_id)
+        return(if (is.na(row)) NULL else .subset2(idf_env$object, "comment")[[row]])
     }
 
     assert_character(comment, null.ok = TRUE)
-    obj <- set_idfobj_comment(private$idd_env(), private$idf_env(), private$m_object_id,
+    obj <- set_idfobj_comment(private$idd_env(), idf_env, private$m_object_id,
         comment = comment, append = append, width = width
     )
 
@@ -1725,7 +1738,10 @@ idfobj_comment <- function(self, private, comment, append = TRUE, width = 0L) {
     log_new_uuid(private$log_env())
 
     # update object in parent
-    private$idf_env()$object[obj, on = "object_id", `:=`(comment = i.comment)]
+    row <- idf_object_rows(idf_env, obj$object_id)
+    if (length(row) && !anyNA(row)) {
+        set(idf_env$object, row, "comment", list(obj$comment))
+    }
 
     self
 }
@@ -1738,16 +1754,25 @@ idfobj_value <- function(self, private, which = NULL, all = FALSE, simplify = FA
 # idfobj_is_valid_field {{{
 #' @importFrom checkmate assert_character test_integerish
 idfobj_is_valid_field <- function(self, private, which) {
-    val <- private$idf_env()$value[J(private$m_object_id), on = "object_id", nomatch = 0L]
-    fld <- private$idd_env()$field[J(val$field_id), on = "field_id", nomatch = 0L]
+    idf_env <- private$idf_env()
+    idd_env <- private$idd_env()
+    val_rows <- idf_value_rows(idf_env, private$m_object_id)
+    fld_dt <- idd_env$field
+    fld_rows <- if (length(val_rows)) {
+        fld_ids <- .subset2(idf_env$value, "field_id")[val_rows]
+        r <- idd_field_id_rows(get_idd_cache(idd_env), fld_dt, fld_ids)
+        r[!is.na(r)]
+    } else {
+        integer(0L)
+    }
 
     if (test_integerish(which, lower = 1L, any.missing = FALSE)) {
-        return(as.integer(which) %in% fld$field_index)
+        return(as.integer(which) %in% .subset2(fld_dt, "field_index")[fld_rows])
     }
 
     assert_character(which, any.missing = FALSE)
 
-    lower_name(which) %chin% lower_name(fld$field_name)
+    lower_name(which) %chin% lower_name(.subset2(fld_dt, "field_name")[fld_rows])
 }
 # }}}
 # idfobj_set {{{
@@ -1820,8 +1845,9 @@ idfobj_value_relation <- function(self, private, which = NULL,
 # }}}
 # idfobj_return_matched {{{
 idfobj_return_matched <- function(private, ids) {
-    obj_tbl <- private$idf_env()$object
-    m <- collapse::fmatch(ids, obj_tbl$object_id)
+    idf_env <- private$idf_env()
+    obj_tbl <- idf_env$object
+    m <- idf_object_rows(idf_env, ids)
     cls <- obj_tbl$class_id[m]
     if (is_idf(private$m_parent)) {
         return(IdfObjects$new(ids, cls, private$m_parent))
@@ -2025,7 +2051,7 @@ idfobj_print <- function(self, private, comment = TRUE, auto_sep = FALSE, brief 
     }
 
     # value
-    add_joined_cols(private$idd_env()$field, val, "field_id", c("units", "ip_units", "type_enum", "required_field"))
+    add_field_property(private$idd_env(), val, c("units", "ip_units", "type_enum", "required_field"))
     fmt <- format_objects(val, c("class", "value"), brief = FALSE, sep_at = sep_at, required = TRUE)$out[[1L]]
     # remove trailing blank line
     cli::cat_line(cli::ansi_strtrim(fmt[-length(fmt)]))
@@ -2120,8 +2146,17 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
 # .DollarNames.IdfObject {{{
 .DollarNames.IdfObject <- function(x, pattern = "") {
     private <- get_priv_env(x)
-    fld_id <- private$idf_env()$value[J(private$m_object_id), on = "object_id", field_id]
-    fld_nm <- private$idd_env()$field[J(fld_id), on = "field_id", field_name]
+    idf_env <- private$idf_env()
+    idd_env <- private$idd_env()
+    val_rows <- idf_value_rows(idf_env, private$m_object_id)
+    fld_nm <- if (length(val_rows)) {
+        fld_id <- .subset2(idf_env$value, "field_id")[val_rows]
+        fld_dt <- idd_env$field
+        fld_rows <- idd_field_id_rows(get_idd_cache(idd_env), fld_dt, fld_id)
+        .subset2(fld_dt, "field_name")[fld_rows]
+    } else {
+        character(0L)
+    }
     grep(pattern, c(fld_nm, names(x)), value = TRUE)
 }
 # }}}
@@ -2135,7 +2170,7 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
     private <- get_priv_env(x)
 
     # In order to make sure `idfobj$nAmE` is not acceptable
-    fld_nm <- private$idd_env()$field[J(private$m_class_id), on = "class_id", field_name]
+    fld_nm <- idd_class_field_names(private$idd_env(), private$m_class_id)
     fld_idx <- chmatch(name, fld_nm)
     if (is.na(fld_idx)) fld_idx <- chmatch(name, underscore_name(fld_nm))
 
@@ -2164,7 +2199,7 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
         private <- get_priv_env(x)
 
         # In order to make sure `idfobj$nAmE` is not acceptable
-        if (checkmate::test_count(i, positive = TRUE) || i %chin% private$idd_env()$field[J(private$m_class_id), on = "class_id", field_name]) {
+        if (checkmate::test_count(i, positive = TRUE) || i %chin% idd_class_field_names(private$idd_env(), private$m_class_id)) {
             tryCatch(
                 get_idfobj_value(private$idd_env(), private$idf_env(), private$m_object_id, which = i)[[1L]],
                 eplusr_error_invalid_field_name = function(e) NextMethod()
@@ -2187,7 +2222,7 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
     private <- get_priv_env(x)
 
     # In order to make sure `idfobj$nAmE <- "a"` is not acceptable
-    fld_nm <- private$idd_env()$field[J(private$m_class_id), on = "class_id", field_name]
+    fld_nm <- idd_class_field_names(private$idd_env(), private$m_class_id)
     fld_idx <- chmatch(name, fld_nm)
     if (is.na(fld_idx)) fld_idx <- chmatch(name, underscore_name(fld_nm))
 
@@ -2215,11 +2250,11 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
     private <- get_priv_env(x)
 
     # In order to make sure only standard field name is not acceptable
-    fld_nm <- private$idd_env()$field[J(private$m_class_id), on = "class_id", field_name]
     if (checkmate::test_count(i, positive = TRUE)) {
         fld_idx <- i
         nm <- paste0("..", i)
     } else {
+        fld_nm <- idd_class_field_names(private$idd_env(), private$m_class_id)
         fld_idx <- chmatch(i, fld_nm)
         nm <- i
     }

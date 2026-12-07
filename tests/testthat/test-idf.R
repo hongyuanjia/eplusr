@@ -1694,4 +1694,67 @@ test_that("[[<-.Idf and $<-.Idf", {
 })
 # }}}
 
+# READ-ONLY INSPECTION INVARIANTS {{{
+test_that("Idf inspection and print helpers are strictly read-only on core tables", {
+    skip_on_cran()
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    priv <- get_priv_env(idf)
+    idf_env <- priv$idf_env()
+    idd_env <- priv$idd_env()
+
+    setattr(idf_env$object, "index", NULL)
+    setattr(idf_env$value, "index", NULL)
+    setattr(idf_env$reference, "index", NULL)
+    setattr(idd_env$class, "index", NULL)
+    setattr(idd_env$group, "index", NULL)
+
+    obj_names0 <- copy(names(idf_env$object))
+    val_names0 <- copy(names(idf_env$value))
+    ref_names0 <- copy(names(idf_env$reference))
+    obj_ids0 <- copy(idf_env$object$object_id)
+    val_ids0 <- copy(idf_env$value$value_id)
+    val_chr0 <- copy(idf_env$value$value_chr)
+
+    # Group & class name inspection
+    expect_type(idf$group_name(all = FALSE, sorted = TRUE), "character")
+    expect_type(idf$group_name(all = FALSE, sorted = FALSE), "character")
+    expect_type(idf$group_name(all = TRUE), "character")
+    expect_type(idf$class_name(all = FALSE, sorted = TRUE, by_group = FALSE), "character")
+    expect_type(idf$class_name(all = FALSE, sorted = TRUE, by_group = TRUE), "list")
+    expect_type(idf$class_name(all = FALSE, sorted = FALSE), "character")
+    expect_type(idf$class_name(all = TRUE, by_group = TRUE), "list")
+    expect_equal(length(idf$class_name(sorted = FALSE)), nrow(idf_env$object))
+
+    # Validation & unique/group object getters (both success and error paths)
+    expect_true(idf$is_valid_group("Simulation Parameters"))
+    expect_true(idf$is_valid_class("Building"))
+    expect_true(idf$is_valid_name("ZONE ONE"))
+    expect_s3_class(idf$object_unique("Building"), "IdfObject")
+    expect_error(idf$object_unique("Material"))
+    grp_objs <- idf$objects_in_group("Simulation Parameters")
+    expect_true(length(grp_objs) > 0L)
+    expect_error(idf$objects_in_group("NotAGroup"), class = "eplusr_error_invalid_group_name")
+    expect_error(idf$objects_in_group("Compliance Objects"), class = "eplusr_error_invalid_group_name")
+
+    # Print across all 4 zoom modes (group, class, object, field) & order flags
+    for (zm in c("group", "class", "object", "field")) {
+        expect_output(idf$print(zoom = zm, order = FALSE))
+        expect_output(idf$print(zoom = zm, order = TRUE))
+    }
+
+    # Strictly read-only: schemas, indices, row order, and values untouched
+    expect_identical(names(idf_env$object), obj_names0)
+    expect_identical(names(idf_env$value), val_names0)
+    expect_identical(names(idf_env$reference), ref_names0)
+    expect_identical(idf_env$object$object_id, obj_ids0)
+    expect_identical(idf_env$value$value_id, val_ids0)
+    expect_identical(idf_env$value$value_chr, val_chr0)
+    expect_null(attr(idf_env$object, "index"))
+    expect_null(attr(idf_env$value, "index"))
+    expect_null(attr(idf_env$reference, "index"))
+    expect_null(attr(idd_env$class, "index"))
+    expect_null(attr(idd_env$group, "index"))
+})
+# }}}
+
 # vim: set fdm=marker:

@@ -240,13 +240,17 @@ get_sql_tabular_data <- function(sql, report_name = NULL, report_for = NULL,
     if (!wide) return(dt)
 
     if (!string_value) {
-        set(dt, NULL, "is_num", FALSE)
-        dt[!J(c("", " ")), on = "units", is_num := TRUE]
+        set(dt, NULL, "is_num", TRUE)
+        i <- dt$units %iin% c("", " ")
+        if (length(i)) set(dt, i, "is_num", FALSE)
         # https://stackoverflow.com/questions/638565/parsing-scientific-notation-sensibly
-        dt[J(FALSE), on = "is_num",
-            is_num := any(stri_detect_regex(value, "^\\s*-?\\d+(?:\\.\\d*)?(?:[eE][+\\-]?\\d+)?$")),
-            by = c("report_name", "report_for", "table_name", "column_name")
-        ]
+        i_nonnum <- collapse::whichv(dt$is_num, FALSE)
+        if (length(i_nonnum)) {
+            dt[i_nonnum,
+                is_num := any(stri_detect_regex(value, "^\\s*-?\\d+(?:\\.\\d*)?(?:[eE][+\\-]?\\d+)?$")),
+                by = c("report_name", "report_for", "table_name", "column_name")
+            ]
+        }
     }
 
     # add row index
@@ -264,7 +268,8 @@ get_sql_tabular_data <- function(sql, report_name = NULL, report_for = NULL,
     }
 
     # combine column names and units
-    dt[!J("", " "), on = "units", column_name := paste0(column_name, " [", units, "]")]
+    i <- collapse::whichv(dt$units, "", invert = TRUE)
+    if (length(i)) set(dt, i, "column_name", paste0(dt$column_name[i], " [", dt$units[i], "]"))
 
     l <- split(dt, by = c("report_name", "report_for", "table_name"))
     lapply(l, wide_tabular_data, string_value = string_value)
@@ -308,32 +313,32 @@ subset_sql_time <- function(time, year = NULL, tz = "UTC", period = NULL,
     if (!is.null(month)) {
         subset_time <- TRUE
         assert_integerish(month, lower = 1L, upper = 12L, any.missing = FALSE)
-        time <- time[J(unique(month)), on = "MONTH", nomatch = NULL]
+        time <- time[time$MONTH %iin% month]
     }
     if (!is.null(day)) {
         subset_time <- TRUE
         assert_integerish(day, lower = 1L, upper = 31L, any.missing = FALSE)
-        time <- time[J(unique(day)), on = "DAY", nomatch = NULL]
+        time <- time[time$DAY %iin% day]
     }
     if (!is.null(hour)) {
         subset_time <- TRUE
         assert_integerish(hour, lower = 0L, upper = 24L, any.missing = FALSE)
-        time <- time[J(unique(hour)), on = "HOUR", nomatch = NULL]
+        time <- time[time$HOUR %iin% hour]
     }
     if (!is.null(minute)) {
         subset_time <- TRUE
         assert_integerish(minute, lower = 0L, upper = 60L, any.missing = FALSE)
-        time <- time[J(unique(minute)), on = "MINUTE", nomatch = NULL]
+        time <- time[time$MINUTE %iin% minute]
     }
     if (!is.null(interval)) {
         subset_time <- TRUE
         assert_integerish(interval, lower = 1L, upper = 527040, any.missing = FALSE)
-        time <- time[J(unique(interval)), on = "INTERVAL", nomatch = NULL]
+        time <- time[time$INTERVAL %iin% interval]
     }
     if (!is.null(simulation_days)) {
         subset_time <- TRUE
         assert_integerish(simulation_days, lower = 1L, upper = 366, any.missing = FALSE)
-        time <- time[J(unique(simulation_days)), on = "SIMULATION_DAYS", nomatch = NULL]
+        time <- time[time$SIMULATION_DAYS %iin% simulation_days]
     }
     if (!is.null(period)) {
         subset_time <- TRUE
@@ -357,7 +362,7 @@ subset_sql_time <- function(time, year = NULL, tz = "UTC", period = NULL,
     }
     if (!is.null(day_type)) {
         subset_time <- TRUE
-        time <- time[J(unique(match_daytype(day_type))), on = "DAY_TYPE", nomatch = NULL]
+        time <- time[time$DAY_TYPE %iin% match_daytype(day_type)]
     }
 
     setnames(time, tolower(names(time)))
@@ -384,7 +389,7 @@ subset_sql_report_data_dict <- function(dict, key_value = NULL, name = NULL) {
         if (!is.data.frame(key_value)) {
             assert_character(key_value, any.missing = FALSE)
             KEY_VALUE <- unique(stri_trans_tolower(key_value))
-            dict <- dict[J(KEY_VALUE), on = "key_value_lower", nomatch = NULL]
+            dict <- dict[dict$key_value_lower %iin% KEY_VALUE]
         } else {
             if (!is.null(name)) {
                 warn("'name' will be ignored when 'key_value' is a data.frame.")
@@ -409,7 +414,7 @@ subset_sql_report_data_dict <- function(dict, key_value = NULL, name = NULL) {
         subset_rpvar <- TRUE
         assert_character(name, any.missing = FALSE)
         NAME <- unique(stri_trans_tolower(name))
-        dict <- dict[J(NAME), on = "name_lower", nomatch = NULL]
+        dict <- dict[dict$name_lower %iin% NAME]
     }
 
     set(dict, NULL, c("key_value_lower", "name_lower"), NULL)
@@ -442,7 +447,8 @@ create_sql_datetime <- function(time, first_day = NULL, year = NULL, tz = "UTC")
         nearest_year <- 2017L
 
         if ("year" %in% names(time)) {
-            time[J(0L), on = "year", year := NA_integer_]
+            i <- collapse::whichv(time$year, 0L)
+            if (length(i)) set(time, i, "year", NA_integer_)
         }
 
         setnames(first_day, tolower(names(first_day)))
@@ -456,7 +462,7 @@ create_sql_datetime <- function(time, first_day = NULL, year = NULL, tz = "UTC")
             set(first_day, NULL, "dt", get_epw_wday(first_day$day_type))
 
             # check leap year
-            leap <- time[J(2L, 29L), on = c("month", "day"), nomatch = NULL, .N > 0]
+            leap <- any(time$day[collapse::whichv(time$month, 2L)] == 29L, na.rm = TRUE)
 
             if (any(!is.na(first_day$dt))) {
                 for (i in which(!is.na(first_day$dt))) {
@@ -471,7 +477,8 @@ create_sql_datetime <- function(time, first_day = NULL, year = NULL, tz = "UTC")
         }
 
         # for SummerDesignDay and WinterDesignDay, directly use current year
-        time[J(c("WinterDesignDay", "SummerDesignDay")), on = "day_type", year := nearest_year]
+        i <- time$day_type %iin% c("WinterDesignDay", "SummerDesignDay")
+        if (length(i)) set(time, i, "year", nearest_year)
     }
 
     set(time, NULL, "datetime",
@@ -680,7 +687,7 @@ read_report_data_sql <- function(sql, env, dict, time,
             data <- data.table(time_index = integer(), report_data_dictionary_index = integer())
         } else {
             # it is possible that same datetime has different time indices
-            add_joined_cols(time, data, "time_index", c("environment_period_index", "datetime"))
+            add_joined_cols(time, data, "time_index", c("environment_period_index", "datetime"), unique_key = TRUE)
             time <- unique(time, by = c("environment_period_index", "datetime"))
 
             data <- dcast.data.table(data, environment_period_index + datetime ~ report_data_dictionary_index, value.var = "value")
@@ -695,7 +702,7 @@ read_report_data_sql <- function(sql, env, dict, time,
         } else {
             dict <- add_csv_variable(dict)
             cols <- setdiff(names(data), "time_index")
-            setnames(data, cols, dict[J(as.integer(cols)), on = "report_data_dictionary_index", Variable])
+            setnames(data, cols, dict$Variable[collapse::fmatch(as.integer(cols), dict$report_data_dictionary_index)])
         }
 
         if (!all) {
@@ -705,7 +712,7 @@ read_report_data_sql <- function(sql, env, dict, time,
                 "datetime", "month", "day", "hour", "minute", "day_type", "Date/Time")
         }
 
-        add_joined_cols(time, data, "time_index", cols)
+        add_joined_cols(time, data, "time_index", cols, unique_key = TRUE)
         setcolorder(data, cols)
         set(data, NULL, "time_index", NULL)
     } else {
@@ -723,8 +730,8 @@ read_report_data_sql <- function(sql, env, dict, time,
                 "units")
         }
 
-        add_joined_cols(time, data, "time_index", cols_time)
-        add_joined_cols(dict, data, "report_data_dictionary_index", cols_dict)
+        add_joined_cols(time, data, "time_index", cols_time, unique_key = TRUE)
+        add_joined_cols(dict, data, "report_data_dictionary_index", cols_dict, unique_key = TRUE)
 
         setorderv(data, c("report_data_dictionary_index", "time_index"))
         set(data, NULL, c("report_data_dictionary_index", "time_index"), NULL)
@@ -746,46 +753,58 @@ get_sql_reporting_freq <- function(freq) {
 # add_csv_variable {{{
 add_csv_variable <- function(dict) {
     # change detailed level frequency to "Each Call"
-    dict[, Variable := reporting_frequency]
-    dict[J("HVAC System Timestep"), on = "reporting_frequency", Variable := "Each Call"]
-    dict[J("Zone Timestep"), on = "reporting_frequency", Variable := "TimeStep"]
-    dict[J("Run Period"), on = "reporting_frequency", Variable := "RunPeriod"]
+    v <- dict$reporting_frequency
+    i <- collapse::whichv(v, "HVAC System Timestep")
+    if (length(i)) v[i] <- "Each Call"
+    i <- collapse::whichv(v, "Zone Timestep")
+    if (length(i)) v[i] <- "TimeStep"
+    i <- collapse::whichv(v, "Run Period")
+    if (length(i)) v[i] <- "RunPeriod"
     # combine key_value, name, and unit
-    dict[, Variable := paste0(name, " [", units, "](", Variable, ")")]
-    dict[!J(1L), on = "is_meter", Variable := paste0(key_value, ":", Variable)]
-    dict[J(1L, "Cumulative "), on = c("is_meter", "key_value"), Variable := paste0(key_value, Variable)]
+    v <- paste0(dict$name, " [", dict$units, "](", v, ")")
+    i <- collapse::whichv(dict$is_meter, 1L, invert = TRUE)
+    if (length(i)) v[i] <- paste0(dict$key_value[i], ":", v[i])
+    i <- intersect(collapse::whichv(dict$is_meter, 1L), collapse::whichv(dict$key_value, "Cumulative "))
+    if (length(i)) v[i] <- paste0(dict$key_value[i], v[i])
+    set(dict, NULL, "Variable", v)
 
     dict
 }
 # }}}
 # add_csv_time {{{
 add_csv_time <- function(time) {
-    if (!nrow(time)) set(time, NULL, "Date/Time", character())
+    if (!nrow(time)) {
+        set(time, NULL, "Date/Time", character())
+        return(time)
+    }
 
-    time[J(RPFREQ[c("Each Call", "TimeStep", "Hourly")]), on = "interval_type",
-        `Date/Time` := paste0(
-            stringi::stri_pad(month, 2, pad = "0"), "/",
-            stringi::stri_pad(day, 2, pad = "0"), "  ",
-            stringi::stri_pad(hour, 2, pad = "0"), ":",
-            stringi::stri_pad(minute, 2, pad = "0"), ":00"
+    dt_str <- rep(NA_character_, nrow(time))
+
+    i <- time$interval_type %iin% RPFREQ[c("Each Call", "TimeStep", "Hourly")]
+    if (length(i)) {
+        dt_str[i] <- paste0(
+            stringi::stri_pad(time$month[i], 2, pad = "0"), "/",
+            stringi::stri_pad(time$day[i], 2, pad = "0"), "  ",
+            stringi::stri_pad(time$hour[i], 2, pad = "0"), ":",
+            stringi::stri_pad(time$minute[i], 2, pad = "0"), ":00"
         )
-    ]
+    }
 
-    time[J(RPFREQ["Daily"]), on = "interval_type",
-        `Date/Time` := paste0(
-            stringi::stri_pad(month, 2, pad = "0"), "/",
-            stringi::stri_pad(day, 2, pad = "0")
+    i <- collapse::whichv(time$interval_type, RPFREQ[["Daily"]])
+    if (length(i)) {
+        dt_str[i] <- paste0(
+            stringi::stri_pad(time$month[i], 2, pad = "0"), "/",
+            stringi::stri_pad(time$day[i], 2, pad = "0")
         )
-    ]
+    }
 
-    time[J(RPFREQ["Monthly"]), on = "interval_type",
-        `Date/Time` := base::month.name[month]
-    ]
+    i <- collapse::whichv(time$interval_type, RPFREQ[["Monthly"]])
+    if (length(i)) dt_str[i] <- base::month.name[time$month[i]]
 
-    time[J(RPFREQ[c("RunPeriod", "Annual")]), on = "interval_type",
-        `Date/Time` := paste0("simdays=", simulation_days)
-    ]
+    i <- time$interval_type %iin% RPFREQ[c("RunPeriod", "Annual")]
+    if (length(i)) dt_str[i] <- paste0("simdays=", time$simulation_days[i])
 
+    set(time, NULL, "Date/Time", dt_str)
     time
 }
 # }}}

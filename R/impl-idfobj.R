@@ -10,6 +10,89 @@ NULL
 # get_idfobj_value {{{
 get_idfobj_value <- function(idd_env, idf_env, object, which = NULL, all = FALSE,
                               simplify = FALSE, unit = FALSE, underscore = FALSE) {
+    if (length(object) == 1L && is.numeric(object) && !is.na(object) && !(all && !is.null(which))) {
+        idf_cache <- get_idf_cache(idf_env)
+        obj_row <- idf_object_rows(idf_env, object, cache = idf_cache)
+        if (!is.na(obj_row)) {
+            idd_cache <- get_idd_cache(idd_env)
+            cls_id <- .subset2(idf_env$object, "class_id")[[obj_row]]
+            if (idd_cache$can_index_field && !is.na(cls_id) && cls_id >= 1L && cls_id <= idd_cache$n_class) {
+                val_rows <- idf_value_rows(idf_env, object, cache = idf_cache)
+                n_val <- length(val_rows)
+                if (n_val > 0L) {
+                    v_dt <- idf_env$value
+                    v_fid <- .subset2(v_dt, "field_id")[val_rows]
+                    fld_dt <- idd_env$field
+                    cls_dt <- idd_env$class
+                    v_frows <- idd_field_id_rows(idd_cache, fld_dt, v_fid)
+                    valid_frows <- !anyNA(v_frows) && (
+                        !idd_cache$field_id_seq || (
+                            collapse::fmin(v_frows, na.rm = FALSE) >= 1L &&
+                            collapse::fmax(v_frows, na.rm = FALSE) <= idd_cache$n_field
+                        )
+                    )
+                    if (valid_frows) {
+                        target_frows <- NULL
+                        res_chr <- NULL
+                        res_num <- NULL
+                        if (is.null(which)) {
+                            v_fidx <- .subset2(fld_dt, "field_index")[v_frows]
+                            if (!all) {
+                                if (identical(v_fidx, seq_len(n_val))) {
+                                    target_frows <- v_frows
+                                    res_chr <- .subset2(v_dt, "value_chr")[val_rows]
+                                    res_num <- .subset2(v_dt, "value_num")[val_rows]
+                                }
+                            } else if (!collapse::any_duplicated(v_fid)) {
+                                acc_num <- calc_idd_acceptable_num(cls_dt, cls_id, n_val, all = TRUE)
+                                if (acc_num <= .subset2(cls_dt, "num_fields")[[cls_id]]) {
+                                    target_frows <- idd_field_rows(idd_cache, cls_id, seq_len(acc_num))
+                                    m <- collapse::fmatch(.subset2(fld_dt, "field_id")[target_frows], v_fid)
+                                    res_chr <- .subset2(v_dt, "value_chr")[val_rows][m]
+                                    res_num <- .subset2(v_dt, "value_num")[val_rows][m]
+                                }
+                            }
+                        } else if (length(which) > 0L && !anyNA(which) && !collapse::any_duplicated(v_fid)) {
+                            if (is.numeric(which)) {
+                                w_int <- suppressWarnings(as.integer(which))
+                                if (!anyNA(w_int) && all(w_int == which) &&
+                                    collapse::fmin(w_int, na.rm = FALSE) >= 1L &&
+                                    collapse::fmax(w_int, na.rm = FALSE) <= .subset2(cls_dt, "num_fields")[[cls_id]]) {
+                                    target_frows <- idd_field_rows(idd_cache, cls_id, w_int)
+                                }
+                            } else if (is.character(which)) {
+                                target_frows <- match_idd_field_rows(
+                                    idd_env, rep.int(cls_id, length(which)), which,
+                                    underscore = TRUE, cache = idd_cache
+                                )
+                            }
+                            if (!is.null(target_frows)) {
+                                m <- collapse::fmatch(.subset2(fld_dt, "field_id")[target_frows], v_fid)
+                                res_chr <- .subset2(v_dt, "value_chr")[val_rows][m]
+                                res_num <- .subset2(v_dt, "value_num")[val_rows][m]
+                            }
+                        }
+
+                        if (!is.null(target_frows)) {
+                            if (simplify) return(res_chr)
+                            val_lst <- list(
+                                field_name = .subset2(fld_dt, "field_name")[target_frows],
+                                value_chr = res_chr,
+                                value_num = res_num,
+                                type_enum = .subset2(fld_dt, "type_enum")[target_frows]
+                            )
+                            if (unit) {
+                                val_lst$units <- .subset2(fld_dt, "units")[target_frows]
+                                val_lst$ip_units <- .subset2(fld_dt, "ip_units")[target_frows]
+                            }
+                            return(get_value_list(val_lst, unit))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     val <- get_idf_value(idd_env, idf_env, NULL, object, which, NULL, all = all, align = TRUE, underscore = underscore)
     if (simplify) return(val$value_chr)
     add_field_property(idd_env, val, "type_enum")
@@ -70,16 +153,13 @@ get_value_list <- function(dt_value, unit = FALSE) {
             check_units("return values with units")
 
             col <- paste0(prefix, "_standard_name")
+            m_u <- collapse::fmatch(
+                dt_value[[input]][u],
+                .subset2(FIELD_UNIT_TABLE, paste0(prefix, "_name"))
+            )
+            unit_std <- .subset2(FIELD_UNIT_TABLE, col)[m_u]
 
-            unit <- FIELD_UNIT_TABLE[
-                J(dt_value[[input]][u]),
-                on = c(paste0(prefix, "_name")),
-                mult = "first",
-                .SD,
-                .SDcols = c(col)
-            ]
-
-            res[u] <- apply2(res[u], unit[[col]], function(val, unit) {
+            res[u] <- apply2(res[u], unit_std, function(val, unit) {
                 units::set_units(val, unit, mode = "standard")
             })
         }
@@ -104,8 +184,11 @@ get_idfobj_possible <- function(idd_env, idf_env, object, field = NULL,
 
     # auto fields
     if ("auto" %chin% type) {
-        val[J(TRUE), on = "autosizable", `:=`(auto = "Autosize")]
-        val[J(TRUE), on = "autocalculatable", `:=`(auto = "Autocalculate")]
+        set(val, NULL, "auto", NA_character_)
+        idx_auto <- collapse::whichv(.subset2(val, "autosizable"), TRUE)
+        if (length(idx_auto)) set(val, idx_auto, "auto", "Autosize")
+        idx_calc <- collapse::whichv(.subset2(val, "autocalculatable"), TRUE)
+        if (length(idx_calc)) set(val, idx_calc, "auto", "Autocalculate")
         set(val, NULL, c("autosizable", "autocalculatable"), NULL)
     }
 
@@ -132,27 +215,63 @@ get_idfobj_possible <- function(idd_env, idf_env, object, field = NULL,
         val[, `:=`(range = list(ranger(minimum, lower_incbounds, maximum, upper_incbounds))), by = c("value_id")]
     }
 
-    # source
+    # source (strictly read-only on idf_env$value and idd_env)
     if ("source" %chin% type) {
-        # handle NODE
-        node <- val[J(IDDFIELD_TYPE$node), on = "type_enum", nomatch = 0L, list(field_id)]
-        if (nrow(node)) {
-            add_field_property(idd_env, idf_env$value, "type_enum")
-            nodes <- idf_env$value[J(IDDFIELD_TYPE$node), on = "type_enum", unique(value_chr)]
-            set(idf_env$value, NULL, "type_enum", NULL)
-            set(node, NULL, "source", list(list(nodes)))
+        idd_cache <- get_idd_cache(idd_env)
+        fld_dt <- idd_env$field
+        idf_val <- idf_env$value
+        val_fids <- .subset2(val, "field_id")
+        src_col <- vector("list", nrow(val))
+
+        # handle object-list / class-name references without mutating idf_env$value
+        u_vfid <- collapse::funique(val_fids)
+        rel <- get_idd_relation(idd_env, NULL, u_vfid, depth = 0L, direction = "ref_to")
+        if (nrow(rel) && nrow(idf_val)) {
+            u_sfid <- collapse::funique(.subset2(rel, "src_field_id"))
+            hit <- .subset2(idf_val, "field_id") %iin% u_sfid
+            if (length(hit)) {
+                dt_val_hit <- list(
+                    src_field_id = .subset2(idf_val, "field_id")[hit],
+                    value_chr = .subset2(idf_val, "value_chr")[hit]
+                )
+                setDT(dt_val_hit)
+                src <- collapse::join(
+                    rel, dt_val_hit,
+                    on = "src_field_id", how = "inner",
+                    multiple = TRUE, verbose = 0L
+                )
+                if (nrow(src)) {
+                    # replace value_chr with class name for class-name references
+                    idx_cls <- collapse::whichv(.subset2(src, "src_enum"), IDDFIELD_SOURCE$class)
+                    if (length(idx_cls)) {
+                        cls_dt <- idd_env$class
+                        crows <- idd_class_id_rows(idd_cache, cls_dt, .subset2(src, "src_class_id")[idx_cls])
+                        set(src, idx_cls, "value_chr", .subset2(cls_dt, "class_name")[crows])
+                    }
+                    g_src <- collapse::GRP(.subset2(src, "field_id"), sort = FALSE, return.groups = TRUE, return.order = FALSE)
+                    src_fids <- grp_group_values(g_src)
+                    src_vals <- collapse::gsplit(.subset2(src, "value_chr"), g_src)
+                    m_src <- collapse::fmatch(val_fids, src_fids)
+                    ok_src <- collapse::whichNA(m_src, invert = TRUE)
+                    if (length(ok_src)) src_col[ok_src] <- src_vals[m_src[ok_src]]
+                }
+            }
         }
 
-        setnames(idf_env$value, "field_id", "src_field_id")
-        src <- get_idd_relation(idd_env, NULL, val$field_id, depth = 0L, direction = "ref_to")
-        src <- idf_env$value[src, on = c("src_field_id"), allow.cartesian = TRUE, nomatch = 0L]
-        # add class name in case of class-name reference
-        add_joined_cols(idd_env$class, src, c(src_class_id = "class_id"), c(src_class_name = "class_name"))
-        src[J(1L), on = "src_enum", `:=`(value_chr = src_class_name)]
-        src <- src[, list(source = list(value_chr)), by = "field_id"]
-        setnames(idf_env$value, "src_field_id", "field_id")
+        # handle NODE fields without mutating idf_env$value
+        node_val_idx <- collapse::whichv(.subset2(val, "type_enum"), IDDFIELD_TYPE$node)
+        if (length(node_val_idx)) {
+            idf_frows <- idd_field_id_rows(idd_cache, fld_dt, .subset2(idf_val, "field_id"))
+            node_rows <- collapse::whichv(.subset2(fld_dt, "type_enum")[idf_frows], IDDFIELD_TYPE$node)
+            nodes <- if (length(node_rows)) {
+                collapse::funique(.subset2(idf_val, "value_chr")[node_rows])
+            } else {
+                NA_character_
+            }
+            src_col[node_val_idx] <- list(nodes)
+        }
 
-        add_joined_cols(rbindlist(list(node, src), fill = TRUE), val, "field_id", "source")
+        set(val, NULL, "source", list(src_col))
     }
 
     res <- val[, .SD, .SDcols = c(
@@ -224,8 +343,12 @@ get_idfobj_string <- function(idd_env, idf_env, object_id, comment = TRUE, leadi
         field = field)
 
     if (comment) {
-        id <- object_id
-        cmt <- idf_env$object[J(id), on = "object_id", comment][[1L]]
+        row <- idf_object_rows(idf_env, object_id)
+        cmt <- if (length(row) && !is.na(row[[1L]])) {
+            .subset2(idf_env$object, "comment")[[row[[1L]]]]
+        } else {
+            NULL
+        }
     } else {
         cmt <- NULL
     }

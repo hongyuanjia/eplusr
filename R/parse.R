@@ -149,25 +149,37 @@ parse_idd_file <- function(path, epw = FALSE, encoding = "unknown") {
     # ConnectorList references are missing until v9.1
     # See https://github.com/NREL/EnergyPlus/issues/7172
     if (idd_version < "9.1") {
-        id_conlst <- dt_class[J("ConnectorList"), on = "class_name", class_id]
-        dt_field[J(id_conlst, c(3L, 5L)), on = c("class_id", "field_index"), `:=`(
-            object_list = list("plantconnectors")
-        )]
+        id_conlst <- dt_class$class_id[collapse::fmatch("ConnectorList", dt_class$class_name)]
+        if (!is.na(id_conlst)) {
+            idx_conlst <- collapse::whichv(dt_field$class_id == id_conlst & (dt_field$field_index == 3L | dt_field$field_index == 5L), TRUE)
+            if (length(idx_conlst)) {
+                dt_field[idx_conlst, `:=`(object_list = list("plantconnectors"))]
+            }
+        }
 
-        id_con <- dt_class[J(c("Connector:Mixer", "Connector:Splitter")), on = "class_name", class_id]
-        dt_field[J(id_con, c(1L)), on = c("class_id", "field_index"), `:=`(
-            reference = list("plantconnectors")
-        )]
+        id_con <- dt_class$class_id[collapse::fmatch(c("Connector:Mixer", "Connector:Splitter"), dt_class$class_name)]
+        id_con <- id_con[!is.na(id_con)]
+        if (length(id_con)) {
+            idx_con <- collapse::whichv(dt_field$class_id %in% id_con & dt_field$field_index == 1L, TRUE)
+            if (length(idx_con)) {
+                dt_field[idx_con, `:=`(reference = list("plantconnectors"))]
+            }
+        }
     }
     # Object-list property missing in HeatPump:PlantLoop:EIR:Cooling A9 since
     # v9.3
     # See https://github.com/NREL/EnergyPlus/issues/7837
     if (idd_version >= "9.3") {
-        id_clg <- dt_class[J("HeatPump:PlantLoop:EIR:Cooling"), on = "class_name", class_id]
-        dt_field[J(id_clg, 7L), on = c("class_id", "field_index"), `:=`(
-            object_list = list("plhpheatingnames"),
-            is_name = FALSE, reference = list(NULL)
-        )]
+        id_clg <- dt_class$class_id[collapse::fmatch("HeatPump:PlantLoop:EIR:Cooling", dt_class$class_name)]
+        if (!is.na(id_clg)) {
+            idx_clg <- collapse::whichv(dt_field$class_id == id_clg & dt_field$field_index == 7L, TRUE)
+            if (length(idx_clg)) {
+                dt_field[idx_clg, `:=`(
+                    object_list = list("plhpheatingnames"),
+                    is_name = FALSE, reference = list(NULL)
+                )]
+            }
+        }
     }
 
     # extract field reference map
@@ -1250,14 +1262,22 @@ sep_object_table <- function(dt, type_enum, idd) {
         })
     ]
 
-    # add class id and name
-    set(idd$class, NULL, "class_name_lower", stri_trans_tolower(idd$class$class_name))
-    dt[!is.na(class_name_lower), c("class_id", "class_name", "group_id") := ({
-        nm_in <- class_name_lower
-        cls <- idd$class[J(nm_in), on = "class_name_lower"]
-        list(cls$class_id, cls$class_name, cls$group_id)
-    })]
-    set(idd$class, NULL, "class_name_lower", NULL)
+    # add class id and name (non-mutating lookup against cached lowercase names)
+    set(dt, NULL, c("class_id", "class_name", "group_id"),
+        list(NA_integer_, NA_character_, NA_integer_)
+    )
+    idx_cls <- collapse::whichNA(dt$class_name_lower, invert = TRUE)
+    if (length(idx_cls)) {
+        cls_dt <- idd$class
+        cache <- get_idd_cache(idd)
+        nm_in <- dt$class_name_lower[idx_cls]
+        u_nm <- collapse::funique(nm_in)
+        u_m <- collapse::fmatch(u_nm, cache$class_name_lower)
+        m <- if (length(u_nm) == 1L) rep.int(u_m, length(nm_in)) else u_m[collapse::fmatch(nm_in, u_nm)]
+        set(dt, idx_cls, c("class_id", "class_name", "group_id"),
+            list(cls_dt$class_id[m], cls_dt$class_name[m], cls_dt$group_id[m])
+        )
+    }
 
     # check for version {{{
     id_ver <- dt[class_name == "Version", object_id]
@@ -1351,10 +1371,6 @@ get_value_table <- function(dt, idd, escape = FALSE) {
     # add field index
     set(dt, NULL, "field_index", rowidv(dt, "object_id"))
 
-    left <- idd$class[, list(class_id, num_extensible, num_fields)]
-    ext <- dt[left, on = list(class_id, field_index > num_fields), nomatch = 0L]
-    setnames(ext, "field_index", "num_fields")
-
     # replace empty value with NA
     dt[stri_isempty(value_chr), `:=`(value_chr = NA_character_)]
 
@@ -1384,8 +1400,7 @@ get_value_table <- function(dt, idd, escape = FALSE) {
 
     # bind columns
     # NOTE: make sure all necessary fields are there
-    add_rleid(dt_max)
-    add_joined_cols(dt_max, fld, "rleid", "object_id")
+    set(fld, NULL, "object_id", dt_max$object_id[fld$rleid])
     set(fld, NULL, c("rleid", "field_in"), NULL)
     set(dt, NULL, "class_id", NULL)
     dt <- dt[fld, on = c("object_id", "field_index")]

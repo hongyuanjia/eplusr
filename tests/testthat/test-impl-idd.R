@@ -385,4 +385,224 @@ test_that("Idd implementation", {
     # }}}
 })
 
+test_that("Idd O(1) cache field expansion parity, extensible invalidation, and non-canonical fallback", {
+    idd_env <- list2env(parse_idd_file(idftext("idd", "9.9.9")), parent = emptyenv())
+    # Clear any parse-time indices to assert zero index pollution from lookups
+    setattr(idd_env$class, "index", NULL)
+    setattr(idd_env$field, "index", NULL)
+    setattr(idd_env$group, "index", NULL)
+
+    # Build a non-canonical IDD (non-sequential class_id/field_id -> can_index_field = FALSE)
+    make_non_canon <- function(env) {
+        nc <- list2env(list(
+            group = copy(env$group),
+            class = copy(env$class),
+            field = copy(env$field),
+            reference = copy(env$reference)
+        ), parent = emptyenv())
+        set(nc$class, NULL, "class_id", nc$class$class_id + 10L)
+        set(nc$field, NULL, "class_id", nc$field$class_id + 10L)
+        set(nc$field, NULL, "field_id", nc$field$field_id + 100L)
+        if (nrow(nc$reference)) {
+            set(nc$reference, NULL, "class_id", nc$reference$class_id + 10L)
+            set(nc$reference, NULL, "src_class_id", nc$reference$src_class_id + 10L)
+            set(nc$reference, NULL, "field_id", nc$reference$field_id + 100L)
+            set(nc$reference, NULL, "src_field_id", nc$reference$src_field_id + 100L)
+        }
+        nc
+    }
+
+    nc_env <- make_non_canon(idd_env)
+    expect_true(get_idd_cache(idd_env)$can_index_field)
+    expect_false(get_idd_cache(nc_env)$can_index_field)
+
+    # Compare canonical O(1) vs non-canonical fallback ignoring shifted IDs
+    norm_ids <- function(dt) {
+        d <- copy(dt)
+        if ("class_id" %chin% names(d)) set(d, NULL, "class_id", d$class_id - 10L)
+        if ("field_id" %chin% names(d)) set(d, NULL, "field_id", d$field_id - 100L)
+        d
+    }
+
+    # 1. get_idd_field_in_class(): all = FALSE and all = TRUE, duplicates, properties, empty
+    expect_equal(
+        get_idd_field(idd_env, c("TestSlash", "TestSimple", "TestSlash"), property = "type_enum", all = FALSE),
+        norm_ids(get_idd_field(nc_env, c("TestSlash", "TestSimple", "TestSlash"), property = "type_enum", all = FALSE))
+    )
+    expect_equal(
+        get_idd_field(idd_env, c("TestSlash", "TestSimple", "TestSlash"), property = "type_enum", all = TRUE),
+        norm_ids(get_idd_field(nc_env, c("TestSlash", "TestSimple", "TestSlash"), property = "type_enum", all = TRUE))
+    )
+    expect_equal(nrow(get_idd_field(idd_env, integer(0L), all = FALSE)), 0L)
+    expect_equal(nrow(get_idd_field(idd_env, integer(0L), all = TRUE)), 0L)
+
+    # 2. get_idd_field_from_which(): integer indices with complete = TRUE and all = TRUE
+    expect_equal(
+        get_idd_field(idd_env, c("TestSimple", "TestSlash", "TestSlash"), c(1L, 1L, 3L), property = c("type_enum", "units"), complete = TRUE),
+        norm_ids(get_idd_field(nc_env, c("TestSimple", "TestSlash", "TestSlash"), c(1L, 1L, 3L), property = c("type_enum", "units"), complete = TRUE))
+    )
+    expect_equal(
+        get_idd_field(idd_env, c("TestSimple", "TestSlash", "TestSlash"), c(1L, 1L, 3L), property = c("type_enum", "units"), all = TRUE),
+        norm_ids(get_idd_field(nc_env, c("TestSimple", "TestSlash", "TestSlash"), c(1L, 1L, 3L), property = c("type_enum", "units"), all = TRUE))
+    )
+    # Single class with multiple field indices (duplicate rleid fallback path)
+    expect_equal(
+        get_idd_field(idd_env, "TestSlash", c(1L, 3L), complete = TRUE),
+        norm_ids(get_idd_field(nc_env, "TestSlash", c(1L, 3L), complete = TRUE))
+    )
+
+    # 3. get_idd_field_from_which(): field names with complete = TRUE and all = TRUE
+    expect_equal(
+        get_idd_field(idd_env, c("TestSimple", "TestSlash"), c("test_field", "test_numeric_field_1"), complete = TRUE),
+        norm_ids(get_idd_field(nc_env, c("TestSimple", "TestSlash"), c("test_field", "test_numeric_field_1"), complete = TRUE))
+    )
+    expect_equal(
+        get_idd_field(idd_env, c("TestSimple", "TestSlash"), c("test_field", "test_numeric_field_1"), all = TRUE),
+        norm_ids(get_idd_field(nc_env, c("TestSimple", "TestSlash"), c("test_field", "test_numeric_field_1"), all = TRUE))
+    )
+    expect_equal(
+        get_idd_field(idd_env, c("TestSimple", "TestSlash"), c("Test Field", "Test Numeric Field 2"), underscore = FALSE, complete = TRUE),
+        norm_ids(get_idd_field(nc_env, c("TestSimple", "TestSlash"), c("Test Field", "Test Numeric Field 2"), underscore = FALSE, complete = TRUE))
+    )
+
+    # 4. Shuffled field table (unsorted class_id -> ord_rows path, can_index_field still TRUE)
+    shuf_env <- list2env(list(
+        group = copy(idd_env$group),
+        class = copy(idd_env$class),
+        field = copy(idd_env$field[rev(seq_len(.N))]),
+        reference = copy(idd_env$reference)
+    ), parent = emptyenv())
+    shuf_cache <- get_idd_cache(shuf_env)
+    expect_true(shuf_cache$can_index_field)
+    expect_false(is.null(shuf_cache$ord_rows))
+    expect_equal(
+        get_idd_field(shuf_env, c("TestSimple", "TestSlash"), c(1L, 3L), complete = TRUE),
+        get_idd_field(idd_env, c("TestSimple", "TestSlash"), c(1L, 3L), complete = TRUE)
+    )
+    expect_equal(
+        get_idd_field(shuf_env, c("TestSlash", "TestSimple"), all = TRUE),
+        get_idd_field(idd_env, c("TestSlash", "TestSimple"), all = TRUE)
+    )
+
+    # 5. Extensible group addition & deletion invalidate and rebuild cache accurately
+    expect_equal(get_idd_cache(idd_env)$n_field, 5L)
+    fld_ext <- get_idd_field(idd_env, c("TestSimple", "TestSlash"), c(1L, 11L), complete = TRUE)
+    expect_equal(get_idd_cache(idd_env)$n_field, 13L)
+    expect_equal(idd_env$class$num_fields[2L], 12L)
+    expect_equal(nrow(fld_ext), 13L)
+    expect_equal(fld_ext$field_index, c(1L, 1L:12L))
+    expect_equal(fld_ext$field_in, c(1L, rep(NA_integer_, 10L), 11L, NA_integer_))
+
+    # Deleting an extensible group invalidates cache again
+    del_idd_extensible_group(idd_env, "TestSlash", 1L)
+    expect_equal(get_idd_cache(idd_env)$n_field, 9L)
+    expect_equal(nrow(get_idd_field(idd_env, "TestSlash", all = TRUE)), 8L)
+
+    # 6. Zero index pollution and non-mutating sep_object_table()
+    expect_equal(get_idd_group_index(idd_env, c("TestGroup2", "TestGroup1")), c(2L, 1L))
+    expect_equal(get_idd_group_name(idd_env, c(2L, 1L)), c("TestGroup2", "TestGroup1"))
+    expect_equal(nrow(get_idd_class_unique(idd_env)), 1L)
+    expect_equal(nrow(get_iddobj_possible(idd_env, class_id = 2L)), 8L)
+    expect_equal(nrow(get_iddobj_possible(idd_env, field_id = c(1L, 3L))), 2L)
+    expect_null(attr(idd_env$class, "index"))
+    expect_null(attr(idd_env$group, "index"))
+
+    # sep_object_table() must never mutate idd$class even on invalid class parse error
+    idd_obj <- Idd$new(idftext("idd", "9.9.9"))
+    idd_obj_env <- get_priv_env(idd_obj)$idd_env()
+    expect_error(
+        parse_idf_file("Version, 9.9.9;\nNonExistentClass, foo;\n", idd = idd_obj),
+        class = "eplusr_error_parse_idf_class"
+    )
+    expect_false("class_name_lower" %chin% names(idd_obj_env$class))
+    expect_null(attr(idd_obj_env$class, "index"))
+
+    # 7. add_class_property() / add_field_property() with custom id_col & NAs (canonical + non-canonical)
+    dt_rel <- data.table(
+        class_id = c(1L, 2L, NA_integer_),
+        src_class_id = c(2L, NA_integer_, 1L),
+        field_id = c(1L, 2L, NA_integer_),
+        src_field_id = c(2L, NA_integer_, 1L)
+    )
+    add_class_property(idd_env, dt_rel, c(src_class_name = "class_name"), id_col = "src_class_id")
+    add_field_property(idd_env, dt_rel, c(src_field_name = "field_name"), id_col = "src_field_id")
+    expect_equal(dt_rel$src_class_name, c("TestSlash", NA_character_, "TestSimple"))
+    expect_equal(dt_rel$src_field_name, c("Test Character Field 1", NA_character_, "Test Field"))
+
+    dt_rel_nc <- data.table(
+        src_class_id = c(12L, NA_integer_, 11L),
+        src_field_id = c(102L, NA_integer_, 101L)
+    )
+    add_class_property(nc_env, dt_rel_nc, c(src_class_name = "class_name"), id_col = "src_class_id")
+    add_field_property(nc_env, dt_rel_nc, c(src_field_name = "field_name"), id_col = "src_field_id")
+    expect_equal(dt_rel_nc$src_class_name, c("TestSlash", NA_character_, "TestSimple"))
+    expect_equal(dt_rel_nc$src_field_name, c("Test Character Field 1", NA_character_, "Test Field"))
+
+    # 8. Multi-class extensible expansion via expand_idd_fields() and add_idd_extensible_group()
+    #    including descending class_id order with distinct group counts
+    multi_ext_idd_txt <- paste(
+        "!IDD_Version 9.9.9",
+        "!IDD_BUILD 0000000",
+        "\\group TestGroup",
+        "ExtClassA,",
+        "  \\extensible:2",
+        "  A1 , \\field Name",
+        "  A2 , \\field Item 1",
+        "       \\begin-extensible",
+        "  N1 ; \\field Val 1",
+        "ExtClassB,",
+        "  \\extensible:2",
+        "  A1 , \\field Name",
+        "  A2 , \\field Key 1",
+        "       \\begin-extensible",
+        "  N1 ; \\field Num 1",
+        sep = "\n"
+    )
+    multi_env <- list2env(parse_idd_file(multi_ext_idd_txt), parent = emptyenv())
+    # Request class 2 (needs +1 ext group -> 5 fields) and class 1 (needs +3 ext groups -> 9 fields)
+    # in descending class_id order to verify class/num/idx alignment
+    exp_m <- expand_idd_fields(multi_env, c(2L, 1L), c(5L, 9L))
+    expect_equal(exp_m$acc_num, c(5L, 9L))
+    expect_equal(multi_env$class$num_fields, c(9L, 5L))
+    expect_equal(multi_env$class$num_extensible_group, c(4L, 2L))
+    expect_equal(get_idd_cache(multi_env)$n_field, 14L)
+    expect_true(get_idd_cache(multi_env)$can_index_field)
+    expect_equal(multi_env$field$field_name[exp_m$fld_rows[1:5]], c("Name", "Key 1", "Num 1", "Key 2", "Num 2"))
+    expect_equal(multi_env$field$field_name[exp_m$fld_rows[6:14]],
+        c("Name", "Item 1", "Val 1", "Item 2", "Val 2", "Item 3", "Val 3", "Item 4", "Val 4")
+    )
+
+    # Direct multi-class add_idd_extensible_group with vector num
+    add_idd_extensible_group(multi_env, c(2L, 1L), c(2L, 1L))
+    expect_equal(multi_env$class$num_fields, c(11L, 9L))
+    expect_equal(multi_env$class$num_extensible_group, c(5L, 4L))
+
+    # 9. Non-extensible class with min_fields > num_fields (e.g. E+ v9.2 IDD quirk)
+    quirk_env <- list2env(parse_idd_file(idftext("idd", "9.9.9")), parent = emptyenv())
+    set(quirk_env$class, 1L, "min_fields", 5L)
+    invalidate_idd_cache(quirk_env)
+    exp_q <- expand_idd_fields(quirk_env, 1L, 1L, all = TRUE)
+    expect_equal(exp_q$acc_num, 1L)
+    expect_equal(exp_q$field_index, 1L)
+    expect_equal(nrow(get_idd_field(quirk_env, 1L, 1L, all = TRUE)), 1L)
+    expect_equal(nrow(get_idd_field(quirk_env, 1L, 1L, complete = TRUE)), 1L)
+    expect_error(get_idd_field(quirk_env, 1L, 2L, complete = TRUE), class = "eplusr_error_invalid_field_index")
+
+    # 10. Single-class multi-field complete/all parity via O(1) join_field() and bounds-safe IDD lookups
+    fresh_env <- list2env(parse_idd_file(idftext("idd", "9.9.9")), parent = emptyenv())
+    expect_equal(
+        get_idd_field(fresh_env, "TestSlash", c(1L, 3L), complete = TRUE),
+        get_idd_field(nc_env, "TestSlash", c(1L, 3L), complete = TRUE)[, class_id := 2L][, field_id := field_id - 100L]
+    )
+    expect_equal(
+        get_idd_field(fresh_env, "TestSlash", c(1L, 3L), all = TRUE),
+        get_idd_field(nc_env, "TestSlash", c(1L, 3L), all = TRUE)[, class_id := 2L][, field_id := field_id - 100L]
+    )
+    c_idd <- get_idd_cache(fresh_env)
+    expect_identical(idd_class_id_rows(c_idd, fresh_env$class, c(1L, 0L, 999L, NA_integer_)), c(1L, NA_integer_, NA_integer_, NA_integer_))
+    expect_identical(idd_field_id_rows(c_idd, fresh_env$field, c(1L, 0L, 999L, NA_integer_)), c(1L, NA_integer_, NA_integer_, NA_integer_))
+    expect_identical(idd_field_rows_by_pos(fresh_env, c(2L, 2L, 999L), c(1L, 999L, 1L)), c(2L, NA_integer_, NA_integer_))
+    expect_identical(idd_class_field_names(fresh_env, 1L), "Test Field")
+})
+
 # vim: set fdm=marker:

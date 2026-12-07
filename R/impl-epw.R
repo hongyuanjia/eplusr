@@ -262,7 +262,9 @@ parse_epw_header <- function(idd_env, path, strict = FALSE, encoding = "unknown"
     add_class_name(idd_env, dt)
     # handling comments to make sure they are parsed as a single string.
     # See #318
-    ln_cmt <- dt[J(c(EPW_CLASS$comment1, EPW_CLASS$comment2)), on = "class_name", nomatch = NULL, which = TRUE]
+    cmt_cls <- c(EPW_CLASS$comment1, EPW_CLASS$comment2)
+    ln_cmt <- dt$class_name %iin% cmt_cls
+    cmt_names <- if (length(ln_cmt)) dt$class_name[ln_cmt] else character()
     if (length(ln_cmt)) {
         set(dt, ln_cmt, "body", "[EPLUSRPLACEHOLDER];")
     }
@@ -293,7 +295,11 @@ parse_epw_header <- function(idd_env, path, strict = FALSE, encoding = "unknown"
         comma_loc <- stri_locate_first_fixed(s, ",")[, 1L]
         s <- stri_sub(s, comma_loc + 1L)
         s[stri_isempty(s)] <- NA_character_
-        dt_value[J(c(EPW_CLASS$comment1, EPW_CLASS$comment2)), on = "class_name", value_chr := s]
+        val_cmt <- dt_value$class_name %iin% cmt_cls
+        if (length(val_cmt)) {
+            m <- collapse::fmatch(dt_value$class_name[val_cmt], cmt_names)
+            set(dt_value, val_cmt, "value_chr", s[m])
+        }
     }
 
     # update object name
@@ -319,7 +325,7 @@ parse_epw_header <- function(idd_env, path, strict = FALSE, encoding = "unknown"
     # auto fill "0" for some empty headers
     if (!strict) {
         cls_nm <- c(EPW_CLASS$design, EPW_CLASS$typical, EPW_CLASS$ground)
-        cls_id <- idd_env$class[J(cls_nm), on = "class_name", class_id]
+        cls_id <- idd_env$class$class_id[collapse::fmatch(cls_nm, idd_env$class$class_name)]
         cls_id <- cls_id[cls_id %in% header$object$class_id]
 
         if (length(cls_id)) {
@@ -328,7 +334,8 @@ parse_epw_header <- function(idd_env, path, strict = FALSE, encoding = "unknown"
             id <- val[, list(value_chr = value_chr[[1L]], num = max(field_index)), by = "object_id"][
                 num == 1L & is.na(value_chr), object_id]
             if (length(id)) {
-                header$value[J(id), on = "object_id", `:=`(value_chr = "0", value_num = 0)]
+                i <- header$value$object_id %iin% id
+                if (length(i)) set(header$value, i, c("value_chr", "value_num"), list("0", 0))
             }
         }
     }
@@ -375,8 +382,8 @@ parse_epw_header_typical <- function(idd_env, header, strict = FALSE, transform 
     }
 
     val[extensible_group > 0, extensible_field_index := seq_len(.N), by = c("object_id", "extensible_group")]
-    start_day <- val[J(3L), on = "extensible_field_index", epw_date(value_chr)]
-    end_day <- val[J(4L), on = "extensible_field_index", epw_date(value_chr)]
+    start_day <- epw_date(val$value_chr[collapse::whichv(val$extensible_field_index, 3L)])
+    end_day <- epw_date(val$value_chr[collapse::whichv(val$extensible_field_index, 4L)])
 
     if (checkmate::anyMissing(start_day)) {
         i <- which(is.na(start_day))
@@ -394,8 +401,8 @@ parse_epw_header_typical <- function(idd_env, header, strict = FALSE, transform 
 
     data.table(
         index = seq_along(start_day),
-        name = val[J(1L), on = "extensible_field_index", value_chr],
-        type = val[J(2L), on = "extensible_field_index", value_chr],
+        name = val$value_chr[collapse::whichv(val$extensible_field_index, 1L)],
+        type = val$value_chr[collapse::whichv(val$extensible_field_index, 2L)],
         start_day = start_day,
         end_day = end_day
     )
@@ -428,7 +435,7 @@ parse_epw_header_holiday <- function(idd_env, header, strict = FALSE, transform 
 
     update_epw_header_num_field(header, obj, val, 4L, strict = strict)
 
-    dst <- val[J(c(2L, 3L)), on = "field_index", value_chr]
+    dst <- val$value_chr[collapse::fmatch(c(2L, 3L), val$field_index)]
     setattr(dst, "names", c("start_day", "end_day"))
 
     # if dst start date and end date should have same existence status
@@ -455,7 +462,7 @@ parse_epw_header_holiday <- function(idd_env, header, strict = FALSE, transform 
     }
 
     val[extensible_group > 0, extensible_field_index := seq_len(.N), by = c("object_id", "extensible_group")]
-    holiday <- val[J(2L), on = "extensible_field_index", epw_date(value_chr)]
+    holiday <- epw_date(val$value_chr[collapse::whichv(val$extensible_field_index, 2L)])
 
     if (any(invld <- is.na(holiday))) {
         i <- which(invld)
@@ -469,7 +476,7 @@ parse_epw_header_holiday <- function(idd_env, header, strict = FALSE, transform 
     }
 
     # check if duplicated names
-    name <- val[J(1L), on = "extensible_field_index", value_chr]
+    name <- val$value_chr[collapse::whichv(val$extensible_field_index, 1L)]
     if (anyDuplicated(tolower(name))) {
         i <- which(duplicated(tolower(name)))
         invld <- val[J(i, 1L), on = c("extensible_group", "extensible_field_index")]
@@ -500,10 +507,10 @@ parse_epw_header_period <- function(idd_env, header, strict = FALSE, transform =
     # }}}
 
     val[extensible_group > 0, extensible_field_index := seq_len(.N), by = c("object_id", "extensible_group")]
-    name <- val[J(1L), on = "extensible_field_index", value_chr]
-    start_day_of_week <- val[J(2L), on = "extensible_field_index", get_epw_wday(value_chr)]
-    start_day <- val[J(3L), on = "extensible_field_index", epw_date(value_chr)]
-    end_day <- val[J(4L), on = "extensible_field_index", epw_date(value_chr)]
+    name <- val$value_chr[collapse::whichv(val$extensible_field_index, 1L)]
+    start_day_of_week <- get_epw_wday(val$value_chr[collapse::whichv(val$extensible_field_index, 2L)])
+    start_day <- epw_date(val$value_chr[collapse::whichv(val$extensible_field_index, 3L)])
+    end_day <- epw_date(val$value_chr[collapse::whichv(val$extensible_field_index, 4L)])
 
     # check if duplicated names {{{
     if (anyDuplicated(tolower(name))) {
@@ -581,17 +588,19 @@ parse_epw_header_period <- function(idd_env, header, strict = FALSE, transform =
         i <- which(mism)
         invld <- val[J(i), on = "extensible_group"]
 
+        i2 <- collapse::whichv(invld$extensible_field_index, 2L)
+        i3 <- collapse::whichv(invld$extensible_field_index, 3L)
         parse_warn("epw", paste("Invalid", obj$class_name, "header"), num = length(i),
             post = paste0(
                 "Actual start day of week mismatches with specified.\n",
                 paste0(collapse = "\n", sprintf(
                     " #%s| Invalid %s found: '%s', with actual day of week being '%s' for %s ('%s')",
                     lpad(seq_along(i), "0"),
-                    invld[J(2L), on = "extensible_field_index", field_name],
-                    invld[J(2L), on = "extensible_field_index", value_chr],
+                    invld$field_name[i2],
+                    invld$value_chr[i2],
                     wday(start_day, TRUE)[i],
-                    invld[J(3L), on = "extensible_field_index", field_name],
-                    invld[J(3L), on = "extensible_field_index", value_chr]
+                    invld$field_name[i3],
+                    invld$value_chr[i3]
                 ))
             )
         )
@@ -612,6 +621,8 @@ parse_epw_header_period <- function(idd_env, header, strict = FALSE, transform =
     ) {
         i <- which(ld)
         invld <- val[J(i), on = "extensible_group"]
+        i3 <- collapse::whichv(invld$extensible_field_index, 3L)
+        i4 <- collapse::whichv(invld$extensible_field_index, 4L)
         parse_error("epw", paste("Invalid", obj$class_name[[1L]], "header"), num = sum(i),
             post = paste0(
                 "EPW file header '", EPW_CLASS$holiday, "' indicates no leap year ",
@@ -619,10 +630,10 @@ parse_epw_header_period <- function(idd_env, header, strict = FALSE, transform =
                 paste0(collapse = "\n", sprintf(
                     " #%s| %s '%s' & %s '%s'",
                     lpad(seq_along(i), "0"),
-                    invld[J(3L), on = "extensible_field_index", field_name],
-                    invld[J(3L), on = "extensible_field_index", value_chr],
-                    invld[J(4L), on = "extensible_field_index", field_name],
-                    invld[J(4L), on = "extensible_field_index", value_chr]
+                    invld$field_name[i3],
+                    invld$value_chr[i3],
+                    invld$field_name[i4],
+                    invld$value_chr[i4]
                 ))
             ),
             subtype = "header"
@@ -655,8 +666,10 @@ parse_epw_header_period <- function(idd_env, header, strict = FALSE, transform =
     # }}}
 
     # update format
-    val[J(3L), on = "extensible_field_index", value_chr := format(start_day)]
-    val[J(4L), on = "extensible_field_index", value_chr := format(end_day)]
+    i <- collapse::whichv(val$extensible_field_index, 3L)
+    if (length(i)) set(val, i, "value_chr", format(start_day))
+    i <- collapse::whichv(val$extensible_field_index, 4L)
+    if (length(i)) set(val, i, "value_chr", format(end_day))
     header$value[val, on = "value_id", value_chr := i.value_chr]
 
     if (!transform) return(header)
@@ -715,10 +728,16 @@ validate_epw_header_basic <- function(idd_env, header, class = NULL, field = NUL
             extensible_field_index :=
                 (field_index - first_extensible) %% num_extensible + 1L]
 
-        ext_grp <- valid$incomplete_extensible[J(EPW_CLASS$ground), on = "class_name",
-            by = "extensible_group",
-            list(soil_properties_only = all(extensible_field_index %in% 2:4))
-        ][J(TRUE), on = "soil_properties_only", nomatch = NULL, extensible_group]
+        i_gnd <- collapse::whichv(valid$incomplete_extensible$class_name, EPW_CLASS$ground)
+        ext_grp <- if (length(i_gnd)) {
+            gnd_dt <- valid$incomplete_extensible[i_gnd,
+                by = "extensible_group",
+                list(soil_properties_only = all(extensible_field_index %in% 2:4))
+            ]
+            gnd_dt$extensible_group[collapse::whichv(gnd_dt$soil_properties_only, TRUE)]
+        } else {
+            integer()
+        }
 
         if (length(ext_grp)) {
             valid$incomplete_extensible <- valid$incomplete_extensible[
@@ -789,11 +808,13 @@ issue_epw_header_parse_error_conn <- function(obj, val, i, index1, index2,
                                               msg_pre = NULL, stop = TRUE) {
     title <- paste("Invalid", obj$class_name[[1L]], "header")
     fmt <- paste0(" #%s| Invalid %s found: '%s'", fmt_conn)
+    i1 <- collapse::whichv(val$extensible_field_index, index1)
+    i2 <- collapse::whichv(val$extensible_field_index, index2)
     post <- sprintf(fmt, lpad(seq_along(i), "0"),
-        val[J(index1), on = "extensible_field_index", field_name],
-        val[J(index1), on = "extensible_field_index", value_chr],
-        val[J(index2), on = "extensible_field_index", field_name],
-        val[J(index2), on = "extensible_field_index", value_chr]
+        val$field_name[i1],
+        val$value_chr[i1],
+        val$field_name[i2],
+        val$value_chr[i2]
     )
     if (!is.null(msg_pre)) {
         post <- paste0(msg_pre, "\n", paste0(post, collapse = "\n"))
@@ -1306,7 +1327,7 @@ as.POSIXct.EpwDate <- function(x, ...) {
 parse_epw_data <- function(idd_env, path, encoding = "unknown") {
     num_header <- 8L
 
-    cls <- idd_env$class[J(EPW_CLASS$data), on = "class_name"]
+    cls <- idd_env$class[collapse::fmatch(EPW_CLASS$data, idd_env$class$class_name)]
     type <- unlist(get_epw_data_type(idd_env))
 
     # parse the rest of file {{{
@@ -1572,9 +1593,18 @@ get_epw_data_range <- function(idd_env, type = c("valid", "exist"), field = NULL
     }
 
     # set limits to Inf for numeric values that do not have ranges
-    fld[J(c(IDDFIELD_TYPE$integer, IDDFIELD_TYPE$real), FALSE), on = c("type_enum", "has_range"), `:=`(maximum = Inf, minimum = -Inf)]
-    fld[J(TRUE, NA_real_), on = c("has_range", "maximum"), `:=`(maximum = Inf)]
-    fld[J(TRUE, NA_real_), on = c("has_range", "minimum"), `:=`(minimum = -Inf)]
+    i <- intersect(
+        fld$type_enum %iin% c(IDDFIELD_TYPE$integer, IDDFIELD_TYPE$real),
+        collapse::whichv(fld$has_range, FALSE)
+    )
+    if (length(i)) set(fld, i, c("maximum", "minimum"), list(Inf, -Inf))
+    has_r <- collapse::whichv(fld$has_range, TRUE)
+    if (length(has_r)) {
+        i <- has_r[collapse::whichNA(fld$maximum[has_r])]
+        if (length(i)) set(fld, i, "maximum", Inf)
+        i <- has_r[collapse::whichNA(fld$minimum[has_r])]
+        if (length(i)) set(fld, i, "minimum", -Inf)
+    }
     fld[, `:=`(range = list(ranger(minimum, lower_incbounds, maximum, upper_incbounds))), by = field_id]
 
     range <- fld$range
@@ -1586,8 +1616,8 @@ get_epw_data_range <- function(idd_env, type = c("valid", "exist"), field = NULL
 # get_epw_data_missing_code {{{
 get_epw_data_missing_code <- function(idd_env) {
     fld <- get_idd_field(idd_env, EPW_CLASS$data,
-        property = c("missing_chr", "missing_num", "field_name_us", "type_enum"))[
-        !J(NA_character_), on = "missing_chr"]
+        property = c("missing_chr", "missing_num", "field_name_us", "type_enum"))
+    fld <- fld[collapse::whichNA(fld$missing_chr, invert = TRUE)]
 
     setnames(fld, c("missing_chr", "missing_num"), c("value_chr", "value_num"))
 
@@ -1597,8 +1627,8 @@ get_epw_data_missing_code <- function(idd_env) {
 # get_epw_data_init_value {{{
 get_epw_data_init_value <- function(idd_env) {
     fld <- get_idd_field(idd_env, EPW_CLASS$data,
-        property = c("default_chr", "default_num", "field_name_us", "type_enum"))[
-        !J(NA_character_), on = "default_chr"]
+        property = c("default_chr", "default_num", "field_name_us", "type_enum"))
+    fld <- fld[collapse::whichNA(fld$default_chr, invert = TRUE)]
 
     setnames(fld, c("default_chr", "default_num"), c("value_chr", "value_num"))
     setattr(get_value_list(fld), "names", fld$field_name_us)
@@ -1616,8 +1646,8 @@ get_epw_data_fill_action <- function(type = c("missing", "out_of_range")) {
 # }}}
 # get_epw_data_unit {{{
 get_epw_data_unit <- function(idd_env, field = NULL) {
-    fld <- get_idd_field(idd_env, EPW_CLASS$data, field, c("units", "field_name_us"), underscore = TRUE)[
-        !J(NA_character_), on = "units"]
+    fld <- get_idd_field(idd_env, EPW_CLASS$data, field, c("units", "field_name_us"), underscore = TRUE)
+    fld <- fld[collapse::whichNA(fld$units, invert = TRUE)]
 
     setattr(as.list(fld$units), "names", fld$field_name_us)
 }
@@ -1628,8 +1658,10 @@ get_epw_data_type <- function(idd_env, field = NULL) {
         c("type", "field_name_us"), underscore = TRUE
     )
 
-    fld[J("real"), on = "type", type := "double"]
-    fld[J("alpha"), on = "type", type := "character"]
+    i <- collapse::whichv(fld$type, "real")
+    if (length(i)) set(fld, i, "type", "double")
+    i <- collapse::whichv(fld$type, "alpha")
+    if (length(i)) set(fld, i, "type", "character")
     setattr(as.list(fld$type), "names", fld$field_name_us)
 }
 # }}}
@@ -2213,7 +2245,8 @@ del_epw_data <- function(idd_env, epw_header, epw_data, matched, period) {
 
     val <- get_idf_table(idd_env, epw_header, EPW_CLASS$period)
     prev <- (period - 1L) * 4L + 2L
-    val[J(1L), on = "index", value := as.character(nrow(matched) - 1L)]
+    i <- collapse::whichv(val$index, 1L)
+    if (length(i)) set(val, i, "value", as.character(nrow(matched) - 1L))
     val[index > prev, value := c(value[-(1:4)], rep(NA_character_, 4L))]
 
     lst <- expand_idf_dots_literal(idd_env, epw_header, val, .default = FALSE)
@@ -2385,7 +2418,8 @@ merge_epw_new_data <- function(idd_env, epw_header, epw_data, matched, data, tar
         }
         # reset leap year indicator
         id <- get_idf_value(idd_env, header, EPW_CLASS$holiday, field = 1L)$value_id
-        header$value[J(id), on = "value_id", value_chr := ifelse(leapyear, "Yes", "No")]
+        i <- header$value$value_id %iin% id
+        if (length(i)) set(header$value, i, "value_chr", ifelse(leapyear, "Yes", "No"))
     }
     # }}}
 
@@ -2452,10 +2486,13 @@ merge_epw_new_data <- function(idd_env, epw_header, epw_data, matched, data, tar
         minute[minute == 0L] <- 60L
         set(data, NULL, "hour", lubridate::hour(data$datetime))
         set(data, NULL, "minute", minute)
-        data[J(60L), on = "minute", c("year", "month", "day", "hour") := {
-            dtime <- datetime - lubridate::minutes(step)
-            list(lubridate::year(dtime), lubridate::month(dtime), lubridate::mday(dtime), lubridate::hour(dtime))
-        }]
+        i <- collapse::whichv(data$minute, 60L)
+        if (length(i)) {
+            dtime <- data$datetime[i] - lubridate::minutes(step)
+            set(data, i, c("year", "month", "day", "hour"),
+                list(lubridate::year(dtime), lubridate::month(dtime), lubridate::mday(dtime), lubridate::hour(dtime))
+            )
+        }
         set(data, NULL, "hour", data$hour + 1L)
 
         # ignore minute when validation
@@ -2488,7 +2525,9 @@ merge_epw_new_data <- function(idd_env, epw_header, epw_data, matched, data, tar
             if (nrow(epw_data) == (m_prev$row + m_prev$num - 1L)) data.table() else epw_data[(m_prev$row + m_prev$num):.N]
         ))
 
-        matched <- copy(matched)[J(p$index), on = "index", `:=`(row = m$row, num = m$num)]
+        matched <- copy(matched)
+        i <- collapse::whichv(matched$index, p$index)
+        if (length(i)) set(matched, i, c("row", "num"), list(m$row, m$num))
     } else {
         # after 0L
         if (target_period == 1L) {
@@ -2594,10 +2633,14 @@ format_epw_header <- function(idd_env, header) {
     val_num <- val$value_num
 
     # format location header
-    header$value[J(EPW_CLASS$location, c("Latitude", "Longitude")), on = c("class_name", "field_name"),
-        value_chr := fmt_dbl(value_num)]
-    header$value[J(EPW_CLASS$location, c("Time Zone", "Elevation")), on = c("class_name", "field_name"),
-        value_chr := fmt_dbl(value_num, 1L)]
+    loc_i <- collapse::whichv(header$value$class_name, EPW_CLASS$location)
+    if (length(loc_i)) {
+        fn <- header$value$field_name[loc_i]
+        i <- loc_i[fn %iin% c("Latitude", "Longitude")]
+        if (length(i)) set(header$value, i, "value_chr", fmt_dbl(header$value$value_num[i]))
+        i <- loc_i[fn %iin% c("Time Zone", "Elevation")]
+        if (length(i)) set(header$value, i, "value_chr", fmt_dbl(header$value$value_num[i], 1L))
+    }
 
     # format design condition
     idx_int <- c(2L, 9L, 16L, 18L, 33L, 47L, 49L)

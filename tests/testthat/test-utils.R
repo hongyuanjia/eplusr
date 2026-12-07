@@ -145,4 +145,85 @@ test_that("Utility functions", {
     expect_s3_class(cnd, "error")
 })
 
+test_that("add_joined_cols() edge cases and unique_key fast path", {
+    base <- data.table(
+        id = c(1L, 2L, 3L),
+        sub = c("a", "b", "c"),
+        val = c(10.5, 20.5, 30.5),
+        lbl = c("x", "y", "z"),
+        lst = list(1:2, 3:4, 5:6)
+    )
+
+    # single-key: missing keys, named on & cols, in-place mutation, unique_key = FALSE/TRUE
+    dt1 <- data.table(k = c(3L, 99L, 1L, NA_integer_))
+    res1 <- add_joined_cols(base, dt1, on = c(k = "id"), cols = c(v = "val", "lbl"))
+    expect_identical(res1, dt1)
+    expect_equal(dt1$v, c(30.5, NA_real_, 10.5, NA_real_))
+    expect_equal(dt1$lbl, c("z", NA_character_, "x", NA_character_))
+
+    dt2 <- data.table(k = c(3L, 99L, 1L, NA_integer_))
+    res2 <- add_joined_cols(base, dt2, on = c(k = "id"), cols = c(v = "val", "lbl"), unique_key = TRUE)
+    expect_identical(res2, dt2)
+    expect_equal(dt2, dt1)
+
+    # single list column with missing key and 0-row dt
+    dt_lst <- data.table(id = c(2L, 99L))
+    add_joined_cols(base, dt_lst, on = "id", cols = "lst", unique_key = TRUE)
+    expect_equal(dt_lst$lst, list(3:4, NULL))
+
+    dt_empty <- data.table(id = integer(0L))
+    add_joined_cols(base, dt_empty, on = "id", cols = c("val", "lbl", "lst"), unique_key = TRUE)
+    expect_equal(nrow(dt_empty), 0L)
+    expect_type(dt_empty$val, "double")
+    expect_type(dt_empty$lbl, "character")
+    expect_type(dt_empty$lst, "list")
+
+    # multi-key: partially named on & cols, missing keys, unique_key = FALSE/TRUE
+    dt_m1 <- data.table(k1 = c(2L, 1L, 2L, 4L), sub = c("b", "a", "z", "b"))
+    add_joined_cols(base, dt_m1, on = c(k1 = "id", "sub"), cols = c(v = "val", "lbl"))
+    expect_equal(dt_m1$v, c(20.5, 10.5, NA_real_, NA_real_))
+    expect_equal(dt_m1$lbl, c("y", "x", NA_character_, NA_character_))
+
+    dt_m2 <- data.table(k1 = c(2L, 1L, 2L, 4L), sub = c("b", "a", "z", "b"))
+    expect_no_warning(
+        add_joined_cols(base, dt_m2, on = c(k1 = "id", "sub"), cols = c(v = "val", "lbl"), unique_key = TRUE)
+    )
+    expect_equal(dt_m2, dt_m1)
+
+    # duplicate keys in base: non-matched duplicates keep exact fallback parity
+    base_dup <- data.table(id = c(1L, 1L, 2L, 3L), sub = c("a", "a", "b", "c"), val = c(1, 2, 3, 4))
+    dt_dup1 <- data.table(id = c(2L, 99L, 3L))
+    add_joined_cols(base_dup, dt_dup1, on = "id", cols = "val")
+    expect_equal(dt_dup1$val, c(3, NA_real_, 4))
+
+    dt_dup_m <- data.table(id = c(2L, 3L, 9L), sub = c("b", "c", "x"))
+    add_joined_cols(base_dup, dt_dup_m, on = c("id", "sub"), cols = "val")
+    expect_equal(dt_dup_m$val, c(3, 4, NA_real_))
+
+    # duplicate keys with unique_key = TRUE takes first match via fmatch
+    dt_first <- data.table(id = c(1L, 2L, 99L))
+    add_joined_cols(base_dup, dt_first, on = "id", cols = "val", unique_key = TRUE)
+    expect_equal(dt_first$val, c(1, 3, NA_real_))
+
+    # does not attach secondary index onto base
+    base_clean <- data.table(id = 1:5, val = letters[1:5])
+    dt_clean <- data.table(id = c(5L, 2L))
+    add_joined_cols(base_clean, dt_clean, on = "id", cols = "val", unique_key = TRUE)
+    expect_null(attr(base_clean, "index"))
+})
+
+test_that("log_reorder() uses fmatch + set without secondary index", {
+    log <- new.env(parent = emptyenv())
+    log$order <- data.table(object_id = 1:5, object_order = 0L, object_rank = 1:5)
+    log_reorder(log, c(4L, 1L))
+    expect_equal(log$order$object_rank, c(4L, 2L, 3L, 1L, 5L))
+    expect_null(attr(log$order, "index"))
+
+    # empty / unmatched id is a safe no-op
+    log_reorder(log, integer(0L))
+    expect_equal(log$order$object_rank, c(4L, 2L, 3L, 1L, 5L))
+    log_reorder(log, 99L)
+    expect_equal(log$order$object_rank, c(4L, 2L, 3L, 1L, 5L))
+})
+
 # vim: set fdm=marker:

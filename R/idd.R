@@ -778,17 +778,20 @@ idd_class_index <- function(self, private, class = NULL, by_group = FALSE) {
 # }}}
 # idd_required_class_name {{{
 idd_required_class_name <- function(self, private) {
-    private$m_idd_env$class[required_object == TRUE, class_name]
+    cls <- private$m_idd_env$class
+    cls$class_name[collapse::whichv(cls$required_object, TRUE)]
 }
 # }}}
 # idd_unique_class_name {{{
 idd_unique_class_name <- function(self, private) {
-    private$m_idd_env$class[unique_object == TRUE, class_name]
+    cls <- private$m_idd_env$class
+    cls$class_name[collapse::whichv(cls$unique_object, TRUE)]
 }
 # }}}
 # idd_extensible_class_name {{{
 idd_extensible_class_name <- function(self, private) {
-    private$m_idd_env$class[num_extensible > 0L, class_name]
+    cls <- private$m_idd_env$class
+    cls$class_name[collapse::whichv(cls$num_extensible > 0L, TRUE)]
 }
 # }}}
 # idd_is_valid_group_name {{{
@@ -844,7 +847,10 @@ idd_objects_in_relation <- function(self, private, which, direction = c("ref_to"
         id_ref <- rel$class_id[!is.na(rel$class_id)]
     }
 
-    cls_nm <- private$m_idd_env$class[J(id_self), on = "class_id", class_name]
+    idd_env <- private$m_idd_env
+    cache <- get_idd_cache(idd_env)
+    cls_dt <- idd_env$class
+    cls_nm <- cls_dt$class_name[idd_class_id_rows(cache, cls_dt, id_self)]
 
     obj_self <- list(IddObject$new(id_self, self))
     setattr(obj_self, "names", cls_nm)
@@ -857,7 +863,7 @@ idd_objects_in_relation <- function(self, private, which, direction = c("ref_to"
 
     res <- c(obj_self, lapply(id_ref, IddObject$new, parent = self))
 
-    ref_nm <- private$m_idd_env$class[J(id_ref), on = "class_id", class_name]
+    ref_nm <- cls_dt$class_name[idd_class_id_rows(cache, cls_dt, id_ref)]
     setattr(res, "names", c(cls_nm, ref_nm))
 
     res
@@ -869,7 +875,8 @@ idd_objects_in_group <- function(self, private, group) {
 
     grp_id <- idd_group_index(self, private, group)
 
-    cls <- private$m_idd_env$class[J(grp_id), on = "group_id", class_name]
+    cls_dt <- private$m_idd_env$class
+    cls <- cls_dt$class_name[collapse::whichv(cls_dt$group_id, grp_id)]
 
     res <- lapply(cls, IddObject$new, self)
     setattr(res, "names", cls)

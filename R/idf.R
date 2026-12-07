@@ -2846,6 +2846,7 @@ Idf <- R6::R6Class(classname = "Idf",
             private$m_idf_env$object <- lst$object
             private$m_idf_env$value <- lst$value
             private$m_idf_env$reference <- lst$reference
+            invalidate_idf_cache(private$m_idf_env)
         },
 
         deep_clone = function(name, value) idf_deep_clone(self, private, name, value)
@@ -2870,39 +2871,44 @@ idf_path <- function(self, private) {
 # }}}
 # idf_group_name {{{
 idf_group_name <- function(self, private, all = FALSE, sorted = TRUE) {
+    idd_env <- private$idd_env()
     if (all) {
-        get_idd_group_name(private$idd_env())
+        get_idd_group_name(idd_env)
     } else {
-        grp <- private$idd_env()$class[private$idf_env()$object, on = "class_id", group_id]
+        cls_dt <- idd_env$class
+        crows <- idd_class_id_rows(get_idd_cache(idd_env), cls_dt, .subset2(private$idf_env()$object, "class_id"))
+        grp <- .subset2(cls_dt, "group_id")[crows]
         if (sorted) {
-            get_idd_group_name(private$idd_env(), sort(unique(grp)))
+            get_idd_group_name(idd_env, sort(collapse::funique(grp)))
         } else {
-            get_idd_group_name(private$idd_env(), grp)
+            get_idd_group_name(idd_env, grp)
         }
     }
 }
 # }}}
 # idf_class_name {{{
 idf_class_name <- function(self, private, all = FALSE, sorted = TRUE, by_group = FALSE) {
+    idd_env <- private$idd_env()
     if (all) {
-        if (!by_group) return(private$idd_env()$class$class_name)
-        cls <- get_idd_class(private$idd_env(), property = "group_name")
+        if (!by_group) return(.subset2(idd_env$class, "class_name"))
+        cls <- get_idd_class(idd_env, property = "group_name")
         res <- cls[, list(class_name = list(class_name)), by = "group_name"]
         setattr(res$class_name, "names", res$group_name)[]
     } else {
-        add_class_name(private$idd_env(), private$idf_env()$object)
-        on.exit(set(private$idf_env()$object, NULL, "class_name", NULL), add = TRUE)
+        cls_ids <- .subset2(private$idf_env()$object, "class_id")
+        cls_dt <- idd_env$class
+        cache <- get_idd_cache(idd_env)
         if (sorted) {
+            u_cid <- sort(collapse::funique(cls_ids))
             if (!by_group) {
-                private$idf_env()$object[order(class_id), unique(class_name)]
+                .subset2(cls_dt, "class_name")[idd_class_id_rows(cache, cls_dt, u_cid)]
             } else {
-                cls <- get_idd_class(private$idd_env(), sort(unique(private$idf_env()$object$class_id)),
-                    property = "group_name")
+                cls <- get_idd_class(idd_env, u_cid, property = "group_name")
                 res <- cls[, list(class_name = list(class_name)), by = "group_name"]
                 setattr(res$class_name, "names", res$group_name)[]
             }
         } else {
-            private$idf_env()$object$class_name
+            .subset2(cls_dt, "class_name")[idd_class_id_rows(cache, cls_dt, cls_ids)]
         }
     }
 }
@@ -2952,7 +2958,9 @@ idf_is_valid_object_name <- function(self, private, name, class = NULL) {
     assert_valid_type(name, "Object Name", type = "name")
     assert_string(class, null.ok = TRUE)
     if (is.null(class)) {
-        stri_trans_tolower(name) %chin% private$idf_env()$object[!is.na(object_name), object_name_lower]
+        idf_obj <- private$idf_env()$object
+        has_nm <- collapse::whichNA(.subset2(idf_obj, "object_name"), invert = TRUE)
+        stri_trans_tolower(name) %chin% .subset2(idf_obj, "object_name_lower")[has_nm]
     } else {
         stri_trans_tolower(name) %chin% stri_trans_tolower(get_idf_object_name(private$idd_env(), private$idf_env(), class, simplify = TRUE))
     }
@@ -3006,9 +3014,12 @@ idf_obj <- function(self, private, which, class = NULL) {
 # idf_object_unique {{{
 idf_object_unique <- function(self, private, class) {
     assert_valid_type(class, "Class Name", len = 1L, type = "name")
-    obj <- get_idf_object(private$idd_env(), private$idf_env(), class)
+    idd_env <- private$idd_env()
+    obj <- get_idf_object(idd_env, private$idf_env(), class)
 
-    if (!unique(obj$class_id) %in% private$idd_env()$class[J(TRUE), on = "unique_object", class_id, nomatch = NULL]) {
+    cls_dt <- idd_env$class
+    cls_row <- idd_class_id_rows(get_idd_cache(idd_env), cls_dt, obj$class_id[[1L]])
+    if (!isTRUE(.subset2(cls_dt, "unique_object")[[cls_row]])) {
         abort(paste0(surround(unique(obj$class_name)), " is not a valid unique-object class index or name."))
     }
 
@@ -3088,13 +3099,19 @@ idf_reorder <- function(self, private, class, object) {
 idf_objects_in_group <- function(self, private, group) {
     assert_string(group)
 
-    add_joined_cols(private$idd_env()$class, private$idf_env()$object, "class_id", "group_id")
-    add_joined_cols(private$idd_env()$group, private$idf_env()$object, "group_id", "group_name")
-    on.exit(set(private$idf_env()$object, NULL, c("group_id", "group_name"), NULL), add = TRUE)
+    idd_env <- private$idd_env()
+    grp_dt <- idd_env$group
+    grp_idx <- collapse::fmatch(group, .subset2(grp_dt, "group_name"))
+    if (is.na(grp_idx)) abort_bad_key("group name", group)
+    grp_id <- .subset2(grp_dt, "group_id")[[grp_idx]]
 
-    grp_in <- recognize_input(group, "group")
+    cls_dt <- idd_env$class
+    idf_obj <- private$idf_env()$object
+    crows <- idd_class_id_rows(get_idd_cache(idd_env), cls_dt, .subset2(idf_obj, "class_id"))
+    hit <- collapse::whichv(.subset2(cls_dt, "group_id")[crows], grp_id)
+    if (!length(hit)) abort_bad_key("group name", group)
 
-    obj <- join_from_input(private$idf_env()$object, grp_in, "group_id")
+    obj <- collapse::ss(idf_obj, hit, c("object_id", "class_id", "object_name"), check = FALSE)
 
     idf_return_matched(self, private, obj)
 }
@@ -3156,8 +3173,9 @@ idf_objects_in_relation <- function(self, private, which, direction = c("ref_to"
     }
 
     id <- c(id_self, id_ref)
-    obj_tbl <- private$idf_env()$object
-    cls <- obj_tbl$class_id[collapse::fmatch(id, obj_tbl$object_id)]
+    idf_env <- private$idf_env()
+    rows <- idf_object_rows(idf_env, id)
+    cls <- .subset2(idf_env$object, "class_id")[rows]
     IdfObjects$new(id, cls, self)
 }
 # }}}
@@ -3185,8 +3203,9 @@ idf_search_object <- function(self, private, pattern, class = NULL, ignore.case 
 # idf_return_matched {{{
 idf_return_matched <- function(self, private, matched, object_id) {
     if (is.numeric(matched)) {
-        idf_obj <- private$idf_env()$object
-        m <- collapse::fmatch(matched, idf_obj$object_id)
+        idf_env <- private$idf_env()
+        idf_obj <- idf_env$object
+        m <- idf_object_rows(idf_env, matched)
         ok <- collapse::whichNA(m, invert = TRUE)
         if (!length(ok)) {
             if (is_idf(self)) return(IdfObjects$new(integer(), integer(), self))
@@ -3607,45 +3626,76 @@ idf_print <- function(self, private, zoom = c("object", "class", "group", "field
 
     cli::cat_line()
 
+    idd_env <- private$idd_env()
+    idf_env <- private$idf_env()
+    idd_cache <- get_idd_cache(idd_env)
+    cls_dt <- idd_env$class
+    grp_dt <- idd_env$group
+
     if (zoom == "group") {
         brief <- TRUE
         nest <- TRUE
         component <- c("group", "class")
 
-        dt <- private$idd_env()$class[
-            J(private$idf_env()$object$class_id), on = "class_id", mult = "first",
-            .SD, .SDcols = c("class_id", "class_name", "group_id")]
-        add_joined_cols(private$idd_env()$group, dt, "group_id", "group_name")
+        crows <- idd_class_id_rows(idd_cache, cls_dt, .subset2(idf_env$object, "class_id"))
+        gids <- .subset2(cls_dt, "group_id")[crows]
+        dt <- list(
+            class_id = .subset2(cls_dt, "class_id")[crows],
+            class_name = .subset2(cls_dt, "class_name")[crows],
+            group_id = gids,
+            group_name = .subset2(grp_dt, "group_name")[collapse::fmatch(gids, .subset2(grp_dt, "group_id"))]
+        )
+        setDT(dt)
     } else if (zoom == "class") {
         brief <- TRUE
         nest <- TRUE
         component <- c("group", "class", "object")
 
-        dt <- private$idf_env()$object[, .SD, .SDcols = c("class_id", "object_id", "object_name")]
-        add_joined_cols(private$idd_env()$class, dt, "class_id", c("class_name", "group_id"))
-        add_joined_cols(private$idd_env()$group, dt, "group_id", "group_name")
+        idf_obj <- idf_env$object
+        dt <- collapse::ss(idf_obj, seq_len(nrow(idf_obj)), c("class_id", "object_id", "object_name"), check = FALSE)
+        crows <- idd_class_id_rows(idd_cache, cls_dt, .subset2(dt, "class_id"))
+        gids <- .subset2(cls_dt, "group_id")[crows]
+        set(dt, NULL, c("class_name", "group_id", "group_name"), list(
+            .subset2(cls_dt, "class_name")[crows],
+            gids,
+            .subset2(grp_dt, "group_name")[collapse::fmatch(gids, .subset2(grp_dt, "group_id"))]
+        ))
     } else if (zoom == "object") {
         brief <- FALSE
         nest <- if (order) FALSE else TRUE
         component <- c("class", "object")
 
-        dt <- private$idf_env()$object[, .SD, .SDcols = c("class_id", "object_id", "object_name")]
-        add_joined_cols(private$idd_env()$class, dt, "class_id", c("class_name"))
+        idf_obj <- idf_env$object
+        dt <- collapse::ss(idf_obj, seq_len(nrow(idf_obj)), c("class_id", "object_id", "object_name"), check = FALSE)
+        crows <- idd_class_id_rows(idd_cache, cls_dt, .subset2(dt, "class_id"))
+        set(dt, NULL, "class_name", .subset2(cls_dt, "class_name")[crows])
     } else {
         brief <- FALSE
         nest <- if (order) FALSE else TRUE
         component <- c("class", "object", "value")
 
-        add_idf_format_cols(private$idd_env(), private$idf_env())
-        on.exit(del_idf_format_cols(private$idd_env(), private$idf_env()), add = TRUE)
-
-        add_joined_cols(private$idd_env()$field, private$idf_env()$value, "field_id", "type_enum")
-        on.exit(set(private$idf_env()$value, NULL, c("type_enum"), NULL), add = TRUE)
-
-        add_joined_cols(private$idf_env()$object, private$idf_env()$value, "object_id", "object_name")
-        on.exit(set(private$idf_env()$value, NULL, c("object_name"), NULL), add = TRUE)
-
-        dt <- private$idf_env()$value
+        idf_val <- idf_env$value
+        idf_obj <- idf_env$object
+        fld_dt <- idd_env$field
+        dt <- collapse::ss(idf_val, seq_len(nrow(idf_val)),
+            c("value_id", "value_chr", "value_num", "object_id", "field_id"), check = FALSE)
+        orows <- idf_object_rows(idf_env, .subset2(dt, "object_id"))
+        cids <- .subset2(idf_obj, "class_id")[orows]
+        crows <- idd_class_id_rows(idd_cache, cls_dt, cids)
+        frows <- idd_field_id_rows(idd_cache, fld_dt, .subset2(dt, "field_id"))
+        set(dt, NULL,
+            c("class_id", "class_name", "object_name", "field_index", "units", "ip_units", "field_name", "type_enum"),
+            list(
+                cids,
+                .subset2(cls_dt, "class_name")[crows],
+                .subset2(idf_obj, "object_name")[orows],
+                .subset2(fld_dt, "field_index")[frows],
+                .subset2(fld_dt, "units")[frows],
+                .subset2(fld_dt, "ip_units")[frows],
+                .subset2(fld_dt, "field_name")[frows],
+                .subset2(fld_dt, "type_enum")[frows]
+            )
+        )
     }
 
     out <- unlist(format_objects(dt, component, brief = brief, nest = nest, order = nest)$out, use.names = FALSE)
@@ -3865,15 +3915,20 @@ replace_objects_in_class <- function(self, private, class, value, unique_object 
 
     # if a character vector or a data.frame, use `$load()`
     } else if (is.character(value) || is.data.frame(value)) {
+        restore_names <- FALSE
         if (exist) {
             # get current objects
             obj_main <- get_idf_object(private$idd_env(), private$idf_env(), class)
 
             # temporary rename objects to bypass unique name checking
             obj_dt <- private$idf_env()$object
-            obj_dt[J(obj_main$object_id), on = "object_id",
-                object_name_lower := paste0(object_name_lower, stri_rand_strings(length(object_name_lower), 15L))
-            ]
+            obj_rows <- idf_object_rows(private$idf_env(), obj_main$object_id)
+            orig_lower <- .subset2(obj_dt, "object_name_lower")[obj_rows]
+            set(obj_dt, obj_rows, "object_name_lower",
+                paste0(orig_lower, stri_rand_strings(length(orig_lower), 15L))
+            )
+            restore_names <- TRUE
+            on.exit(if (restore_names) set(obj_dt, obj_rows, "object_name_lower", orig_lower), add = TRUE)
         }
 
         # disable unique object checking
@@ -3884,15 +3939,9 @@ replace_objects_in_class <- function(self, private, class, value, unique_object 
         l <- expand_idf_dots_literal(private$idd_env(), private$idf_env(), value)
 
         # stop if not from the same class
-        cls_in <- private$idd_env()$class$class_name[l$object$class_id]
+        cls_dt <- private$idd_env()$class
+        cls_in <- .subset2(cls_dt, "class_name")[idd_class_id_rows(get_idd_cache(private$idd_env()), cls_dt, l$object$class_id)]
         if (any(cls_in != class)) {
-            if (exist) {
-                # get back original object names
-                obj_dt[J(obj_main$object_id), on = "object_id",
-                    object_name_lower := stri_trans_tolower(object_name)
-                ]
-            }
-
             invld_cls <- cls_in[cls_in != class]
             abort(paste0("Input IdfObjects should from class ", surround(class), ". ",
                 "Invalid input class: ", collapse_chr(invld_cls)
@@ -3903,6 +3952,7 @@ replace_objects_in_class <- function(self, private, class, value, unique_object 
         l <- add_idf_object(private$idd_env(), private$idf_env(), l$object, l$value,
             default = TRUE, unique = FALSE, empty = FALSE, level = chk
         )
+        restore_names <- FALSE
         private$update_idf_env(l)
         private$log_new_order(l$changed)
         private$log_unsaved()

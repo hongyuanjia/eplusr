@@ -1,0 +1,410 @@
+# IDF CACHE {{{
+test_that("idf-cache O(1) object/value/ref slice parity and edge cases", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(idftext("idf", LATEST_EPLUS_VER))
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # Ensure no secondary indices exist initially
+    data.table::setattr(idf_env$object, "index", NULL)
+    data.table::setattr(idf_env$value, "index", NULL)
+    data.table::setattr(idf_env$reference, "index", NULL)
+
+    cache <- get_idf_cache(idf_env)
+    expect_true(cache$obj_id_seq)
+    expect_true(cache$val_sorted)
+    expect_true(cache$val_id_seq)
+    expect_true(exists(".idf_cache", envir = idf_env, inherits = FALSE))
+
+    # 1. idf_object_rows parity: scalar, vector, order, duplicates, missing, empty, fractional
+    expect_identical(idf_object_rows(idf_env, integer(0L)), integer(0L))
+    expect_identical(idf_object_rows(idf_env, 2L), 2L)
+    expect_identical(idf_object_rows(idf_env, 2), 2L)
+    expect_identical(idf_object_rows(idf_env, 2.5), NA_integer_)
+    expect_identical(idf_object_rows(idf_env, NA_integer_), NA_integer_)
+    expect_identical(idf_object_rows(idf_env, 999L), NA_integer_)
+    expect_identical(idf_object_rows(idf_env, c(3L, 1L, 3L, 999L, 0L, -1L, NA_integer_)),
+        c(3L, 1L, 3L, NA_integer_, NA_integer_, NA_integer_, NA_integer_)
+    )
+
+    # 2. idf_value_slice parity against reference data.table copy (so we never mutate idf_env$value index)
+    val_ref <- data.table::copy(idf_env$value)
+
+    check_val_parity <- function(ids, nomatch = 0L) {
+        got <- idf_value_slice(idf_env, ids, nomatch = nomatch)
+        dt_nom <- if (is.null(nomatch) || identical(nomatch, 0L)) 0L else NA
+        exp <- val_ref[data.table::J(ids), on = "object_id", nomatch = dt_nom, allow.cartesian = TRUE]
+        data.table::setcolorder(exp, names(val_ref))
+        expect_equal(got, exp, ignore_attr = TRUE)
+        expect_identical(names(got), names(val_ref))
+        expect_true(data.table::truelength(got) > ncol(got))
+    }
+
+    # Empty, scalar, reversed, duplicates, missing
+    check_val_parity(integer(0L), nomatch = 0L)
+    check_val_parity(integer(0L), nomatch = NULL)
+    check_val_parity(integer(0L), nomatch = NA)
+    check_val_parity(2L, nomatch = 0L)
+    check_val_parity(2L, nomatch = NA)
+    check_val_parity(999L, nomatch = 0L)
+    check_val_parity(999L, nomatch = NA)
+    check_val_parity(c(3L, 1L, 3L), nomatch = 0L)
+    check_val_parity(c(3L, 1L, 3L), nomatch = NA)
+    check_val_parity(c(3L, 999L, 1L, 999L, 3L), nomatch = 0L)
+    check_val_parity(c(3L, 999L, 1L, 999L, 3L), nomatch = NA)
+    check_val_parity(c(888L, 999L), nomatch = 0L)
+    check_val_parity(c(888L, 999L), nomatch = NA)
+
+    # 3. idf_ref_slice parity across all key columns
+    ref_copy <- data.table::copy(idf_env$reference)
+    check_ref_parity <- function(ids, by, nomatch = 0L) {
+        got <- idf_ref_slice(idf_env, ids, by = by, nomatch = nomatch)
+        dt_nom <- if (is.null(nomatch) || identical(nomatch, 0L)) 0L else NA
+        exp <- ref_copy[data.table::J(ids), on = by, nomatch = dt_nom, allow.cartesian = TRUE]
+        data.table::setcolorder(exp, names(ref_copy))
+        expect_equal(got, exp, ignore_attr = TRUE)
+        expect_identical(names(got), names(ref_copy))
+    }
+
+    for (col in c("object_id", "src_object_id", "value_id", "src_value_id")) {
+        u_vals <- unique(ref_copy[[col]])
+        if (length(u_vals)) {
+            check_ref_parity(integer(0L), col, 0L)
+            check_ref_parity(u_vals[[1L]], col, 0L)
+            check_ref_parity(u_vals[[1L]], col, NA)
+            check_ref_parity(999999L, col, 0L)
+            check_ref_parity(999999L, col, NA)
+            probe <- c(rev(u_vals), 999999L, u_vals[[1L]])
+            check_ref_parity(probe, col, 0L)
+            check_ref_parity(probe, col, NA)
+        }
+    }
+
+    # 4. Zero attr(dt, "index") mutation across all read-only helpers and IdfObject methods
+    obj <- idf$object(1L)
+    expect_identical(obj$name(), "WD01")
+    expect_identical(obj$class_name(), "Material")
+    expect_identical(obj$group_name(), "Surface Construction Elements")
+    expect_identical(obj$comment(), " this is a test comment for WD01")
+    expect_equal(obj$value(1:3), list(Name = "WD01", Roughness = "MediumSmooth", Thickness = 0.019099999), tolerance = 1e-6)
+    val_all <- obj$value(all = TRUE)
+    val_cur <- obj$value()
+    expect_true(length(val_all) >= length(val_cur))
+    expect_equal(val_all[seq_along(val_cur)], val_cur)
+    expect_identical(obj$value("roughness", simplify = TRUE), "MediumSmooth")
+    expect_identical(obj$Roughness, "MediumSmooth")
+    expect_identical(obj[["Roughness"]], "MediumSmooth")
+    expect_identical(obj$is_valid_field(c("Name", "Roughness", "Nope")), c(TRUE, TRUE, FALSE))
+    expect_true("Roughness" %in% utils::.DollarNames(obj))
+
+    expect_null(attr(idf_env$object, "index", exact = TRUE))
+    expect_null(attr(idf_env$value, "index", exact = TRUE))
+    expect_null(attr(idf_env$reference, "index", exact = TRUE))
+})
+
+test_that("idf-cache handles deleted objects, sparse IDs, unsorted value, and empty tables", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(idftext("idf", LATEST_EPLUS_VER))
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # Warm cache before deleting an object
+    c1 <- get_idf_cache(idf_env)
+    expect_true(c1$obj_id_seq)
+
+    # Delete object 2 (Construction WALL-1) so object_id has a gap
+    without_checking(idf$del(2L))
+    c2 <- get_idf_cache(idf_env)
+    expect_false(c2$obj_id_seq)
+    expect_true(c2$val_sorted)
+    expect_false(c2$val_id_seq)
+    expect_false(is.null(c2$oid_to_row))
+    expect_false(is.null(c2$val_oid_to_grp))
+
+    expect_identical(idf_object_rows(idf_env, c(1L, 2L, 3L)), c(1L, NA_integer_, 2L))
+    expect_identical(nrow(idf_value_slice(idf_env, 2L, nomatch = 0L)), 0L)
+    na_slice <- idf_value_slice(idf_env, c(3L, 2L, 1L), nomatch = NA)
+    expect_true(any(na_slice$object_id == 2L & is.na(na_slice$value_id)))
+    expect_equal(
+        na_slice,
+        data.table::copy(idf_env$value)[data.table::J(c(3L, 2L, 1L)), on = "object_id", nomatch = NA],
+        ignore_attr = TRUE
+    )
+
+    # Unsorted value table fallback + automatic cache invalidation
+    perm <- rev(seq_len(nrow(idf_env$value)))
+    idf_env$value <- idf_env$value[perm]
+    c3 <- get_idf_cache(idf_env)
+    expect_false(c3$val_sorted)
+
+    val_unsorted_ref <- data.table::copy(idf_env$value)
+    for (ids in list(integer(0L), 1L, 2L, c(3L, 1L, 3L), c(3L, 2L, 1L, 2L), c(2L, 999L))) {
+        for (nm in list(0L, NA)) {
+            got <- idf_value_slice(idf_env, ids, nomatch = nm)
+            exp <- val_unsorted_ref[data.table::J(ids), on = "object_id", nomatch = nm, allow.cartesian = TRUE]
+            data.table::setcolorder(exp, names(val_unsorted_ref))
+            expect_equal(got, exp, ignore_attr = TRUE)
+        }
+    }
+    expect_null(attr(idf_env$value, "index", exact = TRUE))
+
+    # Sparse large object IDs (beyond dense_cap) & list-based idf_env
+    sparse_env <- list(
+        object = data.table::data.table(
+            object_id = c(100000L, 500000L),
+            object_name = c("A", "B"),
+            object_name_lower = c("a", "b"),
+            comment = list(NULL, NULL),
+            class_id = c(1L, 1L)
+        ),
+        value = data.table::data.table(
+            value_id = 1:3,
+            value_chr = c("A", "B", "x"),
+            value_num = c(NA_real_, NA_real_, 1),
+            object_id = c(100000L, 500000L, 500000L),
+            field_id = c(1L, 1L, 2L)
+        ),
+        reference = data.table::data.table(
+            object_id = integer(), value_id = integer(),
+            src_object_id = integer(), src_value_id = integer(), src_enum = integer()
+        )
+    )
+    cs <- get_idf_cache(sparse_env)
+    expect_false(cs$obj_id_seq)
+    expect_null(cs$oid_to_row)
+    expect_true(cs$val_sorted)
+    expect_null(cs$val_oid_to_grp)
+    expect_identical(idf_object_rows(sparse_env, c(500000L, 1L, 100000L)), c(2L, NA_integer_, 1L))
+    expect_identical(idf_value_slice(sparse_env, c(500000L, 1L, 100000L), nomatch = 0L)$value_id, c(2L, 3L, 1L))
+    expect_identical(idf_value_slice(sparse_env, c(500000L, 1L), nomatch = NA)$object_id, c(500000L, 500000L, 1L))
+
+    # Empty tables
+    empty_env <- list2env(list(
+        object = sparse_env$object[0L],
+        value = sparse_env$value[0L],
+        reference = sparse_env$reference[0L]
+    ), parent = emptyenv())
+    expect_identical(idf_object_rows(empty_env, 1:2), c(NA_integer_, NA_integer_))
+    expect_identical(nrow(idf_value_slice(empty_env, 1:2, nomatch = 0L)), 0L)
+    emp_na <- idf_value_slice(empty_env, 1:2, nomatch = NA)
+    expect_identical(emp_na$object_id, 1:2)
+    expect_true(all(is.na(emp_na$value_id)))
+})
+
+test_that("idf-cache survives saveRDS()/readRDS()/reload() cleanly", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(idftext("idf", LATEST_EPLUS_VER))
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # Warm cache
+    expect_identical(idf$object(1L)$name(), "WD01")
+    expect_true(exists(".idf_cache", envir = idf_env, inherits = FALSE))
+
+    f <- tempfile(fileext = ".rds")
+    on.exit(unlink(f), add = TRUE)
+    saveRDS(idf, f)
+
+    idf2 <- readRDS(f)
+    idf2_env <- get_priv_env(idf2)$idf_env()
+    expect_true(exists(".idf_cache", envir = idf2_env, inherits = FALSE))
+
+    reload(idf2)
+    # reload_idf_env() explicitly invalidates .idf_cache
+    expect_false(exists(".idf_cache", envir = idf2_env, inherits = FALSE))
+
+    # Subsequent reads rebuild cache cleanly and stay accurate after mutations
+    obj <- idf2$object(1L)
+    expect_identical(obj$name(), "WD01")
+    expect_true(exists(".idf_cache", envir = idf2_env, inherits = FALSE))
+    expect_equal(obj$value(1:2), list(Name = "WD01", Roughness = "MediumSmooth"))
+
+    obj$comment("added after reload", append = NULL)
+    expect_identical(obj$comment(), "added after reload")
+
+    without_checking(idf2$del(2L))
+    expect_identical(idf_object_rows(idf2_env, 2L), NA_integer_)
+    expect_identical(idf2$object(1L)$name(), "WD01")
+})
+
+test_that("IdfObjects field print and template save do not mutate core table indices", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(idftext("idf", LATEST_EPLUS_VER))
+    idf_env <- get_priv_env(idf)$idf_env()
+    data.table::setattr(idf_env$object, "index", NULL)
+    data.table::setattr(idf_env$value, "index", NULL)
+
+    objs <- idf$objects(c(1L, 2L))
+    expect_output(objs$print(zoom = "field"))
+    expect_null(attr(idf_env$object, "index", exact = TRUE))
+    expect_null(attr(idf_env$value, "index", exact = TRUE))
+
+    # Template save & patch save
+    tpl <- idf_format_template(idf)
+    idf_mod <- idf$clone(deep = TRUE)
+    stamp_idf_lineage(idf_mod, tpl)
+    obj_mod <- idf_mod$object(1L)
+    obj_mod$Thickness <- 0.05
+    mod_env <- get_priv_env(idf_mod)$idf_env()
+    data.table::setattr(mod_env$object, "index", NULL)
+    data.table::setattr(mod_env$value, "index", NULL)
+
+    p1 <- tempfile(fileext = ".idf")
+    p1_ref <- tempfile(fileext = ".idf")
+    p2 <- tempfile(fileext = ".idf")
+    p2_ref <- tempfile(fileext = ".idf")
+    on.exit(unlink(c(p1, p1_ref, p2, p2_ref)), add = TRUE)
+    save_idf_from_template(idf_mod, tpl, p1, overwrite = TRUE)
+    expect_null(attr(mod_env$object, "index", exact = TRUE))
+    expect_null(attr(mod_env$value, "index", exact = TRUE))
+    idf_mod$save(p1_ref, overwrite = TRUE)
+    expect_identical(readLines(p1), readLines(p1_ref))
+
+    dt_patch <- data.table::data.table(
+        object_id = 1L, field_index = 3L,
+        value_chr = "0.05", value_num = 0.05
+    )
+    save_idf_patch_from_template(tpl, idf, dt_patch, p2, overwrite = TRUE)
+    expect_null(attr(idf_env$object, "index", exact = TRUE))
+    expect_null(attr(idf_env$value, "index", exact = TRUE))
+    idf_upd <- idf$clone(deep = TRUE)
+    idf_upd$update(data.table::data.table(id = 1L, class = "Material", index = 3L, value = "0.05"))
+    idf_upd$save(p2_ref, overwrite = TRUE)
+    expect_identical(readLines(p2), readLines(p2_ref))
+})
+
+test_that("idf-cache scales cleanly on HospitalLowEnergy.idf with zero index mutation", {
+    skip_on_cran()
+    skip_if_not(is_avail_eplus(LATEST_EPLUS_VER))
+    path <- path_eplus_example(LATEST_EPLUS_VER, "HospitalLowEnergy.idf")
+    skip_if_not(file.exists(path))
+
+    eplusr_option(verbose_info = FALSE)
+    idf <- read_idf(path)
+    idf_env <- get_priv_env(idf)$idf_env()
+    data.table::setattr(idf_env$object, "index", NULL)
+    data.table::setattr(idf_env$value, "index", NULL)
+    data.table::setattr(idf_env$reference, "index", NULL)
+
+    cache <- get_idf_cache(idf_env)
+    expect_true(cache$obj_id_seq)
+    expect_true(cache$val_sorted)
+    expect_true(cache$n_val > 50000L)
+
+    obj <- idf$object(100L)
+    nm_ref <- idf_env$object$object_name[[100L]]
+    val_ref <- obj$value()
+    for (i in seq_len(100L)) {
+        expect_identical(obj$name(), nm_ref)
+    }
+    for (i in seq_len(100L)) {
+        expect_identical(obj$value(), val_ref)
+    }
+    expect_null(attr(idf_env$object, "index", exact = TRUE))
+    expect_null(attr(idf_env$value, "index", exact = TRUE))
+    expect_null(attr(idf_env$reference, "index", exact = TRUE))
+})
+
+test_that("idf-cache detects interior edits/reorders and supports table ordering", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+    idf <- read_idf(idftext("idf", LATEST_EPLUS_VER))
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # Build cache and verify update_idf_env() invalidates explicitly
+    cache0 <- get_idf_cache(idf_env)
+    expect_true(exists(".idf_cache", envir = idf_env, inherits = FALSE))
+    get_priv_env(idf)$update_idf_env(list(
+        object = idf_env$object,
+        value = idf_env$value,
+        reference = idf_env$reference
+    ))
+    expect_false(exists(".idf_cache", envir = idf_env, inherits = FALSE))
+
+    # Interior row swap on object/value with unchanged nrow and first/mid/last IDs
+    env_swap <- new.env(parent = emptyenv())
+    env_swap$object <- data.table::data.table(
+        object_id = 1:7,
+        class_id = rep(1L, 7L),
+        object_name = paste0("o", 1:7),
+        object_name_lower = paste0("o", 1:7),
+        comment = rep(list(NULL), 7L)
+    )
+    env_swap$value <- data.table::data.table(
+        value_id = 1:7,
+        object_id = 1:7,
+        field_id = rep(1L, 7L),
+        value_chr = paste0("v", 1:7),
+        value_num = as.numeric(1:7)
+    )
+    env_swap$reference <- data.table::data.table(
+        object_id = integer(0L), value_id = integer(0L),
+        src_object_id = integer(0L), src_value_id = integer(0L),
+        src_enum = integer(0L)
+    )
+
+    c1 <- get_idf_cache(env_swap)
+    expect_true(c1$obj_id_seq)
+    expect_true(c1$val_sorted)
+    expect_identical(idf_object_rows(env_swap, c(2L, 3L)), c(2L, 3L))
+    expect_identical(idf_value_slice(env_swap, 2L)$value_chr, "v2")
+
+    # Mutate ONLY interior positions 2 and 3 in place (first=1, mid=4, last=7 unchanged!)
+    data.table::set(env_swap$object, c(2L, 3L), "object_id", c(3L, 2L))
+    data.table::set(env_swap$value, c(2L, 3L), "object_id", c(3L, 2L))
+    data.table::set(env_swap$value, c(2L, 3L), "value_id", c(3L, 2L))
+
+    c2 <- get_idf_cache(env_swap)
+    expect_false(c2$obj_id_seq)
+    expect_false(c2$val_sorted)
+    expect_false(c2$val_vid_seq)
+    expect_identical(idf_object_rows(env_swap, c(2L, 3L)), c(3L, 2L))
+    expect_identical(idf_value_slice(env_swap, 2L)$value_chr, "v3")
+    expect_identical(idf_value_id_rows(env_swap, c(2L, 3L, 99L, NA_integer_)), c(3L, 2L, NA_integer_, NA_integer_))
+
+    # order = "table" vs order = "input" across sorted and unsorted tables
+    expect_identical(idf_object_rows(idf_env, c(4L, 2L, 4L, 999L), order = "input"), c(4L, 2L, 4L, NA_integer_))
+    expect_identical(idf_object_rows(idf_env, c(4L, 2L, 4L, 999L), order = "table"), c(2L, 4L))
+    expect_identical(
+        idf_value_rows(idf_env, c(4L, 2L, 4L, 999L), order = "table"),
+        which(idf_env$value$object_id %in% c(2L, 4L))
+    )
+    expect_identical(
+        idf_value_slice(idf_env, c(4L, 2L, 4L), nomatch = 0L, order = "table"),
+        idf_env$value[object_id %in% c(2L, 4L)]
+    )
+    sl_na <- idf_value_slice(idf_env, c(4L, 999L, 2L, 999L), nomatch = NA, order = "table")
+    expect_identical(
+        sl_na$object_id,
+        c(idf_env$value$object_id[idf_env$value$object_id %in% c(2L, 4L)], 999L)
+    )
+    expect_true(is.na(sl_na$value_id[nrow(sl_na)]))
+
+    # Unsorted table order
+    expect_identical(
+        idf_value_rows(env_swap, c(5L, 2L, 5L), order = "table"),
+        c(3L, 5L)
+    )
+    expect_identical(
+        idf_value_counts(idf_env, c(2L, 999L, 4L), nomatch = 0L),
+        c(sum(idf_env$value$object_id == 2L), 0L, sum(idf_env$value$object_id == 4L))
+    )
+    expect_identical(
+        idf_value_counts(env_swap, c(2L, 999L, 3L), nomatch = 1L),
+        c(1L, 1L, 1L)
+    )
+
+    # idf_ref_slice table order
+    expect_identical(
+        idf_ref_slice(idf_env, c(4L, 2L, 4L), by = "object_id", nomatch = 0L, order = "table"),
+        idf_env$reference[object_id %in% c(2L, 4L)]
+    )
+})
+# }}}
+
+# vim: set fdm=marker:

@@ -468,6 +468,7 @@ idfsch_cmpt_update <- function (super, self, private, data, check_range = TRUE, 
     # overwrite value table
     idf_env <- private$idf_env()
     idf_env$value <- append_dt(idf_env$value, val, "object_id")
+    invalidate_idf_cache(idf_env)
 
     self
 }

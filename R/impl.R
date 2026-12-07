@@ -93,17 +93,45 @@ check_bad_key <- function(res, col_check, col_on, context = NULL) {
 }
 # }}}
 # add_joined_cols {{{
-add_joined_cols <- function(base, dt, on, cols) {
-    on_dt <- if (!is.null(names(on))) names(on) else on
-    nm <- if (!is.null(names(cols))) names(cols) else cols
+add_joined_cols <- function(base, dt, on, cols, unique_key = FALSE) {
+    on_nm <- names(on)
+    on_dt <- if (is.null(on_nm)) on else ifelse(nzchar(on_nm), on_nm, unname(on))
+    col_nm <- names(cols)
+    nm <- if (is.null(col_nm)) cols else ifelse(nzchar(col_nm), col_nm, unname(cols))
     on <- unname(on)
     cols <- unname(cols)
-    if (length(on) == 1L && !collapse::any_duplicated(.subset2(base, on))) {
-        idx <- collapse::fmatch(.subset2(dt, on_dt), .subset2(base, on))
-        set(dt, NULL, nm, lapply(cols, function(col) .subset2(base, col)[idx]))
+
+    extract_cols <- function(idx) {
+        if (length(cols) == 1L) {
+            v <- .subset2(base, cols)[idx]
+            if (is.list(v)) list(v) else v
+        } else {
+            lapply(cols, function(col) .subset2(base, col)[idx])
+        }
+    }
+
+    if (length(on) == 1L) {
+        base_key <- .subset2(base, on)
+        if (isTRUE(unique_key) || !collapse::any_duplicated(base_key)) {
+            idx <- collapse::fmatch(.subset2(dt, on_dt), base_key)
+            set(dt, NULL, nm, extract_cols(idx))
+            return(dt)
+        }
+        set(dt, NULL, nm, base[J(.subset2(dt, on_dt)), on = on, .SD, .SDcols = cols])
         return(dt)
     }
-    set(dt, NULL, nm, base[J(dt[[on_dt]]), on = on, .SD, .SDcols = cols])
+
+    base_keys <- lapply(on, function(col) .subset2(base, col))
+    if (isTRUE(unique_key) || !collapse::any_duplicated(base_keys)) {
+        dt_keys <- lapply(on_dt, function(col) .subset2(dt, col))
+        idx <- collapse::fmatch(dt_keys, base_keys, overid = 2L)
+        set(dt, NULL, nm, extract_cols(idx))
+        return(dt)
+    }
+
+    on_join <- stats::setNames(on_dt, on)
+    set(dt, NULL, nm, base[fast_subset(dt, on_dt), on = on_join, .SD, .SDcols = cols])
+    dt
 }
 # }}}
 # del_redundant_cols {{{
@@ -180,10 +208,16 @@ log_del_order <- function(log, id) {
 # log_reorder {{{
 log_reorder <- function(log, id) {
     log_ensure_order_rank(log)
+    if (!length(id) || is.null(log$order) || !nrow(log$order)) return(invisible(log$order))
 
-    rank <- sort(log$order[J(id), on = "object_id", object_rank])
-    log$order[data.table(object_id = id, object_rank = rank),
-        on = "object_id", object_rank := i.object_rank]
+    ord <- log$order
+    m <- collapse::fmatch(id, ord$object_id)
+    ok <- collapse::whichNA(m, invert = TRUE)
+    if (!length(ok)) return(invisible(ord))
+
+    rows <- m[ok]
+    set(ord, rows, "object_rank", sort(ord$object_rank[rows]))
+    invisible(ord)
 }
 # }}}
 # log_unsaved {{{
