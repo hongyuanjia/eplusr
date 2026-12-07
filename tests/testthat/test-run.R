@@ -1354,6 +1354,210 @@ test_that("kill_all_sims() terminates processx trees and cleans up EPTEMP-* dire
     expect_false(dir.exists(sim_dir_1))
     expect_false(dir.exists(sim_dir_2))
     expect_equal(res$jobs$status, c("terminated", "terminated", "cancelled"))
+    expect_true(all(vapply(res$jobs$process, is.null, logical(1L))))
+})
+
+test_that("sim_proc_close_poll() and event loop close poll connections without leaking FDs", {
+    skip_on_cran()
+
+    # 1. sim_proc_close_poll() defensive handling
+    expect_null(sim_proc_close_poll(NULL))
+    expect_null(sim_proc_close_poll(list()))
+    expect_null(sim_proc_close_poll(list(get_poll_connection = function() NULL)))
+    expect_null(sim_proc_close_poll(list(get_poll_connection = function() stop("no poll"))))
+
+    rc <- rawConnection(raw())
+    expect_true(isOpen(rc))
+    expect_null(sim_proc_close_poll(list(get_poll_connection = function() rc)))
+    expect_false(tryCatch(isOpen(rc), error = function(e) FALSE))
+
+    # 2. Real processx::process poll connection closes immediately without gc()
+    has_dev_fd <- !is_windows() && dir.exists("/dev/fd")
+    count_fds <- function() length(list.files("/dev/fd"))
+    true_bin <- if (!is_windows() && nzchar(Sys.which("true"))) Sys.which("true") else NULL
+    false_bin <- if (!is_windows() && nzchar(Sys.which("false"))) Sys.which("false") else NULL
+    r_bin <- file.path(R.home("bin"), if (is_windows()) "Rscript.exe" else "Rscript")
+
+    spawn_fast_proc <- function(fail = FALSE, post_fn = NULL) {
+        out_f <- tempfile()
+        err_f <- tempfile()
+        post_process <- function() {
+            unlink(c(out_f, err_f))
+            file_res <- if (is.function(post_fn)) post_fn() else NULL
+            list(file = file_res, run = list(stdout = NULL, stderr = NULL, end_time = current()))
+        }
+        if (!fail && !is.null(true_bin)) {
+            cmd <- true_bin
+            args <- character()
+        } else if (fail && !is.null(false_bin)) {
+            cmd <- false_bin
+            args <- character()
+        } else {
+            cmd <- r_bin
+            args <- c("--vanilla", "-e", if (fail) "quit(save = 'no', status = 1L)" else "quit(save = 'no', status = 0L)")
+        }
+        processx::process$new(
+            command = cmd, args = args,
+            cleanup = TRUE, cleanup_tree = TRUE,
+            stdout = out_f, stderr = err_f,
+            post_process = post_process
+        )
+    }
+
+    if (has_dev_fd) {
+        gc()
+        fd_base <- count_fds()
+        p <- spawn_fast_proc()
+        p$wait()
+        p$get_result()
+        expect_gt(count_fds(), fd_base)
+        sim_proc_close_poll(p)
+        expect_equal(count_fds(), fd_base)
+        # idempotent second close
+        expect_null(sim_proc_close_poll(p))
+        expect_equal(count_fds(), fd_base)
+    }
+
+    # 3. Multi-case, multi-stage run_sim_event_loop() with real processx::process handles
+    #    (includes both completed and failed jobs) keeps /dev/fd flat and clears state$jobs$process
+    root <- tempfile("eplusr-fd-leak-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    n_cases <- 8L
+    idfs <- file.path(root, sprintf("case_%02d.idf", seq_len(n_cases)))
+    outs <- file.path(root, sprintf("out_%02d", seq_len(n_cases)))
+    for (k in seq_len(n_cases)) {
+        writeLines("Version,25.1;", idfs[[k]])
+        dir.create(outs[[k]], recursive = TRUE)
+    }
+
+    stage_procs <- list()
+    launch_stage <- function(fail = FALSE, post_fn = NULL) {
+        proc <- spawn_fast_proc(fail = fail, post_fn = post_fn)
+        stage_procs[[length(stage_procs) + 1L]] <<- proc
+        list(
+            file = NULL,
+            run = list(
+                process = proc,
+                exit_status = NULL,
+                stdout = NULL,
+                stderr = NULL,
+                start_time = current(),
+                end_time = NULL
+            )
+        )
+    }
+
+    real_proc_adapter <- list(
+        pre_command = function(model, weather, output_dir, output_prefix, echo, eplus) {
+            model <- normalizePath(model, mustWork = TRUE)
+            output_dir <- normalizePath(output_dir %||% dirname(model), mustWork = FALSE)
+            if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+            if (output_dir != normalizePath(dirname(model))) {
+                file.copy(model, file.path(output_dir, basename(model)), overwrite = TRUE)
+            }
+            list(
+                energyplus = eplus, exectuable = eplus,
+                model = model, weather = NULL, idf = NULL, epw = NULL,
+                output_dir = output_dir,
+                output_prefix = output_prefix %||% tools::file_path_sans_ext(basename(model))
+            )
+        },
+        eplus_version = function(energyplus_exe) numeric_version("25.1.0"),
+        ExpandObjects = function(model, output_dir, output_prefix, wait, echo, eplus, idd) {
+            launch_stage(fail = FALSE, post_fn = function() {
+                expidf <- normalizePath(file.path(output_dir, paste0(output_prefix, ".expidf")), mustWork = FALSE)
+                writeLines("Version,25.1;", expidf)
+                list(idf = file.path(output_dir, basename(model)), expidf = expidf,
+                     basement = NA_character_, slab = NA_character_, experr = NA_character_)
+            })
+        },
+        EnergyPlus = function(model, weather, output_dir, output_prefix, output_suffix,
+                              wait, echo, annual, design_day, idd, eplus) {
+            fail_this <- identical(output_prefix, "case_04")
+            launch_stage(fail = fail_this, post_fn = function() {
+                out_names <- get_eplus_output_name(output_prefix, output_suffix)
+                out_names <- out_names[!names(out_names) %in% c("epmidf", "epmdet", "epxidf", "experr")]
+                files <- lapply(out_names, function(x) NA_character_)
+                if (!fail_this) {
+                    f_bnd <- normalizePath(file.path(output_dir, paste0(output_prefix, ".bnd")), mustWork = FALSE)
+                    writeLines("bnd data", f_bnd)
+                    files$bnd <- f_bnd
+                }
+                c(list(idf = file.path(output_dir, basename(model)), epw = NULL), files)
+            })
+        },
+        HVAC_Diagram = function(bnd, output_dir, output_prefix, wait, echo, eplus) {
+            launch_stage(fail = FALSE, post_fn = function() {
+                f_svg <- normalizePath(file.path(output_dir, paste0(output_prefix, ".svg")), mustWork = FALSE)
+                writeLines("<svg/>", f_svg)
+                list(bnd = bnd, svg = f_svg)
+            })
+        },
+        poll = function(procs, ms) processx::poll(procs, ms = ms)
+    )
+
+    st <- list(
+        jobs = data.table(
+            index = seq_len(n_cases),
+            model = normalizePath(idfs),
+            output_dir = normalizePath(outs),
+            weather = rep(list(NULL), n_cases),
+            energyplus_exe = rep("/fake/EnergyPlus-25-1-0/energyplus", n_cases),
+            design_day = rep(TRUE, n_cases),
+            annual = rep(FALSE, n_cases),
+            resources = rep(list(NULL), n_cases)
+        ),
+        options = list(num_parallel = 4L, echo = FALSE, expand_obj = TRUE, readvars = FALSE)
+    )
+
+    if (has_dev_fd) {
+        gc()
+        fd_before <- count_fds()
+    }
+
+    res_state <- run_sim_event_loop(st, adapter = real_proc_adapter)
+
+    # 7 cases x 3 stages + 1 failed case x 2 stages = 23 real processx processes
+    expect_equal(length(stage_procs), 23L)
+    expect_equal(res_state$jobs$status, c(rep("completed", 3L), "failed", rep("completed", 4L)))
+    expect_true(all(vapply(res_state$jobs$process, is.null, logical(1L))))
+
+    if (has_dev_fd) {
+        # Even while stage_procs keeps R references to all 23 finished processes (no gc()),
+        # every poll connection must already be closed so /dev/fd stays flat.
+        expect_equal(count_fds(), fd_before)
+    }
+
+    # 4. kill_all_sims() closes poll connections on real processx::process handles immediately
+    if (has_dev_fd) {
+        gc()
+        fd_kill_before <- count_fds()
+        p_sleep <- processx::process$new(
+            r_bin, c("--vanilla", "-e", "Sys.sleep(30)"),
+            cleanup = TRUE, cleanup_tree = TRUE,
+            stdout = tempfile(), stderr = tempfile(),
+            post_process = function() NULL
+        )
+        on.exit(if (p_sleep$is_alive()) p_sleep$kill_tree(), add = TRUE)
+        expect_gt(count_fds(), fd_kill_before)
+
+        st_kill <- list(
+            jobs = data.table(
+                index = 1L, model = "a.idf", weather = list(NULL),
+                status = "running", process = list(p_sleep),
+                exit_status = NA_integer_, stdout = vector("list", 1L), stderr = vector("list", 1L)
+            ),
+            pipelines = list(NULL),
+            options = list(echo = FALSE)
+        )
+        res_kill <- kill_all_sims(st_kill)
+        expect_equal(res_kill$jobs$status, "terminated")
+        expect_true(is.null(res_kill$jobs$process[[1L]]))
+        # Even with p_sleep still referenced locally (no gc()), its poll FD is closed
+        expect_equal(count_fds(), fd_kill_before)
+    }
 })
 
 # vim: set fdm=marker:

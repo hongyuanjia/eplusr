@@ -1610,6 +1610,15 @@ sim_proc_kill <- function(p) {
     }
 }
 
+sim_proc_close_poll <- function(p) {
+    if (is.null(p) || !is.function(p$get_poll_connection)) return(invisible(NULL))
+    tryCatch({
+        conn <- p$get_poll_connection()
+        if (!is.null(conn)) close(conn)
+    }, error = function(e) NULL)
+    invisible(NULL)
+}
+
 ep_pipeline_cleanup <- function(pipe) {
     if (is.null(pipe) || isTRUE(pipe$cleaned)) return(invisible(NULL))
     if (!is.null(pipe$cmd) && !is.null(pipe$cmd$sim_dir) && dir.exists(pipe$cmd$sim_dir)) {
@@ -1927,9 +1936,14 @@ ep_pipeline_collect_stage <- function(pipe) {
     res <- pipe$active_res
     proc <- res$run$process
     if (!is.null(proc)) {
+        poll_closed <- FALSE
+        on.exit(if (!poll_closed) sim_proc_close_poll(proc), add = TRUE)
         if (is.function(proc$wait)) proc$wait()
         exit_status <- if (is.function(proc$get_exit_status)) proc$get_exit_status() else 0L
         post <- if (is.function(proc$get_result)) proc$get_result() else NULL
+        sim_proc_close_poll(proc)
+        poll_closed <- TRUE
+        res$run$process <- NULL
     } else {
         exit_status <- res$run$exit_status
         post <- NULL
@@ -2345,12 +2359,32 @@ kill_all_sims <- function(state) {
                 tryCatch(p$read_all_error_lines(), error = function(e) NA_character_)
             })
         )
+
+        # close poll connections and release process handles for terminated jobs
+        for (i in is_running) {
+            proc <- state$jobs$process[[i]]
+            sim_proc_close_poll(proc)
+            if (!is.null(state$pipelines) && i <= length(state$pipelines)) {
+                pipe <- state$pipelines[[i]]
+                if (!is.null(pipe) && !is.null(pipe$active_res) &&
+                    identical(pipe$active_res$run$process, proc)) {
+                    pipe$active_res$run$process <- NULL
+                }
+            }
+        }
+        set(state$jobs, is_running, "process", list(vector("list", length(is_running))))
     }
 
     # clean up all in-flight EPTEMP-* directories after child processes are terminated
     if (!is.null(state$pipelines)) {
         for (pipe in state$pipelines) {
-            if (!is.null(pipe)) ep_pipeline_cleanup(pipe)
+            if (!is.null(pipe)) {
+                if (!is.null(pipe$active_res) && !is.null(pipe$active_res$run$process)) {
+                    sim_proc_close_poll(pipe$active_res$run$process)
+                    pipe$active_res$run$process <- NULL
+                }
+                ep_pipeline_cleanup(pipe)
+            }
         }
     }
 
@@ -2405,6 +2439,8 @@ ep_sim_record_completion <- function(state, idx, pipe) {
 
     status_val <- if (exit_status == 0L) "completed" else "failed"
 
+    sim_proc_close_poll(state$jobs$process[[idx]])
+    set(state$jobs, idx, "process", list(list(NULL)))
     set(state$jobs, idx, "stdout", list(list(unlist(res$run$stdout))))
     set(state$jobs, idx, "stderr", list(list(unlist(res$run$stderr))))
     set(state$jobs, idx, "exit_status", exit_status)
@@ -2447,6 +2483,7 @@ handle_sim_events <- function(state) {
         pipe <- state$pipelines[[i]]
         stage <- pipe$active_stage
         stage_res <- ep_pipeline_collect_stage(pipe)
+        set(state$jobs, i, "process", list(list(NULL)))
         ep_pipeline_apply_stage_result(pipe, stage, stage_res)
         ep_pipeline_advance(pipe, adapter = adapter, wait = FALSE)
 
