@@ -525,4 +525,105 @@ test_that("$apply_measure() streams arbitrary measures, preserves atomicity, iso
     expect_true(data.table::truelength(get_priv_env(reloaded$seed())$idf_env()$value) > 0L)
 })
 
+test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches external dependency resolution", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    root <- tempfile("eplusr-materialize-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    # 1. Model with NO external dependencies: copy_external = TRUE avoids read_idf()
+    path_no_ext <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    param_no_ext <- param_job(path_no_ext, NULL)
+    param_no_ext$param("Supply Fan 1" = list(fan_total_efficiency = c(0.4, 0.5, 0.6, 0.7)))
+    store_no_ext <- get_priv_env(param_no_ext)$m_model_store
+
+    out_no_ext <- file.path(root, "no_ext", c("c1.idf", "c2.idf", "c3.idf", "c2.idf"))
+    load_count_0 <- 0L
+    orig_load_0 <- store_no_ext$load_model
+    unlockBinding("load_model", store_no_ext)
+    store_no_ext$load_model <- function(model_id) {
+        load_count_0 <<- load_count_0 + 1L
+        orig_load_0(model_id)
+    }
+    res_no_ext <- store_no_ext$materialize_cases(out_no_ext, copy_external = TRUE)
+    expect_equal(load_count_0, 0L)
+    expect_true(all(file.exists(unique(res_no_ext$paths))))
+    expect_equal(res_no_ext$resources, rep(list(NULL), 4L))
+
+    # 2. Model WITH Schedule:File external dependency: shared seed resolves once across N cases
+    csv_1 <- file.path(root, "sched_a.csv")
+    csv_2 <- file.path(root, "sched_b.csv")
+    writeLines(c("Header", rep("1.0", 24L)), csv_1)
+    writeLines(c("Header", rep("0.5", 24L)), csv_2)
+
+    seed_ext_path <- file.path(root, "seed_ext.idf")
+    idf_seed <- read_idf(path_no_ext)
+    idf_seed$add(Schedule_File = list(
+        name = "ExtSched1",
+        schedule_type_limits_name = "Fraction",
+        file_name = normalizePath(csv_1),
+        column_number = 1L,
+        rows_to_skip_at_top = 1L
+    ))
+    idf_seed$save(seed_ext_path, overwrite = TRUE, copy_external = FALSE)
+
+    param_ext <- param_job(seed_ext_path, NULL)
+    param_ext$param("Supply Fan 1" = list(fan_total_efficiency = c(0.4, 0.5, 0.6, 0.7, 0.8)))
+    store_ext <- get_priv_env(param_ext)$m_model_store
+
+    out_ext <- file.path(root, "ext_cases", paste0("case_", 1:5), paste0("case_", 1:5, ".idf"))
+    load_count_1 <- 0L
+    orig_load_1 <- store_ext$load_model
+    unlockBinding("load_model", store_ext)
+    store_ext$load_model <- function(model_id) {
+        load_count_1 <<- load_count_1 + 1L
+        orig_load_1(model_id)
+    }
+    res_ext <- store_ext$materialize_cases(out_ext, copy_external = TRUE)
+
+    # Only the first case parsed via load_model(); cases 2..5 hit the cached external-dep resolution
+    expect_equal(load_count_1, 1L)
+    for (k in 1:5) {
+        expected_csv <- normalizePath(file.path(dirname(out_ext[[k]]), basename(csv_1)))
+        expect_true(file.exists(out_ext[[k]]))
+        expect_true(file.exists(expected_csv))
+        expect_equal(res_ext$resources[[k]], expected_csv)
+        parsed <- read_idf(out_ext[[k]])
+        expect_equal(parsed$object("ExtSched1")$File_Name, basename(csv_1))
+        expect_equal(parsed$object("Supply Fan 1")$Fan_Total_Efficiency, c(0.4, 0.5, 0.6, 0.7, 0.8)[[k]])
+    }
+
+    # 3. Measure overriding Schedule:File on one case copies the overridden CSV accurately
+    param_mix <- param_job(seed_ext_path, NULL)
+    param_mix$apply_measure(
+        function(idf, csv) {
+            if (!is.null(csv)) {
+                idf$set(ExtSched1 = list(file_name = csv))
+            }
+            idf
+        },
+        csv = list(NULL, normalizePath(csv_2), NULL),
+        .names = paste0("mix_", 1:3)
+    )
+    store_mix <- get_priv_env(param_mix)$m_model_store
+    out_mix <- file.path(root, "mix_cases", paste0("mix_", 1:3), paste0("mix_", 1:3, ".idf"))
+    load_count_2 <- 0L
+    orig_load_2 <- store_mix$load_model
+    unlockBinding("load_model", store_mix)
+    store_mix$load_model <- function(model_id) {
+        load_count_2 <<- load_count_2 + 1L
+        orig_load_2(model_id)
+    }
+    res_mix <- store_mix$materialize_cases(out_mix, copy_external = TRUE)
+    # 2 distinct external-dep signatures (csv_1 for cases 1 & 3, csv_2 for case 2)
+    expect_equal(load_count_2, 2L)
+    expect_equal(res_mix$resources[[1L]], normalizePath(file.path(dirname(out_mix[[1L]]), basename(csv_1))))
+    expect_equal(res_mix$resources[[2L]], normalizePath(file.path(dirname(out_mix[[2L]]), basename(csv_2))))
+    expect_equal(res_mix$resources[[3L]], normalizePath(file.path(dirname(out_mix[[3L]]), basename(csv_1))))
+    expect_true(file.exists(res_mix$resources[[2L]]))
+    expect_equal(read_idf(out_mix[[2L]])$object("ExtSched1")$File_Name, basename(csv_2))
+})
+
 # vim: set fdm=marker:

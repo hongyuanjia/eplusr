@@ -218,4 +218,51 @@ test_that("Group methods", {
     # }}}
 })
 
+test_that("EplusGroupJob materialization reuses cached external dependencies across shared models", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    root <- tempfile("eplusr-group-ext-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    path_idf <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    csv_path <- file.path(root, "group_sched.csv")
+    writeLines(c("Header", rep("1.0", 24L)), csv_path)
+
+    idf_path <- file.path(root, "group_ext.idf")
+    idf <- read_idf(path_idf)
+    idf$add(Schedule_File = list(
+        name = "GrpExtSched",
+        schedule_type_limits_name = "Fraction",
+        file_name = normalizePath(csv_path),
+        column_number = 1L,
+        rows_to_skip_at_top = 1L
+    ))
+    idf$save(idf_path, overwrite = TRUE, copy_external = FALSE)
+
+    epw_1 <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    epw_2 <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CO_Golden-NREL.724666_TMY3.epw")
+    grp <- group_job(idf_path, c(epw_1, epw_2, epw_1))
+    store <- get_priv_env(grp)$m_model_store
+
+    out_paths <- file.path(root, paste0("run_", 1:3), "group_ext.idf")
+    load_count <- 0L
+    orig_load <- store$load_model
+    unlockBinding("load_model", store)
+    store$load_model <- function(model_id) {
+        load_count <<- load_count + 1L
+        orig_load(model_id)
+    }
+    res <- store$materialize_cases(out_paths, copy_external = TRUE)
+
+    expect_equal(load_count, 1L)
+    for (k in 1:3) {
+        exp_csv <- normalizePath(file.path(dirname(out_paths[[k]]), basename(csv_path)))
+        expect_true(file.exists(out_paths[[k]]))
+        expect_true(file.exists(exp_csv))
+        expect_equal(res$resources[[k]], exp_csv)
+    }
+})
+
 # vim: set fdm=marker:

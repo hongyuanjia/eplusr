@@ -843,4 +843,517 @@ test_that("run_multi()", {
     checkmate::expect_list(res$stdout, "character")
 })
 
+test_that("run_sim_event_loop() drives all 8 EnergyPlus stages via adapter without callr::r_bg", {
+    skip_on_cran()
+
+    make_fake_proc <- function(exit_status = 0L, post_fn = NULL, stdout = NULL, stderr = NULL) {
+        env <- new.env(parent = emptyenv())
+        env$alive <- TRUE
+        env$killed <- FALSE
+        env$kill_tree_called <- FALSE
+        env$exit_status <- as.integer(exit_status)
+        env$result <- NULL
+        env$post_done <- FALSE
+
+        env$is_alive <- function() env$alive
+        env$wait <- function() {
+            env$alive <- FALSE
+            invisible(env)
+        }
+        env$get_exit_status <- function() env$exit_status
+        env$get_result <- function() {
+            if (!env$post_done) {
+                env$post_done <- TRUE
+                file_res <- if (is.function(post_fn)) post_fn() else NULL
+                env$result <- list(
+                    file = file_res,
+                    run = list(stdout = stdout, stderr = stderr, end_time = current())
+                )
+            }
+            env$result
+        }
+        env$kill_tree <- function() {
+            env$kill_tree_called <- TRUE
+            env$killed <- TRUE
+            env$alive <- FALSE
+            TRUE
+        }
+        env$kill <- function() {
+            env$killed <- TRUE
+            env$alive <- FALSE
+            TRUE
+        }
+        env$read_all_output_lines <- function() stdout %||% character()
+        env$read_all_error_lines <- function() stderr %||% character()
+        env
+    }
+
+    make_fake_adapter <- function(config = list()) {
+        calls <- list()
+        poll_log <- list()
+        eplus_seen_idf <- list()
+
+        record <- function(stage, ...) {
+            calls[[length(calls) + 1L]] <<- list(stage = stage, args = list(...))
+        }
+
+        launch <- function(stage, wait, exit_status = 0L, post_fn = NULL, stdout = NULL, stderr = NULL) {
+            start_tm <- current()
+            if (isTRUE(wait)) {
+                file_res <- if (is.function(post_fn)) post_fn() else NULL
+                return(list(
+                    file = file_res,
+                    run = list(
+                        process = NULL,
+                        exit_status = as.integer(exit_status),
+                        stdout = stdout,
+                        stderr = stderr,
+                        start_time = start_tm,
+                        end_time = current()
+                    )
+                ))
+            }
+            proc <- make_fake_proc(exit_status = exit_status, post_fn = post_fn,
+                stdout = stdout, stderr = stderr)
+            list(
+                file = NULL,
+                run = list(
+                    process = proc,
+                    exit_status = NULL,
+                    stdout = NULL,
+                    stderr = NULL,
+                    start_time = start_tm,
+                    end_time = NULL
+                )
+            )
+        }
+
+        adapter <- list(
+            calls = function() calls,
+            poll_log = function() poll_log,
+            eplus_seen_idf = function() eplus_seen_idf,
+            pre_command = function(model, weather, output_dir, output_prefix, echo, eplus) {
+                model <- normalizePath(model, mustWork = TRUE)
+                output_dir <- normalizePath(output_dir %||% dirname(model), mustWork = FALSE)
+                if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+                if (output_dir != normalizePath(dirname(model))) {
+                    file.copy(model, file.path(output_dir, basename(model)), overwrite = TRUE)
+                }
+                if (!is.null(weather)) {
+                    weather <- normalizePath(weather, mustWork = TRUE)
+                    if (output_dir != normalizePath(dirname(weather))) {
+                        file.copy(weather, file.path(output_dir, basename(weather)), overwrite = TRUE)
+                    }
+                }
+                list(
+                    energyplus = eplus,
+                    exectuable = eplus,
+                    model = model,
+                    weather = weather,
+                    idf = NULL,
+                    epw = NULL,
+                    output_dir = output_dir,
+                    output_prefix = output_prefix %||% tools::file_path_sans_ext(basename(model))
+                )
+            },
+            eplus_version = function(energyplus_exe) numeric_version("25.1.0"),
+            EPMacro = function(model, output_dir, output_prefix, wait, echo, eplus) {
+                record("EPMacro", model = model, output_dir = output_dir, output_prefix = output_prefix, wait = wait)
+                es <- config$epmacro_exit %||% 0L
+                launch("EPMacro", wait = wait, exit_status = es, stdout = "epmacro ok",
+                    post_fn = function() {
+                        if (es != 0L && isTRUE(config$epmacro_no_out)) {
+                            return(list(imf = file.path(output_dir, basename(model)),
+                                epmidf = NA_character_, epmdet = NA_character_))
+                        }
+                        epmidf <- normalizePath(file.path(output_dir, paste0(output_prefix, ".epmidf")), mustWork = FALSE)
+                        epmdet <- normalizePath(file.path(output_dir, paste0(output_prefix, ".epmdet")), mustWork = FALSE)
+                        writeLines("Version,25.1;", epmidf)
+                        writeLines("macro details", epmdet)
+                        list(imf = file.path(output_dir, basename(model)), epmidf = epmidf, epmdet = epmdet)
+                    }
+                )
+            },
+            ExpandObjects = function(model, output_dir, output_prefix, wait, echo, eplus, idd) {
+                record("ExpandObjects", model = model, output_dir = output_dir, output_prefix = output_prefix, wait = wait)
+                launch("ExpandObjects", wait = wait, exit_status = 0L, stdout = "expand ok",
+                    post_fn = function() {
+                        expidf <- normalizePath(file.path(output_dir, paste0(output_prefix, ".expidf")), mustWork = FALSE)
+                        writeLines("Version,25.1;\nBuilding,Expanded;", expidf)
+                        bsmt <- NA_character_
+                        slab <- NA_character_
+                        if (isTRUE(config$with_basement)) {
+                            bsmt <- normalizePath(file.path(output_dir, "BasementGHTIn.idf"), mustWork = FALSE)
+                            writeLines("SimParameters,0.1,1;", bsmt)
+                        }
+                        if (isTRUE(config$with_slab)) {
+                            slab <- normalizePath(file.path(output_dir, "GHTIn.idf"), mustWork = FALSE)
+                            writeLines("Materials,1;", slab)
+                        }
+                        list(idf = file.path(output_dir, basename(model)),
+                             expidf = expidf, basement = bsmt, slab = slab, experr = NA_character_)
+                    }
+                )
+            },
+            Basement = function(model, weather, output_dir, output_prefix, wait, echo, eplus) {
+                record("Basement", model = model, weather = weather, output_dir = output_dir, output_prefix = output_prefix, wait = wait)
+                launch("Basement", wait = wait, exit_status = 0L, stdout = "basement ok",
+                    post_fn = function() {
+                        f_idf <- normalizePath(file.path(output_dir, paste0(output_prefix, "_bsmt.idf")), mustWork = FALSE)
+                        f_csv <- normalizePath(file.path(output_dir, paste0(output_prefix, "_bsmt.csv")), mustWork = FALSE)
+                        f_out <- normalizePath(file.path(output_dir, paste0(output_prefix, "_bsmt.out")), mustWork = FALSE)
+                        f_aud <- normalizePath(file.path(output_dir, paste0(output_prefix, "_bsmt.audit")), mustWork = FALSE)
+                        writeLines("! BASEMENT_APPENDED", f_idf)
+                        writeLines("month,temp", f_csv)
+                        writeLines("bsmt out", f_out)
+                        writeLines("bsmt audit", f_aud)
+                        list(idf = file.path(output_dir, basename(model)), epw = file.path(output_dir, basename(weather)),
+                             bsmt_idf = f_idf, bsmt_csv = f_csv, bsmt_out = f_out, bsmt_audit = f_aud)
+                    }
+                )
+            },
+            Slab = function(model, weather, output_dir, output_prefix, wait, echo, eplus) {
+                record("Slab", model = model, weather = weather, output_dir = output_dir, output_prefix = output_prefix, wait = wait)
+                launch("Slab", wait = wait, exit_status = 0L, stdout = "slab ok",
+                    post_fn = function() {
+                        f_gtp <- normalizePath(file.path(output_dir, paste0(output_prefix, "_slab.gtp")), mustWork = FALSE)
+                        f_out <- normalizePath(file.path(output_dir, paste0(output_prefix, "_slab.out")), mustWork = FALSE)
+                        f_ger <- normalizePath(file.path(output_dir, paste0(output_prefix, "_slab.ger")), mustWork = FALSE)
+                        writeLines("! SLAB_APPENDED", f_gtp)
+                        writeLines("slab out", f_out)
+                        writeLines("slab ger", f_ger)
+                        list(idf = file.path(output_dir, basename(model)), epw = file.path(output_dir, basename(weather)),
+                             slab_gtp = f_gtp, slab_out = f_out, slab_ger = f_ger)
+                    }
+                )
+            },
+            EnergyPlus = function(model, weather, output_dir, output_prefix, output_suffix,
+                                  wait, echo, annual, design_day, idd, eplus) {
+                record("EnergyPlus", model = model, weather = weather, output_dir = output_dir,
+                       output_prefix = output_prefix, output_suffix = output_suffix, wait = wait)
+                eplus_seen_idf[[length(eplus_seen_idf) + 1L]] <<- readLines(model, warn = FALSE)
+                es <- if (is.function(config$eplus_exit)) config$eplus_exit(output_prefix) else (config$eplus_exit %||% 0L)
+                launch("EnergyPlus", wait = wait, exit_status = es, stdout = paste("eplus", output_prefix),
+                    post_fn = function() {
+                        out_names <- get_eplus_output_name(output_prefix, output_suffix)
+                        out_names <- out_names[!names(out_names) %in% c("epmidf", "epmdet", "epxidf", "experr")]
+                        files <- lapply(out_names, function(x) NA_character_)
+                        f_err <- normalizePath(file.path(output_dir, paste0(output_prefix, ".err")), mustWork = FALSE)
+                        writeLines("Program Version,EnergyPlus, Version 25.1.0-abcdef, YMD=2025.01.01 00:00", f_err)
+                        files$err <- f_err
+                        if (es == 0L) {
+                            if (!isFALSE(config$with_eso)) {
+                                f_eso <- normalizePath(file.path(output_dir, paste0(output_prefix, ".eso")), mustWork = FALSE)
+                                writeLines("eso data", f_eso)
+                                files$eso <- f_eso
+                            }
+                            if (!isFALSE(config$with_mtr)) {
+                                f_mtr <- normalizePath(file.path(output_dir, paste0(output_prefix, ".mtr")), mustWork = FALSE)
+                                writeLines("mtr data", f_mtr)
+                                files$mtr <- f_mtr
+                            }
+                            if (!isFALSE(config$with_bnd)) {
+                                f_bnd <- normalizePath(file.path(output_dir, paste0(output_prefix, ".bnd")), mustWork = FALSE)
+                                writeLines("bnd data", f_bnd)
+                                files$bnd <- f_bnd
+                            }
+                        }
+                        c(list(idf = file.path(output_dir, basename(model)),
+                               epw = if (!is.null(weather)) file.path(output_dir, basename(weather)) else NULL),
+                          files)
+                    }
+                )
+            },
+            convertESOMTR = function(eso, output_dir, output_prefix, wait, echo, eplus) {
+                record("convertESOMTR", eso = eso, output_dir = output_dir, output_prefix = output_prefix, wait = wait)
+                launch("convertESOMTR", wait = wait, exit_status = 0L, stdout = "convert ok",
+                    post_fn = function() {
+                        f_ipeso <- normalizePath(file.path(output_dir, paste0(output_prefix, ".ipeso")), mustWork = FALSE)
+                        f_ipmtr <- normalizePath(file.path(output_dir, paste0(output_prefix, ".ipmtr")), mustWork = FALSE)
+                        writeLines("ip eso", f_ipeso)
+                        writeLines("ip mtr", f_ipmtr)
+                        list(eso = eso, mtr = NA_character_, ipeso = f_ipeso, ipmtr = f_ipmtr, iperr = NA_character_)
+                    }
+                )
+            },
+            ReadVarsESO = function(eso, output_dir, output_prefix, output_suffix, wait, echo, eplus) {
+                is_mtr <- identical(tools::file_ext(eso), "mtr")
+                record(if (is_mtr) "ReadVarsESO_MTR" else "ReadVarsESO_ESO",
+                       eso = eso, output_dir = output_dir, output_prefix = output_prefix, wait = wait)
+                launch("ReadVarsESO", wait = wait, exit_status = 0L, stdout = if (is_mtr) "rv mtr" else "rv eso",
+                    post_fn = function() {
+                        out <- get_eplus_output_name(output_prefix, output_suffix)
+                        f_aud <- normalizePath(file.path(output_dir, paste0(output_prefix, ".rvaudit")), mustWork = FALSE)
+                        if (is_mtr) {
+                            f_csv <- normalizePath(file.path(output_dir, out$meter), mustWork = FALSE)
+                            writeLines("meter,csv", f_csv)
+                            writeLines("MTR_AUDIT_LINE", f_aud)
+                            list(eso = NA_character_, mtr = file.path(output_dir, basename(eso)),
+                                 variable = NA_character_, meter = f_csv, rvaudit = f_aud)
+                        } else {
+                            f_csv <- normalizePath(file.path(output_dir, out$variable), mustWork = FALSE)
+                            writeLines("var,csv", f_csv)
+                            writeLines("ESO_AUDIT_LINE", f_aud)
+                            list(eso = file.path(output_dir, basename(eso)), mtr = NA_character_,
+                                 variable = f_csv, meter = NA_character_, rvaudit = f_aud)
+                        }
+                    }
+                )
+            },
+            HVAC_Diagram = function(bnd, output_dir, output_prefix, wait, echo, eplus) {
+                record("HVAC_Diagram", bnd = bnd, output_dir = output_dir, output_prefix = output_prefix, wait = wait)
+                launch("HVAC_Diagram", wait = wait, exit_status = 0L, stdout = "hvac ok",
+                    post_fn = function() {
+                        f_svg <- normalizePath(file.path(output_dir, paste0(output_prefix, ".svg")), mustWork = FALSE)
+                        writeLines("<svg/>", f_svg)
+                        list(bnd = bnd, svg = f_svg)
+                    }
+                )
+            },
+            poll = function(procs, ms) {
+                poll_log[[length(poll_log) + 1L]] <<- list(n = length(procs), ms = ms)
+                for (p in procs) p$alive <- FALSE
+                invisible(rep("ready", length(procs)))
+            }
+        )
+        adapter
+    }
+
+    # 1. Full 8-wrapper pipeline (.imf + Basement + Slab + convertESOMTR + ReadVarsESO MTR/ESO + HVAC_Diagram)
+    root <- tempfile("eplusr-fake-pipe-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    fake_ep_dir <- file.path(root, "EnergyPlus-25-1-0")
+    dir.create(fake_ep_dir, recursive = TRUE)
+    writeLines("!IDD_Version 25.1.0", file.path(fake_ep_dir, "Energy+.idd"))
+    fake_ep_exe <- normalizePath(file.path(fake_ep_dir, "energyplus"), mustWork = FALSE)
+
+    imf_path <- file.path(root, "case_full.imf")
+    epw_path <- file.path(root, "weather.epw")
+    out_dir <- file.path(root, "out_full")
+    dir.create(out_dir, recursive = TRUE)
+    writeLines("Version,25.1;", imf_path)
+    writeLines("LOCATION,Test;", epw_path)
+
+    adapter <- make_fake_adapter(list(with_basement = TRUE, with_slab = TRUE))
+    jobs <- data.table(
+        index = 1L,
+        model = normalizePath(imf_path),
+        output_dir = normalizePath(out_dir),
+        weather = list(normalizePath(epw_path)),
+        energyplus_exe = fake_ep_exe,
+        design_day = FALSE,
+        annual = FALSE,
+        resources = list(NULL)
+    )
+    state <- list(
+        jobs = jobs,
+        options = list(
+            num_parallel = 2L, echo = FALSE, epmacro = TRUE,
+            expand_obj = TRUE, eso_to_ip = TRUE, readvars = TRUE
+        )
+    )
+
+    res_state <- run_sim_event_loop(state, adapter = adapter)
+    stages <- vapply(adapter$calls(), "[[", character(1L), "stage")
+    expect_equal(stages, c(
+        "EPMacro", "ExpandObjects", "Basement", "Slab",
+        "EnergyPlus", "convertESOMTR", "ReadVarsESO_MTR", "ReadVarsESO_ESO", "HVAC_Diagram"
+    ))
+    expect_true(all(vapply(adapter$calls(), function(x) identical(x$args$wait, FALSE), logical(1L))))
+
+    # Basement and Slab outputs were appended to both expidf and EnergyPlus input IDF
+    expect_true(any(grepl("BASEMENT_APPENDED", adapter$eplus_seen_idf()[[1L]], fixed = TRUE)))
+    expect_true(any(grepl("SLAB_APPENDED", adapter$eplus_seen_idf()[[1L]], fixed = TRUE)))
+    expidf_out <- file.path(out_dir, "case_full.expidf")
+    expect_true(file.exists(expidf_out))
+    expect_true(any(grepl("BASEMENT_APPENDED", readLines(expidf_out), fixed = TRUE)))
+    expect_true(any(grepl("SLAB_APPENDED", readLines(expidf_out), fixed = TRUE)))
+
+    # convertESOMTR received non-NULL output_prefix (typo cmd$outptu_prefix fixed)
+    conv_call <- Filter(function(x) x$stage == "convertESOMTR", adapter$calls())[[1L]]
+    expect_equal(conv_call$args$output_prefix, "case_full")
+
+    # ReadVarsESO MTR audit appended to ESO audit
+    rvaudit_lines <- readLines(file.path(out_dir, "case_full.rvaudit"))
+    expect_equal(rvaudit_lines, c("ESO_AUDIT_LINE", "MTR_AUDIT_LINE"))
+
+    # Output files moved cleanly and EPTEMP-* removed
+    expect_true(file.exists(file.path(out_dir, "case_full.ipeso")))
+    expect_true(file.exists(file.path(out_dir, "case_full.ipmtr")))
+    expect_true(file.exists(file.path(out_dir, "case_full.eso")))
+    expect_true(file.exists(file.path(out_dir, "case_full.mtr")))
+    expect_true(file.exists(file.path(out_dir, "case_full.svg")))
+    expect_true(file.exists(file.path(out_dir, "case_full.bnd")))
+    expect_equal(length(list.files(out_dir, pattern = "^EPTEMP-")), 0L)
+
+    # Result structure matches energyplus() / post_process_sim_state() contract
+    r1 <- res_state$jobs$result[[1L]]
+    expect_equal(names(r1), c("version", "energyplus", "start_time", "end_time", "exit_status", "output_dir", "file", "run"))
+    expect_equal(length(r1$file), 57L)
+    expect_equal(r1$run$program, c(
+        "EPMacro", "ExpandObjects", "Basement", "Slab", "EnergyPlus",
+        "convertESOMTR", "ReadVarsESO_MTR", "ReadVarsESO_ESO", "HVAC_Diagram"
+    ))
+    expect_equal(unlist(r1$run$exit_status), rep(0L, 9L))
+    expect_equal(res_state$jobs$status, "completed")
+    expect_equal(res_state$jobs$exit_status, 0L)
+
+    post <- post_process_sim_state(res_state)
+    expect_equal(names(post), c(
+        "index", "status", "idf", "epw", "version", "exit_status",
+        "start_time", "end_time", "output_dir", "energyplus", "stdout", "stderr"
+    ))
+    expect_equal(post$status, "completed")
+
+    # 2. Minimal conditional path (.idf, no weather, expand_obj = FALSE, readvars = FALSE, no bnd)
+    idf_path <- file.path(root, "case_min.idf")
+    out_min <- file.path(root, "out_min")
+    dir.create(out_min, recursive = TRUE)
+    writeLines("Version,25.1;", idf_path)
+    ad_min <- make_fake_adapter(list(with_eso = FALSE, with_mtr = FALSE, with_bnd = FALSE))
+    st_min <- list(
+        jobs = data.table(
+            index = 1L, model = normalizePath(idf_path), output_dir = normalizePath(out_min),
+            weather = list(NULL), energyplus_exe = "/fake/EnergyPlus-25-1-0/energyplus",
+            design_day = TRUE, annual = FALSE, resources = list(NULL)
+        ),
+        options = list(num_parallel = 1L, echo = FALSE, expand_obj = FALSE, readvars = FALSE)
+    )
+    res_min <- run_sim_event_loop(st_min, adapter = ad_min)
+    expect_equal(vapply(ad_min$calls(), "[[", character(1L), "stage"), "EnergyPlus")
+    expect_equal(res_min$jobs$status, "completed")
+    expect_equal(length(list.files(out_min, pattern = "^EPTEMP-")), 0L)
+
+    # 3. Multi-slot refill per poll wakeup (6 jobs, num_parallel = 3 -> 2 poll waves of 3)
+    idfs_6 <- file.path(root, sprintf("m_%d.idf", 1:6))
+    outs_6 <- file.path(root, sprintf("out_%d", 1:6))
+    for (k in 1:6) {
+        writeLines("Version,25.1;", idfs_6[[k]])
+        dir.create(outs_6[[k]], recursive = TRUE)
+    }
+    ad_6 <- make_fake_adapter(list(with_eso = FALSE, with_mtr = FALSE, with_bnd = FALSE))
+    st_6 <- list(
+        jobs = data.table(
+            index = 1:6, model = normalizePath(idfs_6), output_dir = normalizePath(outs_6),
+            weather = rep(list(NULL), 6L), energyplus_exe = rep("/fake/EnergyPlus-25-1-0/energyplus", 6L),
+            design_day = rep(TRUE, 6L), annual = rep(FALSE, 6L), resources = rep(list(NULL), 6L)
+        ),
+        options = list(num_parallel = 3L, echo = FALSE, expand_obj = FALSE, readvars = FALSE)
+    )
+    res_6 <- run_sim_event_loop(st_6, adapter = ad_6)
+    expect_equal(res_6$jobs$status, rep("completed", 6L))
+    expect_equal(vapply(ad_6$poll_log(), "[[", integer(1L), "n"), c(3L, 3L))
+    expect_equal(vapply(ad_6$poll_log(), "[[", integer(1L), "ms"), c(100L, 100L))
+
+    # 4. Mid-pipeline failures (non-zero EnergyPlus exit & EPMacro fatal failure)
+    ad_fail <- make_fake_adapter(list(
+        with_eso = FALSE, with_mtr = FALSE, with_bnd = FALSE,
+        eplus_exit = function(prefix) if (prefix == "m_2") 1L else 0L
+    ))
+    st_fail <- list(
+        jobs = data.table(
+            index = 1:2, model = normalizePath(idfs_6[1:2]), output_dir = normalizePath(outs_6[1:2]),
+            weather = rep(list(NULL), 2L), energyplus_exe = rep("/fake/EnergyPlus-25-1-0/energyplus", 2L),
+            design_day = rep(TRUE, 2L), annual = rep(FALSE, 2L), resources = rep(list(NULL), 2L)
+        ),
+        options = list(num_parallel = 2L, echo = FALSE, expand_obj = TRUE, readvars = FALSE)
+    )
+    res_fail <- run_sim_event_loop(st_fail, adapter = ad_fail)
+    expect_equal(res_fail$jobs$status, c("completed", "failed"))
+    expect_equal(res_fail$jobs$exit_status, c(0L, 1L))
+    expect_equal(length(list.files(outs_6[[2L]], pattern = "^EPTEMP-")), 0L)
+
+    ad_epm_fail <- make_fake_adapter(list(epmacro_exit = 2L, epmacro_no_out = TRUE))
+    st_epm_fail <- list(
+        jobs = data.table(
+            index = 1L, model = normalizePath(imf_path), output_dir = normalizePath(out_dir),
+            weather = list(normalizePath(epw_path)), energyplus_exe = "/fake/EnergyPlus-25-1-0/energyplus",
+            design_day = FALSE, annual = FALSE, resources = list(NULL)
+        ),
+        options = list(num_parallel = 1L, echo = FALSE, epmacro = TRUE, expand_obj = TRUE, readvars = FALSE)
+    )
+    res_epm_fail <- run_sim_event_loop(st_epm_fail, adapter = ad_epm_fail)
+    expect_equal(res_epm_fail$jobs$status, "failed")
+    expect_equal(res_epm_fail$jobs$exit_status, 2L)
+    expect_equal(length(list.files(out_dir, pattern = "^EPTEMP-")), 0L)
+
+    # 5. Mid-pipeline R error (Basement without weather) triggers kill_all_sims() & EPTEMP-* cleanup
+    ad_err <- make_fake_adapter(list(with_basement = TRUE))
+    st_err <- list(
+        jobs = data.table(
+            index = 1:2, model = normalizePath(idfs_6[1:2]), output_dir = normalizePath(outs_6[1:2]),
+            weather = rep(list(NULL), 2L), energyplus_exe = rep("/fake/EnergyPlus-25-1-0/energyplus", 2L),
+            design_day = rep(TRUE, 2L), annual = rep(FALSE, 2L), resources = rep(list(NULL), 2L)
+        ),
+        options = list(num_parallel = 2L, echo = FALSE, expand_obj = TRUE, readvars = FALSE)
+    )
+    expect_error(run_sim_event_loop(st_err, adapter = ad_err), "BasementGHTIn.idf")
+    expect_equal(length(list.files(outs_6[[1L]], pattern = "^EPTEMP-")), 0L)
+    expect_equal(length(list.files(outs_6[[2L]], pattern = "^EPTEMP-")), 0L)
+})
+
+test_that("kill_all_sims() terminates processx trees and cleans up EPTEMP-* directories", {
+    skip_on_cran()
+
+    root <- tempfile("eplusr-kill-test-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    sim_dir_1 <- file.path(root, "EPTEMP-fake1")
+    sim_dir_2 <- file.path(root, "EPTEMP-fake2")
+    dir.create(sim_dir_1)
+    dir.create(sim_dir_2)
+    writeLines("tmp", file.path(sim_dir_1, "in.idf"))
+
+    # Real processx::process (short sleep) + mock process
+    r_bin <- file.path(R.home("bin"), if (is_windows()) "Rscript.exe" else "Rscript")
+    real_proc <- processx::process$new(
+        r_bin, c("-e", "Sys.sleep(30)"),
+        cleanup = TRUE, cleanup_tree = TRUE,
+        stdout = tempfile(), stderr = tempfile()
+    )
+    on.exit(if (real_proc$is_alive()) real_proc$kill_tree(), add = TRUE)
+
+    mock_killed_tree <- FALSE
+    mock_proc <- list(
+        is_alive = function() !mock_killed_tree,
+        kill_tree = function() { mock_killed_tree <<- TRUE; TRUE },
+        get_exit_status = function() NA_integer_,
+        read_all_output_lines = function() character(),
+        read_all_error_lines = function() character()
+    )
+
+    make_pipe <- function(sdir) {
+        p <- new.env(parent = emptyenv())
+        p$cmd <- list(sim_dir = sdir)
+        p$cleaned <- FALSE
+        p$path_sim <- function(f) file.path(sdir, basename(f))
+        p
+    }
+
+    st <- list(
+        jobs = data.table(
+            index = 1:3,
+            model = c("a.idf", "b.idf", "c.idf"),
+            weather = list(NULL, NULL, NULL),
+            status = c("running", "running", "waiting"),
+            process = list(real_proc, mock_proc, NULL),
+            exit_status = rep(NA_integer_, 3L),
+            stdout = vector("list", 3L),
+            stderr = vector("list", 3L)
+        ),
+        pipelines = list(make_pipe(sim_dir_1), make_pipe(sim_dir_2), NULL),
+        options = list(echo = FALSE)
+    )
+
+    res <- kill_all_sims(st)
+    expect_false(real_proc$is_alive())
+    expect_true(mock_killed_tree)
+    expect_false(dir.exists(sim_dir_1))
+    expect_false(dir.exists(sim_dir_2))
+    expect_equal(res$jobs$status, c("terminated", "terminated", "cancelled"))
+})
+
 # vim: set fdm=marker:
