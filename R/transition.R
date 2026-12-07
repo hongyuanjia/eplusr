@@ -4676,20 +4676,12 @@ trans_funs$f2320t2410 <- function(idf) {
     old_field_default <- function(class, field_index) {
         idd_env <- get_priv_env(idf)$idd_env()
         class_id <- idd_env$class$class_id[collapse::fmatch(class, idd_env$class$class_name)]
-        i_fld <- if (is.na(class_id)) {
-            integer()
-        } else {
-            intersect(
-                collapse::whichv(idd_env$field$class_id, class_id),
-                collapse::whichv(idd_env$field$field_index, as.integer(field_index))
-            )
-        }
-        default <- if (length(i_fld)) collapse::ss(idd_env$field, i_fld[[1L]], check = FALSE) else idd_env$field[0L]
+        i_fld <- if (is.na(class_id)) NA_integer_ else idd_field_rows_by_pos(idd_env, class_id, field_index)
 
-        if (nrow(default) && !is.na(default$default_chr[[1L]])) {
-            default$default_chr[[1L]]
-        } else if (nrow(default) && !is.na(default$default_num[[1L]])) {
-            as.character(default$default_num[[1L]])
+        if (!is.na(i_fld) && !is.na(.subset2(idd_env$field, "default_chr")[[i_fld]])) {
+            .subset2(idd_env$field, "default_chr")[[i_fld]]
+        } else if (!is.na(i_fld) && !is.na(.subset2(idd_env$field, "default_num")[[i_fld]])) {
+            as.character(.subset2(idd_env$field, "default_num")[[i_fld]])
         } else if (same_string(class, "HeatExchanger:AirToAir:SensibleAndLatent") && field_index %in% 4:11) {
             "0.0"
         } else {
@@ -5226,50 +5218,61 @@ trans_preprocess <- function(idf, version, class = NULL) {
     priv <- get_priv_env(new_idf)
 
     # use old class name in object and value table
-    add_joined_cols(priv$idd_env()$class, priv$idf_env()$object, "class_id", "class_name", unique_key = TRUE)
-    add_joined_cols(priv$idf_env()$object, priv$idf_env()$value, "object_id", "class_name", unique_key = TRUE)
+    old_idd_env <- priv$idd_env()
+    old_cls_dt <- old_idd_env$class
+    old_crows <- idd_class_id_rows(get_idd_cache(old_idd_env), old_cls_dt, .subset2(priv$idf_env()$object, "class_id"))
+    set(priv$idf_env()$object, NULL, "class_name", .subset2(old_cls_dt, "class_name")[old_crows])
 
     # add field index in value table
     set(priv$idf_env()$value, NULL, "field_index", rowidv(priv$idf_env()$value, "object_id"))
 
     # store old idd table for comparison on min fields requirements
-    old_class <- priv$idd_env()$class
+    old_class <- old_cls_dt
 
     # update IDD
     priv$m_idd <- new_idd
+    new_idd_env <- priv$idd_env()
+    new_cls_dt <- new_idd_env$class
 
     # update class id in object table
-    add_joined_cols(priv$idd_env()$class, priv$idf_env()$object, "class_name", "class_id", unique_key = TRUE)
+    m_new_cls <- collapse::fmatch(.subset2(priv$idf_env()$object, "class_name"), .subset2(new_cls_dt, "class_name"))
+    set(priv$idf_env()$object, NULL, "class_id", .subset2(new_cls_dt, "class_id")[m_new_cls])
 
-    # add class names in field table
-    add_joined_cols(priv$idd_env()$class, priv$idd_env()$field, "class_id", "class_name", unique_key = TRUE)
-    # update field id in value table
-    add_joined_cols(priv$idd_env()$field, priv$idf_env()$value, c("class_name", "field_index"), "field_id", unique_key = TRUE)
+    # update field id in value table via indexed IDD seam
+    val_orows <- idf_object_rows(priv$idf_env(), .subset2(priv$idf_env()$value, "object_id"))
+    val_cids <- .subset2(priv$idf_env()$object, "class_id")[val_orows]
+    val_frows <- idd_field_rows_by_pos(new_idd_env, val_cids, .subset2(priv$idf_env()$value, "field_index"))
+    set(priv$idf_env()$value, NULL, "field_id", .subset2(new_idd_env$field, "field_id")[val_frows])
 
     # check if there are newly added extensible groups
     if (anyNA(priv$idf_env()$value$field_id)) {
+        set(priv$idf_env()$value, NULL, "class_name", .subset2(priv$idf_env()$object, "class_name")[val_orows])
         # get id of object that has new extensible fields
         id_obj <- priv$idf_env()$value[is.na(field_id), unique(object_id)]
         # get field number per object
         dt_obj <- priv$idf_env()$value[priv$idf_env()$value$object_id %iin% id_obj, list(field_num = .N), by = c("class_name", "object_id")]
 
         # merge with class table
-        dt_cls <- priv$idd_env()$class[dt_obj, on = "class_name"]
+        dt_cls <- new_cls_dt[dt_obj, on = "class_name"]
         # calculate num of group to add
         dt_cls[, `:=`(num = as.integer((field_num - num_fields) / num_extensible))]
         # add extensible groups
-        add_idd_extensible_group(priv$idd_env(), dt_cls)
+        add_idd_extensible_group(new_idd_env, dt_cls)
 
         # update field id in value table
-        add_joined_cols(priv$idd_env()$field, priv$idf_env()$value, c("class_name", "field_index"), "field_id", unique_key = TRUE)
+        val_frows <- idd_field_rows_by_pos(new_idd_env, val_cids, .subset2(priv$idf_env()$value, "field_index"))
+        set(priv$idf_env()$value, NULL, "field_id", .subset2(new_idd_env$field, "field_id")[val_frows])
+        set(priv$idf_env()$value, NULL, "class_name", NULL)
     }
 
-    # should remove class_name and field_index column before calling append_dt
-    set(priv$idf_env()$value, NULL, c("class_name", "field_index"), NULL)
+    # should remove field_index column before calling append_dt
+    set(priv$idf_env()$value, NULL, "field_index", NULL)
 
     # if min-fields increased, should add new fields
-    add_joined_cols(old_class, priv$idf_env()$object, "class_name", c(old_min_fields = "min_fields"), unique_key = TRUE)
-    add_joined_cols(priv$idd_env()$class, priv$idf_env()$object, "class_name", "min_fields", unique_key = TRUE)
+    set(priv$idf_env()$object, NULL, c("old_min_fields", "min_fields"), list(
+        .subset2(old_class, "min_fields")[old_crows],
+        .subset2(new_cls_dt, "min_fields")[m_new_cls]
+    ))
     # get objects in classes whose min-fields requirements increased
     obj <- priv$idf_env()$object[min_fields > old_min_fields]
     if (nrow(obj)) {
@@ -5319,7 +5322,6 @@ trans_preprocess <- function(idf, version, class = NULL) {
     }
 
     set(priv$idf_env()$object, NULL, c("class_name", "old_min_fields", "min_fields"), NULL)
-    set(priv$idd_env()$field, NULL, c("class_name"), NULL)
 
     # update version
     priv$m_version <- priv$m_idd$version()
@@ -5327,6 +5329,7 @@ trans_preprocess <- function(idf, version, class = NULL) {
         value_chr = as.character(priv$m_version[, 1:2]),
         value_num = NA_real_
     )]
+    invalidate_idf_cache(priv$idf_env())
 
     # remove path
     priv$m_path <- NULL
@@ -5345,10 +5348,18 @@ trans_process <- function(new_idf, old_idf, dt) {
 
     # remove redundant empty fields
     idd_env <- get_priv_env(new_idf)$idd_env()
-    add_joined_cols(idd_env$class, dt, c(class = "class_name"),
-        c("class_id", "min_fields", "num_extensible"), unique_key = TRUE)
-    add_joined_cols(idd_env$field, dt, c("class_id", index = "field_index"),
-        c("extensible_group", "required_field"), unique_key = TRUE)
+    cls_dt <- idd_env$class
+    fld_dt <- idd_env$field
+    m_cls <- collapse::fmatch(.subset2(dt, "class"), .subset2(cls_dt, "class_name"))
+    cids <- .subset2(cls_dt, "class_id")[m_cls]
+    frows <- idd_field_rows_by_pos(idd_env, cids, .subset2(dt, "index"))
+    set(dt, NULL, c("class_id", "min_fields", "num_extensible", "extensible_group", "required_field"), list(
+        cids,
+        .subset2(cls_dt, "min_fields")[m_cls],
+        .subset2(cls_dt, "num_extensible")[m_cls],
+        .subset2(fld_dt, "extensible_group")[frows],
+        .subset2(fld_dt, "required_field")[frows]
+    ))
 
     # check if there are newly added extensible groups
     # if detected, set extensible_group to a random number

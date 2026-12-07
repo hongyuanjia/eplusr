@@ -587,6 +587,22 @@ test_that("Idd O(1) cache field expansion parity, extensible invalidation, and n
     expect_equal(nrow(get_idd_field(quirk_env, 1L, 1L, all = TRUE)), 1L)
     expect_equal(nrow(get_idd_field(quirk_env, 1L, 1L, complete = TRUE)), 1L)
     expect_error(get_idd_field(quirk_env, 1L, 2L, complete = TRUE), class = "eplusr_error_invalid_field_index")
+
+    # 10. Single-class multi-field complete/all parity via O(1) join_field() and bounds-safe IDD lookups
+    fresh_env <- list2env(parse_idd_file(idftext("idd", "9.9.9")), parent = emptyenv())
+    expect_equal(
+        get_idd_field(fresh_env, "TestSlash", c(1L, 3L), complete = TRUE),
+        get_idd_field(nc_env, "TestSlash", c(1L, 3L), complete = TRUE)[, class_id := 2L][, field_id := field_id - 100L]
+    )
+    expect_equal(
+        get_idd_field(fresh_env, "TestSlash", c(1L, 3L), all = TRUE),
+        get_idd_field(nc_env, "TestSlash", c(1L, 3L), all = TRUE)[, class_id := 2L][, field_id := field_id - 100L]
+    )
+    c_idd <- get_idd_cache(fresh_env)
+    expect_identical(idd_class_id_rows(c_idd, fresh_env$class, c(1L, 0L, 999L, NA_integer_)), c(1L, NA_integer_, NA_integer_, NA_integer_))
+    expect_identical(idd_field_id_rows(c_idd, fresh_env$field, c(1L, 0L, 999L, NA_integer_)), c(1L, NA_integer_, NA_integer_, NA_integer_))
+    expect_identical(idd_field_rows_by_pos(fresh_env, c(2L, 2L, 999L), c(1L, 999L, 1L)), c(2L, NA_integer_, NA_integer_))
+    expect_identical(idd_class_field_names(fresh_env, 1L), "Test Field")
 })
 
 # vim: set fdm=marker:

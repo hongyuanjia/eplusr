@@ -309,6 +309,102 @@ test_that("idf-cache scales cleanly on HospitalLowEnergy.idf with zero index mut
     expect_null(attr(idf_env$value, "index", exact = TRUE))
     expect_null(attr(idf_env$reference, "index", exact = TRUE))
 })
+
+test_that("idf-cache detects interior edits/reorders and supports table ordering", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+    idf <- read_idf(idftext("idf", LATEST_EPLUS_VER))
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # Build cache and verify update_idf_env() invalidates explicitly
+    cache0 <- get_idf_cache(idf_env)
+    expect_true(exists(".idf_cache", envir = idf_env, inherits = FALSE))
+    get_priv_env(idf)$update_idf_env(list(
+        object = idf_env$object,
+        value = idf_env$value,
+        reference = idf_env$reference
+    ))
+    expect_false(exists(".idf_cache", envir = idf_env, inherits = FALSE))
+
+    # Interior row swap on object/value with unchanged nrow and first/mid/last IDs
+    env_swap <- new.env(parent = emptyenv())
+    env_swap$object <- data.table::data.table(
+        object_id = 1:7,
+        class_id = rep(1L, 7L),
+        object_name = paste0("o", 1:7),
+        object_name_lower = paste0("o", 1:7),
+        comment = rep(list(NULL), 7L)
+    )
+    env_swap$value <- data.table::data.table(
+        value_id = 1:7,
+        object_id = 1:7,
+        field_id = rep(1L, 7L),
+        value_chr = paste0("v", 1:7),
+        value_num = as.numeric(1:7)
+    )
+    env_swap$reference <- data.table::data.table(
+        object_id = integer(0L), value_id = integer(0L),
+        src_object_id = integer(0L), src_value_id = integer(0L),
+        src_enum = integer(0L)
+    )
+
+    c1 <- get_idf_cache(env_swap)
+    expect_true(c1$obj_id_seq)
+    expect_true(c1$val_sorted)
+    expect_identical(idf_object_rows(env_swap, c(2L, 3L)), c(2L, 3L))
+    expect_identical(idf_value_slice(env_swap, 2L)$value_chr, "v2")
+
+    # Mutate ONLY interior positions 2 and 3 in place (first=1, mid=4, last=7 unchanged!)
+    data.table::set(env_swap$object, c(2L, 3L), "object_id", c(3L, 2L))
+    data.table::set(env_swap$value, c(2L, 3L), "object_id", c(3L, 2L))
+    data.table::set(env_swap$value, c(2L, 3L), "value_id", c(3L, 2L))
+
+    c2 <- get_idf_cache(env_swap)
+    expect_false(c2$obj_id_seq)
+    expect_false(c2$val_sorted)
+    expect_false(c2$val_vid_seq)
+    expect_identical(idf_object_rows(env_swap, c(2L, 3L)), c(3L, 2L))
+    expect_identical(idf_value_slice(env_swap, 2L)$value_chr, "v3")
+    expect_identical(idf_value_id_rows(env_swap, c(2L, 3L, 99L, NA_integer_)), c(3L, 2L, NA_integer_, NA_integer_))
+
+    # order = "table" vs order = "input" across sorted and unsorted tables
+    expect_identical(idf_object_rows(idf_env, c(4L, 2L, 4L, 999L), order = "input"), c(4L, 2L, 4L, NA_integer_))
+    expect_identical(idf_object_rows(idf_env, c(4L, 2L, 4L, 999L), order = "table"), c(2L, 4L))
+    expect_identical(
+        idf_value_rows(idf_env, c(4L, 2L, 4L, 999L), order = "table"),
+        which(idf_env$value$object_id %in% c(2L, 4L))
+    )
+    expect_identical(
+        idf_value_slice(idf_env, c(4L, 2L, 4L), nomatch = 0L, order = "table"),
+        idf_env$value[object_id %in% c(2L, 4L)]
+    )
+    sl_na <- idf_value_slice(idf_env, c(4L, 999L, 2L, 999L), nomatch = NA, order = "table")
+    expect_identical(
+        sl_na$object_id,
+        c(idf_env$value$object_id[idf_env$value$object_id %in% c(2L, 4L)], 999L)
+    )
+    expect_true(is.na(sl_na$value_id[nrow(sl_na)]))
+
+    # Unsorted table order
+    expect_identical(
+        idf_value_rows(env_swap, c(5L, 2L, 5L), order = "table"),
+        c(3L, 5L)
+    )
+    expect_identical(
+        idf_value_counts(idf_env, c(2L, 999L, 4L), nomatch = 0L),
+        c(sum(idf_env$value$object_id == 2L), 0L, sum(idf_env$value$object_id == 4L))
+    )
+    expect_identical(
+        idf_value_counts(env_swap, c(2L, 999L, 3L), nomatch = 1L),
+        c(1L, 1L, 1L)
+    )
+
+    # idf_ref_slice table order
+    expect_identical(
+        idf_ref_slice(idf_env, c(4L, 2L, 4L), by = "object_id", nomatch = 0L, order = "table"),
+        idf_env$reference[object_id %in% c(2L, 4L)]
+    )
+})
 # }}}
 
 # vim: set fdm=marker:

@@ -364,13 +364,8 @@ idfobjects_class_name <- function(self, private) {
     cls_ids <- private$m_class_id
     if (!length(cls_ids)) return(character())
     idd_env <- private$idd_env()
-    cache <- get_idd_cache(idd_env)
     cls <- idd_env$class
-    m <- idd_class_id_rows(cache, cls, cls_ids)
-    if (cache$class_id_seq) {
-        bad <- is.na(m) | m < 1L | m > cache$n_class
-        if (any(bad)) m[bad] <- NA_integer_
-    }
+    m <- idd_class_id_rows(get_idd_cache(idd_env), cls, cls_ids)
     .subset2(cls, "class_name")[m]
 }
 # }}}
@@ -379,13 +374,8 @@ idfobjects_group_name <- function(self, private) {
     cls_ids <- private$m_class_id
     if (!length(cls_ids)) return(character())
     idd_env <- private$idd_env()
-    cache <- get_idd_cache(idd_env)
     cls <- idd_env$class
-    m_cls <- idd_class_id_rows(cache, cls, cls_ids)
-    if (cache$class_id_seq) {
-        bad <- is.na(m_cls) | m_cls < 1L | m_cls > cache$n_class
-        if (any(bad)) m_cls[bad] <- NA_integer_
-    }
+    m_cls <- idd_class_id_rows(get_idd_cache(idd_env), cls, cls_ids)
     grp_ids <- .subset2(cls, "group_id")[m_cls]
     m_grp <- collapse::fmatch(grp_ids, .subset2(idd_env$group, "group_id"))
     .subset2(idd_env$group, "group_name")[m_grp]

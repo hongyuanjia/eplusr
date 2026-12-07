@@ -33,6 +33,55 @@ idf_parse_nomatch <- function(nomatch) {
     abort("'nomatch' must be NULL, 0L, or NA.")
 }
 # }}}
+# idf_parse_order {{{
+idf_parse_order <- function(order) {
+    if (length(order) > 1L) return("input")
+    if (identical(order, "input") || identical(order, "table")) return(order)
+    match.arg(order, c("input", "table"))
+}
+# }}}
+# idf_lookup_index {{{
+idf_lookup_index <- function(ids_int, is_seq, n_seq, dense_map, max_dense, fallback_vec) {
+    n <- length(ids_int)
+    if (!n) return(integer(0L))
+
+    if (n == 1L) {
+        id <- ids_int[[1L]]
+        if (is.na(id)) return(NA_integer_)
+        if (is_seq) {
+            return(if (id >= 1L && id <= n_seq) id else NA_integer_)
+        }
+        if (!is.null(dense_map)) {
+            return(if (id >= 1L && id <= max_dense) dense_map[[id]] else NA_integer_)
+        }
+        return(collapse::fmatch(id, fallback_vec))
+    }
+
+    if (is_seq) {
+        rng <- collapse::frange(ids_int, na.rm = FALSE)
+        if (!anyNA(rng) && rng[[1L]] >= 1L && rng[[2L]] <= n_seq) {
+            return(ids_int)
+        }
+        out <- ids_int
+        bad <- is.na(out) | out < 1L | out > n_seq
+        if (any(bad)) out[bad] <- NA_integer_
+        return(out)
+    }
+
+    if (!is.null(dense_map)) {
+        rng <- collapse::frange(ids_int, na.rm = FALSE)
+        if (!anyNA(rng) && rng[[1L]] >= 1L && rng[[2L]] <= max_dense) {
+            return(dense_map[ids_int])
+        }
+        out <- rep.int(NA_integer_, n)
+        ok <- which(!is.na(ids_int) & ids_int >= 1L & ids_int <= max_dense)
+        if (length(ok)) out[ok] <- dense_map[ids_int[ok]]
+        return(out)
+    }
+
+    collapse::fmatch(ids_int, fallback_vec)
+}
+# }}}
 # get_idf_cache {{{
 get_idf_cache <- function(idf_env) {
     obj <- idf_env$object
@@ -44,30 +93,14 @@ get_idf_cache <- function(idf_env) {
     val_ids <- .subset2(val, "value_id")
     val_oids <- .subset2(val, "object_id")
 
-    first_oid <- if (n_obj) obj_ids[[1L]] else 0L
-    mid_oid <- if (n_obj) obj_ids[[(n_obj + 1L) %/% 2L]] else 0L
-    last_oid <- if (n_obj) obj_ids[[n_obj]] else 0L
-    first_vid <- if (n_val) val_ids[[1L]] else 0L
-    mid_vid <- if (n_val) val_ids[[(n_val + 1L) %/% 2L]] else 0L
-    last_vid <- if (n_val) val_ids[[n_val]] else 0L
-    first_val_oid <- if (n_val) val_oids[[1L]] else 0L
-    mid_val_oid <- if (n_val) val_oids[[(n_val + 1L) %/% 2L]] else 0L
-    last_val_oid <- if (n_val) val_oids[[n_val]] else 0L
-
     if (is.environment(idf_env)) {
         cache <- get0(".idf_cache", envir = idf_env, inherits = FALSE)
         if (!is.null(cache) &&
             identical(cache$n_obj, n_obj) &&
             identical(cache$n_val, n_val) &&
-            identical(cache$first_oid, first_oid) &&
-            identical(cache$mid_oid, mid_oid) &&
-            identical(cache$last_oid, last_oid) &&
-            identical(cache$first_vid, first_vid) &&
-            identical(cache$mid_vid, mid_vid) &&
-            identical(cache$last_vid, last_vid) &&
-            identical(cache$first_val_oid, first_val_oid) &&
-            identical(cache$mid_val_oid, mid_val_oid) &&
-            identical(cache$last_val_oid, last_val_oid)) {
+            identical(obj_ids, cache$obj_ids_snap) &&
+            identical(val_oids, cache$val_oids_snap) &&
+            identical(val_ids, cache$val_ids_snap)) {
             return(cache)
         }
     }
@@ -96,6 +129,9 @@ get_idf_cache <- function(idf_env) {
             }
         }
     }
+
+    # Check if idf_env$value$value_id is 1..n_val
+    val_vid_seq <- (n_val == 0L) || (is.integer(val_ids) && identical(val_ids, seq_len(n_val)))
 
     # Build O(1) (starts, ends, sizes, ids) slice index over idf_env$value$object_id
     # when value is sorted non-decreasing by object_id
@@ -132,18 +168,13 @@ get_idf_cache <- function(idf_env) {
     cache <- list(
         n_obj = n_obj,
         n_val = n_val,
-        first_oid = first_oid,
-        mid_oid = mid_oid,
-        last_oid = last_oid,
-        first_vid = first_vid,
-        mid_vid = mid_vid,
-        last_vid = last_vid,
-        first_val_oid = first_val_oid,
-        mid_val_oid = mid_val_oid,
-        last_val_oid = last_val_oid,
+        obj_ids_snap = copy(obj_ids),
+        val_ids_snap = copy(val_ids),
+        val_oids_snap = copy(val_oids),
         obj_id_seq = obj_id_seq,
         oid_to_row = oid_to_row,
         max_oid = max_oid,
+        val_vid_seq = val_vid_seq,
         val_sorted = val_sorted,
         val_starts = val_starts,
         val_ends = val_ends,
@@ -159,104 +190,129 @@ get_idf_cache <- function(idf_env) {
 }
 # }}}
 # idf_object_rows {{{
-idf_object_rows <- function(idf_env, ids, cache = NULL) {
+idf_object_rows <- function(idf_env, ids, order = c("input", "table"), cache = NULL) {
+    order <- idf_parse_order(order)
     n <- length(ids)
     if (!n) return(integer(0L))
     if (is.null(cache)) cache <- get_idf_cache(idf_env)
-    if (!cache$n_obj) return(rep.int(NA_integer_, n))
-
-    if (n == 1L) {
-        id <- ids[[1L]]
-        if (is.na(id)) return(NA_integer_)
-        if (!is.integer(id)) {
-            if (!is.numeric(id)) return(NA_integer_)
-            id_int <- suppressWarnings(as.integer(id))
-            if (is.na(id_int) || id_int != id) return(NA_integer_)
-            id <- id_int
-        }
-        if (cache$obj_id_seq) {
-            return(if (id >= 1L && id <= cache$n_obj) id else NA_integer_)
-        }
-        if (!is.null(cache$oid_to_row)) {
-            return(if (id >= 1L && id <= cache$max_oid) cache$oid_to_row[[id]] else NA_integer_)
-        }
-        return(collapse::fmatch(id, .subset2(idf_env$object, "object_id")))
+    if (!cache$n_obj) {
+        return(if (identical(order, "table")) integer(0L) else rep.int(NA_integer_, n))
     }
 
     ids_int <- idf_coerce_ids(ids)
-    if (cache$obj_id_seq) {
-        rng <- collapse::frange(ids_int, na.rm = FALSE)
-        if (!anyNA(rng) && rng[[1L]] >= 1L && rng[[2L]] <= cache$n_obj) {
-            return(ids_int)
-        }
-        out <- ids_int
-        bad <- is.na(out) | out < 1L | out > cache$n_obj
-        out[bad] <- NA_integer_
-        return(out)
-    }
+    rows <- idf_lookup_index(
+        ids_int, cache$obj_id_seq, cache$n_obj,
+        cache$oid_to_row, cache$max_oid, .subset2(idf_env$object, "object_id")
+    )
 
-    if (!is.null(cache$oid_to_row)) {
-        rng <- collapse::frange(ids_int, na.rm = FALSE)
-        if (!anyNA(rng) && rng[[1L]] >= 1L && rng[[2L]] <= cache$max_oid) {
-            return(cache$oid_to_row[ids_int])
-        }
-        out <- rep.int(NA_integer_, n)
-        ok <- which(!is.na(ids_int) & ids_int >= 1L & ids_int <= cache$max_oid)
-        if (length(ok)) out[ok] <- cache$oid_to_row[ids_int[ok]]
-        return(out)
+    if (identical(order, "table")) {
+        if (anyNA(rows)) rows <- rows[!is.na(rows)]
+        if (length(rows) > 1L) rows <- sort.int(collapse::funique(rows))
     }
+    rows
+}
+# }}}
+# idf_value_id_rows {{{
+idf_value_id_rows <- function(idf_env, vids, cache = NULL) {
+    n <- length(vids)
+    if (!n) return(integer(0L))
+    if (is.null(cache)) cache <- get_idf_cache(idf_env)
+    if (!cache$n_val) return(rep.int(NA_integer_, n))
 
-    collapse::fmatch(ids_int, .subset2(idf_env$object, "object_id"))
+    vids_int <- idf_coerce_ids(vids)
+    idf_lookup_index(
+        vids_int, cache$val_vid_seq, cache$n_val,
+        NULL, 0L, .subset2(idf_env$value, "value_id")
+    )
 }
 # }}}
 # idf_val_grp_idx {{{
 idf_val_grp_idx <- function(cache, ids_int) {
     n <- length(ids_int)
     if (!n || !cache$n_val_grp) return(rep.int(NA_integer_, n))
+    idf_lookup_index(
+        ids_int, cache$val_id_seq, cache$n_val_grp,
+        cache$val_oid_to_grp, cache$max_val_oid, cache$val_ids
+    )
+}
+# }}}
+# idf_value_counts {{{
+idf_value_counts <- function(idf_env, ids, nomatch = 0L, cache = NULL) {
+    n <- length(ids)
+    if (!n) return(integer(0L))
+    if (is.null(cache)) cache <- get_idf_cache(idf_env)
+    if (!cache$n_val) return(rep.int(as.integer(nomatch), n))
 
-    if (n == 1L) {
-        id <- ids_int[[1L]]
-        if (is.na(id)) return(NA_integer_)
-        if (cache$val_id_seq) {
-            return(if (id >= 1L && id <= cache$n_val_grp) id else NA_integer_)
-        }
-        if (!is.null(cache$val_oid_to_grp)) {
-            return(if (id >= 1L && id <= cache$max_val_oid) cache$val_oid_to_grp[[id]] else NA_integer_)
-        }
-        return(collapse::fmatch(id, cache$val_ids))
+    ids_int <- idf_coerce_ids(ids)
+    if (cache$val_sorted) {
+        gi <- idf_val_grp_idx(cache, ids_int)
+        counts <- rep.int(as.integer(nomatch), n)
+        ok <- !is.na(gi)
+        if (any(ok)) counts[ok] <- cache$val_sizes[gi[ok]]
+        return(counts)
     }
 
-    if (cache$val_id_seq) {
-        rng <- collapse::frange(ids_int, na.rm = FALSE)
-        if (!anyNA(rng) && rng[[1L]] >= 1L && rng[[2L]] <= cache$n_val_grp) {
-            return(ids_int)
-        }
-        out <- ids_int
-        bad <- is.na(out) | out < 1L | out > cache$n_val_grp
-        out[bad] <- NA_integer_
-        return(out)
+    v_oids <- .subset2(idf_env$value, "object_id")
+    g <- collapse::GRP(v_oids, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+    m <- collapse::fmatch(ids_int, grp_group_values(g))
+    counts <- g$group.sizes[m]
+    if (anyNA(counts)) counts[is.na(counts)] <- as.integer(nomatch)
+    counts
+}
+# }}}
+# idf_unsorted_match_rows {{{
+idf_unsorted_match_rows <- function(col, ids_int) {
+    hit <- if (length(col)) col %iin% ids_int else integer(0L)
+    if (!length(hit)) return(NULL)
+    g <- collapse::GRP(col[hit], sort = FALSE, return.groups = TRUE, return.order = FALSE)
+    list(
+        g = g,
+        grp_rows = collapse::gsplit(hit, g),
+        m = collapse::fmatch(ids_int, grp_group_values(g))
+    )
+}
+# }}}
+# idf_slice_rows_na_pad {{{
+idf_slice_rows_na_pad <- function(dt, col_name, ids_int, match_idx, sizes_ok, matched_rows) {
+    n <- length(ids_int)
+    na_mask <- is.na(match_idx)
+    if (!any(na_mask)) {
+        return(collapse::ss(dt, matched_rows, check = FALSE))
     }
 
-    if (!is.null(cache$val_oid_to_grp)) {
-        rng <- collapse::frange(ids_int, na.rm = FALSE)
-        if (!anyNA(rng) && rng[[1L]] >= 1L && rng[[2L]] <= cache$max_val_oid) {
-            return(cache$val_oid_to_grp[ids_int])
-        }
-        out <- rep.int(NA_integer_, n)
-        ok <- which(!is.na(ids_int) & ids_int >= 1L & ids_int <= cache$max_val_oid)
-        if (length(ok)) out[ok] <- cache$val_oid_to_grp[ids_int[ok]]
-        return(out)
+    ok <- !na_mask
+    sizes <- rep.int(1L, n)
+    if (any(ok)) sizes[ok] <- sizes_ok
+    ends_out <- cumsum(sizes)
+    starts_out <- ends_out - sizes + 1L
+    row_idx <- rep.int(NA_integer_, ends_out[[n]])
+    if (any(ok)) {
+        row_idx[sequence(sizes[ok], from = starts_out[ok])] <- matched_rows
     }
-
-    collapse::fmatch(ids_int, cache$val_ids)
+    out <- collapse::ss(dt, row_idx, check = TRUE)
+    set(out, starts_out[na_mask], col_name, ids_int[na_mask])
+    out
 }
 # }}}
 # idf_table_slice_by {{{
-idf_table_slice_by <- function(dt, col_name, ids_int, drop_nomatch = TRUE) {
+idf_table_slice_by <- function(dt, col_name, ids_int, drop_nomatch = TRUE, order = c("input", "table")) {
+    order <- idf_parse_order(order)
     n <- length(ids_int)
     if (!n) return(collapse::ss(dt, integer(0L), check = FALSE))
 
     col <- .subset2(dt, col_name)
+    if (identical(order, "table")) {
+        hit <- if (nrow(dt)) col %iin% ids_int else integer(0L)
+        if (drop_nomatch) return(collapse::ss(dt, hit, check = FALSE))
+        u_ids <- collapse::funique(ids_int)
+        miss <- u_ids[collapse::whichNA(collapse::fmatch(u_ids, col[hit]))]
+        if (!length(miss)) return(collapse::ss(dt, hit, check = FALSE))
+        row_idx <- c(hit, rep.int(NA_integer_, length(miss)))
+        out <- collapse::ss(dt, row_idx, check = TRUE)
+        set(out, seq.int(length(hit) + 1L, length(row_idx)), col_name, miss)
+        return(out)
+    }
+
     if (n == 1L) {
         id <- ids_int[[1L]]
         rows <- collapse::whichv(col, id)
@@ -267,48 +323,34 @@ idf_table_slice_by <- function(dt, col_name, ids_int, drop_nomatch = TRUE) {
         return(out)
     }
 
-    hit <- if (nrow(dt)) col %iin% ids_int else integer(0L)
-
-    if (!length(hit)) {
+    matched <- idf_unsorted_match_rows(col, ids_int)
+    if (is.null(matched)) {
         if (drop_nomatch) return(collapse::ss(dt, integer(0L), check = FALSE))
         out <- collapse::ss(dt, rep.int(NA_integer_, n), check = TRUE)
         set(out, NULL, col_name, ids_int)
         return(out)
     }
 
-    g <- collapse::GRP(col[hit], sort = FALSE, return.groups = TRUE, return.order = FALSE)
-    grp_rows <- collapse::gsplit(hit, g)
-    m <- collapse::fmatch(ids_int, grp_group_values(g))
-
+    m <- matched$m
+    grp_rows <- matched$grp_rows
     if (drop_nomatch) {
         if (anyNA(m)) m <- m[!is.na(m)]
         if (!length(m)) return(collapse::ss(dt, integer(0L), check = FALSE))
-        row_idx <- unlist(grp_rows[m], use.names = FALSE)
-        return(collapse::ss(dt, row_idx, check = FALSE))
+        return(collapse::ss(dt, unlist(grp_rows[m], use.names = FALSE), check = FALSE))
     }
 
-    na_mask <- is.na(m)
-    if (!any(na_mask)) {
-        row_idx <- unlist(grp_rows[m], use.names = FALSE)
-        return(collapse::ss(dt, row_idx, check = FALSE))
-    }
-
-    ok <- !na_mask
-    sizes <- rep.int(1L, n)
-    if (any(ok)) sizes[ok] <- g$group.sizes[m[ok]]
-    ends_out <- cumsum(sizes)
-    starts_out <- ends_out - sizes + 1L
-    row_idx <- rep.int(NA_integer_, ends_out[[n]])
-    if (any(ok)) {
-        row_idx[sequence(sizes[ok], from = starts_out[ok])] <- unlist(grp_rows[m[ok]], use.names = FALSE)
-    }
-    out <- collapse::ss(dt, row_idx, check = TRUE)
-    set(out, starts_out[na_mask], col_name, ids_int[na_mask])
-    out
+    ok <- !is.na(m)
+    m_ok <- m[ok]
+    idf_slice_rows_na_pad(
+        dt, col_name, ids_int, m,
+        if (length(m_ok)) matched$g$group.sizes[m_ok] else integer(0L),
+        if (length(m_ok)) unlist(grp_rows[m_ok], use.names = FALSE) else integer(0L)
+    )
 }
 # }}}
 # idf_value_rows {{{
-idf_value_rows <- function(idf_env, ids, cache = NULL) {
+idf_value_rows <- function(idf_env, ids, order = c("input", "table"), cache = NULL) {
+    order <- idf_parse_order(order)
     n <- length(ids)
     if (!n) return(integer(0L))
     if (is.null(cache)) cache <- get_idf_cache(idf_env)
@@ -317,35 +359,34 @@ idf_value_rows <- function(idf_env, ids, cache = NULL) {
     ids_int <- idf_coerce_ids(ids)
 
     if (cache$val_sorted) {
+        gi <- idf_val_grp_idx(cache, ids_int)
         if (n == 1L) {
-            gi <- idf_val_grp_idx(cache, ids_int)
             if (is.na(gi)) return(integer(0L))
             return(seq.int(cache$val_starts[[gi]], cache$val_ends[[gi]]))
         }
-        gi <- idf_val_grp_idx(cache, ids_int)
         if (anyNA(gi)) gi <- gi[!is.na(gi)]
         if (!length(gi)) return(integer(0L))
+        if (identical(order, "table") && length(gi) > 1L) {
+            gi <- sort.int(collapse::funique(gi))
+        }
         return(sequence(cache$val_sizes[gi], from = cache$val_starts[gi]))
     }
 
     val_oids <- .subset2(idf_env$value, "object_id")
-    if (n == 1L) {
-        return(collapse::whichv(val_oids, ids_int[[1L]]))
-    }
+    if (n == 1L) return(collapse::whichv(val_oids, ids_int[[1L]]))
+    if (identical(order, "table")) return(val_oids %iin% ids_int)
 
-    hit <- val_oids %iin% ids_int
-    if (!length(hit)) return(integer(0L))
-
-    g <- collapse::GRP(val_oids[hit], sort = FALSE, return.groups = TRUE, return.order = FALSE)
-    grp_rows <- collapse::gsplit(hit, g)
-    m <- collapse::fmatch(ids_int, grp_group_values(g))
+    matched <- idf_unsorted_match_rows(val_oids, ids_int)
+    if (is.null(matched)) return(integer(0L))
+    m <- matched$m
     if (anyNA(m)) m <- m[!is.na(m)]
     if (!length(m)) return(integer(0L))
-    unlist(grp_rows[m], use.names = FALSE)
+    unlist(matched$grp_rows[m], use.names = FALSE)
 }
 # }}}
 # idf_value_slice {{{
-idf_value_slice <- function(idf_env, ids, nomatch = NULL, cache = NULL) {
+idf_value_slice <- function(idf_env, ids, nomatch = NULL, order = c("input", "table"), cache = NULL) {
+    order <- idf_parse_order(order)
     drop_nomatch <- idf_parse_nomatch(nomatch)
     val <- idf_env$value
     n <- length(ids)
@@ -354,16 +395,33 @@ idf_value_slice <- function(idf_env, ids, nomatch = NULL, cache = NULL) {
     if (is.null(cache)) cache <- get_idf_cache(idf_env)
 
     if (drop_nomatch) {
-        rows <- idf_value_rows(idf_env, ids, cache = cache)
+        rows <- idf_value_rows(idf_env, ids, order = order, cache = cache)
         return(collapse::ss(val, rows, check = FALSE))
     }
 
     ids_int <- idf_coerce_ids(ids)
     if (!cache$val_sorted) {
-        return(idf_table_slice_by(val, "object_id", ids_int, drop_nomatch = FALSE))
+        return(idf_table_slice_by(val, "object_id", ids_int, drop_nomatch = FALSE, order = order))
     }
 
     gi <- idf_val_grp_idx(cache, ids_int)
+    if (identical(order, "table")) {
+        na_mask <- is.na(gi)
+        gi_ok <- gi[!na_mask]
+        if (length(gi_ok) > 1L) gi_ok <- sort.int(collapse::funique(gi_ok))
+        hit_rows <- if (length(gi_ok)) {
+            sequence(cache$val_sizes[gi_ok], from = cache$val_starts[gi_ok])
+        } else {
+            integer(0L)
+        }
+        if (!any(na_mask)) return(collapse::ss(val, hit_rows, check = FALSE))
+        miss <- collapse::funique(ids_int[na_mask])
+        row_idx <- c(hit_rows, rep.int(NA_integer_, length(miss)))
+        out <- collapse::ss(val, row_idx, check = TRUE)
+        set(out, seq.int(length(hit_rows) + 1L, length(row_idx)), "object_id", miss)
+        return(out)
+    }
+
     if (n == 1L) {
         if (is.na(gi)) {
             out <- collapse::ss(val, NA_integer_, check = TRUE)
@@ -373,36 +431,25 @@ idf_value_slice <- function(idf_env, ids, nomatch = NULL, cache = NULL) {
         return(collapse::ss(val, seq.int(cache$val_starts[[gi]], cache$val_ends[[gi]]), check = FALSE))
     }
 
-    na_mask <- is.na(gi)
-    if (!any(na_mask)) {
-        row_idx <- sequence(cache$val_sizes[gi], from = cache$val_starts[gi])
-        return(collapse::ss(val, row_idx, check = FALSE))
-    }
-
-    ok <- !na_mask
-    sizes <- rep.int(1L, n)
-    if (any(ok)) sizes[ok] <- cache$val_sizes[gi[ok]]
-    ends_out <- cumsum(sizes)
-    starts_out <- ends_out - sizes + 1L
-    row_idx <- rep.int(NA_integer_, ends_out[[n]])
-    if (any(ok)) {
-        row_idx[sequence(sizes[ok], from = starts_out[ok])] <-
-            sequence(sizes[ok], from = cache$val_starts[gi[ok]])
-    }
-    out <- collapse::ss(val, row_idx, check = TRUE)
-    set(out, starts_out[na_mask], "object_id", ids_int[na_mask])
-    out
+    ok <- !is.na(gi)
+    gi_ok <- gi[ok]
+    idf_slice_rows_na_pad(
+        val, "object_id", ids_int, gi,
+        if (length(gi_ok)) cache$val_sizes[gi_ok] else integer(0L),
+        if (length(gi_ok)) sequence(cache$val_sizes[gi_ok], from = cache$val_starts[gi_ok]) else integer(0L)
+    )
 }
 # }}}
 # idf_ref_slice {{{
 idf_ref_slice <- function(idf_env, ids, by = c("object_id", "src_object_id", "value_id", "src_value_id"),
-                          nomatch = 0L, cache = NULL) {
+                          nomatch = 0L, order = c("input", "table")) {
     by <- match.arg(by)
+    order <- idf_parse_order(order)
     drop_nomatch <- idf_parse_nomatch(nomatch)
     ref <- idf_env$reference
     if (!length(ids)) return(collapse::ss(ref, integer(0L), check = FALSE))
     ids_int <- idf_coerce_ids(ids)
-    idf_table_slice_by(ref, by, ids_int, drop_nomatch = drop_nomatch)
+    idf_table_slice_by(ref, by, ids_int, drop_nomatch = drop_nomatch, order = order)
 }
 # }}}
 

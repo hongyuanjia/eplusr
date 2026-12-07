@@ -1700,14 +1700,8 @@ idfobj_name <- function(self, private) {
 # idfobj_group_name {{{
 idfobj_group_name <- function(self, private) {
     idd_env <- private$idd_env()
-    cache <- get_idd_cache(idd_env)
     cls <- idd_env$class
-    cls_row <- if (cache$class_id_seq) {
-        cid <- private$m_class_id
-        if (!is.na(cid) && cid >= 1L && cid <= cache$n_class) cid else NA_integer_
-    } else {
-        collapse::fmatch(private$m_class_id, .subset2(cls, "class_id"))
-    }
+    cls_row <- idd_class_id_rows(get_idd_cache(idd_env), cls, private$m_class_id)
     if (is.na(cls_row)) return(NA_character_)
     gid <- .subset2(cls, "group_id")[[cls_row]]
     grp <- idd_env$group
@@ -1723,32 +1717,14 @@ idfobj_group_name <- function(self, private) {
 # idfobj_class_name {{{
 idfobj_class_name <- function(self, private) {
     idd_env <- private$idd_env()
-    cache <- get_idd_cache(idd_env)
     cls <- idd_env$class
-    cls_row <- if (cache$class_id_seq) {
-        cid <- private$m_class_id
-        if (!is.na(cid) && cid >= 1L && cid <= cache$n_class) cid else NA_integer_
-    } else {
-        collapse::fmatch(private$m_class_id, .subset2(cls, "class_id"))
-    }
+    cls_row <- idd_class_id_rows(get_idd_cache(idd_env), cls, private$m_class_id)
     if (is.na(cls_row)) NA_character_ else .subset2(cls, "class_name")[[cls_row]]
 }
 # }}}
 # idfobj_class_field_names {{{
 idfobj_class_field_names <- function(idd_env, class_id) {
-    cache <- get_idd_cache(idd_env)
-    fld_dt <- idd_env$field
-    if (cache$can_index_field && !is.na(class_id) && class_id >= 1L && class_id <= cache$n_class) {
-        s0 <- cache$field_offset[[class_id]]
-        e0 <- cache$field_end[[class_id]]
-        if (e0 <= s0) return(character(0L))
-        rows <- seq.int(s0 + 1L, e0)
-        if (!is.null(cache$ord_rows)) rows <- cache$ord_rows[rows]
-        return(.subset2(fld_dt, "field_name")[rows])
-    }
-    rows <- collapse::whichv(.subset2(fld_dt, "class_id"), class_id)
-    if (!length(rows)) return(character(0L))
-    .subset2(fld_dt, "field_name")[rows]
+    idd_class_field_names(idd_env, class_id)
 }
 # }}}
 # idfobj_definition {{{
@@ -1797,13 +1773,8 @@ idfobj_is_valid_field <- function(self, private, which) {
     fld_dt <- idd_env$field
     fld_rows <- if (length(val_rows)) {
         fld_ids <- .subset2(idf_env$value, "field_id")[val_rows]
-        idd_cache <- get_idd_cache(idd_env)
-        r <- idd_field_id_rows(idd_cache, fld_dt, fld_ids)
-        if (idd_cache$field_id_seq) {
-            r[!is.na(r) & r >= 1L & r <= idd_cache$n_field]
-        } else {
-            r[!is.na(r)]
-        }
+        r <- idd_field_id_rows(get_idd_cache(idd_env), fld_dt, fld_ids)
+        r[!is.na(r)]
     } else {
         integer(0L)
     }
@@ -2194,11 +2165,7 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
     fld_nm <- if (length(val_rows)) {
         fld_id <- .subset2(idf_env$value, "field_id")[val_rows]
         fld_dt <- idd_env$field
-        idd_cache <- get_idd_cache(idd_env)
-        fld_rows <- idd_field_id_rows(idd_cache, fld_dt, fld_id)
-        if (idd_cache$field_id_seq) {
-            fld_rows[is.na(fld_rows) | fld_rows < 1L | fld_rows > idd_cache$n_field] <- NA_integer_
-        }
+        fld_rows <- idd_field_id_rows(get_idd_cache(idd_env), fld_dt, fld_id)
         .subset2(fld_dt, "field_name")[fld_rows]
     } else {
         character(0L)

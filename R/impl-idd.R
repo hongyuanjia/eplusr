@@ -132,6 +132,31 @@ idd_field_rows <- function(cache, cls_id, fld_idx) {
     if (is.null(cache$ord_rows)) pos else cache$ord_rows[pos]
 }
 # }}}
+# idd_field_rows_by_pos {{{
+idd_field_rows_by_pos <- function(idd_env, cls_id, fld_idx, cache = NULL) {
+    n <- length(cls_id)
+    if (!n) return(integer(0L))
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
+    cls_dt <- idd_env$class
+    fld_dt <- idd_env$field
+    fld_idx <- as.integer(fld_idx)
+
+    if (cache$can_index_field) {
+        crows <- idd_class_id_rows(cache, cls_dt, cls_id)
+        max_f <- .subset2(cls_dt, "num_fields")[crows]
+        ok <- !is.na(crows) & !is.na(fld_idx) & fld_idx >= 1L & fld_idx <= max_f
+        out <- rep.int(NA_integer_, n)
+        if (any(ok)) out[ok] <- idd_field_rows(cache, cls_id[ok], fld_idx[ok])
+        return(out)
+    }
+
+    collapse::fmatch(
+        list(cls_id, fld_idx),
+        list(.subset2(fld_dt, "class_id"), .subset2(fld_dt, "field_index")),
+        overid = 2L
+    )
+}
+# }}}
 # expand_idd_field_rows {{{
 expand_idd_field_rows <- function(cache, cls_ids, counts) {
     out_fidx <- sequence(counts)
@@ -142,14 +167,47 @@ expand_idd_field_rows <- function(cache, cls_ids, counts) {
     )
 }
 # }}}
+# idd_seq_rows {{{
+idd_seq_rows <- function(ids, n_max) {
+    n <- length(ids)
+    if (!n) return(integer(0L))
+    if (n == 1L) {
+        id <- ids[[1L]]
+        return(if (!is.na(id) && id >= 1L && id <= n_max) id else NA_integer_)
+    }
+    rng <- collapse::frange(ids, na.rm = FALSE)
+    if (!anyNA(rng) && rng[[1L]] >= 1L && rng[[2L]] <= n_max) return(ids)
+    out <- ids
+    bad <- is.na(out) | out < 1L | out > n_max
+    if (any(bad)) out[bad] <- NA_integer_
+    out
+}
+# }}}
 # idd_field_id_rows {{{
 idd_field_id_rows <- function(cache, fld_dt, fid) {
-    if (cache$field_id_seq) fid else collapse::fmatch(fid, fld_dt$field_id)
+    if (cache$field_id_seq) idd_seq_rows(fid, cache$n_field) else collapse::fmatch(fid, fld_dt$field_id)
 }
 # }}}
 # idd_class_id_rows {{{
 idd_class_id_rows <- function(cache, cls_dt, cid) {
-    if (cache$class_id_seq) cid else collapse::fmatch(cid, cls_dt$class_id)
+    if (cache$class_id_seq) idd_seq_rows(cid, cache$n_class) else collapse::fmatch(cid, cls_dt$class_id)
+}
+# }}}
+# idd_class_field_names {{{
+idd_class_field_names <- function(idd_env, class_id, cache = NULL) {
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
+    fld_dt <- idd_env$field
+    if (cache$can_index_field && !is.na(class_id) && class_id >= 1L && class_id <= cache$n_class) {
+        s0 <- cache$field_offset[[class_id]]
+        e0 <- cache$field_end[[class_id]]
+        if (e0 <= s0) return(character(0L))
+        rows <- seq.int(s0 + 1L, e0)
+        if (!is.null(cache$ord_rows)) rows <- cache$ord_rows[rows]
+        return(.subset2(fld_dt, "field_name")[rows])
+    }
+    rows <- collapse::whichv(.subset2(fld_dt, "class_id"), class_id)
+    if (!length(rows)) return(character(0L))
+    .subset2(fld_dt, "field_name")[rows]
 }
 # }}}
 # grp_group_values {{{
@@ -600,22 +658,37 @@ get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
     join_field <- function(idd_env, dt_in, field_index) {
         cache <- get_idd_cache(idd_env)
         acc_num <- as.integer(dt_in$field_index)
+        orig_fidx <- as.integer(field_index)
+        dup_rleid <- collapse::any_duplicated(dt_in$rleid)
         if (cache$can_index_field &&
-            !collapse::any_duplicated(dt_in$rleid) &&
-            (!length(acc_num) || all(!is.na(acc_num) & acc_num >= 1L & acc_num <= idd_env$class$num_fields[dt_in$class_id]))) {
+            (!length(acc_num) || all(!is.na(acc_num) & acc_num >= 1L & acc_num <= idd_env$class$num_fields[dt_in$class_id])) &&
+            (!dup_rleid || !collapse::any_duplicated(list(dt_in$rleid, dt_in$class_id, orig_fidx)))) {
             exp <- expand_idd_field_rows(cache, dt_in$class_id, acc_num)
             sel_cols <- if (is.null(keep_cols)) names(idd_env$field) else keep_cols
             fld <- collapse::ss(idd_env$field, exp$fld_rows, sel_cols, check = FALSE)
             n_tot <- length(exp$fld_rows)
-            fld_in <- rep.int(dt_in$field_in[NA_integer_], n_tot)
-            if (length(acc_num)) {
-                orig_fidx <- as.integer(field_index)
-                ok <- collapse::whichv(!is.na(orig_fidx) & orig_fidx >= 1L & orig_fidx <= acc_num, TRUE)
-                if (length(ok)) fld_in[exp$slot_offset[ok] + orig_fidx[ok]] <- dt_in$field_in[ok]
+            fld_rleid <- rep.int(dt_in$rleid, acc_num)
+            fld_cls_nm <- rep.int(dt_in$class_name, acc_num)
+            if (!dup_rleid) {
+                fld_in <- rep.int(dt_in$field_in[NA_integer_], n_tot)
+                if (length(acc_num)) {
+                    ok <- collapse::whichv(!is.na(orig_fidx) & orig_fidx >= 1L & orig_fidx <= acc_num, TRUE)
+                    if (length(ok)) fld_in[exp$slot_offset[ok] + orig_fidx[ok]] <- dt_in$field_in[ok]
+                }
+                set(fld, NULL, c("rleid", "class_name", "field_in"), list(fld_rleid, fld_cls_nm, fld_in))
+            } else {
+                fld_cid <- rep.int(dt_in$class_id, acc_num)
+                fld_fidx <- rowidv(list(fld_rleid, fld_cid, rep.int(acc_num, acc_num)))
+                m <- collapse::fmatch(
+                    list(fld_rleid, fld_cid, fld_fidx),
+                    list(dt_in$rleid, dt_in$class_id, orig_fidx),
+                    overid = 2L
+                )
+                fld_in <- dt_in$field_in[m]
+                set(fld, NULL, c("rleid", "class_name", "field_index", "field_in"),
+                    list(fld_rleid, fld_cls_nm, fld_fidx, fld_in)
+                )
             }
-            set(fld, NULL, c("rleid", "class_name", "field_in"),
-                list(rep.int(dt_in$rleid, acc_num), rep.int(dt_in$class_name, acc_num), fld_in)
-            )
             return(fld)
         }
 

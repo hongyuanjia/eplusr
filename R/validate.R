@@ -569,16 +569,15 @@ check_duplicate_object <- function(idd_env, idf_env, env_in) {
     if (has_names(v, "class_id")) {
         v_cid <- .subset2(v, "class_id")
         rows <- unlist(lapply(dup_cids, function(cid) collapse::whichv(v_cid, cid)), use.names = FALSE)
-    } else if (isTRUE(env_in$check_whole) && !is.null(env_in$idf_cache) && env_in$idf_cache$val_sorted) {
+    } else if (isTRUE(env_in$check_whole)) {
         obj_ids <- .subset2(env_in$object, "object_id")
-        dup_oids <- unlist(
+        rows <- unlist(
             lapply(dup_cids, function(cid) {
                 oids <- obj_ids[w_uni[collapse::whichv(uni_cids, cid)]]
-                if (is.unsorted(oids)) sort.int(oids) else oids
+                idf_value_rows(idf_env, oids, order = "table", cache = env_in$idf_cache)
             }),
             use.names = FALSE
         )
-        rows <- idf_value_rows(idf_env, dup_oids, cache = env_in$idf_cache)
     } else {
         v_cid <- val_col(idd_env, idf_env, env_in, "class_id")
         rows <- unlist(lapply(dup_cids, function(cid) collapse::whichv(v_cid, cid)), use.names = FALSE)
@@ -993,6 +992,17 @@ check_invalid_range <- function(idd_env, idf_env, env_in) {
     env_in
 }
 # }}}
+# find_invalid_ref_sub_idx {{{
+find_invalid_ref_sub_idx <- function(val_vid, ref_tbl) {
+    if (!nrow(ref_tbl)) return(seq_along(val_vid))
+    ref_vid <- .subset2(ref_tbl, "value_id")
+    ref_src <- .subset2(ref_tbl, "src_value_id")
+    m <- collapse::fmatch(val_vid, ref_vid)
+    if (!anyNA(ref_src)) return(collapse::whichNA(m))
+    na_ref_vids <- ref_vid[collapse::whichNA(ref_src)]
+    collapse::whichv(is.na(m) | (val_vid %in% na_ref_vids), TRUE)
+}
+# }}}
 # check_invalid_reference: invalid reference fields {{{
 check_invalid_reference <- function(idd_env, idf_env, env_in) {
     active <- val_active_rows(env_in)
@@ -1007,21 +1017,7 @@ check_invalid_reference <- function(idd_env, idf_env, env_in) {
     val_vid <- .subset2(v, "value_id")[i_ref]
 
     if (isTRUE(env_in$check_whole)) {
-        ref_tbl <- idf_env$reference
-        if (!nrow(ref_tbl)) {
-            bad_sub <- seq_along(i_ref)
-        } else {
-            ref_vid <- .subset2(ref_tbl, "value_id")
-            ref_src <- .subset2(ref_tbl, "src_value_id")
-            m <- collapse::fmatch(val_vid, ref_vid)
-            if (!anyNA(ref_src)) {
-                bad_sub <- collapse::whichNA(m)
-            } else {
-                na_ref_vids <- ref_vid[collapse::whichNA(ref_src)]
-                bad_sub <- collapse::whichv(is.na(m) | (val_vid %in% na_ref_vids), TRUE)
-            }
-        }
-
+        bad_sub <- find_invalid_ref_sub_idx(val_vid, idf_env$reference)
         if (!length(bad_sub)) return(env_in)
 
         add_validity_rows(idd_env, idf_env, env_in, i_ref[bad_sub], "invalid_reference")
@@ -1051,19 +1047,7 @@ check_invalid_reference <- function(idd_env, idf_env, env_in) {
     ref_map <- get_idf_value_reference_map(idd_env, idf_env, dt_val_cur, value = val,
         replace_vid = TRUE, all = TRUE)
 
-    if (!nrow(ref_map)) {
-        bad_sub <- seq_along(i_ref)
-    } else {
-        ref_vid <- .subset2(ref_map, "value_id")
-        ref_src <- .subset2(ref_map, "src_value_id")
-        m <- collapse::fmatch(val_vid, ref_vid)
-        if (!anyNA(ref_src)) {
-            bad_sub <- collapse::whichNA(m)
-        } else {
-            na_ref_vids <- ref_vid[collapse::whichNA(ref_src)]
-            bad_sub <- collapse::whichv(is.na(m) | (val_vid %in% na_ref_vids), TRUE)
-        }
-    }
+    bad_sub <- find_invalid_ref_sub_idx(val_vid, ref_map)
 
     if (!length(bad_sub)) {
         # if checking new/modified objects, update reference map
