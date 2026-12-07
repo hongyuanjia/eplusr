@@ -4044,35 +4044,46 @@ add_idf_object <- function(idd_env, idf_env, dt_object, dt_value,
                             default = TRUE, unique = FALSE, empty = FALSE,
                             level = eplusr_option("validate_level")) {
     chk <- level_checks(level)
+    cache <- get_idd_cache(idd_env)
     # stop if try to add version
-    if (any(invld <- dt_object$class_name == "Version")) {
+    if (collapse::anyv(dt_object$class_name, "Version")) {
+        invld <- collapse::whichv(dt_object$class_name, "Version")
         abort(paste0("Adding 'Version' object is prohibited. Invalid input:\n",
             paste0(sprintf(" #%s| Class 'Version'", lpad(dt_object$rleid[invld], "0")), collapse = "\n")),
             "add_version")
     }
     # stop if trying to add another unique object
-    if (chk$unique_object && nrow(uni <- dt_object[J(get_idd_class_unique(idd_env)$class_id), on = "class_id", nomatch = 0L])) {
+    if (chk$unique_object) {
+        is_uni <- idd_env$class$unique_object[idd_class_id_rows(cache, idd_env$class, dt_object$class_id)]
+        w_uni <- collapse::whichv(is_uni, TRUE)
+        if (length(w_uni)) {
+            uni <- dt_object[w_uni]
+            # try to add multi objects in unique classes
+            if (collapse::any_duplicated(uni$class_id)) {
+                abort(paste0("Unique object can only be added only once. Invalid input:\n",
+                    paste0(uni[duplicated(class_id), sprintf(" #%s| Class '%s'", lpad(rleid, "0"), class_name)], collapse = "\n")),
+                    "add_unique"
+                )
+            }
 
-        # try to add multi objects in unique classes
-        if (anyDuplicated(uni$class_id)) {
-            abort(paste0("Unique object can only be added only once. Invalid input:\n",
-                paste0(uni[duplicated(class_id), sprintf(" #%s| Class '%s'", lpad(rleid, "0"), class_name)], collapse = "\n")),
-                "add_unique"
-            )
-        }
-
-        if (nrow(invld <- idf_env$object[fast_subset(uni, c("rleid", "class_id", "class_name")), on = "class_id", nomatch = 0L])) {
-            abort(paste0("Adding new object in existing unique-object class is prohibited. Invalid input:\n",
-                get_object_info(invld[, object_id := -rleid], numbered = TRUE, collapse = "\n")),
-                "add_unique"
-            )
-
+            if (length(idf_env$object$class_id %iin% uni$class_id)) {
+                invld <- idf_env$object[fast_subset(uni, c("rleid", "class_id", "class_name")), on = "class_id", nomatch = 0L]
+                abort(paste0("Adding new object in existing unique-object class is prohibited. Invalid input:\n",
+                    get_object_info(invld[, object_id := -rleid], numbered = TRUE, collapse = "\n")),
+                    "add_unique"
+                )
+            }
         }
     }
 
     # assign object id
     dt_object <- assign_new_id(idf_env, dt_object, "object")
-    add_joined_cols(dt_object, dt_value, "rleid", "object_id")
+    obj_pos <- if (identical(dt_object$rleid, seq_len(nrow(dt_object)))) {
+        dt_value$rleid
+    } else {
+        collapse::fmatch(dt_value$rleid, dt_object$rleid)
+    }
+    set(dt_value, NULL, "object_id", dt_object$object_id[obj_pos])
 
     # assign value id
     dt_value <- assign_new_id(idf_env, dt_value, "value")
@@ -4080,11 +4091,18 @@ add_idf_object <- function(idd_env, idf_env, dt_object, dt_value,
     dt_value <- standardize_idf_logical_choice(idd_env, dt_value)
 
     # update object name
-    if (!has_names(dt_value, "is_name")) add_field_property(idd_env, dt_value, "is_name")
-    dt_object[dt_value[J(TRUE), on = "is_name", nomatch = 0L], on = c("rleid", "object_id"), object_name := i.value_chr]
+    is_nm <- if (has_names(dt_value, "is_name")) {
+        dt_value$is_name
+    } else {
+        idd_env$field$is_name[idd_field_id_rows(cache, idd_env$field, dt_value$field_id)]
+    }
+    w_nm <- collapse::whichv(is_nm, TRUE)
+    if (length(w_nm)) {
+        set(dt_object, obj_pos[w_nm], "object_name", dt_value$value_chr[w_nm])
+    }
     set(dt_object, NULL, "object_name_lower", stri_trans_tolower(dt_object$object_name))
-    set(dt_value, NULL, "is_name", NULL)
-    dt_value[dt_object, on = c("rleid", "object_id"), object_name := i.object_name]
+    if (has_names(dt_value, "is_name")) set(dt_value, NULL, "is_name", NULL)
+    set(dt_value, NULL, "object_name", dt_object$object_name[obj_pos])
 
     # assign default values
     if (default) dt_value <- assign_idf_value_default(idd_env, idf_env, dt_value)
@@ -4128,49 +4146,44 @@ add_idf_object <- function(idd_env, idf_env, dt_object, dt_value,
     # Since 'check_invalid_reference()' will add new field references in idf_env$reference
     # only check new sources
     if (chk$reference) {
-        i <- idf_env$reference[object_id < 0L, which = TRUE]
+        idf_ref <- idf_env$reference
+        i <- collapse::whichv(idf_ref$object_id < 0L, TRUE)
         if (length(i)) {
-            rle <- idf_env$reference$object_id[i]
-            set(idf_env$reference, i, "object_id", dt_object$object_id[-rle])
+            rle <- idf_ref$object_id[i]
+            set(idf_ref, i, "object_id", dt_object$object_id[-rle])
         }
 
-        j <- idf_env$reference[src_object_id < 0L, which = TRUE]
+        j <- collapse::whichv(idf_ref$src_object_id < 0L, TRUE)
         if (length(j)) {
-            rle <- idf_env$reference$src_object_id[j]
-            set(idf_env$reference, j, "src_object_id", dt_object$object_id[-rle])
+            rle <- idf_ref$src_object_id[j]
+            set(idf_ref, j, "src_object_id", dt_object$object_id[-rle])
         }
 
         # extract new reference
-        k <- unique(c(i, j))
+        k <- if (length(i) && length(j)) collapse::funique(c(i, j)) else if (length(i)) i else j
         if (!length(k)) {
-            ref <- idf_env$reference[0L]
+            ref <- idf_ref[0L]
         } else {
-            ref <- idf_env$reference[k]
+            ref <- idf_ref[k]
             # remove from the original IDF reference table
-            idf_env$reference <- idf_env$reference[-k]
+            idf_env$reference <- idf_ref[-k]
         }
     # manually check new reference
     } else {
-        # add necessary columns used for getting references
-        add_field_property(idd_env, dt_value, "src_enum")
-
-        add_field_property(idd_env, idf_env$value, "src_enum")
-        add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id")
-        add_class_name(idd_env, idf_env$value)
-
-        ref <- get_value_reference_map(idd_env, append_dt(idf_env$value, dt_value), dt_value)
-        set(idf_env$value, NULL, c("src_enum", "class_id", "class_name"), NULL)
+        ref <- get_idf_value_reference_map(idd_env, idf_env, dt_value, dt_value, replace_vid = FALSE, all = TRUE)
     }
 
     # here should only find if any values in the original IDF reference input
     # values. references among input values have been handled previously
-    src <- get_value_reference_map(idd_env, dt_value, idf_env$value, all = FALSE)[!J(NA_integer_), on = "object_id"]
-    ref <- unique(rbindlist(list(ref, src)))
+    src <- get_value_reference_map(idd_env, dt_value, idf_env$value, all = FALSE, src_object = dt_object)
+    if (nrow(src)) {
+        ref <- if (nrow(ref)) unique(rbindlist(list(ref, src))) else unique(src)
+    }
     # }}}
 
     list(object = append_dt(idf_env$object, dt_object),
          value = append_dt(idf_env$value, dt_value),
-         reference = append_dt(idf_env$reference, ref, "value_id"),
+         reference = if (nrow(ref)) append_dt(idf_env$reference, ref, "value_id") else idf_env$reference,
          changed = dt_object$object_id,
          updated = integer()
     )
@@ -4185,14 +4198,16 @@ add_idf_object <- function(idd_env, idf_env, dt_object, dt_value,
 #' @export
 set_idf_object <- function(idd_env, idf_env, dt_object, dt_value, empty = FALSE, level = eplusr_option("validate_level"), replace = FALSE) {
     chk <- level_checks(level)
+    cache <- get_idd_cache(idd_env)
     # stop if try to modify version
-    if (any(invld <- dt_object$class_name == "Version")) {
+    if (collapse::anyv(dt_object$class_name, "Version")) {
+        invld <- collapse::whichv(dt_object$class_name, "Version")
         abort(paste0("Modifying 'Version' object is prohibited. Invalid input:\n",
             paste0(sprintf(" #%s| Class 'Version'", lpad(dt_object$rleid[invld], "0")), collapse = "\n")),
             "set_version")
     }
     # stop if modifying same object multiple times
-    if (anyDuplicated(dt_object$object_id)) {
+    if (length(dt_object$object_id) > 1L && collapse::any_duplicated(dt_object$object_id)) {
         abort(paste0("Cannot modify same object multiple times. Invalid input:\n",
             get_object_info(dt_object[duplicated(object_id)], collapse = "\n")),
             "set_same"
@@ -4200,38 +4215,113 @@ set_idf_object <- function(idd_env, idf_env, dt_object, dt_value, empty = FALSE,
     }
 
     # add new value id in case there are new fields added
-    dt_value[value_id < 0L, value_id := new_id(idf_env$value, "value_id", .N)]
+    w_neg <- collapse::whichv(dt_value$value_id < 0L, TRUE)
+    if (length(w_neg)) {
+        set(dt_value, w_neg, "value_id", new_id(idf_env$value, "value_id", length(w_neg)))
+    }
 
     dt_value <- standardize_idf_logical_choice(idd_env, dt_value)
 
     # update object name
-    if (!has_names(dt_value, "is_name")) add_field_property(idd_env, dt_value, "is_name")
-    dt_object[dt_value[J(TRUE), on = "is_name", nomatch = 0L], on = c("rleid", "object_id"), object_name := i.value_chr]
+    obj_pos <- collapse::fmatch(dt_value$object_id, dt_object$object_id)
+    is_nm <- if (has_names(dt_value, "is_name")) {
+        dt_value$is_name
+    } else {
+        idd_env$field$is_name[idd_field_id_rows(cache, idd_env$field, dt_value$field_id)]
+    }
+    w_nm <- collapse::whichv(is_nm, TRUE)
+    if (length(w_nm)) {
+        set(dt_object, obj_pos[w_nm], "object_name", dt_value$value_chr[w_nm])
+    }
     set(dt_object, NULL, "object_name_lower", stri_trans_tolower(dt_object$object_name))
-    set(dt_value, NULL, "is_name", NULL)
-    dt_value[dt_object, on = c("rleid", "object_id"), object_name := i.object_name]
+    if (has_names(dt_value, "is_name")) set(dt_value, NULL, "is_name", NULL)
+    set(dt_value, NULL, "object_name", dt_object$object_name[obj_pos])
 
     # delete empty fields
     id_del <- integer()
-    if (!empty) {
+    if (!empty && nrow(dt_value)) {
         dt_chk <- dt_value
+        u_oids <- collapse::funique(dt_value$object_id)
+        u_obj_pos <- collapse::fmatch(u_oids, dt_object$object_id)
+        idf_val <- idf_env$value
 
         # append fields before checking. See #310
-        fld_num <- idf_env$value[J(unique(dt_value$object_id)), on = "object_id",
-            by = "object_id", list(num = .N)]
-        set(fld_num, NULL, "field_index", fld_num$num)
-        fld_in <- dt_value[, list(num = .N), by = c("rleid", "object_id")]
-        fld_append <- fld_num[fld_in, on = list(num > num, object_id), nomatch = NULL]
-        if (nrow(fld_append)) {
-            fld_append <- fld_append[, by = c("rleid", "object_id"), list(field_index = seq(num + 1L, field_index))]
-            val_append <- get_idf_value(idd_env, idf_env, object = fld_append$object_id, field = fld_append$field_index)
-            set(val_append, NULL, "rleid", fld_append$rleid)
-            dt_chk <- rbindlist(list(dt_value, val_append), fill = TRUE)
+        fld_dt <- idd_env$field
+        if (length(u_oids) == 1L) {
+            m_val <- collapse::whichv(idf_val$object_id, u_oids)
+            exist_n <- length(m_val)
+            in_n <- nrow(dt_value)
+            if (exist_n > in_n) {
+                sub_fid <- idf_val$field_id[m_val]
+                sub_frows <- idd_field_id_rows(cache, fld_dt, sub_fid)
+                sub_fidx <- fld_dt$field_index[sub_frows]
+                k_app <- collapse::whichv(sub_fidx > in_n, TRUE)
+                if (length(k_app)) {
+                    vk <- m_val[k_app]
+                    fk <- sub_frows[k_app]
+                    nk <- length(k_app)
+                    p1 <- u_obj_pos[[1L]]
+                    val_append <- list(
+                        rleid = rep.int(dt_object$rleid[[p1]], nk),
+                        class_id = rep.int(dt_object$class_id[[p1]], nk),
+                        class_name = rep.int(dt_object$class_name[[p1]], nk),
+                        object_id = rep.int(u_oids, nk),
+                        object_name = rep.int(dt_object$object_name[[p1]], nk),
+                        field_id = sub_fid[k_app],
+                        field_index = sub_fidx[k_app],
+                        field_name = fld_dt$field_name[fk],
+                        value_id = idf_val$value_id[vk],
+                        value_chr = idf_val$value_chr[vk],
+                        value_num = idf_val$value_num[vk]
+                    )
+                    dt_chk <- rbindlist(list(dt_value, val_append), fill = TRUE)
+                }
+            }
+        } else {
+            m_val <- idf_val$object_id %iin% u_oids
+            exist_n <- integer(length(u_oids))
+            if (length(m_val)) {
+                g_ex <- collapse::GRP(idf_val$object_id[m_val], sort = FALSE, return.groups = TRUE, return.order = FALSE)
+                exist_n[collapse::fmatch(grp_group_values(g_ex), u_oids)] <- g_ex$group.sizes
+            }
+            g_in <- collapse::GRP(dt_value$object_id, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+            in_n <- integer(length(u_oids))
+            in_n[collapse::fmatch(grp_group_values(g_in), u_oids)] <- g_in$group.sizes
+
+            if (any(exist_n > in_n)) {
+                sub_oid <- idf_val$object_id[m_val]
+                sub_pos <- collapse::fmatch(sub_oid, u_oids)
+                sub_fid <- idf_val$field_id[m_val]
+                sub_frows <- idd_field_id_rows(cache, fld_dt, sub_fid)
+                sub_fidx <- fld_dt$field_index[sub_frows]
+                k_app <- collapse::whichv(sub_fidx > in_n[sub_pos], TRUE)
+                if (length(k_app)) {
+                    vk <- m_val[k_app]
+                    pk <- u_obj_pos[sub_pos[k_app]]
+                    fk <- sub_frows[k_app]
+                    val_append <- list(
+                        rleid = dt_object$rleid[pk],
+                        class_id = dt_object$class_id[pk],
+                        class_name = dt_object$class_name[pk],
+                        object_id = sub_oid[k_app],
+                        object_name = dt_object$object_name[pk],
+                        field_id = sub_fid[k_app],
+                        field_index = sub_fidx[k_app],
+                        field_name = fld_dt$field_name[fk],
+                        value_id = idf_val$value_id[vk],
+                        value_chr = idf_val$value_chr[vk],
+                        value_num = idf_val$value_num[vk]
+                    )
+                    dt_chk <- rbindlist(list(dt_value, val_append), fill = TRUE)
+                }
+            }
         }
 
         id_all <- dt_chk$value_id
         dt_value <- remove_empty_fields(idd_env, idf_env, dt_chk)
-        id_del <- setdiff(id_all, dt_value$value_id)
+        if (nrow(dt_value) < length(id_all)) {
+            id_del <- setdiff(id_all, dt_value$value_id)
+        }
     }
 
     # validate
@@ -4239,58 +4329,123 @@ set_idf_object <- function(idd_env, idf_env, dt_object, dt_value, empty = FALSE,
     assert_valid(validity, "set")
 
     # remove existing references whose fields have been set to empty. see #355
-    all_ref <- idf_env$reference[!dt_value[J(NA_character_), on = "value_chr", nomatch = NULL], on = "value_id"]
+    na_vids <- dt_value$value_id[collapse::whichNA(dt_value$value_chr)]
+    all_ref <- idf_env$reference
+    if (length(na_vids) && nrow(all_ref)) {
+        drop_r <- all_ref$value_id %iin% na_vids
+        if (length(drop_r)) all_ref <- all_ref[-drop_r]
+    }
 
     # extract reference {{{
     # Since 'check_invalid_reference()' will add new field references in idf_env$reference
     # only check new sources
     if (chk$reference) {
-        # extract new reference
-        ref <- rbindlist(list(
-            all_ref[J(dt_object$object_id), on = "object_id", nomatch = 0L],
-            all_ref[J(dt_object$object_id), on = "src_object_id", nomatch = 0L]
-        ))
+        if (nrow(all_ref)) {
+            r1 <- all_ref$object_id %iin% dt_object$object_id
+            r2 <- all_ref$src_object_id %iin% dt_object$object_id
+            rk <- if (length(r1) && length(r2)) collapse::funique(c(r1, r2)) else if (length(r1)) r1 else r2
+            ref <- if (length(rk)) all_ref[rk] else all_ref[0L]
+        } else {
+            ref <- all_ref[0L]
+        }
     # manually check new reference
     } else {
-        # add necessary columns used for getting references
-        add_field_property(idd_env, dt_value, "src_enum")
-
-        add_field_property(idd_env, idf_env$value, "src_enum")
-        add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id")
-        add_class_name(idd_env, idf_env$value)
-
-        ref <- get_value_reference_map(idd_env, append_dt(idf_env$value, dt_value), dt_value)
-
-        set(idf_env$value, NULL, c("src_enum", "class_id", "class_name"), NULL)
-        set(dt_value, NULL, "src_enum", NULL)
+        ref <- get_idf_value_reference_map(idd_env, idf_env, dt_value, dt_value, replace_vid = TRUE, all = TRUE)
     }
 
     # here should only find if any values in the original IDF reference input
     # values. references among input values have been handled previously
-    src <- get_value_reference_map(idd_env, dt_value, idf_env$value, all = FALSE)[!J(NA_integer_), on = "object_id"]
-    ref <- unique(rbindlist(list(ref, src)))
+    src <- get_value_reference_map(idd_env, dt_value, idf_env$value, all = FALSE, src_object = dt_object)
+    if (nrow(src)) {
+        ref <- if (nrow(ref)) unique(rbindlist(list(ref, src))) else unique(src)
+    }
     # }}}
 
     # update referenced values
-    add_joined_cols(dt_value, ref, c("src_value_id" = "value_id"), c("value_chr", "value_num"))
-    # handle class-references #271
-    if (any(i <- !is.na(ref$src_enum) & ref$src_enum == IDDFIELD_SOURCE$class)) {
-        add_joined_cols(dt_object, ref, c("src_object_id" = "object_id"), "class_name")
-        ref[i, value_chr := class_name]
+    if (nrow(ref)) {
+        m_src <- collapse::fmatch(ref$src_value_id, dt_value$value_id)
+        has_src <- collapse::whichNA(m_src, invert = TRUE)
+        if (length(has_src)) {
+            ref_chr <- dt_value$value_chr[m_src[has_src]]
+            ref_num <- dt_value$value_num[m_src[has_src]]
+            cls_ref <- collapse::whichv(ref$src_enum[has_src] == IDDFIELD_SOURCE$class, TRUE)
+            if (length(cls_ref)) {
+                m_co <- collapse::fmatch(ref$src_object_id[has_src[cls_ref]], dt_object$object_id)
+                ref_chr[cls_ref] <- dt_object$class_name[m_co]
+            }
+            ok_ref <- collapse::whichNA(ref_chr, invert = TRUE)
+            if (length(ok_ref)) {
+                m_tgt <- collapse::fmatch(ref$value_id[has_src[ok_ref]], idf_env$value$value_id)
+                ok_tgt <- collapse::whichNA(m_tgt, invert = TRUE)
+                if (length(ok_tgt)) {
+                    set(idf_env$value, m_tgt[ok_tgt], "value_chr", ref_chr[ok_ref[ok_tgt]])
+                    set(idf_env$value, m_tgt[ok_tgt], "value_num", ref_num[ok_ref[ok_tgt]])
+                }
+            }
+        }
     }
-    # only update valid reference
-    idf_env$value[ref[!J(NA_character_), on = "value_chr"], on = "value_id", `:=`(value_chr = i.value_chr, value_num = i.value_num)]
+
+    # Fast in-place-sorted copy path when all modified object_id/value_id already exist
+    # with unchanged structural keys (class_id, object_id, field_id)
+    if (!length(id_del) && !replace) {
+        m_v <- collapse::fmatch(dt_value$value_id, idf_env$value$value_id)
+        m_o <- collapse::fmatch(dt_object$object_id, idf_env$object$object_id)
+        if (!anyNA(m_v) && !anyNA(m_o) &&
+            identical(idf_env$object$class_id[m_o], dt_object$class_id) &&
+            identical(idf_env$value$object_id[m_v], dt_value$object_id) &&
+            identical(idf_env$value$field_id[m_v], dt_value$field_id)) {
+            obj_out <- copy(idf_env$object)
+            set(obj_out, m_o, c("object_name", "object_name_lower", "comment"),
+                list(dt_object$object_name, dt_object$object_name_lower, dt_object$comment))
+            val_out <- copy(idf_env$value)
+            set(val_out, m_v, c("value_chr", "value_num"),
+                list(dt_value$value_chr, dt_value$value_num))
+            if (is.unsorted(obj_out$object_id)) setorderv(obj_out, "object_id")
+            if (nrow(val_out) > 1L) {
+                max_fid <- as.double(max(val_out$field_id)) + 1.0
+                if (is.unsorted(as.double(val_out$object_id) * max_fid + val_out$field_id)) {
+                    setorderv(val_out, c("object_id", "field_id"))
+                }
+            }
+            ref_out <- if (nrow(ref)) append_dt(all_ref, ref, "value_id") else all_ref
+            upd <- if (nrow(ref)) {
+                u <- collapse::funique(ref$object_id)
+                u[is.na(collapse::fmatch(u, dt_object$object_id))]
+            } else {
+                integer()
+            }
+            return(list(
+                object = obj_out,
+                value = val_out,
+                reference = ref_out,
+                changed = dt_object$object_id,
+                updated = upd
+            ))
+        }
+    }
 
     if (length(id_del)) {
         if (replace) {
-            value <- append_dt(idf_env$value[!J(id_del), on = "object_id"], dt_value, "object_id")
+            drop_v <- idf_env$value$object_id %iin% id_del
+            value <- append_dt(if (length(drop_v)) idf_env$value[-drop_v] else idf_env$value, dt_value, "object_id")
         } else {
-            value <- append_dt(idf_env$value[!J(id_del), on = "value_id"], dt_value, "value_id")
+            drop_v <- idf_env$value$value_id %iin% id_del
+            value <- append_dt(if (length(drop_v)) idf_env$value[-drop_v] else idf_env$value, dt_value, "value_id")
         }
 
         # remove existing references whose fields have been set to empty. see #355
-        all_ref <- all_ref[!J(id_del), on = "value_id"][!J(id_del), on = "src_value_id"]
-        ref <- ref[!J(id_del), on = "value_id"][!J(id_del), on = "src_value_id"]
+        if (nrow(all_ref)) {
+            dr1 <- all_ref$value_id %iin% id_del
+            dr2 <- all_ref$src_value_id %iin% id_del
+            dr <- if (length(dr1) && length(dr2)) collapse::funique(c(dr1, dr2)) else if (length(dr1)) dr1 else dr2
+            if (length(dr)) all_ref <- all_ref[-dr]
+        }
+        if (nrow(ref)) {
+            dr1 <- ref$value_id %iin% id_del
+            dr2 <- ref$src_value_id %iin% id_del
+            dr <- if (length(dr1) && length(dr2)) collapse::funique(c(dr1, dr2)) else if (length(dr1)) dr1 else dr2
+            if (length(dr)) ref <- ref[-dr]
+        }
     } else {
         if (replace) {
             value <- append_dt(idf_env$value, dt_value, "object_id")
@@ -4302,7 +4457,7 @@ set_idf_object <- function(idd_env, idf_env, dt_object, dt_value, empty = FALSE,
     order_idf_data(list(
         object = append_dt(idf_env$object, dt_object, "object_id"),
         value = value,
-        reference = append_dt(all_ref, ref, "value_id"),
+        reference = if (nrow(ref)) append_dt(all_ref, ref, "value_id") else all_ref,
         changed = c(dt_object$object_id),
         updated = setdiff(ref$object_id, dt_object$object_id)
     ))
@@ -4870,16 +5025,31 @@ rename_idf_object <- function(idd_env, idf_env, dt_object, level = eplusr_option
 #' @keywords internal
 #' @export
 remove_empty_fields <- function(idd_env, idf_env, dt_value) {
+    cache <- get_idd_cache(idd_env)
+    fld_dt <- idd_env$field
+    cls_dt <- idd_env$class
+
+    req <- if (has_names(dt_value, "required_field")) {
+        dt_value$required_field
+    } else {
+        fld_dt$required_field[idd_field_id_rows(cache, fld_dt, dt_value$field_id)]
+    }
+    mf <- if (has_names(dt_value, "min_fields")) {
+        dt_value$min_fields
+    } else {
+        cls_dt$min_fields[idd_class_id_rows(cache, cls_dt, dt_value$class_id)]
+    }
+
+    if (!collapse::anyv(!req & is.na(dt_value$value_chr) & mf < dt_value$field_index, TRUE)) return(dt_value)
+
     if (!has_names(dt_value, "required_field")) {
-        add_field_property(idd_env, dt_value, "required_field")
+        set(dt_value, NULL, "required_field", req)
         on.exit(set(dt_value, NULL, "required_field", NULL), add = TRUE)
     }
     if (!has_names(dt_value, "min_fields")) {
-        add_class_property(idd_env, dt_value, "min_fields")
+        set(dt_value, NULL, "min_fields", mf)
         on.exit(set(dt_value, NULL, "min_fields", NULL), add = TRUE)
     }
-
-    if (!dt_value[required_field == FALSE & is.na(value_chr) & min_fields < field_index, .N]) return(dt_value)
 
     # fields that can be deleted:
     # 1. not required

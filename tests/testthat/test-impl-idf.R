@@ -1759,6 +1759,91 @@ test_that("expand_idf_dots_value handles extensible cache invalidation and dupli
     expect_equal(res_xcls_set$value$class_name, c("Material", "Material:NoMass"))
     expect_equal(length(unique(res_xcls_set$value$field_id)), 2L)
 })
+
+test_that("Phase 2 optimizations preserve IdfObject R6 parity, set/add references, and validation", {
+    skip_on_cran()
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"), LATEST_EPLUS_VER)
+
+    # 1. new_idf_objects() matches IdfObject$new() in bindings, locks, clone, and equality
+    mat_id <- idf$object_id("Material", simplify = TRUE)[[1L]]
+    cid_mat <- idf$definition("Material")$class_index()
+    o_ref <- IdfObject$new(mat_id, cid_mat, parent = idf)
+    o_batch <- new_idf_objects(idf, c(mat_id, mat_id), c(cid_mat, cid_mat))
+    o_fast <- o_batch[[2L]]
+    expect_identical(sort(ls(o_fast, all.names = TRUE)), sort(ls(o_ref, all.names = TRUE)))
+    expect_identical(sort(ls(get_priv_env(o_fast), all.names = TRUE)), sort(ls(get_priv_env(o_ref), all.names = TRUE)))
+    expect_true(environmentIsLocked(o_fast))
+    expect_true(environmentIsLocked(get_priv_env(o_fast)))
+    expect_true(bindingIsLocked("id", o_fast))
+    expect_true(bindingIsLocked("idf_env", get_priv_env(o_fast)))
+    expect_false(bindingIsLocked("m_object_id", get_priv_env(o_fast)))
+    expect_true(identical(environment(.IDFOBJ_R6_CACHE$meta$pub_m$clone), emptyenv()))
+    expect_true(o_fast == o_ref)
+    expect_true(new_idf_objects(idf, as.double(mat_id), as.double(cid_mat))[[1L]] == o_ref)
+    expect_true(o_fast$clone()$id() == o_ref$id())
+    expect_true(o_fast$clone(deep = TRUE)$id() == o_ref$id())
+    expect_error(o_fast$NonExistentBinding <- 1, "cannot add bindings to a locked environment")
+
+    # Logical NA and fractional double guard in add_field_property / add_class_name
+    idd_env <- get_priv_env(idf)$idd_env()
+    dt_lgl_na <- data.table(field_id = NA)
+    add_field_property(idd_env, dt_lgl_na, "is_name")
+    expect_equal(nrow(dt_lgl_na), 1L)
+    expect_true(is.na(dt_lgl_na$is_name))
+    dt_frac <- data.table(class_id = 1.5)
+    add_class_name(idd_env, dt_frac)
+    expect_true(is.na(dt_frac$class_name))
+
+    # 2. idf$add() and idf$set() preserve references, sorting, comments, and trailing field removal
+    added <- idf$add(
+        Material = list(.comment = "c1", Name = "P2_Mat", Roughness = "Smooth",
+            Thickness = 0.1, Conductivity = 0.5, Density = 1000, Specific_Heat = 1000),
+        Construction = list(Name = "P2_Const", Outside_Layer = "P2_Mat")
+    )
+    expect_equal(length(added), 2L)
+    expect_equal(names(added), c("P2_Mat", "P2_Const"))
+    expect_equal(added$P2_Mat$comment(), "c1")
+
+    # Rename referenced Material via set() -> Construction reference updates automatically
+    updated <- idf$set(P2_Mat = list(.comment = c("c2a", "c2b"), Name = "P2_Mat_Renamed", Thickness = 0.2))
+    expect_equal(updated[[1L]]$name(), "P2_Mat_Renamed")
+    expect_equal(updated[[1L]]$comment(), c("c2a", "c2b"))
+    expect_equal(idf$Construction$P2_Const$Outside_Layer, "P2_Mat_Renamed")
+    expect_false(is.unsorted(get_priv_env(idf)$idf_env()$object$object_id))
+    expect_false(is.unsorted(get_priv_env(idf)$idf_env()$value$object_id))
+
+    # Clear comment on 1-row set() and mixed multi-object set()
+    cleared <- idf$set(P2_Mat_Renamed = list(.comment = NULL, Thickness = 0.25))
+    expect_null(cleared[[1L]]$comment())
+    mixed_set <- idf$set(
+        P2_Mat_Renamed = list(.comment = "m1", Thickness = 0.3),
+        P2_Const = list(.comment = c("m2a", "m2b"))
+    )
+    expect_equal(mixed_set$P2_Mat_Renamed$comment(), "m1")
+    expect_equal(mixed_set$P2_Const$comment(), c("m2a", "m2b"))
+
+    # 3. Vectorized validation catches all error classes cleanly
+    expect_error(
+        idf$add(Material = list(Name = "P2_Mat_Renamed", Roughness = "Smooth",
+            Thickness = 0.1, Conductivity = 0.5, Density = 1000, Specific_Heat = 1000)),
+        class = "eplusr_error_validity_check"
+    )
+    expect_error(
+        idf$add(Material = list(Name = "BadChoice", Roughness = "NotARoughness",
+            Thickness = 0.1, Conductivity = 0.5, Density = 1000, Specific_Heat = 1000)),
+        class = "eplusr_error_validity_check"
+    )
+    expect_error(
+        idf$add(Material = list(Name = "BadRange", Roughness = "Smooth",
+            Thickness = -1, Conductivity = 0.5, Density = 1000, Specific_Heat = 1000)),
+        class = "eplusr_error_validity_check"
+    )
+    expect_error(
+        idf$add(Construction = list(Name = "BadRef", Outside_Layer = "DoesNotExist")),
+        class = "eplusr_error_validity_check"
+    )
+})
 # }}}
 
 # LITERAL DOTS {{{

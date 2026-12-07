@@ -3181,11 +3181,23 @@ idf_search_object <- function(self, private, pattern, class = NULL, ignore.case 
 # idf_return_matched {{{
 idf_return_matched <- function(self, private, matched, object_id) {
     if (is.numeric(matched)) {
-        matched <- private$idf_env()$object[J(matched), on = "object_id", nomatch = NULL]
+        idf_obj <- private$idf_env()$object
+        m <- collapse::fmatch(matched, idf_obj$object_id)
+        ok <- collapse::whichNA(m, invert = TRUE)
+        if (!length(ok)) {
+            res <- list()
+            setattr(res, "names", character(0L))
+            return(res)
+        }
+        m <- m[ok]
+        res <- new_idf_objects(self, idf_obj$object_id[m], idf_obj$class_id[m])
+        setattr(res, "names", idf_obj$object_name[m])
+        return(res)
     }
 
-    res <- apply2(matched$object_id, matched$class_id, IdfObject$new, list(parent = self))
-    setattr(res, "names", matched$object_name)[]
+    res <- new_idf_objects(self, matched$object_id, matched$class_id)
+    setattr(res, "names", matched$object_name)
+    res
 }
 # }}}
 # idf_dup {{{
