@@ -35,40 +35,133 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                              sql = FALSE, dict = FALSE) {
             if (!is_idf(idf)) abort("'idf' must be an Idf object.", "job_model_store")
 
-            model_id <- private$m_next_model_id
-            private$m_next_model_id <- private$m_next_model_id + 1L
-
-            source_path <- job_model_store_path(source_path)
-            file_name <- job_model_store_filename(name, source_path, idf$path(), model_id)
-            model_dir <- file.path(private$m_model_dir, sprintf("%04d", model_id))
-            if (!dir.exists(model_dir)) {
-                dir.create(model_dir, recursive = TRUE, showWarnings = FALSE)
-            }
-            prepared_path <- normalizePath(file.path(model_dir, file_name), mustWork = FALSE)
-            prepared_path <- idf$save(prepared_path, overwrite = TRUE, copy_external = FALSE)
-
-            sig <- job_model_store_file_signature(prepared_path)
-            private$m_models <- rbindlist(list(private$m_models, data.table(
-                model_id = model_id,
+            slots <- self$reserve_models(
+                names = job_model_store_scalar(name),
                 role = role,
-                name = job_model_store_scalar(name),
-                source_path = source_path,
-                prepared_path = prepared_path,
-                version = as.character(idf$version()),
+                source_paths = job_model_store_scalar(source_path),
+                idf_paths = job_model_store_scalar(idf$path()),
                 sql = isTRUE(sql),
-                dict = isTRUE(dict),
-                signature = sig$hash,
-                size = sig$size,
-                mtime = sig$mtime
-            )), fill = TRUE)
+                dict = isTRUE(dict)
+            )
+            committed <- FALSE
+            dir_created <- !dir.exists(slots$model_dir[[1L]])
+            if (dir_created) {
+                dir.create(slots$model_dir[[1L]], recursive = TRUE, showWarnings = FALSE)
+            }
+            on.exit(if (!committed && dir_created) unlink(slots$model_dir[[1L]], recursive = TRUE), add = TRUE)
 
-            model_id
+            prepared_path <- idf$save(slots$prepared_path[[1L]], overwrite = TRUE, copy_external = FALSE)
+            slots$prepared_path[[1L]] <- prepared_path
+            id <- self$commit_models(slots, versions = as.character(idf$version()))[[1L]]
+            committed <- TRUE
+            id
+        },
+
+        reserve_models = function(names, role = "case", source_paths = NULL,
+                                  idf_paths = NULL, sql = TRUE, dict = TRUE) {
+            n <- length(names)
+            if (!n) {
+                return(list(
+                    model_id = integer(),
+                    role = character(),
+                    name = character(),
+                    source_path = character(),
+                    model_dir = character(),
+                    prepared_path = character(),
+                    sql = logical(),
+                    dict = logical()
+                ))
+            }
+
+            model_ids <- seq.int(private$m_next_model_id, length.out = n)
+            nms <- as.character(names)
+            src <- if (is.null(source_paths)) {
+                rep.int(NA_character_, n)
+            } else {
+                vcapply(source_paths, job_model_store_path)
+            }
+            ipaths <- if (is.null(idf_paths)) {
+                rep.int(NA_character_, n)
+            } else {
+                vcapply(idf_paths, job_model_store_path)
+            }
+
+            fnames <- vcapply(seq_len(n), function(i) {
+                job_model_store_filename(nms[[i]], src[[i]], ipaths[[i]], model_ids[[i]])
+            })
+            model_dirs <- file.path(private$m_model_dir, sprintf("%04d", model_ids))
+            prepared_paths <- normalizePath(file.path(model_dirs, fnames), mustWork = FALSE)
+
+            list(
+                model_id = model_ids,
+                role = rep.int(as.character(role[[1L]]), n),
+                name = nms,
+                source_path = src,
+                model_dir = model_dirs,
+                prepared_path = prepared_paths,
+                sql = rep.int(isTRUE(sql), n),
+                dict = rep.int(isTRUE(dict), n)
+            )
+        },
+
+        commit_models = function(slots, versions) {
+            n <- length(slots$model_id)
+            if (!n) return(integer())
+
+            ver <- if (length(versions) == 1L && n > 1L) {
+                rep.int(as.character(versions), n)
+            } else {
+                as.character(versions)
+            }
+            assert_same_len(slots$model_id, ver)
+
+            na_time <- as.POSIXct(rep.int(NA_real_, n), origin = "1970-01-01", tz = "UTC")
+            rows <- data.table(
+                model_id = as.integer(slots$model_id),
+                role = slots$role,
+                name = slots$name,
+                source_path = slots$source_path,
+                prepared_path = slots$prepared_path,
+                version = ver,
+                sql = slots$sql,
+                dict = slots$dict,
+                signature = rep.int(NA_character_, n),
+                size = rep.int(NA_real_, n),
+                mtime = na_time
+            )
+
+            private$m_models <- if (nrow(private$m_models)) {
+                rbindlist(list(private$m_models, rows), fill = TRUE)
+            } else {
+                rows
+            }
+            private$m_next_model_id <- max(private$m_next_model_id, max(slots$model_id) + 1L)
+            slots$model_id
         },
 
         set_seed = function(idf) {
             had_cases <- nrow(private$m_cases) > 0L
-            private$m_seed_model_id <- self$add_input_model(idf, role = "seed",
-                sql = TRUE, dict = TRUE)
+            idf_init <- get_init_idf(idf, sql = TRUE, dict = TRUE)
+            src_path <- idf_init$path()
+            sql_added <- isTRUE(attr(idf_init, "sql"))
+            dict_added <- isTRUE(attr(idf_init, "dict"))
+
+            priv <- get_priv_env(idf_init)
+            saved_fmt <- eplusr_option("save_format")
+            if (identical(saved_fmt, "asis")) saved_fmt <- priv$m_log$save_format
+
+            private$m_seed_model_id <- self$add_model(
+                idf_init, role = "seed", name = NULL, source_path = src_path,
+                sql = sql_added, dict = dict_added
+            )
+
+            # Normalize cached seed's object_order to match the saved file on disk
+            # so Seed-Delta Branch 2 has a clean all-zero baseline without re-parsing.
+            job_model_store_normalize_seed_order(idf_init, saved_fmt)
+            private$m_seed_cache <- idf_init
+            private$m_seed_template <- NULL
+            private$m_seed_template_key <- NULL
+
             if (had_cases) {
                 self$invalidate_cases("The seed model has been replaced. Regenerate parametric models before running or saving them.")
             }
@@ -158,34 +251,47 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
             nms
         },
 
-        rename_cases = function(names) {
-            self$assert_cases_valid()
-            assert_character(names, any.missing = FALSE, min.len = 1L)
-
-            n <- nrow(private$m_cases)
-            if (length(names) == 1L && n > 1L) {
-                names <- paste0(names, "_", lpad(seq_len(n), "0"))
-            } else if (length(names) != n) {
-                abort(paste(
-                    "Invalid parametric model names found.",
-                    n, "models created but", length(names), "new names given"
-                ), "param_names")
-            }
-
-            set(private$m_cases, NULL, "name", make.unique(names, sep = "_"))
-            invisible(self)
-        },
-
         load_model = function(model_id) {
             row <- private$model_row(model_id)
             read_idf(row$prepared_path)
         },
 
-        load_seed = function() {
+        seed_idf = function() {
             if (is.null(private$m_seed_model_id)) {
                 abort("No seed model has been stored.", "job_model_store")
             }
-            self$load_model(private$m_seed_model_id)
+            want_ip <- isTRUE(eplusr_option("view_in_ip"))
+            if (!is.null(private$m_seed_cache) &&
+                !identical(isTRUE(get_priv_env(private$m_seed_cache)$m_log$view_in_ip), want_ip)) {
+                private$m_seed_cache <- NULL
+                private$m_seed_template <- NULL
+                private$m_seed_template_key <- NULL
+            }
+            if (is.null(private$m_seed_cache)) {
+                private$m_seed_cache <- self$load_model(private$m_seed_model_id)
+            }
+            private$m_seed_cache
+        },
+
+        seed_template = function(format = eplusr_option("save_format")) {
+            seed <- self$seed_idf()
+            priv <- get_priv_env(seed)
+            resolved_fmt <- if (identical(format, "asis")) {
+                priv$m_log$save_format
+            } else {
+                match.arg(format, c("sorted", "new_top", "new_bot"))
+            }
+            key <- paste(priv$m_log$uuid, resolved_fmt, isTRUE(eplusr_option("view_in_ip")), sep = "|")
+            if (!is.null(private$m_seed_template) && identical(private$m_seed_template_key, key)) {
+                return(private$m_seed_template)
+            }
+            private$m_seed_template <- idf_format_template(seed, format = format)
+            private$m_seed_template_key <- key
+            private$m_seed_template
+        },
+
+        load_seed = function() {
+            self$seed_idf()$clone(deep = TRUE)
         },
 
         load_cases = function() {
@@ -210,10 +316,15 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
         },
 
         model_signature = function(model_id) {
+            private$ensure_signatures(model_id)
             private$model_row(model_id)$signature
         },
 
         model_has_design_day = function(model_id) {
+            if (!is.null(private$m_seed_model_id) &&
+                identical(as.integer(model_id), as.integer(private$m_seed_model_id))) {
+                return(self$seed_idf()$is_valid_class("SizingPeriod:DesignDay"))
+            }
             self$load_model(model_id)$is_valid_class("SizingPeriod:DesignDay")
         },
 
@@ -234,6 +345,8 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
         },
 
         case_signatures = function() {
+            if (!nrow(private$m_cases)) return(character())
+            private$ensure_signatures(private$m_cases$model_id)
             sig <- private$case_model_field("signature")
             names(sig) <- self$case_names()
             sig
@@ -341,11 +454,27 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
         },
 
         models_table = function() {
+            private$ensure_signatures()
             data.table::copy(private$m_models)
         },
 
         cases_table = function() {
             data.table::copy(private$m_cases)
+        },
+
+        reload = function() {
+            if (inherits(private$m_models, "data.table")) {
+                private$m_models <- setDT(private$m_models)
+            }
+            if (inherits(private$m_cases, "data.table")) {
+                private$m_cases <- setDT(private$m_cases)
+            }
+            if (!is.null(private$m_seed_cache)) {
+                reload(private$m_seed_cache)
+            }
+            private$m_seed_template <- NULL
+            private$m_seed_template_key <- NULL
+            invisible(self)
         }
     ),
 
@@ -356,8 +485,31 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
         m_models = NULL,
         m_cases = NULL,
         m_seed_model_id = NULL,
+        m_seed_cache = NULL,
+        m_seed_template = NULL,
+        m_seed_template_key = NULL,
         m_cases_valid = TRUE,
         m_invalid_reason = NULL,
+
+        ensure_signatures = function(model_ids = NULL) {
+            if (!nrow(private$m_models)) return(invisible(NULL))
+            rows <- if (is.null(model_ids)) {
+                which(is.na(private$m_models$signature))
+            } else {
+                idx <- collapse::fmatch(unique(as.integer(model_ids)), private$m_models$model_id)
+                idx <- idx[!is.na(idx)]
+                idx[is.na(private$m_models$signature[idx])]
+            }
+            if (!length(rows)) return(invisible(NULL))
+
+            paths <- private$m_models$prepared_path[rows]
+            info <- file.info(paths)
+            hashes <- unname(tools::md5sum(paths))
+            set(private$m_models, rows, "signature", hashes)
+            set(private$m_models, rows, "size", as.numeric(info$size))
+            set(private$m_models, rows, "mtime", as.POSIXct(info$mtime, tz = "UTC"))
+            invisible(NULL)
+        },
 
         model_row = function(model_id) {
             id <- as.integer(model_id)
@@ -440,4 +592,30 @@ job_model_store_file_signature <- function(path) {
         size = as.numeric(info$size),
         mtime = as.POSIXct(info$mtime, tz = "UTC")
     )
+}
+
+job_model_store_normalize_seed_order <- function(idf, save_format) {
+    priv <- get_priv_env(idf)
+    dt_obj <- priv$idf_env()$object
+    dt_ord <- priv$m_log$order
+    if (nrow(dt_obj)) {
+        p <- resolve_idf_object_order(
+            dt_obj$object_id, dt_obj$class_id,
+            dt_order = dt_ord, save_format = save_format
+        )
+        ordered_ids <- dt_obj$object_id[p]
+        priv$m_log$order <- data.table(
+            object_id = ordered_ids,
+            object_order = rep.int(0L, length(ordered_ids)),
+            object_rank = seq_along(ordered_ids)
+        )
+    } else {
+        priv$m_log$order <- data.table(
+            object_id = integer(),
+            object_order = integer(),
+            object_rank = integer()
+        )
+    }
+    priv$m_log$save_format <- save_format
+    invisible(idf)
 }

@@ -87,6 +87,7 @@ reload.Epw <- function (x, ...) {
 reload.EplusJob <- function (x, ...) {
     priv <- get_priv_env(x)
 
+    if (!is.null(priv$m_model_store)) priv$m_model_store$reload()
     if (!is.null(priv$m_job) && !is.null(priv$m_job$file)) {
         priv$m_job$file <- setDT(priv$m_job$file)
     }
@@ -101,6 +102,7 @@ reload.EplusJob <- function (x, ...) {
 reload.EplusGroupJob <- function (x, ...) {
     priv <- get_priv_env(x)
 
+    if (!is.null(priv$m_model_store)) priv$m_model_store$reload()
     if (!is.null(priv$m_job) && inherits(priv$m_job$jobs, "data.table")) {
         priv$m_job$jobs <- setDT(priv$m_job$jobs)
     }
@@ -112,6 +114,8 @@ reload.EplusGroupJob <- function (x, ...) {
 reload.ParametricJob <- function (x, ...) {
     priv <- get_priv_env(x)
 
+    if (!is.null(priv$m_model_store)) priv$m_model_store$reload()
+    if (!is.null(priv$m_case_state)) priv$m_case_state$reload()
     if (!is.null(priv$m_job) && inherits(priv$m_job$jobs, "data.table")) {
         priv$m_job$jobs <- setDT(priv$m_job$jobs)
     }

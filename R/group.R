@@ -60,12 +60,9 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
 
             private$m_model_store <- input$store
             private$m_epws_path <- input$epws
-            # log if the input idf has been changed
             private$m_log <- new.env(hash = FALSE, parent = emptyenv())
-            private$m_log$unsaved <- rep(FALSE, private$m_model_store$case_count())
 
             # save uuid
-            private$log_idf_uuid()
             private$log_new_uuid()
         },
         # }}}
@@ -884,24 +881,7 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
         # }}}
         # PRIVATE FUNCTIONS {{{
         uuid = function() private$m_log$uuid,
-        log_new_uuid = function() log_new_uuid(private$m_log),
-
-        idf_uuid = function(which = NULL) {
-            sig <- private$m_model_store$case_signatures()
-            if (is.null(which)) sig else sig[which]
-        },
-        log_idf_uuid = function(which = NULL) {
-            if (is.null(which)) which <- seq_len(private$m_model_store$case_count())
-            private$m_log$idf_uuid[which] <- private$idf_uuid(which)
-        },
-        cached_idf_uuid = function(which = NULL) {
-            if (is.null(which)) which <- seq_along(private$m_log$idf_uuid)
-            private$m_log$idf_uuid[which]
-        },
-
-        is_unsaved = function() private$m_log$unsaved,
-        log_saved = function(which = NULL) log_saved(private$m_log, which),
-        log_unsaved = function(which = NULL) log_unsaved(private$m_log, which)
+        log_new_uuid = function() log_new_uuid(private$m_log)
         # }}}
     )
 )
@@ -1018,8 +998,6 @@ epgroup_run_models <- function(self, private, output_dir = NULL, wait = TRUE,
 
     materialized <- store$materialize_cases(path_group, copy_external = copy_external)
     path_group <- materialized$paths
-    private$log_idf_uuid()
-    private$log_saved()
 
     # reset status
     private$m_log$start_time <- current()

@@ -1019,11 +1019,12 @@ job_json_group_inputs <- function(private, path, overwrite, relative) {
 
 job_json_parametric_inputs <- function(private, path, overwrite, relative) {
     base <- dirname(path)
-    weather_cases <- job_json_encode_weather_cases(private$m_weather_cases, base, relative)
+    weather_tbl <- private$m_case_state$weather_cases_table()
+    weather_cases <- job_json_encode_weather_cases(weather_tbl, base, relative)
     legacy_weather <- NULL
-    if (!is.null(private$m_weather_cases) && nrow(private$m_weather_cases) == 1L &&
-        !is.na(private$m_weather_cases$epw[[1L]])) {
-        legacy_weather <- private$m_weather_cases$epw[[1L]]
+    if (!is.null(weather_tbl) && nrow(weather_tbl) == 1L &&
+        !is.na(weather_tbl$epw[[1L]])) {
+        legacy_weather <- weather_tbl$epw[[1L]]
     }
 
     list(
@@ -1088,10 +1089,17 @@ job_json_eplus_log <- function(private) {
 
 job_json_group_log <- function(private) {
     log <- private$m_log
+    store <- private$m_model_store
+    idf_uuid <- if (!is.null(store) && store$has_cases()) {
+        unname(store$case_signatures())
+    } else {
+        character()
+    }
+    unsaved <- if (!is.null(store)) rep(FALSE, store$case_count()) else logical()
     list(
         uuid = job_json_env_get(log, "uuid"),
-        idf_uuid = job_json_env_get(log, "idf_uuid"),
-        unsaved = job_json_env_get(log, "unsaved", FALSE),
+        idf_uuid = idf_uuid,
+        unsaved = unsaved,
         start_time = job_json_format_time(job_json_env_get(log, "start_time")),
         end_time = job_json_format_time(job_json_env_get(log, "end_time")),
         killed = job_json_env_get(log, "killed")
@@ -1099,9 +1107,14 @@ job_json_group_log <- function(private) {
 }
 
 job_json_parametric_log <- function(private) {
-    log <- private$m_log
+    store <- private$m_model_store
+    seed_uuid <- if (!is.null(store) && !is.null(store$seed_model_id())) {
+        store$model_signature(store$seed_model_id())
+    } else {
+        NULL
+    }
     utils::modifyList(job_json_group_log(private), list(
-        seed_uuid = job_json_env_get(log, "seed_uuid")
+        seed_uuid = seed_uuid
     ))
 }
 
@@ -1121,8 +1134,8 @@ job_json_parametric_state <- function(private) {
         } else {
             job_json_encode_table(param_cases(NULL, private, "model"))
         },
-        model_cases = job_json_encode_table(param_model_case_table(private)),
-        run_cases = job_json_encode_table(private$m_run_cases)
+        model_cases = job_json_encode_table(private$m_case_state$model_cases_table()),
+        run_cases = job_json_encode_table(private$m_case_state$run_cases_table())
     )
 }
 
@@ -1436,7 +1449,7 @@ job_json_restore_parametric_job <- function(manifest, base) {
 
     private <- get_priv_env(job)
     private$m_model_store <- store
-    private$m_weather_cases <- job_json_decode_weather_cases(inputs$weather_cases,
+    weather_cases <- job_json_decode_weather_cases(inputs$weather_cases,
         inputs$weather, base)
 
     model_cases <- job_json_decode_model_cases(manifest$parametric$model_cases)
@@ -1447,14 +1460,18 @@ job_json_restore_parametric_job <- function(manifest, base) {
             model_case = store$case_names()
         )
     }
-    private$m_model_case_ids <- model_cases$model_id
-    private$m_model_case_names <- model_cases$model_case
-
-    if (private$m_model_store$cases_valid()) {
-        param_refresh_run_cases(private)
+    run_cases <- if (!store$cases_valid()) {
+        job_json_decode_param_run_cases(manifest$parametric$run_cases, base)
     } else {
-        private$m_run_cases <- job_json_decode_param_run_cases(manifest$parametric$run_cases, base)
+        NULL
     }
+    private$m_case_state <- ParametricCaseState$new(
+        store,
+        weather_cases = weather_cases,
+        model_cases = model_cases,
+        run_cases = run_cases
+    )
+    private$m_epws_path <- private$m_case_state$epws_path()
     job_json_restore_parametric_log(private, manifest$log, manifest$parametric)
     private$m_job <- job_json_decode_group_run(manifest$run, base)
 
@@ -1464,16 +1481,15 @@ job_json_restore_parametric_job <- function(manifest, base) {
 job_json_restore_eplus_log <- function(private, log) {
     private$log_seed_uuid()
     job_json_restore_common_log(private$m_log, log)
+    if (!is.null(log$seed_uuid)) private$m_log$seed_uuid <- job_json_scalar_character(log$seed_uuid)
+    if (!is.null(log$unsaved)) private$m_log$unsaved <- job_json_decode_value(log$unsaved)
 }
 
 job_json_restore_group_log <- function(private, log) {
-    private$log_idf_uuid()
     job_json_restore_common_log(private$m_log, log)
 }
 
 job_json_restore_parametric_log <- function(private, log, parametric) {
-    private$log_seed_uuid()
-    if (private$m_model_store$has_cases()) private$log_idf_uuid()
     job_json_restore_common_log(private$m_log, log)
 
     if (!is.null(parametric)) {
@@ -1486,9 +1502,6 @@ job_json_restore_parametric_log <- function(private, log, parametric) {
 
 job_json_restore_common_log <- function(log_env, log) {
     if (!is.null(log$uuid)) log_env$uuid <- job_json_scalar_character(log$uuid)
-    if (!is.null(log$seed_uuid)) log_env$seed_uuid <- job_json_scalar_character(log$seed_uuid)
-    if (!is.null(log$idf_uuid)) log_env$idf_uuid <- job_json_decode_character_vector(log$idf_uuid)
-    if (!is.null(log$unsaved)) log_env$unsaved <- job_json_decode_value(log$unsaved)
 
     start <- job_json_parse_time(log$start_time)
     end <- job_json_parse_time(log$end_time)
