@@ -242,6 +242,321 @@ format_class_header <- function(class) {
 }
 # }}}
 
+# get_idd_format_cache {{{
+get_idd_format_cache <- function(idd_env, in_ip = FALSE) {
+    cache <- get_idd_cache(idd_env)
+    cls <- idd_env$class
+    fld <- idd_env$field
+
+    class_line <- cache$fmt_class_line
+    class_header <- cache$fmt_class_header
+    lbl_key <- if (in_ip) "fmt_field_label_ip" else "fmt_field_label_si"
+    field_label <- cache[[lbl_key]]
+
+    updated <- FALSE
+    if (is.null(class_line)) {
+        class_line <- paste0(cls$class_name, ",")
+        cache$fmt_class_line <- class_line
+        updated <- TRUE
+    }
+    if (is.null(class_header)) {
+        class_header <- format_class_header(cls$class_name)
+        cache$fmt_class_header <- class_header
+        updated <- TRUE
+    }
+    if (is.null(field_label)) {
+        col_unit <- if (in_ip) "ip_units" else "units"
+        units <- fld[[col_unit]]
+        has_u <- !is.na(units)
+        field_label <- paste0("!- ", fld$field_name)
+        if (any(has_u)) {
+            field_label[has_u] <- paste0(field_label[has_u], " {", units[has_u], "}")
+        }
+        cache[[lbl_key]] <- field_label
+        updated <- TRUE
+    }
+
+    if (updated && is.environment(idd_env)) {
+        idd_env$.idd_cache <- cache
+    }
+
+    list(
+        cache = cache,
+        class_line = class_line,
+        class_header = class_header,
+        field_label = field_label
+    )
+}
+# }}}
+
+# resolve_idf_object_order {{{
+resolve_idf_object_order <- function(obj_ids, cls_ids, dt_order = NULL,
+                                     save_format = c("sorted", "new_top", "new_bot")) {
+    save_format <- match.arg(save_format)
+    n <- length(obj_ids)
+    if (!n) return(integer())
+
+    if (!is.null(dt_order)) {
+        assert_data_frame(dt_order, any.missing = FALSE, min.cols = 2)
+        assert_names(names(dt_order), must.include = c("object_id", "object_order"))
+
+        m <- collapse::fmatch(obj_ids, dt_order$object_id)
+        obj_ord <- dt_order$object_order[m]
+        obj_rk <- if (has_names(dt_order, "object_rank")) dt_order$object_rank[m] else m
+        na_rk <- is.na(obj_rk)
+        if (any(na_rk)) obj_rk[na_rk] <- obj_ids[na_rk]
+    } else {
+        obj_ord <- NULL
+        obj_rk <- obj_ids
+    }
+
+    if (save_format == "sorted") {
+        ord_dt <- data.table(
+            idx = seq_len(n),
+            class_id = cls_ids,
+            object_rank = obj_rk,
+            object_id = obj_ids
+        )
+        setorderv(ord_dt, c("class_id", "object_rank", "object_id"))
+        ord_dt$idx
+    } else if (!is.null(dt_order)) {
+        ord_dt <- data.table(
+            idx = seq_len(n),
+            object_order = obj_ord,
+            object_rank = obj_rk,
+            object_id = obj_ids
+        )
+        if (save_format == "new_top") {
+            setorderv(ord_dt, c("object_order", "object_rank", "object_id"), c(-1L, 1L, 1L))
+        } else {
+            setorderv(ord_dt, c("object_order", "object_rank", "object_id"), c(1L, 1L, 1L))
+        }
+        ord_dt$idx
+    } else {
+        collapse::radixorder(obj_ids)
+    }
+}
+# }}}
+
+# format_idf_values_fast {{{
+format_idf_values_fast <- function(value_chr, value_num, is_end, field_label,
+                                   leading = 4L, sep_at = 29L, field = TRUE) {
+    n <- length(value_chr)
+    if (!n) return(character())
+
+    val <- value_chr
+    if (!is.null(value_num)) {
+        is_num <- !is.na(value_num)
+        if (any(is_num)) val[is_num] <- as.character(value_num[is_num])
+    }
+    is_na <- is.na(val)
+    if (any(is_na)) val[is_na] <- ""
+
+    sep_chr <- rep.int(",", n)
+    if (length(is_end)) sep_chr[is_end] <- ";"
+
+    lead_str <- if (leading > 0L) strrep(" ", leading) else ""
+    show_field <- field && sep_at >= 0L
+    if (!show_field) {
+        return(stringi::stri_join(lead_str, val, sep_chr))
+    }
+
+    if (sep_at <= 0L) {
+        return(stringi::stri_join(lead_str, val, sep_chr, field_label))
+    }
+
+    pad_len <- sep_at - (leading + nchar(val, "width") + 1L)
+    pad_len[pad_len < 0L] <- 2L
+    spaces <- strrep(" ", seq.int(0L, max(pad_len)))
+    pad <- spaces[pad_len + 1L]
+
+    stringi::stri_join(lead_str, val, sep_chr, pad, field_label)
+}
+# }}}
+
+# format_idf_lines {{{
+format_idf_lines <- function(
+    idd_env, dt_object, dt_value, dt_order = NULL,
+    header = TRUE, comment = TRUE, save_format = c("sorted", "new_top", "new_bot"),
+    special_format = FALSE, leading = 4L, sep_at = 29L, field = TRUE,
+    in_ip = FALSE
+) {
+    save_format <- match.arg(save_format)
+    assert_count(leading)
+    assert_int(sep_at, lower = -1L)
+    assert_flag(field)
+    assert_flag(header)
+    assert_flag(comment)
+
+    hdr_lines <- if (header) {
+        format_header(save_format = save_format, view_in_ip = in_ip, special_format = special_format)
+    } else {
+        NULL
+    }
+
+    n_val <- nrow(dt_value)
+    if (!n_val) {
+        if (header) return(c(hdr_lines, ""))
+        return(character())
+    }
+
+    fmt_cache <- get_idd_format_cache(idd_env, in_ip = in_ip)
+    cache <- fmt_cache$cache
+
+    # unique object ids present in dt_value
+    obj_ids <- collapse::funique(dt_value$object_id)
+    m_obj <- collapse::fmatch(obj_ids, dt_object$object_id)
+    cls_ids <- dt_object$class_id[m_obj]
+
+    # determine final object output order
+    p <- resolve_idf_object_order(obj_ids, cls_ids, dt_order = dt_order, save_format = save_format)
+    obj_ids <- obj_ids[p]
+    m_obj <- m_obj[p]
+    cls_ids <- cls_ids[p]
+    m <- length(obj_ids)
+
+    crows <- idd_class_id_rows(cache, idd_env$class, cls_ids)
+
+    # map value rows to object position and field index
+    obj_pos <- collapse::fmatch(dt_value$object_id, obj_ids)
+    frows <- idd_field_id_rows(cache, idd_env$field, dt_value$field_id)
+    fidx <- idd_env$field$field_index[frows]
+
+    vord <- collapse::radixorder(obj_pos, fidx)
+    obj_pos <- obj_pos[vord]
+    frows <- frows[vord]
+
+    n_fld <- tabulate(obj_pos, nbins = m)
+    is_end <- cumsum(n_fld)
+
+    val_chr <- dt_value$value_chr[vord]
+    val_num <- if (has_names(dt_value, "value_num")) dt_value$value_num[vord] else NULL
+    fld_lbl <- if (field && sep_at >= 0L) fmt_cache$field_label[frows] else NULL
+
+    fld <- format_idf_values_fast(
+        val_chr, val_num, is_end = is_end, field_label = fld_lbl,
+        leading = leading, sep_at = sep_at, field = field
+    )
+
+    is_new_cls <- if (save_format == "sorted") c(TRUE, cls_ids[-1L] != cls_ids[-m]) else rep.int(FALSE, m)
+    n_chdr <- ifelse(is_new_cls, 3L, 0L)
+    if (!header && save_format == "sorted") n_chdr[[1L]] <- 2L
+
+    if (comment) {
+        cmts <- dt_object$comment[m_obj]
+        n_cmt <- lengths(cmts)
+    } else {
+        cmts <- NULL
+        n_cmt <- integer(m)
+    }
+
+    n_tot <- n_chdr + n_cmt + 1L + n_fld + 1L
+    n_top <- if (header) length(hdr_lines) + 1L else 0L
+
+    out <- character(n_top + sum(n_tot))
+    if (header) out[seq_along(hdr_lines)] <- hdr_lines
+
+    starts <- n_top + c(0L, cumsum(n_tot)[-m])
+
+    if (save_format == "sorted") {
+        ci <- which(is_new_cls)
+        ch_pos <- starts[ci] + n_chdr[ci] - 1L
+        out[ch_pos] <- fmt_cache$class_header[crows[ci]]
+    }
+
+    if (comment && any(n_cmt > 0L)) {
+        has_cmt <- which(n_cmt > 0L)
+        cmt_starts <- starts[has_cmt] + n_chdr[has_cmt]
+        cmt_pos <- rep.int(cmt_starts, n_cmt[has_cmt]) + sequence(n_cmt[has_cmt])
+        out[cmt_pos] <- paste0("!", unlist(cmts[has_cmt], use.names = FALSE))
+    }
+
+    cls_pos <- starts + n_chdr + n_cmt + 1L
+    out[cls_pos] <- fmt_cache$class_line[crows]
+
+    fld_pos <- rep.int(cls_pos, n_fld) + sequence(n_fld)
+    out[fld_pos] <- fld
+
+    out
+}
+# }}}
+
+# format_idf_object_blocks {{{
+# Format a set of objects into one pre-joined string per object (including
+# optional comments, class line, field lines, and trailing blank line).
+# Returns a list(object_id, class_id, blocks) aligned by object_id.
+format_idf_object_blocks <- function(
+    idd_env, dt_object, dt_value,
+    comment = TRUE, leading = 4L, sep_at = 29L, field = TRUE,
+    in_ip = FALSE, eol = if (.Platform$OS.type == "windows") "\r\n" else "\n",
+    fmt_cache = NULL
+) {
+    n_val <- nrow(dt_value)
+    if (!n_val) {
+        return(list(object_id = integer(), class_id = integer(), blocks = character()))
+    }
+
+    if (is.null(fmt_cache)) fmt_cache <- get_idd_format_cache(idd_env, in_ip = in_ip)
+    cache <- fmt_cache$cache
+
+    obj_ids <- collapse::funique(dt_value$object_id)
+    m_obj <- collapse::fmatch(obj_ids, dt_object$object_id)
+    cls_ids <- dt_object$class_id[m_obj]
+    m <- length(obj_ids)
+    crows <- idd_class_id_rows(cache, idd_env$class, cls_ids)
+
+    obj_pos <- collapse::fmatch(dt_value$object_id, obj_ids)
+    frows <- idd_field_id_rows(cache, idd_env$field, dt_value$field_id)
+    fidx <- idd_env$field$field_index[frows]
+
+    vord <- collapse::radixorder(obj_pos, fidx)
+    obj_pos <- obj_pos[vord]
+    frows <- frows[vord]
+
+    n_fld <- tabulate(obj_pos, nbins = m)
+    is_end <- cumsum(n_fld)
+
+    val_chr <- dt_value$value_chr[vord]
+    val_num <- if (has_names(dt_value, "value_num")) dt_value$value_num[vord] else NULL
+    fld_lbl <- if (field && sep_at >= 0L) fmt_cache$field_label[frows] else NULL
+
+    fld <- format_idf_values_fast(
+        val_chr, val_num, is_end = is_end, field_label = fld_lbl,
+        leading = leading, sep_at = sep_at, field = field
+    )
+
+    if (comment) {
+        cmts <- dt_object$comment[m_obj]
+        n_cmt <- lengths(cmts)
+    } else {
+        cmts <- NULL
+        n_cmt <- integer(m)
+    }
+
+    # build flat per-object lines and split once in C via collapse::gsplit + stri_join_list
+    n_tot <- n_cmt + 1L + n_fld + 1L
+    lines <- character(sum(n_tot))
+    starts <- c(0L, cumsum(n_tot)[-m])
+
+    if (comment && any(n_cmt > 0L)) {
+        has_cmt <- which(n_cmt > 0L)
+        cmt_pos <- rep.int(starts[has_cmt], n_cmt[has_cmt]) + sequence(n_cmt[has_cmt])
+        lines[cmt_pos] <- paste0("!", unlist(cmts[has_cmt], use.names = FALSE))
+    }
+
+    cls_pos <- starts + n_cmt + 1L
+    lines[cls_pos] <- fmt_cache$class_line[crows]
+
+    fld_pos <- rep.int(cls_pos, n_fld) + sequence(n_fld)
+    lines[fld_pos] <- fld
+
+    grp <- rep.int(seq_len(m), n_tot)
+    blocks <- stringi::stri_join_list(collapse::gsplit(lines, grp), sep = eol)
+
+    list(object_id = obj_ids, class_id = cls_ids, blocks = blocks)
+}
+# }}}
+
 # switch_ref_src {{{
 switch_ref_src <- function(dt, types, invert = FALSE) {
     pair <- function(type, src = FALSE) {
@@ -943,15 +1258,14 @@ format_index <- function(dt, required = FALSE, pad_char = " ") {
 #' @importFrom checkmate assert_names
 format_value <- function(dt, leading = 4L, length = 29L, quote = FALSE, blank = FALSE, end = TRUE) {
     length <- max(length, 0L)
-    if (is.null(dt$value_chr)) return(paste0(stri_dup(" ", leading), character(nrow(dt))))
-    set(dt, NULL, "value_out", dt$value_chr)
-    set(dt, NULL, "width", leading + nchar(dt$value_out, "width") + 1L) # 1 for comma(,)
+    n <- nrow(dt)
+    if (is.null(dt$value_chr)) return(paste0(stri_dup(" ", leading), character(n)))
+    if (!n) return(character())
 
+    value_out <- dt$value_chr
     if (has_names(dt, "value_num")) {
-        dt[!is.na(value_num), `:=`(
-            value_out = as.character(value_num),
-            width = leading + nchar(value_num, "width") + 1L)
-        ]
+        is_num <- !is.na(dt$value_num)
+        if (any(is_num)) value_out[is_num] <- as.character(dt$value_num[is_num])
     }
 
     # get blank character and width {{{
@@ -962,78 +1276,87 @@ format_value <- function(dt, leading = 4L, length = 29L, quote = FALSE, blank = 
         blk_num_w <- nchar("<Blank>", "width")
     } else {
         blk_chr <- if (quote) s_blk("\"\"") else ""
-        blk_chr_w <- nchar("", "width")
+        blk_chr_w <- 0L
         blk_num <- ""
-        blk_num_w <- blk_chr_w
+        blk_num_w <- 0L
     }
     # }}}
 
     # format value according to type {{{
+    is_na <- is.na(value_out)
     if (!quote) {
-        dt[is.na(value_out), `:=`(value_out = blk_chr, width = leading + blk_chr_w + 1L)]
+        w <- integer(n)
+        if (any(!is_na)) w[!is_na] <- leading + nchar(value_out[!is_na], "width") + 1L
+        if (any(is_na)) {
+            value_out[is_na] <- blk_chr
+            w[is_na] <- leading + blk_chr_w + 1L
+        }
     } else {
         assert_names(names(dt), must.include = "type_enum")
+        is_chr <- dt$type_enum > IDDFIELD_TYPE$real
+        w <- integer(n)
+        if (any(!is_na)) w[!is_na] <- leading + nchar(value_out[!is_na], "width") + 1L
 
-        # character value
-        dt[type_enum > IDDFIELD_TYPE$real,
-            c("value_out", "width") := ({
-                na <- is.na(value_out)
-                width[na] <- leading + blk_chr_w + 1L
-                width[!na] <- width[!na] + 2L
-                value_out[na] <- blk_chr
-                value_out[!na] <- paste0("\"", value_out[!na], "\"")
-                list(value_out, width)
-            })
-        ]
-        # numeric value
-        dt[type_enum <= IDDFIELD_TYPE$real,
-            c("value_out", "width") := ({
-                na <- is.na(value_out)
-                value_out[na] <- blk_num
-                width[na] <- leading + blk_num_w + 1L
-                list(value_out, width)
-            })
-        ]
+        chr_na <- is_chr & is_na
+        if (any(chr_na)) {
+            value_out[chr_na] <- blk_chr
+            w[chr_na] <- leading + blk_chr_w + 1L
+        }
+        chr_ok <- is_chr & !is_na
+        if (any(chr_ok)) {
+            value_out[chr_ok] <- paste0("\"", value_out[chr_ok], "\"")
+            w[chr_ok] <- w[chr_ok] + 2L
+        }
+        num_na <- !is_chr & is_na
+        if (any(num_na)) {
+            value_out[num_na] <- blk_num
+            w[num_na] <- leading + blk_num_w + 1L
+        }
     }
     # }}}
 
     if (length <= 0L) {
-        len <- 0L
+        pad <- ""
     } else {
-        len <- length - dt$width
-        len[len < 0L] <- 2L
+        pad_len <- length - w
+        pad_len[pad_len < 0L] <- 2L
+        spaces <- strrep(" ", seq.int(0L, max(pad_len)))
+        pad <- spaces[pad_len + 1L]
     }
-    pad <- stringi::stri_dup(" ", len)
 
-    values <- dt$value_out
+    lead_str <- if (leading > 0L) strrep(" ", leading) else ""
     if (is.null(end)) {
-        res <- values
+        paste0(lead_str, value_out, pad)
     } else if (!end) {
-        res <- paste0(values, ",")
+        paste0(lead_str, value_out, ",", pad)
     } else {
         if (has_names(dt, "object_id")) {
-            is_end <- dt[, .I[.N], by = object_id]$V1
+            oid <- dt$object_id
+            is_chg <- c(oid[-1L] != oid[-n], TRUE)
+            if (!collapse::any_duplicated(oid[is_chg])) {
+                is_end <- which(is_chg)
+            } else {
+                is_end <- dt[, .I[.N], by = object_id]$V1
+            }
         } else {
-            is_end <- length(values)
+            is_end <- n
         }
-        res <- character(length(values))
-        res[is_end] <- paste0(values[is_end], ";")
-        res[-is_end] <- paste0(values[-is_end], ",")
+        sep_chr <- rep.int(",", n)
+        sep_chr[is_end] <- ";"
+        paste0(lead_str, value_out, sep_chr, pad)
     }
-
-    on.exit(set(dt, NULL, c("value_out", "width"), NULL), add = TRUE)
-
-    paste0(stringi::stri_dup(" ", leading), res, pad)
 }
 # }}}
 
 # format_name: return Idf format field names {{{
 format_name <- function(dt, prefix = TRUE) {
     col_unit <- if (in_ip_mode()) "ip_units" else "units"
-    pre <- if (prefix) "!- " else NULL
-    u <- character(nrow(dt))
-    u[!is.na(dt[[col_unit]])] <- paste0(" {", dt[[col_unit]][!is.na(dt[[col_unit]])], "}")
-    paste0(pre, dt[["field_name"]], u)
+    pre <- if (prefix) "!- " else ""
+    units <- dt[[col_unit]]
+    has_u <- !is.na(units)
+    res <- paste0(pre, dt[["field_name"]])
+    if (any(has_u)) res[has_u] <- paste0(res[has_u], " {", units[has_u], "}")
+    res
 }
 # }}}
 

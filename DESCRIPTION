@@ -68,6 +68,7 @@ Collate:
     'epw.R'
     'err.R'
     'format.R'
+    'format-template.R'
     'geom.R'
     'group.R'
     'iddobj.R'

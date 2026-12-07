@@ -5953,6 +5953,24 @@ get_idf_string <- function(idd_env, idf_env, dt_order = NULL, class = NULL, obje
 
         value <- copy(idf_env$value)
         idf_env$value <- convert_value_unit(idd_env, idf_env$value, from, to)
+        on.exit(idf_env$value <- value, add = TRUE)
+    }
+
+    if (flat) {
+        if (any(!is.null(class), !is.null(object))) {
+            obj <- get_idf_object(idd_env, idf_env, class, object, ignore_case = TRUE)
+            dt_val <- idf_env$value[J(obj$object_id), on = "object_id"]
+            dt_obj <- idf_env$object[J(obj$object_id), on = "object_id"]
+        } else {
+            dt_val <- idf_env$value
+            dt_obj <- idf_env$object
+        }
+
+        return(format_idf_lines(
+            idd_env, dt_obj, dt_val, dt_order,
+            header = header, comment = comment, save_format = format,
+            leading = leading, sep_at = sep_at, field = field, in_ip = temp_ip
+        ))
     }
 
     if (any(!is.null(class), !is.null(object))) {
@@ -5979,30 +5997,7 @@ get_idf_string <- function(idd_env, idf_env, dt_order = NULL, class = NULL, obje
         ))
     }
 
-    if (from != to) idf_env$value <- value
-
-    if (!flat) return(fmt)
-
-    if (format == "sorted") {
-        combine_fmt <- function(lst) {
-            head <- if (is.null(lst[[1L]])) "" else c("", lst[[1L]], "")
-            c(head, unlist(lapply(lst[-1L], function(x) c(unlist(x, use.names = FALSE), "")), use.names = FALSE))
-        }
-
-        body <- unlist(lapply(fmt$format$fmt, combine_fmt), use.names = FALSE)
-    } else {
-        combine_fmt <- function(lst) c(unlist(lst, use.names = FALSE), "")
-
-        body <- unlist(lapply(fmt$format$fmt, combine_fmt), use.names = FALSE)
-    }
-
-    if (header) {
-        c(fmt$header, "", body)
-    } else if (format == "sorted") {
-        body[-1L]
-    } else {
-        body
-    }
+    fmt
 }
 # }}}
 
@@ -6013,31 +6008,12 @@ save_idf <- function(idd_env, idf_env, dt_order = NULL, path, in_ip = FALSE,
                       overwrite = FALSE, copy_external = TRUE, oldpath = path) {
     format <- match.arg(format)
 
-    assert_string(path)
-    if (!has_ext(path, "idf")) abort("'path' should have the extension of 'idf'", "idf_save_ext")
-
-    if (file.exists(path)) {
-        new_file <- FALSE
-        if (!overwrite) {
-            abort("Target IDF file already exists. Please set 'overwrite' to TRUE if you want to replace it.", "idf_save_exist")
-        } else {
-            verbose_info("Replace the existing IDF located at ", normalizePath(path), ".")
-        }
-    } else {
-        d <- dirname(path)
-        if (!dir.exists(d)) {
-            tryCatch(dir.create(d, recursive = TRUE),
-                warning = function(w) stop("Failed to create directory ", surround(d))
-            )
-        }
-        new_file <- TRUE
-    }
+    path <- prepare_idf_save_path(path, overwrite = overwrite)
 
     modified <- resolve_idf_external_link(idd_env, idf_env, oldpath, path, copy_external)
 
     str <- get_idf_string(idd_env, idf_env, dt_order, comment = TRUE, header = TRUE, format = format)
 
-    path <- normalizePath(path, mustWork = FALSE)
     write_lines(str, path)
 
     setattr(path, "path_updated", modified)
@@ -6046,6 +6022,8 @@ save_idf <- function(idd_env, idf_env, dt_order = NULL, path, in_ip = FALSE,
 
 # get_idf_external_deps {{{
 get_idf_external_deps <- function(idd_env, idf_env, base_dir = NULL) {
+    if (!idf_has_external_dep_class(idd_env, idf_env)) return(data.table())
+
     # add class name
     if (!has_names(idf_env$object, "class_name")) {
         added <- TRUE
@@ -6054,18 +6032,7 @@ get_idf_external_deps <- function(idd_env, idf_env, base_dir = NULL) {
     }
 
     map <- data.table(
-        class_name = c(
-            "Schedule:File:Shading",
-            "Schedule:File",
-            "Construction:WindowDataFile",
-            "ExternalInterface:FunctionalMockupUnitImport",
-            "ExternalInterface:FunctionalMockupUnitImport:From:Variable",
-            "ExternalInterface:FunctionalMockupUnitImport:To:Schedule",
-            "ExternalInterface:FunctionalMockupUnitImport:To:Actuator",
-            "ExternalInterface:FunctionalMockupUnitImport:To:Variable",
-            "Table:IndependentVariable",
-            "Table:Lookup"
-        ),
+        class_name = IDF_EXTERNAL_DEP_CLASSES,
         field_name = c(
             "File Name",
             "File Name",
