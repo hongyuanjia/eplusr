@@ -501,6 +501,101 @@ test_that("managed O(1) generation cache and lazy reference slice indices", {
     expect_identical(idf_ref_slice(bare, NA_integer_, by = "src_object_id", nomatch = 0L)$value_id, 20L)
     expect_null(attr(bare$reference, "index", exact = TRUE))
 })
+
+test_that("non-structural state bump preserves cache, isolates CoW clones, and caches object names", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # Build cache before cloning so .idf_cache is shared via CoW
+    c0 <- get_idf_cache(idf_env)
+    val_starts_ref <- c0$val_starts
+    gen0 <- idf_state_get(idf_env)$generation
+
+    # Clone shares tables and .idf_cache
+    idf_clone <- idf$clone(deep = TRUE)
+    clone_env <- get_priv_env(idf_clone)$idf_env()
+    expect_true(isTRUE(idf_state_get(idf_env)$cache_shared))
+    expect_true(isTRUE(idf_state_get(clone_env)$cache_shared))
+    expect_identical(idf_env$.idf_cache, clone_env$.idf_cache)
+
+    # First numeric $set() on clone detaches clone's value & shallow-clones .idf_cache
+    orig_val_addr <- data.table::address(idf_env$value)
+    orig_thickness <- idf$object(14L)$Thickness
+    idf_clone$set(`C5 - 4 IN HW CONCRETE` = list(Thickness = 0.25))
+
+    expect_identical(idf$object(14L)$Thickness, orig_thickness)
+    expect_identical(idf_clone$object(14L)$Thickness, 0.25)
+    expect_identical(data.table::address(idf_env$value), orig_val_addr)
+    expect_false(identical(data.table::address(clone_env$value), orig_val_addr))
+    expect_false(identical(idf_env$.idf_cache, clone_env$.idf_cache))
+    expect_identical(idf_state_get(idf_env)$generation, gen0)
+    expect_identical(idf_env$.idf_cache$generation, gen0)
+    expect_gt(idf_state_get(clone_env)$generation, gen0)
+    expect_identical(clone_env$.idf_cache$generation, idf_state_get(clone_env)$generation)
+    expect_identical(clone_env$.idf_cache$val_starts, val_starts_ref)
+
+    # Second+ numeric $set() on clone mutates in place with constant value address and same cache env
+    clone_val_addr <- data.table::address(clone_env$value)
+    clone_cache_env <- clone_env$.idf_cache
+    gen1 <- idf_state_get(clone_env)$generation
+    data.table::setattr(clone_env$object, "index", NULL)
+    data.table::setattr(clone_env$value, "index", NULL)
+    data.table::setattr(clone_env$reference, "index", NULL)
+    idf_clone$set(`C5 - 4 IN HW CONCRETE` = list(Thickness = 0.30))
+
+    expect_identical(data.table::address(clone_env$value), clone_val_addr)
+    expect_identical(clone_env$.idf_cache, clone_cache_env)
+    expect_identical(idf_state_get(clone_env)$generation, gen1 + 1L)
+    expect_identical(clone_env$.idf_cache$generation, gen1 + 1L)
+    expect_null(attr(clone_env$object, "index", exact = TRUE))
+    expect_null(attr(clone_env$value, "index", exact = TRUE))
+    expect_null(attr(clone_env$reference, "index", exact = TRUE))
+
+    # Mutating original after clone also detaches cleanly without affecting clone
+    idf$set(`C5 - 4 IN HW CONCRETE` = list(Thickness = 0.15))
+    expect_identical(idf$object(14L)$Thickness, 0.15)
+    expect_identical(idf_clone$object(14L)$Thickness, 0.30)
+
+    # Changing an object_list field invalidates lazy ref indices while preserving val_starts
+    # Populate ref_by_oid and ref_by_src_oid first
+    r_before <- idf_ref_slice(clone_env, 16L, by = "object_id", nomatch = 0L)
+    expect_false(is.null(clone_env$.idf_cache$ref_by_oid))
+    expect_true(14L %in% r_before$src_object_id)
+
+    idf_clone$set(FLOOR = list(outside_layer = "R13LAYER"))
+    expect_null(clone_env$.idf_cache$ref_by_oid)
+    expect_null(clone_env$.idf_cache$ref_by_src_oid)
+    expect_identical(clone_env$.idf_cache$val_starts, val_starts_ref)
+    r_after <- idf_ref_slice(clone_env, 16L, by = "object_id", nomatch = 0L)
+    expect_true(12L %in% r_after$src_object_id)
+    expect_false(14L %in% r_after$src_object_id)
+
+    # Lazy O(1) object-name lookup handles duplicate names elsewhere & invalidates on rename
+    expect_identical(
+        idf_object_name_rows(clone_env, c("r13layer", "c5 - 4 in hw concrete", "no_such", NA_character_, "")),
+        c(12L, 14L, NA_integer_, NA_integer_, NA_integer_)
+    )
+    expect_false(is.null(clone_env$.idf_cache$obj_name_env))
+    # Rename via $rename() clears obj_name_env so new name resolves and old name returns NA
+    idf_clone$rename(R13_RENAMED = "R13LAYER")
+    expect_null(clone_env$.idf_cache$obj_name_env)
+    expect_identical(
+        idf_object_name_rows(clone_env, c("r13_renamed", "r13layer")),
+        c(12L, NA_integer_)
+    )
+
+    # Duplicate names in OTHER classes do not break unique name lookup
+    idf_dup <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idf_dup$add(Zone = list("R13LAYER"))
+    dup_env <- get_priv_env(idf_dup)$idf_env()
+    expect_identical(
+        idf_object_name_rows(dup_env, c("r13layer", "r31layer")),
+        c(NA_integer_, 13L)
+    )
+})
 # }}}
 
 # vim: set fdm=marker:

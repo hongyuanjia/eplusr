@@ -3230,6 +3230,163 @@ test_that("get_idf_relation, get_idf_node_relation, and add_idf_relation_format_
     expect_false("group_id" %chin% names(obj_nogrp))
     assert_read_only()
 })
+
+test_that("dirty_idx tracking, incremental reference updates, and in-place commits are exact", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idd_env <- get_priv_env(idf)$idd_env()
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # 1. expand_idf_dots_value(.type = "object") marks only edited & newly added slots dirty
+    l_obj <- expand_idf_dots_value(idd_env, idf_env,
+        `C5 - 4 IN HW CONCRETE` = list(Thickness = 0.25),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    d_obj <- attr(l_obj$value, "dirty_idx", exact = TRUE)
+    expect_identical(l_obj$value$field_index[d_obj], 3L)
+
+    # New trailing fields beyond existing object values (value_id < 0L) are also marked dirty
+    l_ext <- expand_idf_dots_value(idd_env, idf_env,
+        R13WALL = list(layer_4 = "R31LAYER"),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    d_ext <- attr(l_ext$value, "dirty_idx", exact = TRUE)
+    expect_identical(l_ext$value$field_index[d_ext], c(3L, 4L, 5L))
+    expect_false(any(c(1L, 2L) %in% l_ext$value$field_index[d_ext]))
+
+    # Class-ref broadcast marks only targeted fields across all class objects
+    l_cls_ref <- expand_idf_dots_value(idd_env, idf_env,
+        Material_NoMass := list(thermal_absorptance = 0.85),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    d_cls_ref <- attr(l_cls_ref$value, "dirty_idx", exact = TRUE)
+    expect_identical(unique(l_cls_ref$value$field_index[d_cls_ref]), 4L)
+    expect_identical(length(d_cls_ref), 2L)
+
+    # .type = "class" does not attach dirty_idx
+    l_add <- expand_idf_dots_value(idd_env, idf_env, Material = list("NewMat", "Rough", 0.1, 0.2, 500, 1000))
+    expect_null(attr(l_add$value, "dirty_idx", exact = TRUE))
+
+    # 2. expand_idf_dots_literal(.exact = TRUE) marks only input rows dirty
+    dt_lit <- data.table::data.table(id = 14L, class = "Material", index = 3L, value = 0.25)
+    l_lit <- expand_idf_dots_literal(idd_env, idf_env, dt_lit, .exact = TRUE)
+    d_lit <- attr(l_lit$value, "dirty_idx", exact = TRUE)
+    expect_identical(l_lit$value$field_index[d_lit], 3L)
+
+    # .exact = FALSE does not attach dirty_idx
+    l_lit_add <- expand_idf_dots_literal(idd_env, idf_env,
+        data.table::data.table(class = "Material", index = 1:6, value = c("M1", "Rough", "0.1", "0.2", "500", "1000")),
+        .exact = FALSE
+    )
+    expect_null(attr(l_lit_add$value, "dirty_idx", exact = TRUE))
+
+    # 3. expand_idf_regex(replacement != NULL) marks only matched rows dirty
+    l_rx <- expand_idf_regex(idd_env, idf_env, "zn", "Zone", ignore.case = TRUE)
+    expect_identical(attr(l_rx$value, "dirty_idx", exact = TRUE), which(l_rx$value$matched))
+
+    # 4. Numeric $set() on referenced Material keeps reference table untouched and skips reverse-ref scan
+    idf_num <- idf$clone(deep = TRUE)
+    num_env <- get_priv_env(idf_num)$idf_env()
+    invalidate_idf_cache(num_env)
+    ref_addr0 <- data.table::address(num_env$reference)
+    l_num <- expand_idf_dots_value(idd_env, num_env,
+        `C5 - 4 IN HW CONCRETE` = list(Thickness = 0.22),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    res_num <- set_idf_object(idd_env, num_env, l_num$object, l_num$value)
+    expect_identical(res_num$modified, 14L)
+    expect_identical(data.table::address(res_num$reference), ref_addr0)
+    expect_null(num_env$.idf_cache$ref_by_src_oid)
+
+    # 5. True Name rename via $set() cascades to referencing Construction and includes referrer in modified
+    idf_ren <- idf$clone(deep = TRUE)
+    ren_env <- get_priv_env(idf_ren)$idf_env()
+    l_ren <- expand_idf_dots_value(idd_env, ren_env,
+        `C5 - 4 IN HW CONCRETE` = list(Name = "CONC_NEW"),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    res_ren <- set_idf_object(idd_env, ren_env, l_ren$object, l_ren$value)
+    idf_state_commit(ren_env, object = res_ren$object, value = res_ren$value, reference = res_ren$reference)
+    expect_setequal(res_ren$modified, c(14L, 16L))
+    expect_identical(idf_ren$object(16L)$value(2L)[[1L]], "CONC_NEW")
+
+    # Case-only Name rename also cascades
+    idf_ren$set(CONC_NEW = list(Name = "Conc_New"))
+    expect_identical(idf_ren$object(16L)$value(2L)[[1L]], "Conc_New")
+
+    # 6. Changing object_list field updates reference (both normal & validate_level = "none"),
+    # and setting object_list field to NULL drops its reference
+    idf_ol <- idf$clone(deep = TRUE)
+    ol_env <- get_priv_env(idf_ol)$idf_env()
+    idf_ol$set(FLOOR = list(outside_layer = "R31LAYER"))
+    expect_identical(
+        ol_env$reference[object_id == 16L, src_object_id],
+        13L
+    )
+    without_checking(idf_ol$set(FLOOR = list(outside_layer = "R13LAYER")))
+    expect_identical(
+        ol_env$reference[object_id == 16L, src_object_id],
+        12L
+    )
+    without_checking(idf_ol$set(FLOOR = list(outside_layer = NULL), .default = FALSE))
+    expect_equal(nrow(ol_env$reference[object_id == 16L]), 0L)
+
+    # Setting a numeric field to NULL does not drop unrelated references
+    idf_na <- idf$clone(deep = TRUE)
+    na_env <- get_priv_env(idf_na)$idf_env()
+    n_ref0 <- nrow(na_env$reference)
+    without_checking(idf_na$set(`C5 - 4 IN HW CONCRETE` = list(Thickness = NULL), .default = FALSE))
+    expect_identical(nrow(na_env$reference), n_ref0)
+
+    # 7. Unmanaged bare list/env set_idf_object() remains pure copy-on-return
+    bare <- parse_idf_file(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"), LATEST_EPLUS_VER)
+    bare_chr_before <- data.table::copy(bare$value$value_chr)
+    l_bare <- expand_idf_dots_value(idd_env, bare,
+        `C5 - 4 IN HW CONCRETE` = list(Thickness = 0.33),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    res_bare <- set_idf_object(idd_env, bare, l_bare$object, l_bare$value)
+    expect_identical(bare$value$value_chr, bare_chr_before)
+    expect_identical(res_bare$value[object_id == 14L & field_id == l_bare$value$field_id[[3L]], value_num], 0.33)
+})
+
+test_that("50 sequential numeric $set() calls on HospitalLowEnergy.idf stay in-place with stable cache", {
+    skip_on_cran()
+    skip_if_not(is_avail_eplus(LATEST_EPLUS_VER))
+    path <- path_eplus_example(LATEST_EPLUS_VER, "HospitalLowEnergy.idf")
+    skip_if_not(file.exists(path))
+
+    eplusr_option(verbose_info = FALSE)
+    idf <- read_idf(path)
+    mat_id <- idf$object_id("Material", simplify = TRUE)[[1L]]
+    obj <- idf$object(mat_id)
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # Warm up cache & perform 1st set
+    obj$set(Thickness = 0.05)
+    data.table::setattr(idf_env$object, "index", NULL)
+    data.table::setattr(idf_env$value, "index", NULL)
+    data.table::setattr(idf_env$reference, "index", NULL)
+    addr1 <- data.table::address(idf_env$value)
+    ref_addr1 <- data.table::address(idf_env$reference)
+    cache1 <- idf_env$.idf_cache
+    gen1 <- idf_state_get(idf_env)$generation
+
+    for (i in seq_len(50L)) {
+        obj$set(Thickness = 0.05 + i * 0.001)
+    }
+
+    expect_identical(data.table::address(idf_env$value), addr1)
+    expect_identical(data.table::address(idf_env$reference), ref_addr1)
+    expect_identical(idf_env$.idf_cache, cache1)
+    expect_identical(idf_state_get(idf_env)$generation, gen1 + 50L)
+    expect_equal(obj$Thickness, 0.10)
+    expect_null(attr(idf_env$object, "index", exact = TRUE))
+    expect_null(attr(idf_env$value, "index", exact = TRUE))
+    expect_null(attr(idf_env$reference, "index", exact = TRUE))
+})
 # }}}
 
 # vim: set fdm=marker:

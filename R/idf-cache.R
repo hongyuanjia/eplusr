@@ -23,6 +23,8 @@ idf_state_init <- function(idf_env) {
     st$shared_obj <- FALSE
     st$shared_val <- FALSE
     st$shared_ref <- FALSE
+    st$cache_shared <- FALSE
+    st$preserve_cache_once <- FALSE
     st$obj_addr <- idf_table_address(idf_env$object)
     st$val_addr <- idf_table_address(idf_env$value)
     st$ref_addr <- idf_table_address(idf_env$reference)
@@ -30,25 +32,60 @@ idf_state_init <- function(idf_env) {
     invisible(idf_env)
 }
 # }}}
+# idf_cache_shallow_clone {{{
+idf_cache_shallow_clone <- function(cache) {
+    out <- new.env(hash = TRUE, parent = emptyenv(), size = 32L)
+    for (nm in ls(cache, all.names = TRUE)) {
+        assign(nm, get(nm, envir = cache, inherits = FALSE), envir = out)
+    }
+    out
+}
+# }}}
 # idf_state_bump {{{
-idf_state_bump <- function(idf_env, invalidate_cache = TRUE) {
+idf_state_bump <- function(idf_env, invalidate_cache = TRUE, structural = TRUE) {
     st <- idf_state_get(idf_env)
     if (!is.null(st)) {
         st$generation <- st$generation + 1L
         cur_obj <- idf_table_address(idf_env$object)
         cur_val <- idf_table_address(idf_env$value)
         cur_ref <- idf_table_address(idf_env$reference)
-        if (!identical(cur_obj, st$obj_addr)) {
+        obj_changed <- !identical(cur_obj, st$obj_addr)
+        val_changed <- !identical(cur_val, st$val_addr)
+        ref_changed <- !identical(cur_ref, st$ref_addr)
+        if (obj_changed) {
             st$obj_addr <- cur_obj
             st$shared_obj <- FALSE
         }
-        if (!identical(cur_val, st$val_addr)) {
+        if (val_changed) {
             st$val_addr <- cur_val
             st$shared_val <- FALSE
         }
-        if (!identical(cur_ref, st$ref_addr)) {
+        if (ref_changed) {
             st$ref_addr <- cur_ref
             st$shared_ref <- FALSE
+        }
+        if (isFALSE(structural)) {
+            cache <- get0(".idf_cache", envir = idf_env, inherits = FALSE)
+            if (!is.null(cache) && isTRUE(cache$managed) &&
+                identical(cache$n_obj, nrow(idf_env$object)) &&
+                identical(cache$n_val, nrow(idf_env$value))) {
+                if (isTRUE(st$cache_shared)) {
+                    cache <- idf_cache_shallow_clone(cache)
+                    idf_env$.idf_cache <- cache
+                    st$cache_shared <- FALSE
+                }
+                cache$generation <- st$generation
+                cache$obj_addr <- cur_obj
+                cache$val_addr <- cur_val
+                if (obj_changed) cache$obj_name_env <- NULL
+                if (ref_changed) {
+                    cache$ref_by_oid <- NULL
+                    cache$ref_by_src_oid <- NULL
+                }
+            } else {
+                invalidate_idf_cache(idf_env)
+            }
+            return(invisible(idf_env))
         }
     }
     if (isTRUE(invalidate_cache)) invalidate_idf_cache(idf_env)
@@ -57,28 +94,59 @@ idf_state_bump <- function(idf_env, invalidate_cache = TRUE) {
 # }}}
 # idf_state_detach {{{
 idf_state_detach <- function(idf_env, tables = c("object", "value", "reference"),
-                             bump = FALSE, invalidate_cache = bump) {
+                             bump = FALSE, invalidate_cache = bump,
+                             preserve_cache = FALSE) {
     st <- idf_state_get(idf_env)
     if (is.null(st)) return(invisible(idf_env))
 
-    detached <- FALSE
+    detached_obj <- FALSE
+    detached_val <- FALSE
+    detached_ref <- FALSE
     if ("object" %chin% tables && isTRUE(st$shared_obj)) {
         idf_env$object <- copy(idf_env$object)
         st$shared_obj <- FALSE
         st$obj_addr <- idf_table_address(idf_env$object)
-        detached <- TRUE
+        detached_obj <- TRUE
     }
     if ("value" %chin% tables && isTRUE(st$shared_val)) {
         idf_env$value <- copy(idf_env$value)
         st$shared_val <- FALSE
         st$val_addr <- idf_table_address(idf_env$value)
-        detached <- TRUE
+        detached_val <- TRUE
     }
     if ("reference" %chin% tables && isTRUE(st$shared_ref)) {
         idf_env$reference <- copy(idf_env$reference)
         st$shared_ref <- FALSE
         st$ref_addr <- idf_table_address(idf_env$reference)
-        detached <- TRUE
+        detached_ref <- TRUE
+    }
+    detached <- detached_obj || detached_val || detached_ref
+
+    if (isTRUE(preserve_cache)) {
+        cache <- get0(".idf_cache", envir = idf_env, inherits = FALSE)
+        if (!is.null(cache) && isTRUE(cache$managed) &&
+            identical(cache$n_obj, nrow(idf_env$object)) &&
+            identical(cache$n_val, nrow(idf_env$value))) {
+            if (isTRUE(st$cache_shared) &&
+                (detached || "object" %chin% tables || "reference" %chin% tables)) {
+                cache <- idf_cache_shallow_clone(cache)
+                idf_env$.idf_cache <- cache
+                st$cache_shared <- FALSE
+            }
+            if (detached_obj) cache$obj_addr <- st$obj_addr
+            if (detached_val) cache$val_addr <- st$val_addr
+            if ("object" %chin% tables) cache$obj_name_env <- NULL
+            if ("reference" %chin% tables) {
+                cache$ref_by_oid <- NULL
+                cache$ref_by_src_oid <- NULL
+            }
+        } else if (detached) {
+            invalidate_idf_cache(idf_env)
+        }
+        if (isTRUE(bump)) {
+            idf_state_bump(idf_env, invalidate_cache = FALSE, structural = FALSE)
+        }
+        return(invisible(idf_env))
     }
 
     if (isTRUE(bump)) {
@@ -101,10 +169,12 @@ idf_state_clone_cow <- function(src_env) {
     obj_addr <- idf_table_address(src_env$object)
     val_addr <- idf_table_address(src_env$value)
     ref_addr <- idf_table_address(src_env$reference)
+    has_cache <- exists(".idf_cache", envir = src_env, inherits = FALSE)
 
     src_st$shared_obj <- TRUE
     src_st$shared_val <- TRUE
     src_st$shared_ref <- TRUE
+    if (has_cache) src_st$cache_shared <- TRUE
     src_st$obj_addr <- obj_addr
     src_st$val_addr <- val_addr
     src_st$ref_addr <- ref_addr
@@ -120,12 +190,14 @@ idf_state_clone_cow <- function(src_env) {
     dst_st$shared_obj <- TRUE
     dst_st$shared_val <- TRUE
     dst_st$shared_ref <- TRUE
+    dst_st$cache_shared <- has_cache
+    dst_st$preserve_cache_once <- FALSE
     dst_st$obj_addr <- obj_addr
     dst_st$val_addr <- val_addr
     dst_st$ref_addr <- ref_addr
     dst_env$.idf_state <- dst_st
 
-    if (exists(".idf_cache", envir = src_env, inherits = FALSE)) {
+    if (has_cache) {
         dst_env$.idf_cache <- get(".idf_cache", envir = src_env, inherits = FALSE)
     }
 
@@ -134,11 +206,22 @@ idf_state_clone_cow <- function(src_env) {
 # }}}
 # idf_state_commit {{{
 idf_state_commit <- function(idf_env, object = NULL, value = NULL, reference = NULL,
-                             invalidate_cache = TRUE) {
+                             invalidate_cache = TRUE, structural = NULL) {
     if (!is.null(object)) idf_env$object <- object
     if (!is.null(value)) idf_env$value <- value
     if (!is.null(reference)) idf_env$reference <- reference
-    idf_state_bump(idf_env, invalidate_cache = invalidate_cache)
+    st <- idf_state_get(idf_env)
+    if (is.null(structural)) {
+        if (!is.null(st) && isTRUE(st$preserve_cache_once)) {
+            st$preserve_cache_once <- FALSE
+            structural <- FALSE
+        } else {
+            structural <- TRUE
+        }
+    } else if (!is.null(st) && isTRUE(st$preserve_cache_once)) {
+        st$preserve_cache_once <- FALSE
+    }
+    idf_state_bump(idf_env, invalidate_cache = invalidate_cache, structural = structural)
     invisible(idf_env)
 }
 # }}}
@@ -148,6 +231,8 @@ invalidate_idf_cache <- function(idf_env) {
     if (is.environment(idf_env) && exists(".idf_cache", envir = idf_env, inherits = FALSE)) {
         rm(".idf_cache", envir = idf_env)
     }
+    st <- idf_state_get(idf_env)
+    if (!is.null(st)) st$cache_shared <- FALSE
     invisible(idf_env)
 }
 # }}}
@@ -343,9 +428,84 @@ get_idf_cache <- function(idf_env) {
     cache$max_val_oid <- max_val_oid
     cache$ref_by_oid <- NULL
     cache$ref_by_src_oid <- NULL
+    cache$obj_name_env <- NULL
 
-    if (is.environment(idf_env)) idf_env$.idf_cache <- cache
+    if (is.environment(idf_env)) {
+        idf_env$.idf_cache <- cache
+        if (managed) st$cache_shared <- FALSE
+    }
     cache
+}
+# }}}
+# idf_object_name_rows {{{
+get_idf_obj_name_index <- function(idf_env, cache = NULL) {
+    if (is.null(cache)) cache <- get_idf_cache(idf_env)
+    if (isTRUE(cache$managed) && !is.null(cache$obj_name_env)) {
+        return(cache$obj_name_env)
+    }
+    nms <- .subset2(idf_env$object, "object_name_lower")
+    ok <- collapse::whichNA(nms, invert = TRUE)
+    if (length(ok)) {
+        nms_ok <- nms[ok]
+        nz <- nzchar(nms_ok)
+        if (!all(nz)) {
+            ok <- ok[nz]
+            nms_ok <- nms_ok[nz]
+        }
+    } else {
+        nms_ok <- character(0L)
+    }
+    if (!length(ok)) {
+        env <- new.env(hash = TRUE, parent = emptyenv(), size = 1L)
+    } else {
+        dup <- duplicated(nms_ok)
+        if (any(dup)) {
+            dup_nms <- collapse::funique(nms_ok[dup])
+            first_ok <- !dup
+            u_nms <- nms_ok[first_ok]
+            vals <- as.list(ok[first_ok])
+            vals[collapse::fmatch(dup_nms, u_nms)] <- list(-1L)
+            names(vals) <- u_nms
+            env <- list2env(vals, hash = TRUE, parent = emptyenv())
+        } else {
+            vals <- as.list(ok)
+            names(vals) <- nms_ok
+            env <- list2env(vals, hash = TRUE, parent = emptyenv())
+        }
+    }
+    if (isTRUE(cache$managed) && is.environment(cache)) {
+        cache$obj_name_env <- env
+    }
+    env
+}
+
+idf_object_name_rows <- function(idf_env, names_lower, cache = NULL) {
+    n <- length(names_lower)
+    if (!n) return(integer(0L))
+    if (is.null(cache)) cache <- get_idf_cache(idf_env)
+    if (!isTRUE(cache$managed)) {
+        idf_nms <- .subset2(idf_env$object, "object_name_lower")
+        m <- collapse::fmatch(names_lower, idf_nms)
+        if (!anyNA(m) && !collapse::any_duplicated(idf_nms[collapse::whichNA(idf_nms, invert = TRUE)])) {
+            return(m)
+        }
+        return(rep.int(NA_integer_, n))
+    }
+    env <- get_idf_obj_name_index(idf_env, cache = cache)
+    if (n == 1L) {
+        nm <- names_lower[[1L]]
+        if (is.na(nm) || !nzchar(nm)) return(NA_integer_)
+        r <- get0(nm, envir = env, inherits = FALSE, ifnotfound = NA_integer_)
+        return(if (is.na(r) || r < 1L) NA_integer_ else r)
+    }
+    res <- rep.int(NA_integer_, n)
+    ok <- !is.na(names_lower) & nzchar(names_lower)
+    if (!any(ok)) return(res)
+    got <- mget(names_lower[ok], envir = env, inherits = FALSE, ifnotfound = NA_integer_)
+    r <- unlist(got, use.names = FALSE)
+    r[!is.na(r) & r < 1L] <- NA_integer_
+    res[ok] <- r
+    res
 }
 # }}}
 # build_idf_ref_index {{{
