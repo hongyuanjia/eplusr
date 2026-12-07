@@ -63,6 +63,7 @@ Collate:
     'impl-epw.R'
     'impl-idd.R'
     'impl-idf.R'
+    'idf-cache.R'
     'idf.R'
     'idd.R'
     'epw.R'

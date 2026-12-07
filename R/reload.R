@@ -40,6 +40,7 @@ reload_idf_env <- function (idf_env) {
     idf_env$object <- setDT(idf_env$object)
     idf_env$value <- setDT(idf_env$value)
     idf_env$reference <- setDT(idf_env$reference)
+    invalidate_idf_cache(idf_env)
     idf_env
 }
 reload_log_env <- function (log_env) {

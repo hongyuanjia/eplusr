@@ -316,8 +316,11 @@ save_idf_from_template <- function(
     dirty_idx <- which(is_dirty)
     if (length(dirty_idx)) {
         dirty_ids <- res_ids[dirty_idx]
-        sub_obj <- idf_env$object[J(dirty_ids), on = "object_id", nomatch = 0L]
-        sub_val <- idf_env$value[J(dirty_ids), on = "object_id", nomatch = 0L]
+        idf_cache <- get_idf_cache(idf_env)
+        obj_rows <- idf_object_rows(idf_env, dirty_ids, cache = idf_cache)
+        if (anyNA(obj_rows)) obj_rows <- obj_rows[!is.na(obj_rows)]
+        sub_obj <- collapse::ss(idf_env$object, obj_rows, check = FALSE)
+        sub_val <- idf_value_slice(idf_env, dirty_ids, nomatch = 0L, cache = idf_cache)
         dirty_blk <- format_idf_object_blocks(
             idd_env, sub_obj, sub_val,
             comment = template$comment, leading = template$leading,
@@ -380,7 +383,7 @@ save_idf_patch_from_template <- function(
             cls_col <- if (has_names(dt_patch, "class_name")) {
                 dt_patch$class_name
             } else {
-                m_o <- collapse::fmatch(dt_patch$object_id, idf_env$object$object_id)
+                m_o <- idf_object_rows(idf_env, dt_patch$object_id)
                 cids <- idf_env$object$class_id[m_o]
                 crows <- idd_class_id_rows(get_idd_cache(idd_env), idd_env$class, cids)
                 idd_env$class$class_name[crows]
@@ -435,11 +438,13 @@ save_idf_patch_from_template <- function(
     fld_dt <- idd_env$field
 
     dirty_ids <- collapse::funique(patch_oid)
-    sub_obj <- idf_env$object[J(dirty_ids), on = "object_id", nomatch = 0L]
-    if (nrow(sub_obj) != length(dirty_ids)) {
+    idf_cache <- get_idf_cache(idf_env)
+    obj_rows <- idf_object_rows(idf_env, dirty_ids, cache = idf_cache)
+    if (anyNA(obj_rows)) {
         return(fallback_patch_save())
     }
-    sub_val <- copy(idf_env$value[J(dirty_ids), on = "object_id", nomatch = 0L])
+    sub_obj <- collapse::ss(idf_env$object, obj_rows, check = FALSE)
+    sub_val <- idf_value_slice(idf_env, dirty_ids, nomatch = 0L, cache = idf_cache)
 
     # Ensure every patched field_index exists in sub_val (expanding intermediate
     # non-extensible optional fields with IDD defaults; fall back for extensible

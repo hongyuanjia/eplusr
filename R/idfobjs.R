@@ -354,18 +354,24 @@ idfobjects_object_id <- function(self, private) {
 idfobjects_object_name <- function(self, private) {
     ids <- private$m_object_id
     if (!length(ids)) return(character())
-    obj <- private$idf_env()$object
-    m <- collapse::fmatch(ids, obj$object_id)
-    obj$object_name[m]
+    idf_env <- private$idf_env()
+    m <- idf_object_rows(idf_env, ids)
+    .subset2(idf_env$object, "object_name")[m]
 }
 # }}}
 # idfobjects_class_name {{{
 idfobjects_class_name <- function(self, private) {
     cls_ids <- private$m_class_id
     if (!length(cls_ids)) return(character())
-    cls <- private$idd_env()$class
-    m <- collapse::fmatch(cls_ids, cls$class_id)
-    cls$class_name[m]
+    idd_env <- private$idd_env()
+    cache <- get_idd_cache(idd_env)
+    cls <- idd_env$class
+    m <- idd_class_id_rows(cache, cls, cls_ids)
+    if (cache$class_id_seq) {
+        bad <- is.na(m) | m < 1L | m > cache$n_class
+        if (any(bad)) m[bad] <- NA_integer_
+    }
+    .subset2(cls, "class_name")[m]
 }
 # }}}
 # idfobjects_group_name {{{
@@ -373,10 +379,16 @@ idfobjects_group_name <- function(self, private) {
     cls_ids <- private$m_class_id
     if (!length(cls_ids)) return(character())
     idd_env <- private$idd_env()
-    m_cls <- collapse::fmatch(cls_ids, idd_env$class$class_id)
-    grp_ids <- idd_env$class$group_id[m_cls]
-    m_grp <- collapse::fmatch(grp_ids, idd_env$group$group_id)
-    idd_env$group$group_name[m_grp]
+    cache <- get_idd_cache(idd_env)
+    cls <- idd_env$class
+    m_cls <- idd_class_id_rows(cache, cls, cls_ids)
+    if (cache$class_id_seq) {
+        bad <- is.na(m_cls) | m_cls < 1L | m_cls > cache$n_class
+        if (any(bad)) m_cls[bad] <- NA_integer_
+    }
+    grp_ids <- .subset2(cls, "group_id")[m_cls]
+    m_grp <- collapse::fmatch(grp_ids, .subset2(idd_env$group, "group_id"))
+    .subset2(idd_env$group, "group_name")[m_grp]
 }
 # }}}
 # idfobjects_match_index {{{
@@ -425,7 +437,7 @@ idfobjects_match_index <- function(self, private, which, single = FALSE, allow_n
 # idfobjects_assert_alive {{{
 idfobjects_assert_alive <- function(private, ids) {
     if (!length(ids)) return(invisible())
-    m <- collapse::fmatch(ids, private$idf_env()$object$object_id)
+    m <- idf_object_rows(private$idf_env(), ids)
     if (anyNA(m)) {
         dead <- ids[is.na(m)]
         abort(paste0("Invalid object ID found (object may have been deleted from parent Idf): ",
@@ -547,7 +559,7 @@ idfobjects_print <- function(self, private, zoom = c("object", "field"),
         component <- c("class", "object")
 
         obj_tbl <- idf_env$object
-        m <- collapse::fmatch(uniq_id, obj_tbl$object_id)
+        m <- idf_object_rows(idf_env, uniq_id)
         m <- m[!is.na(m)]
         if (length(m)) {
             dt <- data.table(
@@ -564,11 +576,11 @@ idfobjects_print <- function(self, private, zoom = c("object", "field"),
         nest <- !order
         component <- c("class", "object", "value")
 
-        dt <- idf_env$value[J(uniq_id), on = "object_id", nomatch = NULL]
+        idf_cache <- get_idf_cache(idf_env)
+        dt <- idf_value_slice(idf_env, uniq_id, nomatch = 0L, cache = idf_cache)
         if (nrow(dt)) {
-            dt <- copy(dt)
             obj_tbl <- idf_env$object
-            m_obj <- collapse::fmatch(dt$object_id, obj_tbl$object_id)
+            m_obj <- idf_object_rows(idf_env, dt$object_id, cache = idf_cache)
             set(dt, NULL, "class_id", obj_tbl$class_id[m_obj])
             set(dt, NULL, "object_name", obj_tbl$object_name[m_obj])
             add_class_name(idd_env, dt)

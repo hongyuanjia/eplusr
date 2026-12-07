@@ -690,7 +690,7 @@ get_idf_value <- function(idd_env, idf_env, class = NULL, object = NULL, field =
 
         # if just want to get the value, no special treatment is required
         if (!(all || complete || align)) {
-            add_joined_cols(idd_env$field, val, "field_id", c("field_index", "field_name", property))
+            add_field_property(idd_env, val, c("field_index", "field_name", property))
             setcolorder(val, c("rleid", "class_id", "class_name", "object_id",
                 "object_name", "field_id", "field_index", "field_name", "value_id",
                 "value_chr", "value_num"))
@@ -5165,7 +5165,7 @@ remove_duplicated_objects <- function(idd_env, idf_env, dt_object, dt_value) {
     # from IDF Editor to negative also note that dcast will automatically
     # order object id, so this makes that input objects are always in the
     # bottom.
-    add_joined_cols(idd_env$field, idf_env$value, "field_id", "field_index")
+    add_field_property(idd_env, idf_env$value, "field_index")
     add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id")
     val_idf <- idf_env$value[J(unique(dt_object$class_id)), on = "class_id",
         list(class_id, object_id = -object_id, field_index, value_chr), nomatch = 0L]
@@ -5338,7 +5338,7 @@ get_idf_relation <- function(idd_env, idf_env, object_id = NULL, value_id = NULL
     cls_id <- NULL
     if (!is.null(group)) {
         grp_id <- get_idd_group_index(idd_env, group)
-        cls_id <- idd_env$class[J(grp_id), on = "group_id"]$class_id
+        cls_id <- idd_env$class$class_id[idd_env$class$group_id %iin% grp_id]
     }
     if (!is.null(class)) {
         cls_id <- unique(c(cls_id, get_idd_class(idd_env, class)$class_id))
@@ -5388,8 +5388,8 @@ add_idf_relation_format_cols <- function(idd_env, idf_env, ref) {
     ref <- add_joined_cols(idf_env$value, ref, c(src_value_id = "value_id"),
         c(src_field_id = "field_id", src_value_chr = "value_chr", src_value_num = "value_num"))
     ref <- add_idd_relation_format_cols(idd_env, ref)
-    ref <- add_joined_cols(idd_env$field, ref, "field_id", "type_enum")
-    ref <- add_joined_cols(idd_env$field, ref, c(src_field_id = "field_id"), c(src_type_enum = "type_enum"))
+    ref <- add_field_property(idd_env, ref, "type_enum")
+    ref <- add_field_property(idd_env, ref, c(src_type_enum = "type_enum"), id_col = "src_field_id")
 
     setcolorder(ref,
         c("class_id", "class_name",
@@ -5491,7 +5491,7 @@ get_idf_node_relation <- function(idd_env, idf_env, object_id = NULL, value_id =
     cls_id <- NULL
     if (!is.null(group)) {
         grp_id <- get_idd_group_index(idd_env, group)
-        cls_id <- idd_env$class[J(grp_id), on = "group_id"]$class_id
+        cls_id <- idd_env$class$class_id[idd_env$class$group_id %iin% grp_id]
     }
     if (!is.null(class)) {
         cls_id <- unique(c(cls_id, get_idd_class(idd_env, class)$class_id))
@@ -5635,7 +5635,7 @@ read_idfeditor_copy <- function(idd_env, idf_env, version = NULL, in_ip = FALSE)
     add_class_name(idd_env, parsed$object)
     # add class id and field index
     add_joined_cols(parsed$object, parsed$value, "object_id", c("class_id", "class_name"))
-    add_joined_cols(idd_env$field, parsed$value, "field_id", c("field_index", "field_name"))
+    add_field_property(idd_env, parsed$value, c("field_index", "field_name"))
 
     # remove version object
     obj_ver <- parsed$object[class_name == "Version", object_id]
@@ -6237,8 +6237,8 @@ order_idf_data <- function(lst) {
 add_idf_format_cols <- function(idd_env, idf_env) {
     # add class_id, class_name and field_index columns
     add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id")
-    add_joined_cols(idd_env$class, idf_env$value, "class_id", "class_name")
-    add_joined_cols(idd_env$field, idf_env$value, "field_id", c("field_index", "units", "ip_units", "field_name"))
+    add_class_name(idd_env, idf_env$value)
+    add_field_property(idd_env, idf_env$value, c("field_index", "units", "ip_units", "field_name"))
 
     idf_env
 }

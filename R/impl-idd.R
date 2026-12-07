@@ -15,9 +15,9 @@ get_idd_group_index <- function(idd_env, group = NULL) {
 
     assert_character(group, any.missing = FALSE)
 
-    res <- idd_env$group[J(group), on = "group_name", group_id]
-    if (anyNA(res)) abort_bad_key("group name", group)
-    res
+    idx <- collapse::fmatch(group, idd_env$group$group_name)
+    if (anyNA(idx)) abort_bad_key("group name", group)
+    idd_env$group$group_id[idx]
 }
 # }}}
 # get_idd_group_name {{{
@@ -26,9 +26,9 @@ get_idd_group_name <- function(idd_env, group = NULL) {
 
     assert_integerish(group, lower = 1L, any.missing = FALSE)
 
-    res <- idd_env$group[J(group), on = "group_id", group_name]
-    if (anyNA(res)) abort_bad_key("group index", group)
-    res
+    idx <- collapse::fmatch(as.integer(group), idd_env$group$group_id)
+    if (anyNA(idx)) abort_bad_key("group index", group)
+    idd_env$group$group_name[idx]
 }
 # }}}
 
@@ -92,13 +92,16 @@ get_idd_cache <- function(idd_env) {
 
     can_index_field <- FALSE
     ord_rows <- NULL
-    if (class_id_seq && n_fld == sum_nf) {
-        if (!is.unsorted(fld$class_id) && identical(fld$field_index, sequence(num_flds))) {
+    if (class_id_seq && !is.na(sum_nf) && n_fld == sum_nf && (!n_cls || collapse::fmin(num_flds, na.rm = FALSE) > 0L)) {
+        exp_cid <- rep.int(seq_len(n_cls), num_flds)
+        exp_fidx <- sequence(num_flds)
+        if (identical(fld$class_id, exp_cid) && identical(fld$field_index, exp_fidx)) {
             can_index_field <- TRUE
         } else {
             ord_rows <- collapse::radixorder(fld$class_id, fld$field_index)
             if (length(ord_rows) == n_fld &&
-                identical(fld$field_index[ord_rows], sequence(num_flds))) {
+                identical(fld$class_id[ord_rows], exp_cid) &&
+                identical(fld$field_index[ord_rows], exp_fidx)) {
                 can_index_field <- TRUE
             } else {
                 ord_rows <- NULL
@@ -116,7 +119,8 @@ get_idd_cache <- function(idd_env) {
         can_index_field = can_index_field,
         field_offset = starts,
         field_end = ends,
-        ord_rows = ord_rows
+        ord_rows = ord_rows,
+        class_name_lower = stri_trans_tolower(cls$class_name)
     )
     if (is.environment(idd_env)) idd_env$.idd_cache <- cache
     cache
@@ -126,6 +130,16 @@ get_idd_cache <- function(idd_env) {
 idd_field_rows <- function(cache, cls_id, fld_idx) {
     pos <- cache$field_offset[cls_id] + fld_idx
     if (is.null(cache$ord_rows)) pos else cache$ord_rows[pos]
+}
+# }}}
+# expand_idd_field_rows {{{
+expand_idd_field_rows <- function(cache, cls_ids, counts) {
+    out_fidx <- sequence(counts)
+    list(
+        field_index = out_fidx,
+        fld_rows = idd_field_rows(cache, rep.int(cls_ids, counts), out_fidx),
+        slot_offset = cumsum(counts) - counts
+    )
 }
 # }}}
 # idd_field_id_rows {{{
@@ -275,6 +289,10 @@ calc_idd_acceptable_num_vec <- function(nf, mf, lr, ne, fe, input_num, all = FAL
     if (length(over)) {
         acc[over] <- pmax.int(nf[over], mf[over], lr[over], last_ext[over])
     }
+    # Non-extensible classes cannot exceed their total field count (e.g. E+ v9.2
+    # IDD classes where \min-fields > num_fields with num_extensible == 0)
+    cap <- collapse::whichv(ne <= 0L & acc > nf, TRUE)
+    if (length(cap)) acc[cap] <- nf[cap]
     as.integer(acc)
 }
 # }}}
@@ -331,13 +349,12 @@ expand_idd_fields <- function(idd_env, cls_ids, max_fidx, all = FALSE, cache = N
         cache <- get_idd_cache(idd_env)
     }
 
-    out_fidx <- sequence(acc_num)
-    fld_rows <- idd_field_rows(cache, rep.int(cls_ids, acc_num), out_fidx)
+    exp <- expand_idd_field_rows(cache, cls_ids, acc_num)
     list(
         acc_num = acc_num,
-        field_index = out_fidx,
-        fld_rows = fld_rows,
-        slot_offset = cumsum(acc_num) - acc_num
+        field_index = exp$field_index,
+        fld_rows = exp$fld_rows,
+        slot_offset = exp$slot_offset
     )
 }
 # }}}
@@ -378,7 +395,9 @@ get_idd_class <- function(idd_env, class = NULL, property = NULL, underscore = F
         # ref: https://github.com/Rdatatable/data.table/issues/3477
         res <- fast_subset(idd_env$class, unique(c(cols, property)))
 
-        if (add_group) add_joined_cols(idd_env$group, res, "group_id", "group_name")
+        if (add_group) {
+            set(res, NULL, "group_name", idd_env$group$group_name[collapse::fmatch(res$group_id, idd_env$group$group_id)])
+        }
 
         return(res)
     }
@@ -391,7 +410,7 @@ get_idd_class <- function(idd_env, class = NULL, property = NULL, underscore = F
         cls_in <- recognize_input(class, "class", underscore)
         res <- join_from_input(cls_dt, cls_in, "group_id")
         if (!is.null(property) && "group_name" %chin% property) {
-            add_joined_cols(idd_env$group, res, "group_id", "group_name")
+            set(res, NULL, "group_name", idd_env$group$group_name[collapse::fmatch(res$group_id, idd_env$group$group_id)])
         }
         return(fast_subset(res, c("rleid", unique(c(cols, property)))))
     }
@@ -407,7 +426,7 @@ get_idd_class <- function(idd_env, class = NULL, property = NULL, underscore = F
     setDT(out)
 
     if (add_group) {
-        add_joined_cols(idd_env$group, out, "group_id", "group_name")
+        set(out, NULL, "group_name", idd_env$group$group_name[collapse::fmatch(out$group_id, idd_env$group$group_id)])
         setcolorder(out, c("rleid", unique(c(cols, property))))
     }
 
@@ -468,7 +487,7 @@ get_idd_class_field_num <- function(dt_class, num = NULL) {
 # }}}
 # get_idd_class_unique {{{
 get_idd_class_unique <- function(idd_env) {
-    idd_env$class[J(TRUE), on = "unique_object", nomatch = NULL]
+    collapse::ss(idd_env$class, collapse::whichv(idd_env$class$unique_object, TRUE), check = FALSE)
 }
 # }}}
 # get_class_component_name {{{
@@ -506,10 +525,11 @@ get_class_component_name <- function(class) {
 #' @export
 get_idd_field <- function(idd_env, class, field = NULL, property = NULL, all = FALSE,
                            underscore = TRUE, no_ext = FALSE, complete = FALSE) {
+    keep_cols <- intersect(names(idd_env$field), c("field_id", "class_id", "field_index", "field_name", property))
     if (is.null(field)) {
-        res <- get_idd_field_in_class(idd_env, class, all, underscore)
+        res <- get_idd_field_in_class(idd_env, class, all, underscore, keep_cols = keep_cols)
     } else {
-        res <- get_idd_field_from_which(idd_env, class, field, underscore, no_ext, complete, all)
+        res <- get_idd_field_from_which(idd_env, class, field, underscore, no_ext, complete, all, keep_cols = keep_cols)
     }
 
     cols <- c("rleid", "class_id", "class_name", "field_id", "field_index", "field_name", "field_in")
@@ -521,18 +541,40 @@ get_idd_field <- function(idd_env, class, field = NULL, property = NULL, all = F
 }
 # }}}
 # get_idd_field_in_class {{{
-get_idd_field_in_class <- function(idd_env, class, all = FALSE, underscore = TRUE) {
+get_idd_field_in_class <- function(idd_env, class, all = FALSE, underscore = TRUE, keep_cols = NULL) {
     prop <- if (!all) c("num_fields", "min_fields", "last_required") else NULL
     cls <- get_idd_class(idd_env, class, prop, underscore)
     set(cls, NULL, "group_id", NULL)
 
+    cache <- get_idd_cache(idd_env)
+    if (cache$can_index_field) {
+        cid <- cls$class_id
+        if (all) {
+            counts <- idd_env$class$num_fields[cid]
+        } else {
+            min_required <- pmax.int(cls$min_fields, cls$last_required)
+            z <- collapse::whichv(min_required, 0L)
+            if (length(z)) min_required[z] <- cls$num_fields[z]
+            counts <- pmin.int(min_required, cls$num_fields)
+        }
+        exp <- expand_idd_field_rows(cache, cid, counts)
+        sel_cols <- if (is.null(keep_cols)) names(idd_env$field) else keep_cols
+        fld <- collapse::ss(idd_env$field, exp$fld_rows, sel_cols, check = FALSE)
+        if (has_names(cls, "rleid")) {
+            set(fld, NULL, c("rleid", "class_name"), list(rep.int(cls$rleid, counts), rep.int(cls$class_name, counts)))
+        } else {
+            set(fld, NULL, "class_name", rep.int(cls$class_name, counts))
+        }
+        return(fld)
+    }
+
     if (all) {
-        idd_env$field[cls, on = "class_id"]
+        idd_env$field[cls, on = "class_id", allow.cartesian = TRUE]
     } else {
         set(cls, NULL, "min_required", pmax(cls$min_fields, cls$last_required))
         cls[min_required == 0L, min_required := num_fields]
         set(cls, NULL, c("num_fields", "min_fields", "last_required"), NULL)
-        fld <- idd_env$field[cls, on = c("class_id", "field_index<=min_required")]
+        fld <- idd_env$field[cls, on = c("class_id", "field_index<=min_required"), allow.cartesian = TRUE]
         set(fld, NULL, "field_index", rowidv(fld, c("rleid", "class_id")))
         fld
     }
@@ -540,7 +582,8 @@ get_idd_field_in_class <- function(idd_env, class, all = FALSE, underscore = TRU
 # }}}
 # get_idd_field_from_which {{{
 get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
-                                      no_ext = FALSE, complete = FALSE, all = FALSE) {
+                                      no_ext = FALSE, complete = FALSE, all = FALSE,
+                                      keep_cols = NULL) {
     assert_valid_type(field, "Field Index|Name")
 
     # class properties used for min required field num calculation
@@ -555,6 +598,27 @@ get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
 
     # join_field {{{
     join_field <- function(idd_env, dt_in, field_index) {
+        cache <- get_idd_cache(idd_env)
+        acc_num <- as.integer(dt_in$field_index)
+        if (cache$can_index_field &&
+            !collapse::any_duplicated(dt_in$rleid) &&
+            (!length(acc_num) || all(!is.na(acc_num) & acc_num >= 1L & acc_num <= idd_env$class$num_fields[dt_in$class_id]))) {
+            exp <- expand_idd_field_rows(cache, dt_in$class_id, acc_num)
+            sel_cols <- if (is.null(keep_cols)) names(idd_env$field) else keep_cols
+            fld <- collapse::ss(idd_env$field, exp$fld_rows, sel_cols, check = FALSE)
+            n_tot <- length(exp$fld_rows)
+            fld_in <- rep.int(dt_in$field_in[NA_integer_], n_tot)
+            if (length(acc_num)) {
+                orig_fidx <- as.integer(field_index)
+                ok <- collapse::whichv(!is.na(orig_fidx) & orig_fidx >= 1L & orig_fidx <= acc_num, TRUE)
+                if (length(ok)) fld_in[exp$slot_offset[ok] + orig_fidx[ok]] <- dt_in$field_in[ok]
+            }
+            set(fld, NULL, c("rleid", "class_name", "field_in"),
+                list(rep.int(dt_in$rleid, acc_num), rep.int(dt_in$class_name, acc_num), fld_in)
+            )
+            return(fld)
+        }
+
         fld <- idd_env$field[
             dt_in[, .SD, .SDcols = c("rleid", "class_id", "class_name", "field_index")],
             on = c("class_id", "field_index<=field_index"), allow.cartesian = TRUE
@@ -578,30 +642,36 @@ get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
         set(dt_in, NULL, c("field_index", "field_in"), list(field, field))
 
         # return all fields
-        if (all) dt_in[field_index < num_fields, field_index := num_fields]
+        if (all) {
+            lt <- collapse::whichv(dt_in$field_index < dt_in$num_fields, TRUE)
+            if (length(lt)) set(dt_in, lt, "field_index", dt_in$num_fields[lt])
+        }
 
         # get acceptable field number for each input
         dt_in <- get_idd_class_field_num(dt_in, dt_in$field_index)
 
         # check invalid field index
-        if (dt_in[field_in > acceptable_num, .N > 0L]) {
-            invld_idx <- dt_in[field_in > acceptable_num]
+        bad <- collapse::whichv(dt_in$field_in > dt_in$acceptable_num, TRUE)
+        if (length(bad)) {
+            invld_idx <- collapse::ss(dt_in, bad, check = FALSE)
             abort_bad_field("index", invld_idx)
         }
 
         # handle extensible fields
-        # there should use dt_max for efficiency
-        set(dt_in, NULL, "num", 0L)
-        # calculate num of groups needed to be added
-        dt_in[field_index > num_fields, `:=`(num = as.integer(ceiling((field_index - num_fields) / num_extensible)))]
+        over <- collapse::whichv(dt_in$field_index > dt_in$num_fields, TRUE)
+        if (length(over)) {
+            set(dt_in, NULL, "num", 0L)
+            # calculate num of groups needed to be added
+            set(dt_in, over, "num", as.integer(ceiling((dt_in$field_index[over] - dt_in$num_fields[over]) / dt_in$num_extensible[over])))
 
-        # stop if adding new extensible groups is not allowed
-        if (no_ext && nrow(dt_in[num > 0L])) {
-            abort_bad_field("index", dt_in[num > 0L])
+            # stop if adding new extensible groups is not allowed
+            if (no_ext) {
+                abort_bad_field("index", collapse::ss(dt_in, over, check = FALSE))
+            }
+
+            # add extensible groups
+            idd_env <- add_idd_extensible_group(idd_env, dt_in)
         }
-
-        # add extensible groups
-        idd_env <- add_idd_extensible_group(idd_env, dt_in)
 
         # remove unuseful columns
         set(dt_in, NULL,
@@ -619,7 +689,8 @@ get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
             cache <- get_idd_cache(idd_env)
             if (cache$can_index_field) {
                 fld_rows <- idd_field_rows(cache, dt_in$class_id, dt_in$field_index)
-                fld <- copy(idd_env$field[fld_rows])
+                sel_cols <- if (is.null(keep_cols)) names(idd_env$field) else keep_cols
+                fld <- collapse::ss(idd_env$field, fld_rows, sel_cols, check = FALSE)
                 set(fld, NULL, c("rleid", "class_name", "field_in"), list(dt_in$rleid, dt_in$class_name, dt_in$field_in))
             } else {
                 fld <- idd_env$field[dt_in, on = c("class_id", "field_index"), allow.cartesian = TRUE]
@@ -648,7 +719,8 @@ get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
         fld_rows <- match_idd_field_rows(idd_env, dt_in$class_id, field, underscore = underscore)
         if (!is.null(fld_rows)) {
             if (!all && !complete) {
-                fld <- copy(idd_env$field[fld_rows])
+                sel_cols <- if (is.null(keep_cols)) names(idd_env$field) else keep_cols
+                fld <- collapse::ss(idd_env$field, fld_rows, sel_cols, check = FALSE)
                 set(fld, NULL, c("rleid", "class_name", "field_in"), list(dt_in$rleid, dt_in$class_name, field))
             } else {
                 fld_dt <- idd_env$field
@@ -690,8 +762,8 @@ get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
                 fld <- dt_join
             } else {
                 # restore field index in order to insert field name input at the
-                # right place
-                fld_idx <- dt_join$field_index
+                # right place (copy to avoid in-place mutation by := below)
+                fld_idx <- copy(dt_join$field_index)
 
                 # return all fields
                 if (all) dt_join[field_index < num_fields, field_index := num_fields]
@@ -707,8 +779,9 @@ get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
             dt_nom <- dt_join[is.na(field_id)]
 
             # invalid field names for non-extensible classes
-            if (any(dt_nom$class_id %in% idd_env$class[J(0L), on = "num_extensible", class_id])) {
-                invld_non_ext <- dt_nom[class_id %in% idd_env$class[J(0L), on = "num_extensible", class_id]]
+            non_ext_idx <- collapse::whichv(dt_nom$num_extensible, 0L)
+            if (length(non_ext_idx)) {
+                invld_non_ext <- collapse::ss(dt_nom, non_ext_idx, check = FALSE)
                 abort_bad_field("name", clean_errnm_dt(invld_non_ext))
             }
 
@@ -765,7 +838,7 @@ get_idd_field_from_which <- function(idd_env, class, field, underscore = TRUE,
                 # combine index data of non-extensible and extensible groups
                 dt_in <- append_dt(dt_join[!is.na(field_id)], dt_ext_join)
 
-                fld_idx <- dt_in$field_index
+                fld_idx <- copy(dt_in$field_index)
 
                 # return all fields
                 if (all) dt_in[field_index < num_fields, field_index := num_fields]
@@ -1023,7 +1096,27 @@ get_idd_relation <- function(idd_env, class_id = NULL, field_id = NULL,
 
     if (keep_all) {
         # make sure all input IDs appear in the result
-        fld <- idd_env$field[J(id), on = col_on, .SD, .SDcols = c("field_id", "class_id")]
+        cache <- get_idd_cache(idd_env)
+        if (col_on == "field_id") {
+            id_int <- as.integer(id)
+            fld_rows <- if (cache$field_id_seq && (!length(id_int) || all(!is.na(id_int) & id_int >= 1L & id_int <= cache$n_field))) {
+                id_int
+            } else {
+                collapse::fmatch(id_int, idd_env$field$field_id)
+            }
+            fld <- data.table(field_id = id_int, class_id = idd_env$field$class_id[fld_rows])
+        } else if (cache$can_index_field) {
+            id_int <- as.integer(id)
+            if (!length(id_int) || all(!is.na(id_int) & id_int >= 1L & id_int <= cache$n_class)) {
+                counts <- idd_env$class$num_fields[id_int]
+                exp <- expand_idd_field_rows(cache, id_int, counts)
+                fld <- collapse::ss(idd_env$field, exp$fld_rows, c("field_id", "class_id"), check = FALSE)
+            } else {
+                fld <- idd_env$field[J(id), on = col_on, .SD, .SDcols = c("field_id", "class_id")]
+            }
+        } else {
+            fld <- idd_env$field[J(id), on = col_on, .SD, .SDcols = c("field_id", "class_id")]
+        }
     }
 
     if (direction == "ref_by") col_on <- paste0("src_", col_on)
@@ -1061,7 +1154,7 @@ get_idd_relation <- function(idd_env, class_id = NULL, field_id = NULL,
     cls_id <- NULL
     if (!is.null(group)) {
         grp_id <- get_idd_group_index(idd_env, group)
-        cls_id <- idd_env$class[J(grp_id), on = "group_id"]$class_id
+        cls_id <- idd_env$class$class_id[idd_env$class$group_id %iin% grp_id]
     }
     if (!is.null(class)) {
         cls_id <- c(cls_id, get_idd_class(idd_env, class)$class_id)
@@ -1092,12 +1185,10 @@ get_idd_relation <- function(idd_env, class_id = NULL, field_id = NULL,
 # add_idd_relation_format_cols {{{
 add_idd_relation_format_cols <- function(idd_env, ref) {
     # add all necessary columns for printing
-    ref <- add_joined_cols(idd_env$class, ref, "class_id", "class_name")
-    ref <- add_joined_cols(idd_env$class, ref, c(src_class_id = "class_id"),
-        c(src_class_name = "class_name"))
-    ref <- add_joined_cols(idd_env$field, ref, "field_id", c("field_index", "field_name"))
-    ref <- add_joined_cols(idd_env$field, ref, c(src_field_id = "field_id"),
-        c(src_field_index = "field_index", src_field_name = "field_name"))
+    ref <- add_class_name(idd_env, ref)
+    ref <- add_class_property(idd_env, ref, c(src_class_name = "class_name"), id_col = "src_class_id")
+    ref <- add_field_property(idd_env, ref, c("field_index", "field_name"))
+    ref <- add_field_property(idd_env, ref, c(src_field_index = "field_index", src_field_name = "field_name"), id_col = "src_field_id")
 
     setcolorder(ref,
         c("class_id", "class_name", "field_id", "field_index", "field_name",
@@ -1113,7 +1204,7 @@ add_idd_relation_format_cols <- function(idd_env, ref) {
 # PROPERTY COLUMNS
 # add_class_id {{{
 add_class_id <- function(idd_env, dt) {
-    add_joined_cols(idd_env$class, dt, "class_name", "class_id")
+    set(dt, NULL, "class_id", idd_env$class$class_id[collapse::fmatch(dt$class_name, idd_env$class$class_name)])
 }
 # }}}
 # set_idd_seq_props {{{
@@ -1146,7 +1237,7 @@ add_class_name <- function(idd_env, dt) {
 }
 # }}}
 # add_class_property {{{
-add_class_property <- function(idd_env, dt, property) {
+add_class_property <- function(idd_env, dt, property, id_col = "class_id") {
     add_group <- FALSE
     if ("group_name" %chin% property) {
         if ("group_id" %chin% property) {
@@ -1160,12 +1251,13 @@ add_class_property <- function(idd_env, dt, property) {
     }
 
     cache <- get_idd_cache(idd_env)
-    if (!cache$class_id_seq || !set_idd_seq_props(idd_env$class, dt, "class_id", cache$n_class, property)) {
-        add_joined_cols(idd_env$class, dt, "class_id", property)
+    if (!cache$class_id_seq || !set_idd_seq_props(idd_env$class, dt, id_col, cache$n_class, property)) {
+        on <- if (identical(id_col, "class_id")) "class_id" else stats::setNames("class_id", id_col)
+        add_joined_cols(idd_env$class, dt, on, property)
     }
 
     if (add_group) {
-        add_joined_cols(idd_env$group, dt, "group_id", "group_name")
+        set(dt, NULL, "group_name", idd_env$group$group_name[collapse::fmatch(dt$group_id, idd_env$group$group_id)])
         if (add_id) set(dt, NULL, "group_id", NULL)
     }
 
@@ -1173,12 +1265,13 @@ add_class_property <- function(idd_env, dt, property) {
 }
 # }}}
 # add_field_property {{{
-add_field_property <- function(idd_env, dt, property) {
+add_field_property <- function(idd_env, dt, property, id_col = "field_id") {
     cache <- get_idd_cache(idd_env)
-    if (cache$field_id_seq && set_idd_seq_props(idd_env$field, dt, "field_id", cache$n_field, property)) {
+    if (cache$field_id_seq && set_idd_seq_props(idd_env$field, dt, id_col, cache$n_field, property)) {
         return(dt)
     }
-    add_joined_cols(idd_env$field, dt, "field_id", property)
+    on <- if (identical(id_col, "field_id")) "field_id" else stats::setNames("field_id", id_col)
+    add_joined_cols(idd_env$field, dt, on, property)
 }
 # }}}
 
@@ -1273,7 +1366,8 @@ add_idd_extensible_group <- function(idd_env, class, num = NULL, strict = FALSE)
         by = list(class_id, field_name_noid)]
     ext_fld <- fld_nm[ext_fld, on = list(class_id, field_name_noid)]
 
-    setorderv(ext_fld, "field_id")
+    setorderv(ext, "class_id")
+    setorderv(ext_fld, c("class_id", "field_id"))
 
     # split by class
     lst_ext_fld <- split(ext_fld, by = "class_id")
@@ -1412,7 +1506,7 @@ get_input_class_data <- function(idd_env, class, num = NULL) {
             )
         )
 
-        num <- assert_integerish(num, lower = 1L, any.missing = FALSE, coerce = TRUE, len = 1L)
+        num <- assert_integerish(num, lower = 1L, any.missing = FALSE, coerce = TRUE)
         assert_same_len(class, num)
         set(dt_cls, NULL, "num", num)
     }
