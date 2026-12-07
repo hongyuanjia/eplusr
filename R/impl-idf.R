@@ -15,18 +15,16 @@ NULL
 # idf_match_object_by_key {{{
 idf_match_object_by_key <- function(obj_dt, col_vec, key_dt, key_col, err_col = key_col) {
     keys <- .subset2(key_dt, key_col)
-    hit <- if (nrow(obj_dt) && length(keys)) col_vec %iin% keys else integer(0L)
-    if (!length(hit)) {
+    matched <- if (nrow(obj_dt) && length(keys)) idf_unsorted_match_rows(col_vec, keys) else NULL
+    if (is.null(matched)) {
         check_bad_key(set(copy(key_dt), NULL, "check", NA_integer_), "check", err_col)
     }
-    g <- collapse::GRP(col_vec[hit], sort = FALSE, return.groups = TRUE, return.order = FALSE)
-    grp_rows <- collapse::gsplit(hit, g)
-    m <- collapse::fmatch(keys, grp_group_values(g))
+    m <- matched$m
     if (anyNA(m)) {
         check_bad_key(set(copy(key_dt), NULL, "check", m), "check", err_col)
     }
-    counts <- g$group.sizes[m]
-    rows <- unlist(grp_rows[m], use.names = FALSE)
+    counts <- matched$g$group.sizes[m]
+    rows <- unlist(matched$grp_rows[m], use.names = FALSE)
     list(obj = collapse::ss(obj_dt, rows, check = FALSE), counts = counts)
 }
 # }}}
@@ -125,7 +123,8 @@ get_idf_object <- function(idd_env, idf_env, class = NULL, object = NULL, proper
         } else {
             set(obj_in, NULL, "original", NULL)
             cls_in <- get_idd_class(idd_env, class, property = property, underscore = underscore)
-            set(cls_in, NULL, intersect(names(cls_in), c("group_id", "rleid")), NULL)
+            drop_cls <- if ("group_id" %chin% property) "rleid" else c("group_id", "rleid")
+            set(cls_in, NULL, intersect(names(cls_in), drop_cls), NULL)
 
             # if only one class is specified, recycle
             if (nrow(cls_in) == 1L) cls_in <- collapse::ss(cls_in, rep.int(1L, nrow(obj_in)), check = FALSE)
@@ -4222,16 +4221,14 @@ dup_idf_object <- function(idd_env, idf_env, dt_object, level = eplusr_option("v
     dt_id <- fast_subset(val, c("object_id", "value_id", "new_value_id"))
     ref_dt <- idf_env$reference
     dt_vids <- .subset2(dt_id, "value_id")
-    hit_ref <- if (nrow(ref_dt) && length(dt_vids)) .subset2(ref_dt, "value_id") %iin% dt_vids else integer(0L)
-    if (length(hit_ref)) {
-        g_r <- collapse::GRP(.subset2(ref_dt, "value_id")[hit_ref], sort = FALSE, return.groups = TRUE, return.order = FALSE)
-        grp_r <- collapse::gsplit(hit_ref, g_r)
-        m_r <- collapse::fmatch(dt_vids, grp_group_values(g_r))
+    matched_r <- if (nrow(ref_dt) && length(dt_vids)) idf_unsorted_match_rows(.subset2(ref_dt, "value_id"), dt_vids) else NULL
+    if (!is.null(matched_r)) {
+        m_r <- matched_r$m
         ok_r <- collapse::whichNA(m_r, invert = TRUE)
         if (length(ok_r)) {
             m_ok <- m_r[ok_r]
-            cnt_r <- g_r$group.sizes[m_ok]
-            ref <- collapse::ss(ref_dt, unlist(grp_r[m_ok], use.names = FALSE), check = FALSE)
+            cnt_r <- matched_r$g$group.sizes[m_ok]
+            ref <- collapse::ss(ref_dt, unlist(matched_r$grp_rows[m_ok], use.names = FALSE), check = FALSE)
             set(ref, NULL, c("object_id", "value_id"),
                 list(
                     rep.int(.subset2(dt_id, "object_id")[ok_r], cnt_r),
@@ -6654,7 +6651,7 @@ order_idf_data <- function(lst) {
 # add_idf_format_cols {{{
 add_idf_format_cols <- function(idd_env, idf_env) {
     # add class_id, class_name and field_index columns
-    add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id")
+    add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id", unique_key = TRUE)
     add_class_name(idd_env, idf_env$value)
     add_field_property(idd_env, idf_env$value, c("field_index", "units", "ip_units", "field_name"))
 

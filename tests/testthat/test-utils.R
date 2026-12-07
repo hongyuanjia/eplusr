@@ -185,7 +185,9 @@ test_that("add_joined_cols() edge cases and unique_key fast path", {
     expect_equal(dt_m1$lbl, c("y", "x", NA_character_, NA_character_))
 
     dt_m2 <- data.table(k1 = c(2L, 1L, 2L, 4L), sub = c("b", "a", "z", "b"))
-    add_joined_cols(base, dt_m2, on = c(k1 = "id", "sub"), cols = c(v = "val", "lbl"), unique_key = TRUE)
+    expect_no_warning(
+        add_joined_cols(base, dt_m2, on = c(k1 = "id", "sub"), cols = c(v = "val", "lbl"), unique_key = TRUE)
+    )
     expect_equal(dt_m2, dt_m1)
 
     # duplicate keys in base: non-matched duplicates keep exact fallback parity

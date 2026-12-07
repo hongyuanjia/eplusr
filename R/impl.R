@@ -101,17 +101,20 @@ add_joined_cols <- function(base, dt, on, cols, unique_key = FALSE) {
     on <- unname(on)
     cols <- unname(cols)
 
+    extract_cols <- function(idx) {
+        if (length(cols) == 1L) {
+            v <- .subset2(base, cols)[idx]
+            if (is.list(v)) list(v) else v
+        } else {
+            lapply(cols, function(col) .subset2(base, col)[idx])
+        }
+    }
+
     if (length(on) == 1L) {
         base_key <- .subset2(base, on)
         if (isTRUE(unique_key) || !collapse::any_duplicated(base_key)) {
             idx <- collapse::fmatch(.subset2(dt, on_dt), base_key)
-            val <- if (length(cols) == 1L) {
-                v <- .subset2(base, cols)[idx]
-                if (is.list(v)) list(v) else v
-            } else {
-                lapply(cols, function(col) .subset2(base, col)[idx])
-            }
-            set(dt, NULL, nm, val)
+            set(dt, NULL, nm, extract_cols(idx))
             return(dt)
         }
         set(dt, NULL, nm, base[J(.subset2(dt, on_dt)), on = on, .SD, .SDcols = cols])
@@ -121,14 +124,8 @@ add_joined_cols <- function(base, dt, on, cols, unique_key = FALSE) {
     base_keys <- lapply(on, function(col) .subset2(base, col))
     if (isTRUE(unique_key) || !collapse::any_duplicated(base_keys)) {
         dt_keys <- lapply(on_dt, function(col) .subset2(dt, col))
-        idx <- collapse::fmatch(dt_keys, base_keys)
-        val <- if (length(cols) == 1L) {
-            v <- .subset2(base, cols)[idx]
-            if (is.list(v)) list(v) else v
-        } else {
-            lapply(cols, function(col) .subset2(base, col)[idx])
-        }
-        set(dt, NULL, nm, val)
+        idx <- collapse::fmatch(dt_keys, base_keys, overid = 2L)
+        set(dt, NULL, nm, extract_cols(idx))
         return(dt)
     }
 

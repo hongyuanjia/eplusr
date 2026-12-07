@@ -376,9 +376,7 @@ idfobjects_group_name <- function(self, private) {
     idd_env <- private$idd_env()
     cls <- idd_env$class
     m_cls <- idd_class_id_rows(get_idd_cache(idd_env), cls, cls_ids)
-    grp_ids <- .subset2(cls, "group_id")[m_cls]
-    m_grp <- collapse::fmatch(grp_ids, .subset2(idd_env$group, "group_id"))
-    .subset2(idd_env$group, "group_name")[m_grp]
+    idd_group_name_by_id(idd_env, .subset2(cls, "group_id")[m_cls])
 }
 # }}}
 # idfobjects_match_index {{{

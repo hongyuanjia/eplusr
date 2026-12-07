@@ -5277,11 +5277,7 @@ trans_preprocess <- function(idf, version, class = NULL) {
     obj <- priv$idf_env()$object[min_fields > old_min_fields]
     if (nrow(obj)) {
         # get current field num
-        v_id <- priv$idf_env()$value$object_id
-        v_sub <- v_id[v_id %iin% obj$object_id]
-        g <- collapse::GRP(v_sub, sort = FALSE, return.groups = TRUE, return.order = FALSE)
-        m <- collapse::fmatch(obj$object_id, g$groups[[1L]])
-        set(obj, NULL, "field_num", ifelse(is.na(m), 0L, g$group.sizes[m]))
+        set(obj, NULL, "field_num", idf_value_counts(priv$idf_env(), obj$object_id, nomatch = 0L))
 
         # check if there is a need to insert new fields
         if (nrow(obj <- obj[field_num < min_fields])) {

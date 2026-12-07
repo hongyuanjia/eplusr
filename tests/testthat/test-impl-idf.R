@@ -3219,6 +3219,15 @@ test_that("get_idf_relation, get_idf_node_relation, and add_idf_relation_format_
     expect_null(attr(gap_env$object, "index", exact = TRUE))
     expect_null(attr(gap_env$value, "index", exact = TRUE))
     expect_null(attr(gap_env$reference, "index", exact = TRUE))
+
+    # get_idf_object() preserves explicitly requested property = "group_id" when both class & object are given
+    mat_id <- get_idf_object(idd_env, idf_env, class = "Material")$object_id[[1L]]
+    obj_grp <- get_idf_object(idd_env, idf_env, class = "Material", object = mat_id, property = c("group_id", "min_fields"))
+    expect_true(all(c("group_id", "min_fields") %chin% names(obj_grp)))
+    expect_equal(obj_grp$group_id, idd_env$class$group_id[idd_env$class$class_name == "Material"])
+    obj_nogrp <- get_idf_object(idd_env, idf_env, class = "Material", object = mat_id, property = "min_fields")
+    expect_false("group_id" %chin% names(obj_nogrp))
+    assert_read_only()
 })
 # }}}
 

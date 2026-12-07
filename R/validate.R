@@ -140,6 +140,29 @@ val_lower <- function(env_in, rows) {
     vl[rows]
 }
 # }}}
+# build_validity_dt {{{
+build_validity_dt <- function(object_id, object_name, class_id, class_name,
+                              field_id, field_index, field_name, units,
+                              ip_units, type_enum, value_id, value_chr, value_num) {
+    res <- list(
+        object_id = object_id,
+        object_name = object_name,
+        class_id = class_id,
+        class_name = class_name,
+        field_id = field_id,
+        field_index = field_index,
+        field_name = field_name,
+        units = units,
+        ip_units = ip_units,
+        type_enum = type_enum,
+        value_id = value_id,
+        value_chr = value_chr,
+        value_num = value_num
+    )
+    setDT(res)
+    res
+}
+# }}}
 # extract_validity_dt {{{
 extract_validity_dt <- function(idd_env, idf_env, env_in, rows) {
     if (!length(rows)) return(empty_validity()[["missing_value"]])
@@ -174,7 +197,7 @@ extract_validity_dt <- function(idd_env, idf_env, env_in, rows) {
     ipu <- if (has_names(v, "ip_units")) .subset2(v, "ip_units")[rows] else .subset2(fld_dt, "ip_units")[f_rows]
     te <- if (has_names(v, "type_enum")) .subset2(v, "type_enum")[rows] else .subset2(fld_dt, "type_enum")[f_rows]
 
-    res <- list(
+    build_validity_dt(
         object_id = oids,
         object_name = obj_nm,
         class_id = cids,
@@ -189,8 +212,6 @@ extract_validity_dt <- function(idd_env, idf_env, env_in, rows) {
         value_chr = .subset2(v, "value_chr")[rows],
         value_num = .subset2(v, "value_num")[rows]
     )
-    setDT(res)
-    res
 }
 # }}}
 # add_validity_rows {{{
@@ -227,7 +248,7 @@ add_validity <- function(idd_env, idf_env, env_in, check, type, on) {
     } else {
         v_key <- lapply(on, function(col) .subset2(v, col))
         c_key <- lapply(on, function(col) .subset2(check, col))
-        rows <- collapse::whichNA(collapse::fmatch(v_key, c_key), invert = TRUE)
+        rows <- collapse::whichNA(collapse::fmatch(v_key, c_key, overid = 2L), invert = TRUE)
     }
 
     add_validity_rows(idd_env, idf_env, env_in, rows, type)
@@ -249,7 +270,7 @@ exclude_invalid <- function(env_in, invalid, on) {
     } else {
         v_key <- lapply(on, function(col) .subset2(v, col))
         i_key <- lapply(on, function(col) .subset2(invalid, col))
-        drop <- collapse::whichNA(collapse::fmatch(v_key, i_key), invert = TRUE)
+        drop <- collapse::whichNA(collapse::fmatch(v_key, i_key, overid = 2L), invert = TRUE)
     }
 
     if (length(drop)) {
@@ -665,7 +686,7 @@ check_conflict_name <- function(idd_env, idf_env, env_in) {
                 old_oids <- .subset2(old_val, "object_id")[old_rows]
                 old_orows <- idf_object_rows(idf_env, old_oids, cache = idf_cache)
                 old_cids <- .subset2(idf_env$object, "class_id")[old_orows]
-                old_dt <- list(
+                old_dt <- build_validity_dt(
                     object_id = old_oids,
                     object_name = .subset2(idf_env$object, "object_name")[old_orows],
                     class_id = old_cids,
@@ -680,7 +701,6 @@ check_conflict_name <- function(idd_env, idf_env, env_in) {
                     value_chr = .subset2(old_val, "value_chr")[old_rows],
                     value_num = .subset2(old_val, "value_num")[old_rows]
                 )
-                setDT(old_dt)
             } else {
                 old_dt <- empty_validity()[["conflict_name"]]
             }

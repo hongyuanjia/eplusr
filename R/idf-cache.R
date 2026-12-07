@@ -44,28 +44,15 @@ idf_parse_order <- function(order) {
 idf_lookup_index <- function(ids_int, is_seq, n_seq, dense_map, max_dense, fallback_vec) {
     n <- length(ids_int)
     if (!n) return(integer(0L))
+    if (is_seq) return(idd_seq_rows(ids_int, n_seq))
 
     if (n == 1L) {
         id <- ids_int[[1L]]
         if (is.na(id)) return(NA_integer_)
-        if (is_seq) {
-            return(if (id >= 1L && id <= n_seq) id else NA_integer_)
-        }
         if (!is.null(dense_map)) {
             return(if (id >= 1L && id <= max_dense) dense_map[[id]] else NA_integer_)
         }
         return(collapse::fmatch(id, fallback_vec))
-    }
-
-    if (is_seq) {
-        rng <- collapse::frange(ids_int, na.rm = FALSE)
-        if (!anyNA(rng) && rng[[1L]] >= 1L && rng[[2L]] <= n_seq) {
-            return(ids_int)
-        }
-        out <- ids_int
-        bad <- is.na(out) | out < 1L | out > n_seq
-        if (any(bad)) out[bad] <- NA_integer_
-        return(out)
     }
 
     if (!is.null(dense_map)) {
@@ -294,6 +281,15 @@ idf_slice_rows_na_pad <- function(dt, col_name, ids_int, match_idx, sizes_ok, ma
     out
 }
 # }}}
+# idf_slice_table_order_na {{{
+idf_slice_table_order_na <- function(dt, col_name, hit_rows, miss_ids) {
+    if (!length(miss_ids)) return(collapse::ss(dt, hit_rows, check = FALSE))
+    row_idx <- c(hit_rows, rep.int(NA_integer_, length(miss_ids)))
+    out <- collapse::ss(dt, row_idx, check = TRUE)
+    set(out, seq.int(length(hit_rows) + 1L, length(row_idx)), col_name, miss_ids)
+    out
+}
+# }}}
 # idf_table_slice_by {{{
 idf_table_slice_by <- function(dt, col_name, ids_int, drop_nomatch = TRUE, order = c("input", "table")) {
     order <- idf_parse_order(order)
@@ -306,11 +302,7 @@ idf_table_slice_by <- function(dt, col_name, ids_int, drop_nomatch = TRUE, order
         if (drop_nomatch) return(collapse::ss(dt, hit, check = FALSE))
         u_ids <- collapse::funique(ids_int)
         miss <- u_ids[collapse::whichNA(collapse::fmatch(u_ids, col[hit]))]
-        if (!length(miss)) return(collapse::ss(dt, hit, check = FALSE))
-        row_idx <- c(hit, rep.int(NA_integer_, length(miss)))
-        out <- collapse::ss(dt, row_idx, check = TRUE)
-        set(out, seq.int(length(hit) + 1L, length(row_idx)), col_name, miss)
-        return(out)
+        return(idf_slice_table_order_na(dt, col_name, hit, miss))
     }
 
     if (n == 1L) {
@@ -414,12 +406,8 @@ idf_value_slice <- function(idf_env, ids, nomatch = NULL, order = c("input", "ta
         } else {
             integer(0L)
         }
-        if (!any(na_mask)) return(collapse::ss(val, hit_rows, check = FALSE))
-        miss <- collapse::funique(ids_int[na_mask])
-        row_idx <- c(hit_rows, rep.int(NA_integer_, length(miss)))
-        out <- collapse::ss(val, row_idx, check = TRUE)
-        set(out, seq.int(length(hit_rows) + 1L, length(row_idx)), "object_id", miss)
-        return(out)
+        miss <- if (any(na_mask)) collapse::funique(ids_int[na_mask]) else integer(0L)
+        return(idf_slice_table_order_na(val, "object_id", hit_rows, miss))
     }
 
     if (n == 1L) {

@@ -193,6 +193,25 @@ idd_class_id_rows <- function(cache, cls_dt, cid) {
     if (cache$class_id_seq) idd_seq_rows(cid, cache$n_class) else collapse::fmatch(cid, cls_dt$class_id)
 }
 # }}}
+# idd_group_name_by_id {{{
+idd_group_name_by_id <- function(idd_env, gid) {
+    n <- length(gid)
+    if (!n) return(character(0L))
+    grp <- idd_env$group
+    gids <- .subset2(grp, "group_id")
+    n_g <- nrow(grp)
+    if (n == 1L) {
+        g1 <- gid[[1L]]
+        grp_row <- if (!is.na(g1) && g1 >= 1L && g1 <= n_g && identical(gids[[g1]], g1)) {
+            g1
+        } else {
+            collapse::fmatch(g1, gids)
+        }
+        return(if (is.na(grp_row)) NA_character_ else .subset2(grp, "group_name")[[grp_row]])
+    }
+    .subset2(grp, "group_name")[collapse::fmatch(gid, gids)]
+}
+# }}}
 # idd_class_field_names {{{
 idd_class_field_names <- function(idd_env, class_id, cache = NULL) {
     if (is.null(cache)) cache <- get_idd_cache(idd_env)
@@ -1306,7 +1325,7 @@ add_class_name <- function(idd_env, dt) {
     if (cache$class_id_seq && set_idd_seq_props(idd_env$class, dt, "class_id", cache$n_class, "class_name")) {
         return(dt)
     }
-    add_joined_cols(idd_env$class, dt, "class_id", "class_name")
+    add_joined_cols(idd_env$class, dt, "class_id", "class_name", unique_key = TRUE)
 }
 # }}}
 # add_class_property {{{
@@ -1326,7 +1345,7 @@ add_class_property <- function(idd_env, dt, property, id_col = "class_id") {
     cache <- get_idd_cache(idd_env)
     if (!cache$class_id_seq || !set_idd_seq_props(idd_env$class, dt, id_col, cache$n_class, property)) {
         on <- if (identical(id_col, "class_id")) "class_id" else stats::setNames("class_id", id_col)
-        add_joined_cols(idd_env$class, dt, on, property)
+        add_joined_cols(idd_env$class, dt, on, property, unique_key = TRUE)
     }
 
     if (add_group) {
@@ -1344,7 +1363,7 @@ add_field_property <- function(idd_env, dt, property, id_col = "field_id") {
         return(dt)
     }
     on <- if (identical(id_col, "field_id")) "field_id" else stats::setNames("field_id", id_col)
-    add_joined_cols(idd_env$field, dt, on, property)
+    add_joined_cols(idd_env$field, dt, on, property, unique_key = TRUE)
 }
 # }}}
 

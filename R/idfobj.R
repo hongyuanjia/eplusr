@@ -1703,15 +1703,7 @@ idfobj_group_name <- function(self, private) {
     cls <- idd_env$class
     cls_row <- idd_class_id_rows(get_idd_cache(idd_env), cls, private$m_class_id)
     if (is.na(cls_row)) return(NA_character_)
-    gid <- .subset2(cls, "group_id")[[cls_row]]
-    grp <- idd_env$group
-    grp_row <- if (!is.na(gid) && gid >= 1L && gid <= nrow(grp) &&
-                   identical(.subset2(grp, "group_id")[[gid]], gid)) {
-        gid
-    } else {
-        collapse::fmatch(gid, .subset2(grp, "group_id"))
-    }
-    if (is.na(grp_row)) NA_character_ else .subset2(grp, "group_name")[[grp_row]]
+    idd_group_name_by_id(idd_env, .subset2(cls, "group_id")[[cls_row]])
 }
 # }}}
 # idfobj_class_name {{{
@@ -1720,11 +1712,6 @@ idfobj_class_name <- function(self, private) {
     cls <- idd_env$class
     cls_row <- idd_class_id_rows(get_idd_cache(idd_env), cls, private$m_class_id)
     if (is.na(cls_row)) NA_character_ else .subset2(cls, "class_name")[[cls_row]]
-}
-# }}}
-# idfobj_class_field_names {{{
-idfobj_class_field_names <- function(idd_env, class_id) {
-    idd_class_field_names(idd_env, class_id)
 }
 # }}}
 # idfobj_definition {{{
@@ -2183,7 +2170,7 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
     private <- get_priv_env(x)
 
     # In order to make sure `idfobj$nAmE` is not acceptable
-    fld_nm <- idfobj_class_field_names(private$idd_env(), private$m_class_id)
+    fld_nm <- idd_class_field_names(private$idd_env(), private$m_class_id)
     fld_idx <- chmatch(name, fld_nm)
     if (is.na(fld_idx)) fld_idx <- chmatch(name, underscore_name(fld_nm))
 
@@ -2212,7 +2199,7 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
         private <- get_priv_env(x)
 
         # In order to make sure `idfobj$nAmE` is not acceptable
-        if (checkmate::test_count(i, positive = TRUE) || i %chin% idfobj_class_field_names(private$idd_env(), private$m_class_id)) {
+        if (checkmate::test_count(i, positive = TRUE) || i %chin% idd_class_field_names(private$idd_env(), private$m_class_id)) {
             tryCatch(
                 get_idfobj_value(private$idd_env(), private$idf_env(), private$m_object_id, which = i)[[1L]],
                 eplusr_error_invalid_field_name = function(e) NextMethod()
@@ -2235,7 +2222,7 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
     private <- get_priv_env(x)
 
     # In order to make sure `idfobj$nAmE <- "a"` is not acceptable
-    fld_nm <- idfobj_class_field_names(private$idd_env(), private$m_class_id)
+    fld_nm <- idd_class_field_names(private$idd_env(), private$m_class_id)
     fld_idx <- chmatch(name, fld_nm)
     if (is.na(fld_idx)) fld_idx <- chmatch(name, underscore_name(fld_nm))
 
@@ -2267,7 +2254,7 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
         fld_idx <- i
         nm <- paste0("..", i)
     } else {
-        fld_nm <- idfobj_class_field_names(private$idd_env(), private$m_class_id)
+        fld_nm <- idd_class_field_names(private$idd_env(), private$m_class_id)
         fld_idx <- chmatch(i, fld_nm)
         nm <- i
     }
