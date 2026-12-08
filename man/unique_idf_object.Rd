@@ -16,12 +16,11 @@ value, and reference.}
 \item{dt_object}{A \code{\link[data.table:data.table]{data.table::data.table()}} that contains object data.}
 }
 \value{
-The modified \link{Idf} data in a named list of 5 elements, i.e. \code{object},
-\code{value}, \code{reference}, \code{changed} and \code{updated}. First 3 elements are
+The modified \link{Idf} data in a named list of 4 elements, i.e. \code{object},
+\code{value}, \code{reference}, and \code{modified}. First 3 elements are
 \code{\link[data.table:data.table]{data.table::data.table()}}s containing the actual updated \link{Idf} data while
-\code{changed} and \code{updated} are integer vectors containing IDs of objects that
-have been directly changed and indirectly updated due to references,
-respectively.
+\code{modified} is an integer vector containing IDs of objects that have been
+added, deleted, directly changed, or indirectly updated due to references.
 }
 \description{
 Remove duplicate objects

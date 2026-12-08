@@ -610,9 +610,13 @@ idfobj_set_direct <- function(self, private, fields, .default = TRUE, .empty = F
     if (!is.null(v_lgl)) {
         w_lgl <- collapse::whichNA(v_lgl, invert = TRUE)
         if (length(w_lgl)) {
+            l_frows <- frows[w_lgl]
             l_dt <- data.table(
+                rleid = rep.int(1L, length(w_lgl)),
                 class_id = rep.int(cls_id, length(w_lgl)),
-                field_id = .subset2(fld_dt, "field_id")[frows[w_lgl]],
+                class_name = rep.int(cls_nm, length(w_lgl)),
+                field_id = .subset2(fld_dt, "field_id")[l_frows],
+                field_name = .subset2(fld_dt, "field_name")[l_frows],
                 value_chr = v_chr[w_lgl],
                 value_num = v_num[w_lgl],
                 value_lgl = v_lgl[w_lgl]

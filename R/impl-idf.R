@@ -4247,12 +4247,11 @@ expand_idf_regex <- function(idd_env, idf_env, pattern, replacement = NULL,
 #' @param dt_object A [data.table::data.table()] that contains object data.
 #' @param level Validate level. Default: `eplusr_option("validate_level")`.
 #'
-#' @return The modified [Idf] data in a named list of 5 elements, i.e. `object`,
-#' `value`, `reference`, `changed` and `updated`. First 3 elements are
+#' @return The modified [Idf] data in a named list of 4 elements, i.e. `object`,
+#' `value`, `reference`, and `modified`. First 3 elements are
 #' [data.table::data.table()]s containing the actual updated [Idf] data while
-#' `changed` and `updated` are integer vectors containing IDs of objects that
-#' have been directly changed and indirectly updated due to references,
-#' respectively.
+#' `modified` is an integer vector containing IDs of objects that have been
+#' added, deleted, directly changed, or indirectly updated due to references.
 #'
 #' @keywords internal
 #' @export

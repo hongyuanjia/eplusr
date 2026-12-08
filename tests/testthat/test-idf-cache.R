@@ -595,6 +595,34 @@ test_that("non-structural state bump preserves cache, isolates CoW clones, and c
         idf_object_name_rows(dup_env, c("r13layer", "r31layer")),
         c(NA_integer_, 13L)
     )
+
+    # 1. $update() on an unshared model mutates in place (zero full value table copy)
+    idf_upd <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    upd_env <- get_priv_env(idf_upd)$idf_env()
+    addr_before <- data.table::address(upd_env$value)
+    dt_u <- idf_upd$to_table(class = "Material")[index == 3L]
+    dt_u[, value := "0.15"]
+    idf_upd$update(dt_u)
+    expect_identical(data.table::address(upd_env$value), addr_before)
+    expect_equal(idf_upd$object(dt_u$id[[1L]])$Thickness, 0.15)
+
+    # 2. Mid-batch $clone(deep = TRUE) keeps CoW isolation after with_idf_batch() exits
+    idf_b <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    b_env <- get_priv_env(idf_b)$idf_env()
+    mid_clone <- with_idf_batch(b_env, get_priv_env(idf_b)$m_log, {
+        idf_b$clone(deep = TRUE)
+    })
+    expect_true(idf_state_get(b_env)$shared_val)
+    orig_thk <- mid_clone$object(14L)$Thickness
+    idf_b$object(14L)$set(Thickness = orig_thk + 0.05)
+    expect_identical(mid_clone$object(14L)$Thickness, orig_thk)
+
+    # 3. replace_objects_in_class() keeps obj_name_env accurate even on rollback
+    idf_rep <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    rep_env <- get_priv_env(idf_rep)$idf_env()
+    expect_identical(idf_object_name_rows(rep_env, "c5 - 4 in hw concrete"), 14L)
+    expect_error(idf_rep$Material <- "Zone, BadZone;")
+    expect_identical(idf_object_name_rows(rep_env, "c5 - 4 in hw concrete"), 14L)
 })
 # }}}
 

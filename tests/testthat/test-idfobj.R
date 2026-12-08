@@ -804,12 +804,14 @@ test_that("direct non-NSE IdfObject$set(), $<-, and [[<- preserve exact semantic
     mat[[9L]] <- NULL
     expect_equal(length(mat$value()), 8L)
 
-    # Error parity: Version prohibition, duplicate names, invalid field name, out-of-range [[<-
+    # Error parity: Version prohibition, duplicate names, invalid field name, out-of-range [[<-, invalid logical
     ver <- idf$Version
     expect_error(ver$set(LATEST_EPLUS_VER), class = "eplusr_error_set_version")
     expect_error(mat$set(Thickness = 0.1, Thickness = 0.2), "Contains duplicated values")
     expect_error(mat$set(no_such_field = 1), class = "eplusr_error_invalid_field_name")
     expect_error(mat[[999L]] <- 1, class = "eplusr_error_invalid_field_index")
+    expect_error(mat$set(Thickness = TRUE), class = "eplusr_error_dots_logical_choice")
+    expect_error(mat$Thickness <- TRUE, class = "eplusr_error_dots_logical_choice")
 })
 # }}}
 
