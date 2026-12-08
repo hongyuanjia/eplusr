@@ -3373,8 +3373,16 @@ test_that("trans_funs$f850t860() detaches CoW value table without mutating sourc
 
     has_85 <- is_avail_eplus("8.5") || is_avail_idd("8.5")
     idf_src <- empty_idf(if (has_85) "8.5" else "8.6")
+    branch_fields <- list(
+        name = "MainBranch",
+        component_1_object_type = "Coil:Heating:Gas",
+        component_1_name = "MyCoil",
+        component_1_inlet_node_name = "InNode",
+        component_1_outlet_node_name = "OutNode"
+    )
+    if (has_85) branch_fields$component_1_branch_control_type <- "Active"
     with_option(list(validate_level = "none"), {
-        idf_src$add(Branch = list("MainBranch", "", "Coil:Heating:Gas", "MyCoil", "InNode", "OutNode"))
+        idf_src$add(Branch = branch_fields)
     })
     if (!has_85) {
         priv_src <- get_priv_env(idf_src)
@@ -3388,7 +3396,7 @@ test_that("trans_funs$f850t860() detaches CoW value table without mutating sourc
     if (has_85) {
         out <- with_silent(trans_funs$f850t860(idf_cl))
         expect_s3_class(out, "Idf")
-        expect_identical(out$object("MainBranch")$value(3L, simplify = TRUE), "Coil:Heating:Fuel")
+        expect_identical(out$object("MainBranch")$Component_1_Object_Type, "Coil:Heating:Fuel")
     } else {
         # Runs the pre-transition Coil:Heating:Gas -> Coil:Heating:Fuel rewrite
         # before trans_preprocess() looks up IDD 8.5
@@ -3397,8 +3405,8 @@ test_that("trans_funs$f850t860() detaches CoW value table without mutating sourc
 
     # Clone's value table was detached & rewritten; source IDF remains completely untouched
     expect_false(identical(data.table::address(cl_env$value), data.table::address(src_env$value)))
-    expect_identical(idf_cl$object("MainBranch")$value(3L, simplify = TRUE), "Coil:Heating:Fuel")
-    expect_identical(idf_src$object("MainBranch")$value(3L, simplify = TRUE), "Coil:Heating:Gas")
+    expect_identical(idf_cl$object("MainBranch")$Component_1_Object_Type, "Coil:Heating:Fuel")
+    expect_identical(idf_src$object("MainBranch")$Component_1_Object_Type, "Coil:Heating:Gas")
 })
 # }}}
 # vim: set fdm=marker:
