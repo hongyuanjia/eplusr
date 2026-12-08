@@ -385,8 +385,10 @@ test_that("epgroup_resolve_outputs() and epgroup_list_files() resolve in one pas
     out <- epgroup_resolve_outputs(NULL, priv, which = c("case_b", "case_a"), suffix = ".err")
     expect_equal(out$index, c(2L, 1L))
     expect_equal(out$case, c("Case_B", "Case_A"))
-    expect_equal(out$paths, c(file.path(normalizePath(d2), "case_b.err"),
-                              file.path(normalizePath(d1), "case_a.err")))
+    expect_equal(out$paths, normalizePath(c(
+        file.path(d2, "case_b.err"),
+        file.path(d1, "case_a.err")
+    ), mustWork = FALSE))
 
     # Invalid which errors
     expect_error(epgroup_resolve_outputs(NULL, priv, which = "no_such_case"), "Invalid job name")
@@ -404,7 +406,7 @@ test_that("epgroup_resolve_outputs() and epgroup_list_files() resolve in one pas
     # Missing output file error with strict = TRUE, allowed with strict = FALSE
     expect_error(epgroup_resolve_outputs(NULL, priv, which = 2L, suffix = ".sql", strict = TRUE), "Path does not exist")
     out_ns <- epgroup_resolve_outputs(NULL, priv, which = 2L, suffix = ".sql", strict = FALSE)
-    expect_equal(out_ns$paths, file.path(normalizePath(d2), "case_b.sql"))
+    expect_equal(out_ns$paths, normalizePath(file.path(d2, "case_b.sql"), mustWork = FALSE))
 
     # Empty which produces length-0 paths (not ".sql")
     out_empty <- epgroup_resolve_outputs(NULL, priv, which = integer(0L), suffix = ".sql")

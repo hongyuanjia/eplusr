@@ -155,6 +155,53 @@ test_that("parse_err_file() handles terminated, unprefixed fatal, GroupdTempCalc
     expect_true(attr(vcp, "successful"))
     expect_equal(nrow(vcp), 2L)
     expect_output(print(vcp), "IDFVersionUpdater Error File")
+
+    # 2-line .vcperr with only header + footer returns empty TransitionErrFile
+    f_vcp_short <- tempfile(fileext = ".vcperr")
+    on.exit(unlink(f_vcp_short), add = TRUE)
+    writeLines(c(
+        "Program Version,Conversion 8.8 => 8.9,YMD=2025.01.15 10:30",
+        "   Conversion Completed Successfully"
+    ), f_vcp_short)
+    vcp_short <- read_err(f_vcp_short)
+    expect_equal(nrow(vcp_short), 0L)
+    expect_true(attr(vcp_short, "successful"))
+
+    # Leading continuation lines before first leveled message (n_lead > 0L)
+    f_lead <- tempfile(fileext = ".err")
+    on.exit(unlink(f_lead), add = TRUE)
+    writeLines(c(
+        "   **   ~~~   ** orphan leading note",
+        "   ** Warning ** Actual warning after orphan line"
+    ), f_lead)
+    err_lead <- read_err(f_lead)
+    expect_equal(nrow(err_lead), 2L)
+    expect_true(is.na(err_lead$index[[1L]]))
+    expect_true(is.na(err_lead$level[[1L]]))
+    expect_equal(err_lead$index[[2L]], 1L)
+    expect_equal(err_lead$level[[2L]], "Warning")
+
+    # Only continuation lines (no leveled messages)
+    f_nomsg <- tempfile(fileext = ".err")
+    on.exit(unlink(f_nomsg), add = TRUE)
+    writeLines(c("   **   ~~~   ** line 1", "   **   ~~~   ** line 2"), f_nomsg)
+    err_nomsg <- read_err(f_nomsg)
+    expect_equal(nrow(err_nomsg), 2L)
+    expect_true(all(is.na(err_nomsg$index)))
+
+    # Empty message after prefix strip, header-only environments, and summary-at-line-1
+    f_blank_msg <- tempfile(fileext = ".err")
+    f_hdr_only <- tempfile(fileext = ".err")
+    f_sum_first <- tempfile(fileext = ".err")
+    on.exit(unlink(c(f_blank_msg, f_hdr_only, f_sum_first)), add = TRUE)
+    writeLines("**   ~~~   **", f_blank_msg)
+    expect_equal(nrow(read_err(f_blank_msg)), 0L)
+
+    writeLines("   ************* Beginning Simulation", f_hdr_only)
+    expect_equal(nrow(read_err(f_hdr_only)), 0L)
+
+    writeLines("   ************* EnergyPlus Warmup Error Summary. During Warmup: 0 Warning; 0 Severe Errors.", f_sum_first)
+    expect_equal(nrow(read_err(f_sum_first)), 0L)
 })
 
 # vim: set fdm=marker:

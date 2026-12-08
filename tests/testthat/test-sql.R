@@ -819,6 +819,7 @@ test_that("Batch SQL helpers match single-case outputs identically on real Energ
     rd_single_2 <- get_sql_report_data(sql_path, index = 5L, case = "case_e", tz = "UTC")
     rd_batch <- sql_batch_report_data(sqls, index = idx, case = cases, tz = "UTC")
     expect_equal(rd_batch, rbindlist(list(rd_single_1, rd_single_2)))
+    expect_equal(sql_batch_report_data(sqls[1L], index = idx[1L], case = cases[1L], tz = "UTC"), rd_single_1)
 
     rd_all_single <- rbindlist(list(
         get_sql_report_data(sql_path, index = 2L, case = "case_b", all = TRUE, tz = "UTC"),
@@ -834,13 +835,18 @@ test_that("Batch SQL helpers match single-case outputs identically on real Energ
     rd_wide_batch <- sql_batch_report_data(sqls, index = idx, case = cases, wide = TRUE, tz = "UTC")
     expect_equal(rd_wide_batch, rd_wide_single)
 
-    # tabular_data parity: long and wide
+    # tabular_data parity: long and wide (including n_sql == 1L fast path)
+    tab_long_1 <- get_sql_tabular_data(sql_path, index = 2L, case = "case_b", table_name = "Site and Source Energy")
     tab_long_single <- rbindlist(list(
-        get_sql_tabular_data(sql_path, index = 2L, case = "case_b", table_name = "Site and Source Energy"),
+        tab_long_1,
         get_sql_tabular_data(sql_path, index = 5L, case = "case_e", table_name = "Site and Source Energy")
     ))
     tab_long_batch <- sql_batch_tabular_data(sqls, index = idx, case = cases, table_name = "Site and Source Energy")
     expect_equal(tab_long_batch, tab_long_single)
+    expect_equal(
+        sql_batch_tabular_data(sqls[1L], index = idx[1L], case = cases[1L], table_name = "Site and Source Energy"),
+        tab_long_1
+    )
 
     tab_wide_single_1 <- get_sql_tabular_data(sql_path, index = 2L, case = "case_b", wide = TRUE, string_value = FALSE)
     tab_wide_single_2 <- get_sql_tabular_data(sql_path, index = 5L, case = "case_e", wide = TRUE, string_value = FALSE)
@@ -858,7 +864,10 @@ test_that("SQL batch edge cases: NA integer filter, NA row_name fill, detach ret
     skip_on_cran()
     # 1. is_contiguous_int() and query_report_data_con() tolerate NA_integer_ without invalid SQL
     expect_false(is_contiguous_int(c(1L, NA_integer_)))
+    expect_true(is_contiguous_int(integer()))
+    expect_true(is_contiguous_int(5L))
     expect_true(is_contiguous_int(c(2L, 3L, 4L)))
+    expect_false(is_contiguous_int(c(1L, 3L)))
 
     con <- open_duckdb_sqlite_session()
     on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
@@ -867,26 +876,45 @@ test_that("SQL batch edge cases: NA integer filter, NA row_name fill, detach ret
 
     duckdb::sql_exec(
         "CREATE TABLE ReportData (TimeIndex INTEGER, ReportDataDictionaryIndex INTEGER, Value DOUBLE);
-         INSERT INTO ReportData VALUES (1, 1, 10.0), (2, 1, 20.0);",
+         INSERT INTO ReportData VALUES (1, 1, 10.0), (2, 1, 20.0), (3, 2, 30.0), (4, 3, 40.0);",
         conn = con
     )
     expect_equal(nrow(query_report_data_con(con, time_idx = NA_integer_, dict_idx = 1L)), 0L)
+    expect_equal(nrow(query_report_data_con(con, time_idx = integer(), dict_idx = 1L)), 0L)
+    expect_equal(nrow(query_report_data_con(con)), 4L)
     expect_equal(
         query_report_data_con(con, time_idx = c(1L, NA_integer_), dict_idx = c(1L, NA_integer_))$value,
         10.0
     )
+    # Contiguous BETWEEN and non-contiguous SEMI JOIN pushdown branches
+    expect_equal(query_report_data_con(con, time_idx = 1:2, dict_idx = 1L)$value, c(10.0, 20.0))
+    expect_equal(sort(query_report_data_con(con, time_idx = c(1L, 4L), dict_idx = c(1L, 3L))$value), c(10.0, 40.0))
 
-    # 2. format_tabular_data_wide() fills NA row_name downwards (TRA = "replace_fill")
+    # 2. format_tabular_data_wide() fills NA row_name downwards (TRA = "replace_fill") and handles empty / string_value
+    expect_equal(format_tabular_data_wide(data.table::data.table()), list())
     dt_tab <- data.table::data.table(
+        index = c(1L, 1L, 1L),
+        case = c("c1", "c1", "c1"),
         report_name = "R1", report_for = "F1", table_name = "T1",
-        column_name = "Val", units = "",
+        column_name = "Val", units = "kWh",
         row_name = c("Total", NA_character_, ""),
         value = c("1", "2", "3")
     )
-    wide_res <- format_tabular_data_wide(dt_tab, string_value = FALSE)
+    wide_res <- format_tabular_data_wide(data.table::copy(dt_tab), string_value = FALSE)
     expect_equal(wide_res[[1L]]$row_name, c("Total", "Total", "Total"))
+    expect_type(wide_res[[1L]][["Val [kWh]"]], "double")
 
-    # 3. Default tz of sql_batch_report_data() matches get_sql_report_data() ("UTC")
+    wide_str <- format_tabular_data_wide(data.table::copy(dt_tab), string_value = TRUE)
+    expect_type(wide_str[[1L]][["Val [kWh]"]], "character")
+
+    # 3. Empty sqls and single-file sql_batch_* branches
+    expect_equal(sql_batch_list_table(character()), list())
+    expect_equal(sql_batch_read_table(character(), "Time"), list())
+    expect_equal(nrow(sql_batch_report_data(character())), 0L)
+    expect_equal(nrow(sql_batch_tabular_data(character(), wide = FALSE)), 0L)
+    expect_equal(sql_batch_tabular_data(character(), wide = TRUE), list())
+
+    # 4. Default tz of sql_batch_report_data() matches get_sql_report_data() ("UTC")
     expect_identical(formals(sql_batch_report_data)$tz, "UTC")
 })
 
