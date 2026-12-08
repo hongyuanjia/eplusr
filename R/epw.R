@@ -235,6 +235,7 @@ Epw <- R6::R6Class(classname = "Epw",
             epw_file <- parse_epw_file(path, encoding = encoding)
 
             private$m_idf_env <- list2env(epw_file$header, parent = emptyenv())
+            idf_state_init(private$m_idf_env)
             private$m_idd <- get_epw_idd(attr(epw_file$header, "version_specs"))
             private$m_data <- epw_file$data
 
@@ -250,8 +251,7 @@ Epw <- R6::R6Class(classname = "Epw",
             private$m_log$purged <- FALSE
             private$m_log$unsaved <- FALSE
             private$m_log$uuid <- unique_id()
-            private$m_log$order <- private$m_idf_env$object[, list(object_id)][
-                , `:=`(object_order = 0L, object_rank = seq_len(.N))]
+            private$m_log$order <- log_init_order(.subset2(private$m_idf_env$object, "object_id"))
         },
         # }}}
 
@@ -1347,10 +1347,9 @@ Epw <- R6::R6Class(classname = "Epw",
         idf_env = function() private$m_idf_env,
 
         update_idf_env = function(lst) {
-            private$m_idf_env$object <- lst$object
-            private$m_idf_env$value <- lst$value
-            private$m_idf_env$reference <- lst$reference
-            invalidate_idf_cache(private$m_idf_env)
+            idf_state_commit(private$m_idf_env,
+                object = lst$object, value = lst$value, reference = lst$reference
+            )
         },
 
         deep_clone = function(name, value) epw_deep_clone(self, private, name, value)
@@ -1648,10 +1647,11 @@ epw_holiday <- function(self, private, leapyear, dst, holiday) {
         eplusr_error_parse_epw_header = function(e) {
             # restore header value
             env <- private$idf_env()
-            env$object <- append_dt(env$object, obj, "object_id")
-            env$value <- append_dt(env$value, val, "object_id")
-            setorderv(env$object, "object_id")
-            setorderv(env$value, "object_id")
+            obj_rest <- append_dt(env$object, obj, "object_id")
+            val_rest <- append_dt(env$value, val, "object_id")
+            setorderv(obj_rest, "object_id")
+            setorderv(val_rest, "object_id")
+            idf_state_commit(env, object = obj_rest, value = val_rest)
 
             # restore save status
             private$m_log$unsaved <- unsaved
@@ -1677,7 +1677,10 @@ epw_comment <- function(self, private, index = 1L, comment) {
             comment <- NA_character_
         }
     }
-    private$idf_env()$value[J(val$value_id), on = "value_id", value_chr := comment]
+    idf_env <- private$idf_env()
+    idf_state_detach(idf_env, "value")
+    idf_env$value[J(val$value_id), on = "value_id", value_chr := comment]
+    idf_state_bump(idf_env)
     private$log_unsaved()
     private$log_new_uuid()
 
@@ -1744,10 +1747,11 @@ epw_period <- function(self, private, period, name, start_day_of_week) {
         eplusr_error_parse_epw_header = function(e) {
             # restore header value
             env <- private$idf_env()
-            env$object <- append_dt(env$object, obj, "object_id")
-            env$value <- append_dt(env$value, val, "object_id")
-            setorderv(env$object, "object_id")
-            setorderv(env$value, "object_id")
+            obj_rest <- append_dt(env$object, obj, "object_id")
+            val_rest <- append_dt(env$value, val, "object_id")
+            setorderv(obj_rest, "object_id")
+            setorderv(val_rest, "object_id")
+            idf_state_commit(env, object = obj_rest, value = val_rest)
 
             # restore save status
             private$m_log$unsaved <- unsaved

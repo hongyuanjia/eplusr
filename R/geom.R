@@ -415,7 +415,7 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         cached_parent_uuid = function() private$m_log$parent_uuid,
 
         parent_order = function() get_priv_env(private$m_parent)$m_log$order,
-        log_parent_order = function() private$m_log$parent_order <- copy(get_priv_env(private$m_parent)$m_log$order),
+        log_parent_order = function() private$m_log$parent_order <- as_idf_order(get_priv_env(private$m_parent)$m_log$order),
         cached_parent_order = function() private$m_log$parent_order,
 
         geom_class = function() {
@@ -454,12 +454,11 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
                 return(private$m_geoms)
             }
 
-            # find out objects that has been changed
-            set <- data.table::fsetdiff(private$parent_order(), private$cached_parent_order())
-            del <- data.table::fsetdiff(private$cached_parent_order(), private$parent_order())
+            # find out objects that have been changed
+            changed_ids <- log_order_diff_ids(private$parent_order(), private$cached_parent_order())
 
             # should re-extract geometry
-            if (any(c(set$object_id, del$object_id) %in% c(private$geom_class()$object_id, private$cached_geom_class()$object_id))) {
+            if (any(changed_ids %in% c(private$geom_class()$object_id, private$cached_geom_class()$object_id))) {
                 private$m_geoms <- extract_geom(private$m_parent, private$m_log$object)
 
                 # log parent data
@@ -518,7 +517,10 @@ idfgeom_coord_system <- function(self, private, detailed = NULL, simple = NULL, 
         ),
         "choice"
     )
-    get_priv_env(private$m_parent)$idf_env()$value[val, on = "value_id", value_chr := i.value_chr]
+    idf_env <- get_priv_env(private$m_parent)$idf_env()
+    idf_state_detach(idf_env, "value")
+    idf_env$value[val, on = "value_id", value_chr := i.value_chr]
+    idf_state_bump(idf_env)
 
     # update vertices of detailed geometries
     if (rules$coordinate_system != private$m_geoms$rules$coordinate_system) {

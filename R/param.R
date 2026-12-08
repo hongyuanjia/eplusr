@@ -804,10 +804,11 @@ param_param <- function(self, private, ..., .names = NULL, .cross = FALSE, .env 
         "field_id", "field_index", "field_name", "value_chr", "value_num", "param_name")
     params_log <- params[, .SD, .SDcols = keep_cols]
 
-    # Try direct Seed-Delta batch-patch path (zero clone, zero repeated expand)
+    # Try direct Seed-Delta batch-patch path via authoritative direct-patch planner
     tpl <- private$m_model_store$seed_template()
-    if (param_can_direct_patch(idd_env, idf_env, params, tpl)) {
-        param_apply_direct_patch(self, private, seed, tpl, params, params_log)
+    plan <- plan_idf_direct_patch(idd_env, idf_env, params, tpl, check_case = TRUE)
+    if (isTRUE(plan$eligible) && !isTRUE(plan$empty)) {
+        param_apply_direct_patch(self, private, seed, tpl, params, params_log, plan = plan)
         return(invisible(self))
     }
 
@@ -831,65 +832,19 @@ param_param <- function(self, private, ..., .names = NULL, .cross = FALSE, .env 
 # }}}
 # param_can_direct_patch {{{
 param_can_direct_patch <- function(idd_env, idf_env, params, tpl) {
-    if (is.null(tpl) || !nrow(params)) return(FALSE)
-    if (isTRUE(eplusr_option("view_in_ip")) || isTRUE(tpl$seed_view_in_ip) ||
-        isTRUE(tpl$seed_has_external)) {
-        return(FALSE)
-    }
-
-    # NA values require trailing empty field trimming via idf$update()
-    if (anyNA(params$value_chr)) return(FALSE)
-
-    # Modifying Version object must hit set_idf_object()'s prohibition check
-    if (collapse::anyv(params$class_name, "Version")) return(FALSE)
-
-    # Duplicate (case_index, object_id, field_index) within any case -> fallback
-    dup_key <- paste(params$case_index, params$object_id, params$field_index, sep = ":")
-    if (collapse::any_duplicated(dup_key)) return(FALSE)
-
-    # Name fields or referenced source values require reference-table updates
-    cache <- get_idd_cache(idd_env)
-    fld_dt <- idd_env$field
-    u_fids <- collapse::funique(params$field_id)
-    u_frows <- idd_field_id_rows(cache, fld_dt, u_fids)
-    if (any(fld_dt$is_name[u_frows])) return(FALSE)
-
-    if (nrow(idf_env$reference)) {
-        vids <- params$value_id
-        vids <- vids[!is.na(vids) & vids > 0L]
-        if (length(vids) && length(idf_env$reference$src_value_id %iin% vids)) {
-            return(FALSE)
-        }
-    }
-
-    # Unmaterialized extensible fields or out-of-bounds field indices -> fallback
-    u_pairs <- unique(params[, list(object_id, class_id, field_index)])
-    cls_dt <- idd_env$class
-    crows <- idd_class_id_rows(cache, cls_dt, u_pairs$class_id)
-    max_nf <- cls_dt$num_fields[crows]
-    num_ext <- cls_dt$num_extensible[crows]
-    first_ext <- cls_dt$first_extensible[crows]
-    if (any(u_pairs$field_index < 1L | u_pairs$field_index > max_nf)) return(FALSE)
-
-    # Any unmaterialized field (optional or extensible) must route through
-    # idf$update() so padded intermediate fields are validated identically
-    u_oids <- collapse::funique(u_pairs$object_id)
-    sub_val <- idf_env$value[J(u_oids), on = "object_id", nomatch = 0L]
-    sub_fidx <- fld_dt$field_index[idd_field_id_rows(cache, fld_dt, sub_val$field_id)]
-    miss <- is.na(collapse::fmatch(
-        paste0(u_pairs$object_id, ":", u_pairs$field_index),
-        paste0(sub_val$object_id, ":", sub_fidx)
-    ))
-    if (any(miss)) return(FALSE)
-
-    TRUE
+    plan <- plan_idf_direct_patch(idd_env, idf_env, params, tpl, check_case = TRUE)
+    isTRUE(plan$eligible) && !isTRUE(plan$empty)
 }
 # }}}
 # param_apply_direct_patch {{{
-param_apply_direct_patch <- function(self, private, seed, tpl, params, params_log) {
+param_apply_direct_patch <- function(self, private, seed, tpl, params, params_log, plan = NULL) {
     seed_priv <- get_priv_env(seed)
     idd_env <- seed_priv$idd_env()
     idf_env <- seed_priv$idf_env()
+
+    if (is.null(plan)) {
+        plan <- plan_idf_direct_patch(idd_env, idf_env, params, tpl, check_case = TRUE)
+    }
 
     # Standardize logical choices (e.g. TRUE/FALSE -> "Yes"/"No") identically to set_idf_object()
     patch_dt <- copy(params)
@@ -913,6 +868,9 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
             class_id, class_name, object_id, object_name,
             field_id, field_index, field_name, value_chr, value_num
         )])
+        if (!is.null(plan$pad_val) && nrow(plan$pad_val)) {
+            val_chk <- rbindlist(list(val_chk, plan$pad_val), use.names = TRUE)
+        }
         set(val_chk, NULL, "rleid", seq_len(nrow(val_chk)))
         set(val_chk, NULL, "value_id", -seq_len(nrow(val_chk)))
 
@@ -920,12 +878,8 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
         set(obj_chk, NULL, "rleid", seq_len(nrow(obj_chk)))
         set(obj_chk, NULL, "object_name_lower", stri_trans_tolower(obj_chk$object_name))
 
-        # Shallow env copy so check_invalid_reference() never mutates cached seed
-        val_idf_env <- list2env(
-            list(object = idf_env$object, value = idf_env$value, reference = idf_env$reference),
-            parent = emptyenv()
-        )
-        validity <- validate_on_level(idd_env, val_idf_env, obj_chk, val_chk, level = chk)
+        # validate_on_level() is read-only (pure ref_delta) and reuses idf_env's cache
+        validity <- validate_on_level(idd_env, idf_env, obj_chk, val_chk, level = chk)
         assert_valid(validity, "set")
     }
 
@@ -960,7 +914,7 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
         )
         setDT(dt_i)
         save_idf_patch_from_template(
-            tpl, seed, dt_i, slots$prepared_path[[i]], overwrite = TRUE
+            tpl, seed, dt_i, slots$prepared_path[[i]], overwrite = TRUE, plan = plan
         )
     }
 

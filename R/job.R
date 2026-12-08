@@ -1251,8 +1251,9 @@ job_report_data <- function(self, private, key_value = NULL, name = NULL, year =
                              period = NULL, month = NULL, day = NULL, hour = NULL, minute = NULL,
                              interval = NULL, simulation_days = NULL, day_type = NULL,
                              environment_name = NULL) {
-    if (identical(case, "auto")) case <- tools::file_path_sans_ext(basename(job_sql_path(self, private)))
-    get_sql_report_data(job_sql_path(self, private),
+    sql <- job_sql_path(self, private)
+    if (identical(case, "auto")) case <- tools::file_path_sans_ext(basename(sql))
+    get_sql_report_data(sql,
         key_value = key_value, name = name, year = year,
         tz = tz, case = case, all = all, wide = wide,
         period = period, month = month, day = day, hour = hour, minute = minute,
@@ -1265,8 +1266,9 @@ job_report_data <- function(self, private, key_value = NULL, name = NULL, year =
 job_tabular_data <- function(self, private, report_name = NULL, report_for = NULL,
                               table_name = NULL, column_name = NULL, row_name = NULL,
                               case = "auto", wide = FALSE, string_value = !wide) {
-    if (identical(case, "auto")) case <- tools::file_path_sans_ext(basename(job_sql_path(self, private)))
-    get_sql_tabular_data(job_sql_path(self, private), report_name = report_name, report_for = report_for,
+    sql <- job_sql_path(self, private)
+    if (identical(case, "auto")) case <- tools::file_path_sans_ext(basename(sql))
+    get_sql_tabular_data(sql, report_name = report_name, report_for = report_for,
         table_name = table_name, column_name = column_name, row_name = row_name,
         case = case, wide = wide, string_value = string_value)
 }

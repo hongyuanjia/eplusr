@@ -212,18 +212,18 @@ test_that("add_joined_cols() edge cases and unique_key fast path", {
     expect_null(attr(base_clean, "index"))
 })
 
-test_that("log_reorder() uses fmatch + set without secondary index", {
+test_that("log_reorder() uses compact vectorized order state without data.table index", {
     log <- new.env(parent = emptyenv())
-    log$order <- data.table(object_id = 1:5, object_order = 0L, object_rank = 1:5)
+    log$order <- log_init_order(1:5)
     log_reorder(log, c(4L, 1L))
-    expect_equal(log$order$object_rank, c(4L, 2L, 3L, 1L, 5L))
-    expect_null(attr(log$order, "index"))
+    expect_s3_class(log$order, "idf_order")
+    expect_equal(log_order_dt(log)$object_rank, c(4L, 2L, 3L, 1L, 5L))
 
     # empty / unmatched id is a safe no-op
     log_reorder(log, integer(0L))
-    expect_equal(log$order$object_rank, c(4L, 2L, 3L, 1L, 5L))
+    expect_equal(log_order_dt(log)$object_rank, c(4L, 2L, 3L, 1L, 5L))
     log_reorder(log, 99L)
-    expect_equal(log$order$object_rank, c(4L, 2L, 3L, 1L, 5L))
+    expect_equal(log_order_dt(log)$object_rank, c(4L, 2L, 3L, 1L, 5L))
 })
 
 # vim: set fdm=marker:

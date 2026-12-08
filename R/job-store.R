@@ -716,18 +716,9 @@ job_model_store_normalize_seed_order <- function(idf, save_format) {
             dt_obj$object_id, dt_obj$class_id,
             dt_order = dt_ord, save_format = save_format
         )
-        ordered_ids <- dt_obj$object_id[p]
-        priv$m_log$order <- data.table(
-            object_id = ordered_ids,
-            object_order = rep.int(0L, length(ordered_ids)),
-            object_rank = seq_along(ordered_ids)
-        )
+        priv$m_log$order <- log_init_order(dt_obj$object_id[p])
     } else {
-        priv$m_log$order <- data.table(
-            object_id = integer(),
-            object_order = integer(),
-            object_rank = integer()
-        )
+        priv$m_log$order <- log_init_order()
     }
     priv$m_log$save_format <- save_format
     invisible(idf)

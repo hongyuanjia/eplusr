@@ -666,4 +666,79 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
     }
 })
 
+test_that("$param() direct-patches unmaterialized non-extensible optional fields with byte-for-byte parity", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+    read_bytes <- function(p) readBin(p, "raw", n = file.info(p)$size + 16L)
+
+    path <- copy_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    param <- param_job(path, NULL)
+    seed <- param$seed()
+    idd_env <- get_priv_env(seed)$idd_env()
+    idf_env <- get_priv_env(seed)$idf_env()
+    tpl <- get_priv_env(param)$m_model_store$seed_template()
+
+    # Verify HeatBalanceAlgorithm (cur=1) patching field 3 (skips field 2 with default 200)
+    # and Zone (cur=9) patching field 13 (skips fields 10..12 with NA defaults) are BOTH direct-patch eligible
+    dt_probe <- data.table(
+        case_index = c(1L, 1L, 2L, 2L),
+        object_id = c(4L, 18L, 4L, 18L),
+        class_name = c("HeatBalanceAlgorithm", "Zone", "HeatBalanceAlgorithm", "Zone"),
+        field_index = c(3L, 13L, 3L, 13L),
+        value_chr = c("0.15", "Yes", "0.25", "No"),
+        value_num = c(0.15, NA_real_, 0.25, NA_real_)
+    )
+    expect_true(param_can_direct_patch(idd_env, idf_env, dt_probe, tpl))
+
+    # Run $param() across all save_format options and verify byte-for-byte parity with clone + $update()
+    for (fmt_opt in c("sorted", "new_top", "new_bot")) {
+        with_option(list(save_format = fmt_opt), {
+            p <- param_job(path, NULL)
+            p$param(
+                HeatBalanceAlgorithm := list(..3 = c(0.15, 0.25)),
+                `ZONE ONE` = list(part_of_total_floor_area = c("Yes", "No")),
+                .cross = FALSE
+            )
+            paths <- get_priv_env(p)$m_model_store$case_model_paths()
+            vals3 <- c("0.15", "0.25")
+            vals13 <- c("Yes", "No")
+            for (k in 1:2) {
+                f_ref <- tempfile(fileext = ".idf")
+                on.exit(unlink(f_ref), add = TRUE)
+                cl <- p$seed()$clone(deep = TRUE)
+                cl$update(data.table(
+                    id = c(4L, 18L),
+                    class = c("HeatBalanceAlgorithm", "Zone"),
+                    index = c(3L, 13L),
+                    value = c(vals3[[k]], vals13[[k]])
+                ))
+                cl$save(f_ref, format = fmt_opt, overwrite = TRUE, copy_external = FALSE)
+                expect_identical(read_bytes(paths[[k]]), read_bytes(f_ref))
+            }
+        })
+    }
+
+    # Invalid value on an unmaterialized optional field fails fast before writing
+    p_err <- param_job(path, NULL)
+    expect_error(
+        p_err$param(`ZONE ONE` = list(part_of_total_floor_area = c("Yes", "InvalidChoice"))),
+        class = "eplusr_error_validity_check"
+    )
+    expect_null(p_err$cases())
+
+    # Unmaterialized extensible field still falls back cleanly and produces exact result
+    p_ext <- param_job(path, NULL)
+    surf_nm <- seed$object_name("BuildingSurface:Detailed", simplify = TRUE)[[1L]]
+    expect_s3_class(
+        do.call(p_ext$param, setNames(list(list(
+            vertex_5_x_coordinate = c(1, 2),
+            vertex_5_y_coordinate = c(3, 4),
+            vertex_5_z_coordinate = c(5, 6)
+        )), surf_nm)),
+        "ParametricJob"
+    )
+    expect_equal(p_ext$models()[[1L]]$object(surf_nm)$Vertex_5_X_coordinate, 1)
+    expect_equal(p_ext$models()[[2L]]$object(surf_nm)$Vertex_5_Z_coordinate, 6)
+})
+
 # vim: set fdm=marker:
