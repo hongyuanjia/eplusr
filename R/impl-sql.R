@@ -52,12 +52,6 @@ conn_sql <- function(sql) {
     con
 }
 # }}}
-# with_sql {{{
-with_sql <- function(sql, expr) {
-    on.exit(duckdb::dbDisconnect(sql, shutdown = TRUE), add = TRUE)
-    force(expr)
-}
-# }}}
 # install_sqlite_extension {{{
 install_sqlite_extension <- function() {
     con <- duckdb::dbConnect(suppressMessages(duckdb::duckdb()), dbdir = ":memory:")
@@ -124,11 +118,10 @@ detach_duckdb_sqlite <- function(con) {
         {
             duckdb::sql_exec("USE memory", conn = con)
             duckdb::sql_exec("DETACH eplus_sql", conn = con)
+            invisible(TRUE)
         },
         error = function(e) invisible(FALSE)
     )
-
-    invisible(TRUE)
 }
 # }}}
 # read_sql_table_con {{{
@@ -279,7 +272,7 @@ sql_batch_report_data_dict <- function(sqls) {
 # }}}
 # sql_batch_report_data {{{
 sql_batch_report_data <- function(sqls, index = NULL, case = NULL, key_value = NULL,
-                                   name = NULL, year = NULL, tz = "GMT", all = FALSE, wide = FALSE,
+                                   name = NULL, year = NULL, tz = "UTC", all = FALSE, wide = FALSE,
                                    period = NULL, month = NULL, day = NULL, hour = NULL, minute = NULL,
                                    interval = NULL, simulation_days = NULL, day_type = NULL,
                                    environment_name = NULL) {
@@ -537,7 +530,7 @@ format_tabular_data_wide <- function(dt, string_value = FALSE) {
             list(dt$report_name, dt$report_for, dt$table_name, dt$column_name, run_id)
         )
         g <- collapse::GRP(fill_cols, sort = FALSE, return.groups = FALSE)
-        set(dt, NULL, "row_name", collapse::ffirst(rn, g = g, na.rm = FALSE, TRA = "replace"))
+        set(dt, NULL, "row_name", collapse::ffirst(rn, g = g, na.rm = FALSE, TRA = "replace_fill"))
     }
 
     # combine column names and units
@@ -1062,18 +1055,22 @@ prepare_report_data_filters <- function(key_value = NULL, name = NULL,
 is_contiguous_int <- function(x) {
     n <- length(x)
     if (n <= 1L) return(TRUE)
+    if (is.na(x[[1L]]) || is.na(x[[n]])) return(FALSE)
     (as.double(x[[n]]) - as.double(x[[1L]])) == (as.double(n) - 1.0)
 }
 # }}}
 # query_report_data_con {{{
 query_report_data_con <- function(con, time_idx = NULL, dict_idx = NULL) {
-    if ((!is.null(time_idx) && !length(time_idx)) ||
-        (!is.null(dict_idx) && !length(dict_idx))) {
-        return(data.table(
+    empty_res <- function() {
+        data.table(
             time_index = integer(),
             report_data_dictionary_index = integer(),
             value = numeric()
-        ))
+        )
+    }
+    if ((!is.null(time_idx) && !length(time_idx)) ||
+        (!is.null(dict_idx) && !length(dict_idx))) {
+        return(empty_res())
     }
 
     if (is.null(time_idx) && is.null(dict_idx)) {
@@ -1095,7 +1092,9 @@ query_report_data_con <- function(con, time_idx = NULL, dict_idx = NULL) {
 
     add_filter <- function(col, vals, reg_name, alias) {
         vals <- collapse::funique(as.integer(vals), sort = TRUE)
+        if (anyNA(vals)) vals <- vals[!is.na(vals)]
         n <- length(vals)
+        if (!n) return(FALSE)
         if (n == 1L) {
             wheres <<- c(wheres, sprintf("rd.%s = %d", col, vals[[1L]]))
         } else if (is_contiguous_int(vals)) {
@@ -1112,13 +1111,14 @@ query_report_data_con <- function(con, time_idx = NULL, dict_idx = NULL) {
             joins <<- c(joins, sprintf("SEMI JOIN temp.main.%s AS %s ON rd.%s = %s.%s", reg_name, alias, col, alias, col))
             wheres <<- c(wheres, sprintf("rd.%s BETWEEN %d AND %d", col, vals[[1L]], vals[[n]]))
         }
+        TRUE
     }
 
-    if (!is.null(time_idx)) {
-        add_filter("TimeIndex", time_idx, "__eplusr_time_idx", "tf")
+    if (!is.null(time_idx) && !add_filter("TimeIndex", time_idx, "__eplusr_time_idx", "tf")) {
+        return(empty_res())
     }
-    if (!is.null(dict_idx)) {
-        add_filter("ReportDataDictionaryIndex", dict_idx, "__eplusr_dict_idx", "df")
+    if (!is.null(dict_idx) && !add_filter("ReportDataDictionaryIndex", dict_idx, "__eplusr_dict_idx", "df")) {
+        return(empty_res())
     }
 
     sql_q <- paste(

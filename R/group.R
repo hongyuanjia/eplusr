@@ -1559,29 +1559,6 @@ epgroup_resolve_outputs <- function(self, private, which = NULL, suffix = NULL,
     )
 }
 # }}}
-# epgroup_job_from_which {{{
-epgroup_job_from_which <- function(self, private, which, keep_unsucess = FALSE) {
-    epgroup_resolve_outputs(self, private, which, keep_unsucess = keep_unsucess)$jobs
-}
-# }}}
-# epgroup_case_from_which {{{
-#' @importFrom checkmate test_names
-epgroup_case_from_which <- function(self, private, which = NULL, name = FALSE) {
-    resolved <- epgroup_resolve_which(self, private, which)
-    if (name) resolved$case else resolved$index
-}
-# }}}
-# epgroup_sql_path {{{
-epgroup_sql_path <- function(self, private, which) {
-    epgroup_resolve_outputs(self, private, which, suffix = ".sql")$paths
-}
-# }}}
-# epgroup_rdd_path {{{
-epgroup_rdd_path <- function(self, private, which, type = c("rdd", "mdd")) {
-    type <- match.arg(type)
-    epgroup_resolve_outputs(self, private, which, suffix = paste0(".", type))$paths
-}
-# }}}
 # epgroup_bind_case_tables {{{
 epgroup_bind_case_tables <- function(data, index, case, fill = TRUE) {
     if (!length(data)) return(data.table())
@@ -1601,12 +1578,6 @@ epgroup_bind_case_tables <- function(data, index, case, fill = TRUE) {
     setcolorder(res, c("index", "case"))
 
     res
-}
-# }}}
-# epgroup_combine_data {{{
-epgroup_combine_data <- function(self, private, which, data, fill = TRUE) {
-    resolved <- epgroup_resolve_which(self, private, which)
-    epgroup_bind_case_tables(data, resolved$index, resolved$case, fill = fill)
 }
 # }}}
 

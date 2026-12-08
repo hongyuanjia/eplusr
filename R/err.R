@@ -2,7 +2,6 @@
 #' @importFrom stringi stri_match_first_regex stri_detect_fixed stri_detect_regex
 #' @importFrom stringi stri_endswith_fixed stri_split_fixed stri_startswith_fixed
 #' @importFrom stringi stri_sub stri_wrap
-#' @importFrom lubridate ymd_hm
 #' @importFrom cli cat_line cat_rule rule
 NULL
 

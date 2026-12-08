@@ -854,4 +854,40 @@ test_that("Batch SQL helpers match single-case outputs identically on real Energ
     }
 })
 
+test_that("SQL batch edge cases: NA integer filter, NA row_name fill, detach return, UTC default", {
+    skip_on_cran()
+    # 1. is_contiguous_int() and query_report_data_con() tolerate NA_integer_ without invalid SQL
+    expect_false(is_contiguous_int(c(1L, NA_integer_)))
+    expect_true(is_contiguous_int(c(2L, 3L, 4L)))
+
+    con <- open_duckdb_sqlite_session()
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    # Detaching when nothing is attached returns FALSE (not masked as TRUE)
+    expect_false(detach_duckdb_sqlite(con))
+
+    duckdb::sql_exec(
+        "CREATE TABLE ReportData (TimeIndex INTEGER, ReportDataDictionaryIndex INTEGER, Value DOUBLE);
+         INSERT INTO ReportData VALUES (1, 1, 10.0), (2, 1, 20.0);",
+        conn = con
+    )
+    expect_equal(nrow(query_report_data_con(con, time_idx = NA_integer_, dict_idx = 1L)), 0L)
+    expect_equal(
+        query_report_data_con(con, time_idx = c(1L, NA_integer_), dict_idx = c(1L, NA_integer_))$value,
+        10.0
+    )
+
+    # 2. format_tabular_data_wide() fills NA row_name downwards (TRA = "replace_fill")
+    dt_tab <- data.table::data.table(
+        report_name = "R1", report_for = "F1", table_name = "T1",
+        column_name = "Val", units = "",
+        row_name = c("Total", NA_character_, ""),
+        value = c("1", "2", "3")
+    )
+    wide_res <- format_tabular_data_wide(dt_tab, string_value = FALSE)
+    expect_equal(wide_res[[1L]]$row_name, c("Total", "Total", "Total"))
+
+    # 3. Default tz of sql_batch_report_data() matches get_sql_report_data() ("UTC")
+    expect_identical(formals(sql_batch_report_data)$tz, "UTC")
+})
+
 # vim: set fdm=marker:
