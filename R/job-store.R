@@ -436,11 +436,7 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                             job_model_store_copy_ext_files(mw$to_copy, new_dir)
                         }
                         file_copy(mw$written_path, dest_path)
-                        resources[[i]] <- if (length(mw$to_copy)) {
-                            unique(normalizePath(file.path(new_dir, basename(mw$to_copy)), mustWork = FALSE))
-                        } else {
-                            NULL
-                        }
+                        resources[[i]] <- job_model_store_copied_resources(new_dir, mw$to_copy)
                         next
                     }
 
@@ -453,9 +449,10 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                         next
                     }
 
-                    if (ext_info$ok) {
-                        bkey <- paste(ext_info$blocks, collapse = "\n\n")
-                        entry <- block_cache[[bkey]]
+                    bkey <- if (ext_info$ok) paste(ext_info$blocks, collapse = "\n\n") else NULL
+
+                    if (!is.null(bkey)) {
+                        entry <- job_model_store_block_cache_get(block_cache, bkey)
 
                         if (!is.null(entry)) {
                             if (isTRUE(entry$empty)) {
@@ -469,9 +466,7 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                                     lines, ext_info$starts, ext_info$ends, entry$new_blocks
                                 )
                                 write_lines(patched, dest_path)
-                                resources[[i]] <- unique(
-                                    normalizePath(file.path(new_dir, basename(entry$to_copy)), mustWork = FALSE)
-                                )
+                                resources[[i]] <- job_model_store_copied_resources(new_dir, entry$to_copy)
                                 if (is.null(model_written[[mid_key]])) {
                                     model_written[[mid_key]] <- list(
                                         written_path = dest_path,
@@ -491,10 +486,9 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                     deps <- idf$external_deps()
                     resources[[i]] <- if (length(deps)) deps else NULL
 
-                    if (ext_info$ok) {
-                        bkey <- paste(ext_info$blocks, collapse = "\n\n")
+                    if (!is.null(bkey)) {
                         if (!nrow(val)) {
-                            block_cache[[bkey]] <- list(empty = TRUE)
+                            job_model_store_block_cache_set(block_cache, bkey, list(empty = TRUE))
                         } else if (all(val$exist) &&
                                    !any(tolower(tools::file_ext(val$path)) == "fmu") &&
                                    all(job_model_store_is_abs_path(val$value_chr))) {
@@ -507,12 +501,12 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                                     new_blocks <- lapply(seq_along(saved_ext$starts), function(k) {
                                         saved_lines[saved_ext$starts[[k]]:saved_ext$ends[[k]]]
                                     })
-                                    block_cache[[bkey]] <- list(
+                                    job_model_store_block_cache_set(block_cache, bkey, list(
                                         empty = FALSE,
                                         dep_dirs = dep_dirs,
                                         to_copy = to_copy,
                                         new_blocks = new_blocks
-                                    )
+                                    ))
                                     model_written[[mid_key]] <- list(
                                         written_path = dest_path,
                                         dep_dirs = dep_dirs,
@@ -739,6 +733,55 @@ job_model_store_normalize_seed_order <- function(idf, save_format) {
     invisible(idf)
 }
 
+job_model_store_copied_resources <- function(new_dir, to_copy) {
+    if (!length(to_copy)) return(NULL)
+    unique(normalizePath(file.path(new_dir, basename(to_copy)), mustWork = FALSE))
+}
+
+job_model_store_block_bucket_key <- function(bkey) {
+    if (exists("hash_md5", envir = asNamespace("cli"), inherits = FALSE)) {
+        return(cli::hash_md5(bkey))
+    }
+    n_bytes <- nchar(bkey, type = "bytes")
+    n_chars <- nchar(bkey)
+    if (n_bytes <= 256L) return(sprintf("%d:%s", n_bytes, bkey))
+    sprintf("%d:%s:%s", n_bytes, substr(bkey, 1L, 64L), substr(bkey, n_chars - 63L, n_chars))
+}
+
+job_model_store_block_cache_get <- function(cache, bkey) {
+    h <- job_model_store_block_bucket_key(bkey)
+    bucket <- cache[[h]]
+    if (is.null(bucket)) return(NULL)
+    for (item in bucket) {
+        if (identical(item$key, bkey)) return(item$value)
+    }
+    NULL
+}
+
+job_model_store_block_cache_set <- function(cache, bkey, value) {
+    h <- job_model_store_block_bucket_key(bkey)
+    bucket <- cache[[h]]
+    if (is.null(bucket)) {
+        cache[[h]] <- list(list(key = bkey, value = value))
+        return(invisible(cache))
+    }
+    for (idx in seq_along(bucket)) {
+        if (identical(bucket[[idx]]$key, bkey)) {
+            bucket[[idx]]$value <- value
+            cache[[h]] <- bucket
+            return(invisible(cache))
+        }
+    }
+    bucket[[length(bucket) + 1L]] <- list(key = bkey, value = value)
+    cache[[h]] <- bucket
+    invisible(cache)
+}
+
+job_model_store_ext_class_regex <- function() {
+    cls <- IDF_EXTERNAL_DEP_CLASSES[order(nchar(IDF_EXTERNAL_DEP_CLASSES), decreasing = TRUE)]
+    paste0("(?:", paste(cls, collapse = "|"), ")")
+}
+
 job_model_store_is_abs_path <- function(path) {
     grepl("^(/|[A-Za-z]:[/\\\\]|\\\\\\\\)", path)
 }
@@ -747,21 +790,14 @@ job_model_store_file_has_ext_class <- function(path) {
     sz <- file.info(path)$size
     if (is.na(sz) || sz <= 0) return(FALSE)
     txt <- readChar(path, nchars = sz, useBytes = TRUE)
-    ext_pat <- "(?:schedule:file|construction:windowdatafile|externalinterface:functionalmockupunitimport|table:independentvariable|table:lookup)"
-    stringi::stri_detect_regex(txt, ext_pat, case_insensitive = TRUE)
+    stringi::stri_detect_regex(txt, job_model_store_ext_class_regex(), case_insensitive = TRUE)
 }
 
 job_model_store_extract_ext_blocks <- function(lines) {
     if (!length(lines)) {
         return(list(ok = TRUE, starts = integer(), ends = integer(), blocks = character()))
     }
-    ext_start_pat <- paste0(
-        "^[ \\t]*(?:",
-        "Schedule:File:Shading|Schedule:File|Construction:WindowDataFile|",
-        "ExternalInterface:FunctionalMockupUnitImport(?::(?:From:Variable|To:(?:Schedule|Actuator|Variable)))?|",
-        "Table:IndependentVariable|Table:Lookup",
-        ")[ \\t]*[,;]"
-    )
+    ext_start_pat <- paste0("^[ \\t]*", job_model_store_ext_class_regex(), "[ \\t]*[,;]")
     starts <- which(stringi::stri_detect_regex(lines, ext_start_pat, case_insensitive = TRUE))
     if (!length(starts)) {
         return(list(ok = TRUE, starts = integer(), ends = integer(), blocks = character()))

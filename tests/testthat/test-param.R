@@ -624,6 +624,46 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
     expect_equal(res_mix$resources[[3L]], normalizePath(file.path(dirname(out_mix[[3L]]), basename(csv_1))))
     expect_true(file.exists(res_mix$resources[[2L]]))
     expect_equal(read_idf(out_mix[[2L]])$object("ExtSched1")$File_Name, basename(csv_2))
+
+    # 4. External-dep blocks exceeding 10,000 bytes hash safely without hitting R's symbol limit
+    seed_big_path <- file.path(root, "seed_big_ext.idf")
+    idf_big <- read_idf(path_no_ext)
+    big_defs <- lapply(seq_len(60L), function(k) {
+        list(
+            name = sprintf("ExtSchedBig_%03d", k),
+            schedule_type_limits_name = "Fraction",
+            file_name = normalizePath(csv_1),
+            column_number = 1L,
+            rows_to_skip_at_top = 1L
+        )
+    })
+    names(big_defs) <- rep("Schedule:File", length(big_defs))
+    do.call(idf_big$add, big_defs)
+    idf_big$save(seed_big_path, overwrite = TRUE, copy_external = FALSE)
+
+    big_ext <- job_model_store_extract_ext_blocks(read_lines(seed_big_path, trim = FALSE)$string)
+    expect_true(big_ext$ok)
+    expect_gt(nchar(paste(big_ext$blocks, collapse = "\n\n"), type = "bytes"), 10000L)
+
+    param_big <- param_job(seed_big_path, NULL)
+    param_big$param("Supply Fan 1" = list(fan_total_efficiency = c(0.45, 0.55, 0.65)))
+    store_big <- get_priv_env(param_big)$m_model_store
+    out_big <- file.path(root, "big_cases", paste0("big_", 1:3), paste0("big_", 1:3, ".idf"))
+    load_count_3 <- 0L
+    orig_load_3 <- store_big$load_model
+    unlockBinding("load_model", store_big)
+    store_big$load_model <- function(model_id) {
+        load_count_3 <<- load_count_3 + 1L
+        orig_load_3(model_id)
+    }
+    res_big <- store_big$materialize_cases(out_big, copy_external = TRUE)
+    expect_equal(load_count_3, 1L)
+    for (k in 1:3) {
+        exp_csv <- normalizePath(file.path(dirname(out_big[[k]]), basename(csv_1)))
+        expect_true(file.exists(out_big[[k]]))
+        expect_true(file.exists(exp_csv))
+        expect_equal(res_big$resources[[k]], exp_csv)
+    }
 })
 
 # vim: set fdm=marker:

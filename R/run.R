@@ -1526,70 +1526,15 @@ default_sim_runner_adapter <- function() {
         eplus_version = function(energyplus_exe) {
             get_ver_from_eplus_path(dirname(energyplus_exe))
         },
-        EPMacro = function(model, output_dir, output_prefix, wait, echo, eplus) {
-            EPMacro(
-                model = model, output_dir = output_dir,
-                output_prefix = output_prefix,
-                wait = wait, echo = echo, eplus = eplus
-            )
-        },
-        ExpandObjects = function(model, output_dir, output_prefix, wait, echo, eplus, idd) {
-            ExpandObjects(
-                model = model, output_dir = output_dir,
-                output_prefix = output_prefix,
-                wait = wait, echo = echo, eplus = eplus, idd = idd
-            )
-        },
-        Basement = function(model, weather, output_dir, output_prefix, wait, echo, eplus) {
-            Basement(
-                model = model, weather = weather,
-                output_dir = output_dir, output_prefix = output_prefix,
-                wait = wait, echo = echo, eplus = eplus
-            )
-        },
-        Slab = function(model, weather, output_dir, output_prefix, wait, echo, eplus) {
-            Slab(
-                model = model, weather = weather,
-                output_dir = output_dir, output_prefix = output_prefix,
-                wait = wait, echo = echo, eplus = eplus
-            )
-        },
-        EnergyPlus = function(model, weather, output_dir, output_prefix, output_suffix,
-                              wait, echo, annual, design_day, idd, eplus) {
-            EnergyPlus(
-                model = model, weather = weather,
-                output_dir = output_dir, output_prefix = output_prefix,
-                output_suffix = output_suffix,
-                wait = wait, echo = echo,
-                annual = annual, design_day = design_day,
-                idd = idd, eplus = eplus
-            )
-        },
-        convertESOMTR = function(eso, output_dir, output_prefix, wait, echo, eplus) {
-            convertESOMTR(
-                eso = eso, output_dir = output_dir,
-                output_prefix = output_prefix,
-                wait = wait, echo = echo, eplus = eplus
-            )
-        },
-        ReadVarsESO = function(eso, output_dir, output_prefix, output_suffix, wait, echo, eplus) {
-            ReadVarsESO(
-                eso = eso, output_dir = output_dir,
-                output_prefix = output_prefix,
-                output_suffix = output_suffix,
-                wait = wait, echo = echo, eplus = eplus
-            )
-        },
-        HVAC_Diagram = function(bnd, output_dir, output_prefix, wait, echo, eplus) {
-            HVAC_Diagram(
-                bnd = bnd, output_dir = output_dir,
-                output_prefix = output_prefix,
-                wait = wait, echo = echo, eplus = eplus
-            )
-        },
-        poll = function(procs, ms) {
-            processx::poll(procs, ms = ms)
-        }
+        EPMacro = EPMacro,
+        ExpandObjects = ExpandObjects,
+        Basement = Basement,
+        Slab = Slab,
+        EnergyPlus = EnergyPlus,
+        convertESOMTR = convertESOMTR,
+        ReadVarsESO = ReadVarsESO,
+        HVAC_Diagram = HVAC_Diagram,
+        poll = processx::poll
     )
 }
 
@@ -1599,15 +1544,19 @@ sim_proc_is_alive <- function(p) {
 
 sim_proc_kill <- function(p) {
     if (is.null(p)) return(FALSE)
+    killed <- FALSE
     if (is.function(p$kill_tree)) {
-        tryCatch(p$kill_tree(), error = function(e) {
-            if (is.function(p$kill)) tryCatch(p$kill(), error = function(e2) FALSE) else FALSE
-        })
-    } else if (is.function(p$kill)) {
-        tryCatch(p$kill(), error = function(e) FALSE)
-    } else {
-        FALSE
+        res <- tryCatch(p$kill_tree(), error = function(e) NULL)
+        killed <- if (is.logical(res)) isTRUE(res) else is.numeric(res) && length(res) > 0L
+        if (killed && is.function(p$wait)) {
+            tryCatch(p$wait(timeout = 500L), error = function(e) NULL)
+        }
     }
+    if ((!killed || sim_proc_is_alive(p)) && is.function(p$kill)) {
+        k <- tryCatch(isTRUE(p$kill()), error = function(e) FALSE)
+        killed <- killed || k
+    }
+    killed
 }
 
 sim_proc_close_poll <- function(p) {
@@ -1620,7 +1569,12 @@ sim_proc_close_poll <- function(p) {
 }
 
 ep_pipeline_cleanup <- function(pipe) {
-    if (is.null(pipe) || isTRUE(pipe$cleaned)) return(invisible(NULL))
+    if (is.null(pipe)) return(invisible(NULL))
+    if (!is.null(pipe$active_res) && !is.null(pipe$active_res$run$process)) {
+        sim_proc_close_poll(pipe$active_res$run$process)
+        pipe$active_res$run$process <- NULL
+    }
+    if (isTRUE(pipe$cleaned)) return(invisible(NULL))
     if (!is.null(pipe$cmd) && !is.null(pipe$cmd$sim_dir) && dir.exists(pipe$cmd$sim_dir)) {
         unlink(pipe$path_sim("tmp-fmus"), recursive = TRUE, force = TRUE)
         unlink(pipe$cmd$sim_dir, recursive = TRUE, force = TRUE)
@@ -2362,29 +2316,15 @@ kill_all_sims <- function(state) {
 
         # close poll connections and release process handles for terminated jobs
         for (i in is_running) {
-            proc <- state$jobs$process[[i]]
-            sim_proc_close_poll(proc)
-            if (!is.null(state$pipelines) && i <= length(state$pipelines)) {
-                pipe <- state$pipelines[[i]]
-                if (!is.null(pipe) && !is.null(pipe$active_res) &&
-                    identical(pipe$active_res$run$process, proc)) {
-                    pipe$active_res$run$process <- NULL
-                }
-            }
+            sim_proc_close_poll(state$jobs$process[[i]])
         }
         set(state$jobs, is_running, "process", list(vector("list", length(is_running))))
     }
 
-    # clean up all in-flight EPTEMP-* directories after child processes are terminated
+    # clean up all in-flight EPTEMP-* directories and pipeline process handles
     if (!is.null(state$pipelines)) {
         for (pipe in state$pipelines) {
-            if (!is.null(pipe)) {
-                if (!is.null(pipe$active_res) && !is.null(pipe$active_res$run$process)) {
-                    sim_proc_close_poll(pipe$active_res$run$process)
-                    pipe$active_res$run$process <- NULL
-                }
-                ep_pipeline_cleanup(pipe)
-            }
+            ep_pipeline_cleanup(pipe)
         }
     }
 
@@ -2469,6 +2409,18 @@ ep_sim_emit_completed <- function(state, completed_idx) {
     invisible(NULL)
 }
 
+ep_sim_apply_advance <- function(state, idx, pipe, adapter) {
+    ep_pipeline_advance(pipe, adapter = adapter, wait = FALSE)
+
+    if (isTRUE(pipe$completed)) {
+        ep_sim_record_completion(state, idx, pipe)
+        return(TRUE)
+    }
+
+    set(state$jobs, idx, "process", list(list(pipe$active_res$run$process)))
+    FALSE
+}
+
 handle_sim_events <- function(state) {
     running_idx <- which(state$jobs$status == "running")
     if (!length(running_idx)) return(state)
@@ -2485,13 +2437,9 @@ handle_sim_events <- function(state) {
         stage_res <- ep_pipeline_collect_stage(pipe)
         set(state$jobs, i, "process", list(list(NULL)))
         ep_pipeline_apply_stage_result(pipe, stage, stage_res)
-        ep_pipeline_advance(pipe, adapter = adapter, wait = FALSE)
 
-        if (isTRUE(pipe$completed)) {
-            ep_sim_record_completion(state, i, pipe)
+        if (ep_sim_apply_advance(state, i, pipe, adapter)) {
             completed_idx <- c(completed_idx, i)
-        } else {
-            set(state$jobs, i, "process", list(list(pipe$active_res$run$process)))
         }
     }
 
@@ -2548,13 +2496,8 @@ do_sim <- function(state) {
         )
         state$pipelines[[i]] <- pipe
 
-        ep_pipeline_advance(pipe, adapter = adapter, wait = FALSE)
-
-        if (isTRUE(pipe$completed)) {
-            ep_sim_record_completion(state, i, pipe)
+        if (ep_sim_apply_advance(state, i, pipe, adapter)) {
             completed_idx <- c(completed_idx, i)
-        } else {
-            set(state$jobs, i, "process", list(list(pipe$active_res$run$process)))
         }
     }
 

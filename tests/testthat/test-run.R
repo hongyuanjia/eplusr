@@ -1355,6 +1355,27 @@ test_that("kill_all_sims() terminates processx trees and cleans up EPTEMP-* dire
     expect_false(dir.exists(sim_dir_2))
     expect_equal(res$jobs$status, c("terminated", "terminated", "cancelled"))
     expect_true(all(vapply(res$jobs$process, is.null, logical(1L))))
+
+    # sim_proc_kill() handles named PID vectors and falls back to kill() on empty kill_tree()
+    fallback_called <- FALSE
+    empty_tree_proc <- list(
+        is_alive = function() !fallback_called,
+        kill_tree = function() stats::setNames(integer(), character()),
+        kill = function() { fallback_called <<- TRUE; TRUE }
+    )
+    expect_true(sim_proc_kill(empty_tree_proc))
+    expect_true(fallback_called)
+
+    named_pid_alive <- TRUE
+    named_pid_kill <- FALSE
+    named_pid_proc <- list(
+        is_alive = function() named_pid_alive,
+        kill_tree = function() { named_pid_alive <<- FALSE; c(R = 12345L) },
+        kill = function() { named_pid_kill <<- TRUE; TRUE },
+        wait = function(timeout = 500L) invisible(NULL)
+    )
+    expect_true(sim_proc_kill(named_pid_proc))
+    expect_false(named_pid_kill)
 })
 
 test_that("sim_proc_close_poll() and event loop close poll connections without leaking FDs", {

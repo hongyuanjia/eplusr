@@ -265,4 +265,56 @@ test_that("EplusGroupJob materialization reuses cached external dependencies acr
     }
 })
 
+test_that("epgroup_kill() terminates process tree and cleans up leftover EPTEMP-* directories", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    root <- tempfile("eplusr-group-kill-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    path_idf <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    grp <- group_job(rep(path_idf, 2L), NULL)
+    priv <- get_priv_env(grp)
+
+    out_dirs <- file.path(root, paste0("case_", 1:2))
+    out_paths <- file.path(out_dirs, paste0("case_", 1:2, ".idf"))
+    priv$m_model_store$materialize_cases(out_paths, copy_external = FALSE)
+
+    eptemp_1 <- file.path(out_dirs[[1L]], "EPTEMP-abc1")
+    eptemp_2 <- file.path(out_dirs[[2L]], "EPTEMP-abc2")
+    keep_dir <- file.path(out_dirs[[1L]], "OTHER-keep")
+    dir.create(eptemp_1)
+    dir.create(eptemp_2)
+    dir.create(keep_dir)
+    writeLines("tmp", file.path(eptemp_1, "in.idf"))
+
+    killed_tree <- FALSE
+    killed_plain <- FALSE
+    alive <- TRUE
+    mock_proc <- structure(list(
+        is_alive = function() alive,
+        kill_tree = function() {
+            killed_tree <<- TRUE
+            alive <<- FALSE
+            c(R = 99999L, energyplus = 99998L)
+        },
+        kill = function() {
+            killed_plain <<- TRUE
+            alive <<- FALSE
+            TRUE
+        },
+        wait = function(timeout = 500L) invisible(NULL)
+    ), class = "process")
+    priv$m_job <- mock_proc
+
+    expect_true(grp$kill())
+    expect_true(killed_tree)
+    expect_false(killed_plain)
+    expect_true(isTRUE(priv$m_log$killed))
+    expect_false(dir.exists(eptemp_1))
+    expect_false(dir.exists(eptemp_2))
+    expect_true(dir.exists(keep_dir))
+})
+
 # vim: set fdm=marker:
