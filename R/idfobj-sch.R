@@ -465,10 +465,9 @@ idfsch_cmpt_update <- function (super, self, private, data, check_range = TRUE, 
     set(val, NULL, "value_num", composed$value$value_num)
     val[value_id < 0L, value_id := new_id(private$idf_env()$value, "value_id", .N)]
 
-    # overwrite value table
+    # overwrite value table via state-store commit (leaves object/reference CoW-shared)
     idf_env <- private$idf_env()
-    idf_env$value <- append_dt(idf_env$value, val, "object_id")
-    invalidate_idf_cache(idf_env)
+    idf_state_commit(idf_env, value = append_dt(idf_env$value, val, "object_id"))
 
     self
 }

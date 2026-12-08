@@ -84,22 +84,23 @@ test_that("Basic Table Implementation", {
     expect_silent(log_new_uuid(log))
     expect_equal(nchar(log$uuid), 2 + 1 + 10 + 1 + 10)
 
-    log$order <- data.table(object_id = 1:5, object_order = 0L, object_rank = 1:5)
+    log$order <- log_init_order(1:5)
+    expect_s3_class(log$order, "idf_order")
     expect_silent(log_new_order(log, 6L))
-    expect_equal(log$order, data.table(
+    expect_equal(log_order_dt(log), data.table(
         object_id = 1:6,
         object_order = c(rep(0L, 5), 1L),
         object_rank = 1:6
     ))
 
     expect_silent(log_add_order(log, 6L))
-    expect_equal(log$order[.N], data.table(object_id = 6L, object_order = 2L, object_rank = 6L))
+    expect_equal(log_order_dt(log)[.N], data.table(object_id = 6L, object_order = 2L, object_rank = 6L))
 
     expect_silent(log_reorder(log, c(4L, 1L)))
-    expect_equal(log$order[J(c(1L, 4L)), on = "object_id", object_rank], c(4L, 1L))
+    expect_equal(log_order_dt(log)[J(c(1L, 4L)), on = "object_id", object_rank], c(4L, 1L))
 
     expect_silent(log_del_order(log, 6L))
-    expect_equal(log$order, data.table(
+    expect_equal(log_order_dt(log), data.table(
         object_id = 1:5,
         object_order = 0L,
         object_rank = c(4L, 2L, 3L, 1L, 5L)
@@ -110,9 +111,11 @@ test_that("Basic Table Implementation", {
     expect_null(log$order)
     log$unsaved <- NA
 
+    # Legacy data.table order upgrades transparently to compact idf_order
     log$order <- data.table(object_id = 1:5, object_order = 0L)
     expect_silent(log_ensure_order_rank(log))
-    expect_equal(log$order$object_rank, 1:5)
+    expect_s3_class(log$order, "idf_order")
+    expect_equal(log_order_dt(log)$object_rank, 1:5)
 
     dt_object <- data.table(object_id = c(2L, 1L))
     expect_silent(add_idf_object_rank(dt_object))
@@ -121,6 +124,10 @@ test_that("Basic Table Implementation", {
     dt_object <- data.table(object_id = c(2L, 1L))
     expect_silent(add_idf_object_rank(dt_object,
         data.table(object_id = 1:2, object_order = 0L)))
+    expect_equal(dt_object$object_rank, c(2L, 1L))
+
+    dt_object <- data.table(object_id = c(2L, 1L))
+    expect_silent(add_idf_object_rank(dt_object, log_init_order(1:2)))
     expect_equal(dt_object$object_rank, c(2L, 1L))
 
     expect_silent(log_unsaved(log))
@@ -165,6 +172,34 @@ test_that("Basic Table Implementation", {
     expect_equal(append_dt(data.table(), data.table()), data.table())
     expect_equal(append_dt(data.table(a = 1), data.table(a = 2, b = 1)), data.table(a = c(1, 2)))
     expect_equal(append_dt(data.table(a = 1, b = 1), data.table(a = c(1, 2), b = c(3, 4)), "a"), data.table(a = c(1, 2), b = c(3, 4)))
+})
+
+test_that("compact vectorized order state and diff helpers", {
+    log <- new.env(parent = emptyenv())
+    log$order <- log_init_order(1:5)
+    ord0 <- log$order
+
+    expect_identical(log_order_diff_ids(log$order, ord0), integer(0L))
+    expect_null(log$order$object_rank)
+    expect_true(log$order$id_seq)
+    expect_identical(log$order$order_ids, integer(0L))
+
+    # Duplicate ids in log_add_order increment once per occurrence
+    log_add_order(log, c(2L, 4L, 2L))
+    expect_equal(log_order_dt(log)$object_order, c(0L, 2L, 0L, 1L, 0L))
+    expect_setequal(log_order_diff_ids(log$order, ord0), c(2L, 4L))
+
+    # Delete + re-add keeps monotonic max_rank > old max
+    log_del_order(log, 5L)
+    expect_setequal(log_order_diff_ids(log$order, ord0), c(2L, 4L, 5L))
+    log_new_order(log, 5L)
+    expect_gt(log_order_dt(log)[J(5L), on = "object_id", object_rank], 5L)
+    expect_equal(log_order_dt(log)[J(5L), on = "object_id", object_order], 1L)
+
+    # Reorder updates rank and is detected by log_order_diff_ids
+    ord1 <- log$order
+    log_reorder(log, c(3L, 1L))
+    expect_setequal(log_order_diff_ids(log$order, ord1), c(1L, 3L))
 })
 # }}}
 

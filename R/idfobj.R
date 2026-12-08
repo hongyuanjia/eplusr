@@ -1737,11 +1737,13 @@ idfobj_comment <- function(self, private, comment, append = TRUE, width = 0L) {
     log_unsaved(private$log_env())
     log_new_uuid(private$log_env())
 
-    # update object in parent
+    # update object in parent (detach CoW object table only)
+    idf_state_detach(idf_env, "object")
     row <- idf_object_rows(idf_env, obj$object_id)
     if (length(row) && !anyNA(row)) {
         set(idf_env$object, row, "comment", list(obj$comment))
     }
+    idf_state_bump(idf_env)
 
     self
 }
@@ -1779,11 +1781,8 @@ idfobj_is_valid_field <- function(self, private, which) {
 idfobj_set <- function(self, private, ..., .default = TRUE, .empty = FALSE) {
     # support value input in a list format
     lst <- list(...)
-    if (!(length(lst) == 1L && is.list(lst[[1L]]))) lst <- list(lst)
-    names(lst) <- paste0("..", private$m_object_id)
-    idf_set(get_self_env(private$m_parent), get_priv_env(private$m_parent),
-        lst, .default = .default, .empty = .empty
-    )
+    if (length(lst) == 1L && is.list(lst[[1L]])) lst <- lst[[1L]]
+    idfobj_set_direct(self, private, lst, .default = .default, .empty = .empty)
 
     self
 }
@@ -2227,10 +2226,13 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
     if (is.na(fld_idx)) fld_idx <- chmatch(name, underscore_name(fld_nm))
 
     if (!is.na(fld_idx)) {
-        if (is.null(value)) value <- list(NULL)
-        names(value) <- name
-        tryCatch(do.call(.subset2(x, "set"), c(as.list(value), .default = FALSE, .empty = FALSE)),
-            eplusr_error_invalid_field_name = function(e) NextMethod())
+        fields <- list(value)
+        names(fields) <- name
+        tryCatch(
+            idfobj_set_direct(self, private, fields, .default = FALSE, .empty = FALSE,
+                field_indices = as.integer(fld_idx)),
+            eplusr_error_invalid_field_name = function(e) NextMethod()
+        )
 
         invisible(x)
     } else {
@@ -2259,10 +2261,13 @@ print.IdfObject <- function(x, comment = TRUE, auto_sep = TRUE, brief = FALSE, a
         nm <- i
     }
     if (!is.na(fld_idx)) {
-        if (is.null(value)) value <- list(NULL)
-        names(value) <- nm
-        tryCatch(do.call(.subset2(x, "set"), c(as.list(value), .default = FALSE, .empty = FALSE)),
-            eplusr_error_invalid_field_name = function(e) NextMethod())
+        fields <- list(value)
+        names(fields) <- nm
+        tryCatch(
+            idfobj_set_direct(self, private, fields, .default = FALSE, .empty = FALSE,
+                field_indices = as.integer(fld_idx)),
+            eplusr_error_invalid_field_name = function(e) NextMethod()
+        )
 
         invisible(x)
     } else {

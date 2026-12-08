@@ -123,7 +123,7 @@ idf_format_template <- function(
     priv <- get_priv_env(idf)
     idd_env <- priv$idd_env()
     idf_env <- priv$idf_env()
-    dt_order <- copy(priv$m_log$order)
+    ord <- as_idf_order(priv$m_log$order)
 
     target_format <- if (identical(format, "asis")) {
         priv$m_log$save_format
@@ -147,10 +147,8 @@ idf_format_template <- function(
         field = field, in_ip = FALSE, eol = eol, fmt_cache = fmt_cache
     )
 
-    m_ord <- collapse::fmatch(blk$object_id, dt_order$object_id)
-    seed_order_val <- dt_order$object_order[m_ord]
-    seed_order_all_zero <- length(seed_order_val) == 0L || all(!is.na(seed_order_val) & seed_order_val == 0L)
-    seed_max_rank <- if (nrow(dt_order)) max(dt_order$object_rank) else 0L
+    seed_order_all_zero <- is.null(ord) || !length(ord$order_ids) || all(ord$order_val == 0L)
+    seed_max_rank <- if (is.null(ord)) 0L else ord$max_rank
 
     ref_dt <- idf_env$reference
     has_ref <- nrow(ref_dt) > 0L && any(!is.na(ref_dt$src_object_id))
@@ -158,7 +156,7 @@ idf_format_template <- function(
     seed_ref_oids <- if (has_ref) ref_dt$object_id[!is.na(ref_dt$src_object_id)] else integer()
 
     default_blocks <- assemble_idf_blocks(
-        blk$blocks, blk$object_id, blk$class_id, dt_order,
+        blk$blocks, blk$object_id, blk$class_id, ord,
         fmt_cache = fmt_cache, idd_env = idd_env,
         save_format = target_format, header = header, view_in_ip = FALSE, eol = eol
     )
@@ -171,8 +169,7 @@ idf_format_template <- function(
         seed_view_in_ip = priv$m_log$view_in_ip,
         seed_save_format = priv$m_log$save_format,
         seed_has_external = idf_has_external_dep_class(idd_env, idf_env),
-        seed_order = dt_order,
-        seed_order_val = seed_order_val,
+        seed_order = ord,
         seed_order_all_zero = seed_order_all_zero,
         seed_max_rank = seed_max_rank,
         seed_ref_src_oids = seed_ref_src_oids,
@@ -265,9 +262,9 @@ save_idf_from_template <- function(
         return(invisible(out_path))
     }
 
-    # Branch 2: mutated descendant -> splice dirty/added objects using m_log$order
-    res_order <- priv$m_log$order
-    if (is.null(res_order) || nrow(res_order) != nrow(idf_env$object)) {
+    # Branch 2: mutated descendant -> splice dirty/added objects using compact m_log$order
+    res_order <- as_idf_order(priv$m_log$order)
+    if (is.null(res_order) || length(res_order$object_id) != nrow(idf_env$object)) {
         return(idf$save(path = path, format = format, overwrite = overwrite, copy_external = copy_external))
     }
 
@@ -281,9 +278,21 @@ save_idf_from_template <- function(
 
     res_ids <- res_order$object_id
     m_seed <- collapse::fmatch(res_ids, template$obj_ids)
-    is_dirty <- is.na(m_seed) |
-        (res_order$object_order != template$seed_order_val[m_seed]) |
-        (res_order$object_rank > template$seed_max_rank)
+    is_dirty <- is.na(m_seed)
+    if (length(res_order$order_ids)) {
+        nz_ids <- res_order$order_ids[res_order$order_val != 0L]
+        if (length(nz_ids)) {
+            m_nz <- idf_order_lookup_pos(res_order, nz_ids)
+            ok_nz <- m_nz[collapse::whichNA(m_nz, invert = TRUE)]
+            if (length(ok_nz)) is_dirty[ok_nz] <- TRUE
+        }
+    }
+    if (!is.null(res_order$object_rank)) {
+        hi_rk <- collapse::whichv(res_order$object_rank > template$seed_max_rank, TRUE)
+        if (length(hi_rk)) is_dirty[hi_rk] <- TRUE
+    } else if (length(res_ids) > template$seed_max_rank) {
+        is_dirty[seq.int(template$seed_max_rank + 1L, length(res_ids))] <- TRUE
+    }
 
     # Operations like idf$unique() delete duplicate objects and rewrite
     # referencing objects' values without bumping their object_order. Mark any
@@ -356,6 +365,194 @@ save_idf_from_template <- function(
 }
 # }}}
 
+# plan_idf_direct_patch {{{
+# Authoritative eligibility check and pre-expanded object/value patch plan shared
+# by ParametricJob$param() and save_idf_patch_from_template(). Supports both
+# materialized fields and unmaterialized non-extensible optional fields (padded
+# with IDD defaults); rejects NA resets, Name/referenced source fields, Version
+# edits, duplicate keys, IP mode, external dependencies, and extensible expansion.
+plan_idf_direct_patch <- function(idd_env, idf_env, dt_patch, template, check_case = FALSE) {
+    if (is.null(template) || isTRUE(template$seed_view_in_ip) ||
+        isTRUE(eplusr_option("view_in_ip")) || isTRUE(template$seed_has_external)) {
+        return(list(eligible = FALSE))
+    }
+
+    if (!nrow(dt_patch)) {
+        return(list(eligible = TRUE, empty = TRUE))
+    }
+
+    if (!isTRUE(check_case) && !has_names(dt_patch, "value_num")) {
+        return(list(eligible = FALSE))
+    }
+
+    # NA values require trailing empty field trimming via idf$update()
+    if (anyNA(dt_patch$value_chr)) {
+        return(list(eligible = FALSE))
+    }
+
+    # Modifying Version object must hit set_idf_object()'s prohibition check
+    if (has_names(dt_patch, "class_name") && collapse::anyv(dt_patch$class_name, "Version")) {
+        return(list(eligible = FALSE))
+    }
+
+    patch_oid <- dt_patch$object_id
+    patch_fidx <- dt_patch$field_index
+
+    if (isTRUE(check_case)) {
+        dup_key <- paste(dt_patch$case_index, patch_oid, patch_fidx, sep = ":")
+        if (collapse::any_duplicated(dup_key)) return(list(eligible = FALSE))
+        pair_key <- paste0(patch_oid, ":", patch_fidx)
+        u_pos <- collapse::whichv(duplicated(pair_key), FALSE)
+        u_oid <- patch_oid[u_pos]
+        u_fidx <- patch_fidx[u_pos]
+        u_key <- pair_key[u_pos]
+    } else {
+        u_key <- paste0(patch_oid, ":", patch_fidx)
+        if (collapse::any_duplicated(u_key)) return(list(eligible = FALSE))
+        u_oid <- patch_oid
+        u_fidx <- patch_fidx
+    }
+
+    dirty_ids <- collapse::funique(u_oid)
+    idf_cache <- get_idf_cache(idf_env)
+    obj_rows <- idf_object_rows(idf_env, dirty_ids, cache = idf_cache)
+    if (anyNA(obj_rows)) {
+        return(list(eligible = FALSE))
+    }
+    sub_obj <- collapse::ss(idf_env$object, obj_rows, check = FALSE)
+    if (collapse::anyv(sub_obj$class_id, 1L)) {
+        return(list(eligible = FALSE))
+    }
+
+    fmt_cache <- get_idd_format_cache(idd_env, in_ip = FALSE)
+    cache <- fmt_cache$cache
+    cls_dt <- idd_env$class
+    fld_dt <- idd_env$field
+
+    sub_val <- idf_value_slice(idf_env, dirty_ids, nomatch = 0L, cache = idf_cache)
+    sub_frows <- idd_field_id_rows(cache, fld_dt, sub_val$field_id)
+    sub_fidx <- fld_dt$field_index[sub_frows]
+    sub_key <- paste0(sub_val$object_id, ":", sub_fidx)
+    m_u <- collapse::fmatch(u_key, sub_key)
+
+    pad_val <- NULL
+    if (anyNA(m_u)) {
+        miss_oids <- collapse::funique(u_oid[is.na(m_u)])
+        extra_list <- vector("list", length(miss_oids))
+        pad_list <- vector("list", length(miss_oids))
+
+        for (k in seq_along(miss_oids)) {
+            oid_k <- miss_oids[[k]]
+            o_pos <- collapse::whichv(sub_obj$object_id, oid_k)[[1L]]
+            cid_k <- sub_obj$class_id[[o_pos]]
+            crow_k <- idd_class_id_rows(cache, cls_dt, cid_k)
+            num_fld_k <- cls_dt$num_fields[[crow_k]]
+            num_ext_k <- cls_dt$num_extensible[[crow_k]]
+            first_ext_k <- cls_dt$first_extensible[[crow_k]]
+            tgt_fidx <- u_fidx[collapse::whichv(u_oid, oid_k)]
+            max_need <- max(tgt_fidx)
+
+            if (is.na(max_need) || max_need < 1L || max_need > num_fld_k ||
+                (num_ext_k > 0L && max_need >= first_ext_k)) {
+                return(list(eligible = FALSE))
+            }
+
+            cur_fidx <- sub_fidx[collapse::whichv(sub_val$object_id, oid_k)]
+            need_fidx <- setdiff(seq_len(max_need), cur_fidx)
+            if (length(need_fidx)) {
+                frows_new <- if (cache$can_index_field) {
+                    idd_field_rows(cache, cid_k, need_fidx)
+                } else {
+                    m_f <- which(fld_dt$class_id == cid_k & fld_dt$field_index %in% need_fidx)
+                    m_f[collapse::fmatch(need_fidx, fld_dt$field_index[m_f])]
+                }
+                if (length(frows_new) != length(need_fidx) || anyNA(frows_new)) {
+                    return(list(eligible = FALSE))
+                }
+                def_chr <- fld_dt$default_chr[frows_new]
+                def_num <- fld_dt$default_num[frows_new]
+                fid_new <- fld_dt$field_id[frows_new]
+                extra_list[[k]] <- data.table(
+                    value_id = rep.int(NA_integer_, length(need_fidx)),
+                    value_chr = def_chr,
+                    value_num = def_num,
+                    object_id = rep.int(oid_k, length(need_fidx)),
+                    field_id = fid_new
+                )
+
+                # Intermediate padded fields (not themselves patched) need validation in $param()
+                inter <- is.na(collapse::fmatch(need_fidx, tgt_fidx))
+                if (isTRUE(check_case) && any(inter)) {
+                    i_pos <- collapse::whichv(inter, TRUE)
+                    n_i <- length(i_pos)
+                    pad_list[[k]] <- data.table(
+                        class_id = rep.int(cid_k, n_i),
+                        class_name = rep.int(cls_dt$class_name[[crow_k]], n_i),
+                        object_id = rep.int(oid_k, n_i),
+                        object_name = rep.int(sub_obj$object_name[[o_pos]], n_i),
+                        field_id = fid_new[i_pos],
+                        field_index = need_fidx[i_pos],
+                        field_name = fld_dt$field_name[frows_new[i_pos]],
+                        value_chr = def_chr[i_pos],
+                        value_num = def_num[i_pos]
+                    )
+                }
+            }
+        }
+
+        extra_dt <- rbindlist(extra_list, use.names = TRUE)
+        if (nrow(extra_dt)) {
+            sub_val <- rbindlist(list(sub_val, extra_dt), use.names = TRUE)
+            sub_frows <- idd_field_id_rows(cache, fld_dt, sub_val$field_id)
+            sub_fidx <- fld_dt$field_index[sub_frows]
+            sub_key <- paste0(sub_val$object_id, ":", sub_fidx)
+            m_u <- collapse::fmatch(u_key, sub_key)
+        }
+        if (isTRUE(check_case)) {
+            pad_dt <- rbindlist(pad_list, use.names = TRUE)
+            if (nrow(pad_dt)) pad_val <- pad_dt
+        }
+    }
+
+    if (anyNA(m_u)) {
+        return(list(eligible = FALSE))
+    }
+
+    # Reject Name fields, newly materialized source fields, or existing referenced source values
+    patched_frows <- sub_frows[m_u]
+    if (any(fld_dt$is_name[patched_frows])) {
+        return(list(eligible = FALSE))
+    }
+    patched_vids <- sub_val$value_id[m_u]
+    is_new_p <- is.na(patched_vids)
+    if (any(is_new_p) && any(fld_dt$src_enum[patched_frows[is_new_p]] > 0L)) {
+        return(list(eligible = FALSE))
+    }
+    if (nrow(idf_env$reference)) {
+        exist_vids <- patched_vids[!is_new_p]
+        if (length(exist_vids)) {
+            cand_ref <- idf_ref_slice(idf_env, dirty_ids, by = "src_object_id", nomatch = 0L, cache = idf_cache)
+            if (nrow(cand_ref) && length(cand_ref$src_value_id %iin% exist_vids)) {
+                return(list(eligible = FALSE))
+            }
+        }
+    }
+
+    list(
+        eligible = TRUE,
+        empty = FALSE,
+        dirty_ids = dirty_ids,
+        sub_obj = sub_obj,
+        sub_val_base = sub_val,
+        sub_frows = sub_frows,
+        sub_key = sub_key,
+        pad_val = pad_val,
+        m_row = if (isTRUE(check_case)) NULL else m_u,
+        fmt_cache = fmt_cache
+    )
+}
+# }}}
+
 # save_idf_patch_from_template {{{
 # Directly apply a parameter value patch table (object_id, field_index,
 # value_chr, value_num) onto a seed template without cloning the full Idf,
@@ -363,7 +560,8 @@ save_idf_from_template <- function(
 save_idf_patch_from_template <- function(
     template, seed_idf, dt_patch, path,
     format = eplusr_option("save_format"),
-    overwrite = FALSE
+    overwrite = FALSE,
+    plan = NULL
 ) {
     if (!is_idf(seed_idf)) abort("'seed_idf' must be an Idf object.", "idf_format_template")
 
@@ -399,13 +597,15 @@ save_idf_patch_from_template <- function(
         cl$save(path = path, format = format, overwrite = overwrite, copy_external = FALSE)
     }
 
-    # Fall back cleanly when session/seed is in IP mode or seed has external deps
-    if (is.null(template) || isTRUE(template$seed_view_in_ip) ||
-        isTRUE(eplusr_option("view_in_ip")) || isTRUE(template$seed_has_external)) {
+    owns_plan <- is.null(plan)
+    if (owns_plan) {
+        plan <- plan_idf_direct_patch(idd_env, idf_env, dt_patch, template, check_case = FALSE)
+    }
+    if (!isTRUE(plan$eligible)) {
         return(fallback_patch_save())
     }
 
-    if (!nrow(dt_patch)) {
+    if (isTRUE(plan$empty) || !nrow(dt_patch)) {
         out_path <- prepare_idf_save_path(path, overwrite = overwrite)
         if (identical(target_format, template$default_format)) {
             write_lines(template$default_blocks, out_path)
@@ -422,100 +622,14 @@ save_idf_patch_from_template <- function(
         return(invisible(out_path))
     }
 
-    # Fall back for NA patches (trailing empty field trimming), missing
-    # value_num column, or duplicate (object_id, field_index) entries
-    patch_oid <- dt_patch$object_id
-    patch_fidx <- dt_patch$field_index
-    patch_key <- paste0(patch_oid, ":", patch_fidx)
-    if (!has_names(dt_patch, "value_num") || anyNA(dt_patch$value_chr) ||
-        collapse::any_duplicated(patch_key)) {
-        return(fallback_patch_save())
+    sub_obj <- plan$sub_obj
+    sub_val <- if (owns_plan) plan$sub_val_base else copy(plan$sub_val_base)
+    m_row <- if (!is.null(plan$m_row)) {
+        plan$m_row
+    } else {
+        collapse::fmatch(paste0(dt_patch$object_id, ":", dt_patch$field_index), plan$sub_key)
     }
-
-    fmt_cache <- get_idd_format_cache(idd_env, in_ip = FALSE)
-    cache <- fmt_cache$cache
-    cls_dt <- idd_env$class
-    fld_dt <- idd_env$field
-
-    dirty_ids <- collapse::funique(patch_oid)
-    idf_cache <- get_idf_cache(idf_env)
-    obj_rows <- idf_object_rows(idf_env, dirty_ids, cache = idf_cache)
-    if (anyNA(obj_rows)) {
-        return(fallback_patch_save())
-    }
-    sub_obj <- collapse::ss(idf_env$object, obj_rows, check = FALSE)
-    sub_val <- idf_value_slice(idf_env, dirty_ids, nomatch = 0L, cache = idf_cache)
-
-    # Ensure every patched field_index exists in sub_val (expanding intermediate
-    # non-extensible optional fields with IDD defaults; fall back for extensible
-    # fields or out-of-bounds indices so idf$update() handles group padding)
-    sub_frows <- idd_field_id_rows(cache, fld_dt, sub_val$field_id)
-    sub_fidx <- fld_dt$field_index[sub_frows]
-
-    sub_key <- paste0(sub_val$object_id, ":", sub_fidx)
-    m_row <- collapse::fmatch(patch_key, sub_key)
-
     if (anyNA(m_row)) {
-        miss_oids <- collapse::funique(patch_oid[is.na(m_row)])
-        extra_list <- vector("list", length(miss_oids))
-        for (k in seq_along(miss_oids)) {
-            oid_k <- miss_oids[[k]]
-            cid_k <- sub_obj$class_id[collapse::whichv(sub_obj$object_id, oid_k)[[1L]]]
-            crow_k <- idd_class_id_rows(cache, cls_dt, cid_k)
-            num_fld_k <- cls_dt$num_fields[[crow_k]]
-            num_ext_k <- cls_dt$num_extensible[[crow_k]]
-            first_ext_k <- cls_dt$first_extensible[[crow_k]]
-            max_need <- max(patch_fidx[collapse::whichv(patch_oid, oid_k)])
-
-            if (is.na(max_need) || max_need < 1L || max_need > num_fld_k ||
-                (num_ext_k > 0L && max_need >= first_ext_k)) {
-                return(fallback_patch_save())
-            }
-
-            cur_fidx <- sub_fidx[collapse::whichv(sub_val$object_id, oid_k)]
-            need_fidx <- setdiff(seq_len(max_need), cur_fidx)
-            if (length(need_fidx)) {
-                frows_new <- if (cache$can_index_field) {
-                    idd_field_rows(cache, cid_k, need_fidx)
-                } else {
-                    m_f <- which(fld_dt$class_id == cid_k & fld_dt$field_index %in% need_fidx)
-                    m_f[collapse::fmatch(need_fidx, fld_dt$field_index[m_f])]
-                }
-                if (length(frows_new) != length(need_fidx) || anyNA(frows_new)) {
-                    return(fallback_patch_save())
-                }
-                extra_list[[k]] <- data.table(
-                    value_id = rep.int(NA_integer_, length(need_fidx)),
-                    value_chr = fld_dt$default_chr[frows_new],
-                    value_num = fld_dt$default_num[frows_new],
-                    object_id = rep.int(oid_k, length(need_fidx)),
-                    field_id = fld_dt$field_id[frows_new]
-                )
-            }
-        }
-        extra_dt <- rbindlist(extra_list, use.names = TRUE)
-        if (nrow(extra_dt)) {
-            sub_val <- rbindlist(list(sub_val, extra_dt), use.names = TRUE)
-            sub_frows <- idd_field_id_rows(cache, fld_dt, sub_val$field_id)
-            sub_fidx <- fld_dt$field_index[sub_frows]
-            sub_key <- paste0(sub_val$object_id, ":", sub_fidx)
-            m_row <- collapse::fmatch(patch_key, sub_key)
-        }
-    }
-
-    if (anyNA(m_row)) {
-        return(fallback_patch_save())
-    }
-
-    # Fall back if any patched field is a Name field or referenced source value
-    # (which requires updating referencing objects' value_chr as well)
-    patched_frows <- sub_frows[m_row]
-    if (any(fld_dt$is_name[patched_frows])) {
-        return(fallback_patch_save())
-    }
-    patched_vids <- sub_val$value_id[m_row]
-    if (nrow(idf_env$reference) && any(!is.na(patched_vids)) &&
-        length(idf_env$reference$src_value_id %iin% patched_vids[!is.na(patched_vids)])) {
         return(fallback_patch_save())
     }
 
@@ -524,6 +638,7 @@ save_idf_patch_from_template <- function(
     set(sub_val, m_row, "value_chr", dt_patch$value_chr)
     set(sub_val, m_row, "value_num", dt_patch$value_num)
 
+    fmt_cache <- plan$fmt_cache
     dirty_blk <- format_idf_object_blocks(
         idd_env, sub_obj, sub_val,
         comment = template$comment, leading = template$leading,
@@ -535,25 +650,11 @@ save_idf_patch_from_template <- function(
     m_tpl <- collapse::fmatch(dirty_blk$object_id, template$obj_ids)
     obj_blocks[m_tpl] <- dirty_blk$blocks
 
-    # Bump object_order by +1L for patched objects and any referencing objects
-    # (matching set_idf_object() -> log_add_order(c(changed, updated)) in idf$update())
-    dt_order <- copy(template$seed_order)
-    ref_dt <- idf_env$reference
-    ref_oids <- if (nrow(ref_dt)) {
-        idx_ref <- ref_dt$src_object_id %iin% dirty_ids
-        if (length(idx_ref)) collapse::funique(ref_dt$object_id[idx_ref]) else integer()
-    } else {
-        integer()
-    }
-    bump_ids <- collapse::funique(c(dirty_ids, ref_oids))
-    m_ord <- collapse::fmatch(bump_ids, dt_order$object_id)
-    ok_ord <- m_ord[!is.na(m_ord)]
-    if (length(ok_ord)) {
-        set(dt_order, ok_ord, "object_order", dt_order$object_order[ok_ord] + 1L)
-    }
+    # Bump object_order by +1L for truly patched objects only
+    patch_order <- idf_order_add(as_idf_order(template$seed_order), plan$dirty_ids)
 
     out_blocks <- assemble_idf_blocks(
-        obj_blocks, template$obj_ids, template$obj_class_ids, dt_order,
+        obj_blocks, template$obj_ids, template$obj_class_ids, patch_order,
         fmt_cache = fmt_cache, idd_env = idd_env,
         save_format = target_format, header = template$header,
         view_in_ip = FALSE, eol = template$eol

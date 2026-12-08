@@ -3364,4 +3364,49 @@ test_that("Transition v26.1 --> v26.2", {
     expect_length(out$Space$Untagged$value(), 6L)
 })
 # }}}
+
+# CoW isolation during transition {{{
+test_that("trans_funs$f850t860() detaches CoW value table without mutating source clone", {
+    skip_on_cran()
+    skip_if_not(is_avail_eplus("8.6") || is_avail_idd("8.6"))
+    eplusr_option(verbose_info = FALSE)
+
+    has_85 <- is_avail_eplus("8.5") || is_avail_idd("8.5")
+    idf_src <- empty_idf(if (has_85) "8.5" else "8.6")
+    branch_fields <- list(
+        name = "MainBranch",
+        component_1_object_type = "Coil:Heating:Gas",
+        component_1_name = "MyCoil",
+        component_1_inlet_node_name = "InNode",
+        component_1_outlet_node_name = "OutNode"
+    )
+    if (has_85) branch_fields$component_1_branch_control_type <- "Active"
+    with_option(list(validate_level = "none"), {
+        idf_src$add(Branch = branch_fields)
+    })
+    if (!has_85) {
+        priv_src <- get_priv_env(idf_src)
+        priv_src$m_version <- numeric_version("8.5.0")
+    }
+    idf_cl <- idf_src$clone(deep = TRUE)
+    src_env <- get_priv_env(idf_src)$idf_env()
+    cl_env <- get_priv_env(idf_cl)$idf_env()
+    expect_identical(data.table::address(cl_env$value), data.table::address(src_env$value))
+
+    if (has_85) {
+        out <- with_silent(trans_funs$f850t860(idf_cl))
+        expect_s3_class(out, "Idf")
+        expect_identical(out$object("MainBranch")$Component_1_Object_Type, "Coil:Heating:Fuel")
+    } else {
+        # Runs the pre-transition Coil:Heating:Gas -> Coil:Heating:Fuel rewrite
+        # before trans_preprocess() looks up IDD 8.5
+        try(with_silent(trans_funs$f850t860(idf_cl)), silent = TRUE)
+    }
+
+    # Clone's value table was detached & rewritten; source IDF remains completely untouched
+    expect_false(identical(data.table::address(cl_env$value), data.table::address(src_env$value)))
+    expect_identical(idf_cl$object("MainBranch")$Component_1_Object_Type, "Coil:Heating:Fuel")
+    expect_identical(idf_src$object("MainBranch")$Component_1_Object_Type, "Coil:Heating:Gas")
+})
+# }}}
 # vim: set fdm=marker:

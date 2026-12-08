@@ -151,14 +151,270 @@ keep_same_cols <- function(base, dt) {
 # }}}
 
 # LOG
+# log_init_order {{{
+log_init_order <- function(object_id = integer(0L)) {
+    oids <- as.integer(object_id)
+    n <- length(oids)
+    structure(
+        list(
+            object_id = oids,
+            order_ids = integer(0L),
+            order_val = integer(0L),
+            object_rank = NULL,
+            max_rank = n,
+            id_seq = (n == 0L) || identical(oids, seq_len(n))
+        ),
+        class = "idf_order"
+    )
+}
+# }}}
+# as_idf_order {{{
+as_idf_order <- function(x) {
+    if (is.null(x) || inherits(x, "idf_order")) return(x)
+    if (is.data.frame(x)) {
+        oids <- as.integer(.subset2(x, "object_id"))
+        n <- length(oids)
+        ords <- if (has_names(x, "object_order")) as.integer(.subset2(x, "object_order")) else integer(n)
+        nz <- if (n) collapse::whichv(ords, 0L, invert = TRUE) else integer(0L)
+        ranks <- if (has_names(x, "object_rank")) as.integer(.subset2(x, "object_rank")) else seq_len(n)
+        max_rk <- if (n) max(ranks) else 0L
+        rank_is_seq <- (n == 0L) || identical(ranks, seq_len(n))
+        id_seq <- (n == 0L) || identical(oids, seq_len(n))
+        return(structure(
+            list(
+                object_id = oids,
+                order_ids = if (length(nz)) oids[nz] else integer(0L),
+                order_val = if (length(nz)) ords[nz] else integer(0L),
+                object_rank = if (rank_is_seq) NULL else ranks,
+                max_rank = max_rk,
+                id_seq = id_seq
+            ),
+            class = "idf_order"
+        ))
+    }
+    abort("Invalid order state representation.")
+}
+# }}}
+# idf_order_lookup_pos {{{
+idf_order_lookup_pos <- function(ord, ids) {
+    n_ids <- length(ids)
+    if (!n_ids) return(integer(0L))
+    n_ord <- length(ord$object_id)
+    if (!n_ord) return(rep.int(NA_integer_, n_ids))
+    if (isTRUE(ord$id_seq)) {
+        return(idd_seq_rows(ids, n_ord))
+    }
+    collapse::fmatch(ids, ord$object_id)
+}
+# }}}
+# idf_order_del {{{
+idf_order_del <- function(ord, id) {
+    if (is.null(ord) || !length(id) || !length(ord$object_id)) return(ord)
+    id <- as.integer(id)
+    pos <- idf_order_lookup_pos(ord, id)
+    drop <- pos[collapse::whichNA(pos, invert = TRUE)]
+    if (!length(drop)) return(ord)
+    if (length(drop) > 1L) drop <- collapse::funique(drop)
+
+    n_old <- length(ord$object_id)
+    if (is.null(ord$object_rank)) {
+        ord$object_rank <- seq_len(n_old)[-drop]
+    } else {
+        ord$object_rank <- ord$object_rank[-drop]
+    }
+    ord$object_id <- ord$object_id[-drop]
+    ord$id_seq <- (length(ord$object_id) == 0L)
+
+    if (length(ord$order_ids)) {
+        drop_o <- ord$order_ids %iin% id
+        if (length(drop_o)) {
+            ord$order_ids <- ord$order_ids[-drop_o]
+            ord$order_val <- ord$order_val[-drop_o]
+        }
+    }
+    ord
+}
+# }}}
+# idf_order_new {{{
+idf_order_new <- function(ord, id) {
+    if (!length(id)) return(ord)
+    if (is.null(ord)) ord <- log_init_order()
+    id <- as.integer(id)
+    if (length(id) > 1L && collapse::any_duplicated(id)) {
+        id <- id[!duplicated(id, fromLast = TRUE)]
+    }
+
+    if (length(ord$object_id)) {
+        old_pos <- idf_order_lookup_pos(ord, id)
+        if (any(!is.na(old_pos))) {
+            ord <- idf_order_del(ord, id)
+        }
+    }
+
+    n_old <- length(ord$object_id)
+    n_add <- length(id)
+    new_ranks <- ord$max_rank + seq_len(n_add)
+    if (!is.null(ord$object_rank)) {
+        ord$object_rank <- c(ord$object_rank, new_ranks)
+    } else if (ord$max_rank != n_old) {
+        ord$object_rank <- c(seq_len(n_old), new_ranks)
+    }
+    ord$max_rank <- ord$max_rank + n_add
+    if (isTRUE(ord$id_seq)) {
+        ord$id_seq <- identical(id, seq.int(n_old + 1L, length.out = n_add))
+    }
+    ord$object_id <- c(ord$object_id, id)
+    ord$order_ids <- c(ord$order_ids, id)
+    ord$order_val <- c(ord$order_val, rep.int(1L, n_add))
+    ord
+}
+# }}}
+# idf_order_add {{{
+idf_order_add <- function(ord, id) {
+    if (is.null(ord) || !length(id) || !length(ord$object_id)) return(ord)
+    id <- as.integer(id)
+    pos <- idf_order_lookup_pos(ord, id)
+    ok <- collapse::whichNA(pos, invert = TRUE)
+    if (!length(ok)) return(ord)
+    id_ok <- id[ok]
+
+    if (length(id_ok) == 1L) {
+        m <- if (length(ord$order_ids)) collapse::whichv(ord$order_ids, id_ok) else integer(0L)
+        if (length(m)) {
+            ord$order_val[m] <- ord$order_val[m] + 1L
+        } else {
+            ord$order_ids <- c(ord$order_ids, id_ok)
+            ord$order_val <- c(ord$order_val, 1L)
+        }
+        return(ord)
+    }
+
+    if (!collapse::any_duplicated(id_ok)) {
+        u_id <- id_ok
+        inc <- rep.int(1L, length(u_id))
+    } else {
+        g <- collapse::GRP(id_ok, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+        u_id <- grp_group_values(g)
+        inc <- g$group.sizes
+    }
+
+    if (!length(ord$order_ids)) {
+        ord$order_ids <- u_id
+        ord$order_val <- inc
+    } else {
+        m <- collapse::fmatch(u_id, ord$order_ids)
+        hit <- collapse::whichNA(m, invert = TRUE)
+        miss <- collapse::whichNA(m)
+        if (length(hit)) ord$order_val[m[hit]] <- ord$order_val[m[hit]] + inc[hit]
+        if (length(miss)) {
+            ord$order_ids <- c(ord$order_ids, u_id[miss])
+            ord$order_val <- c(ord$order_val, inc[miss])
+        }
+    }
+    ord
+}
+# }}}
+# idf_order_reorder {{{
+idf_order_reorder <- function(ord, id) {
+    if (is.null(ord) || !length(id) || !length(ord$object_id)) return(ord)
+    id <- as.integer(id)
+    pos <- idf_order_lookup_pos(ord, id)
+    ok <- collapse::whichNA(pos, invert = TRUE)
+    if (!length(ok)) return(ord)
+    rows <- pos[ok]
+    if (is.null(ord$object_rank)) ord$object_rank <- seq_along(ord$object_id)
+    ord$object_rank[rows] <- sort.int(ord$object_rank[rows])
+    ord
+}
+# }}}
+# log_order_dt {{{
+log_order_dt <- function(log, idf_env = NULL) {
+    ord <- if (is.environment(log)) get0("order", envir = log, inherits = FALSE) else log
+    if (is.null(ord)) {
+        if (is.null(idf_env)) return(NULL)
+        oids <- as.integer(.subset2(idf_env$object, "object_id"))
+        n <- length(oids)
+        return(data.table(object_id = oids, object_order = integer(n), object_rank = seq_len(n)))
+    }
+    if (is.data.frame(ord)) {
+        dt <- if (inherits(ord, "data.table")) copy(ord) else as.data.table(ord)
+        if (!has_names(dt, "object_rank")) set(dt, NULL, "object_rank", seq_len(nrow(dt)))
+        return(dt)
+    }
+    ord <- as_idf_order(ord)
+    n <- length(ord$object_id)
+    obj_ord <- integer(n)
+    if (length(ord$order_ids)) {
+        m <- idf_order_lookup_pos(ord, ord$order_ids)
+        ok <- collapse::whichNA(m, invert = TRUE)
+        if (length(ok)) obj_ord[m[ok]] <- ord$order_val[ok]
+    }
+    obj_rk <- if (is.null(ord$object_rank)) seq_len(n) else ord$object_rank
+    data.table(object_id = ord$object_id, object_order = obj_ord, object_rank = obj_rk)
+}
+# }}}
+# log_order_diff_ids {{{
+log_order_diff_ids <- function(cur_ord, old_ord) {
+    cur <- as_idf_order(cur_ord)
+    old <- as_idf_order(old_ord)
+    if (is.null(cur) && is.null(old)) return(integer(0L))
+    if (is.null(cur)) return(old$object_id)
+    if (is.null(old)) return(cur$object_id)
+
+    cur_ids <- cur$object_id
+    old_ids <- old$object_id
+    same_ids <- identical(cur_ids, old_ids)
+
+    if (same_ids) {
+        added <- integer(0L)
+        deleted <- integer(0L)
+        if (identical(cur$object_rank, old$object_rank)) {
+            changed_rk <- integer(0L)
+        } else {
+            rk_c <- if (is.null(cur$object_rank)) seq_along(cur_ids) else cur$object_rank
+            rk_o <- if (is.null(old$object_rank)) seq_along(old_ids) else old$object_rank
+            changed_rk <- cur_ids[rk_c != rk_o]
+        }
+    } else {
+        m_co <- collapse::fmatch(cur_ids, old_ids)
+        added <- cur_ids[collapse::whichNA(m_co)]
+        m_oc <- collapse::fmatch(old_ids, cur_ids)
+        deleted <- old_ids[collapse::whichNA(m_oc)]
+        ok <- collapse::whichNA(m_co, invert = TRUE)
+        if (length(ok)) {
+            rk_c <- if (is.null(cur$object_rank)) ok else cur$object_rank[ok]
+            rk_o <- if (is.null(old$object_rank)) m_co[ok] else old$object_rank[m_co[ok]]
+            changed_rk <- cur_ids[ok[rk_c != rk_o]]
+        } else {
+            changed_rk <- integer(0L)
+        }
+    }
+
+    if (identical(cur$order_ids, old$order_ids) && identical(cur$order_val, old$order_val)) {
+        changed_ord <- integer(0L)
+    } else {
+        ord_cand <- collapse::funique(c(cur$order_ids, old$order_ids))
+        if (length(ord_cand)) {
+            mc <- collapse::fmatch(ord_cand, cur$order_ids)
+            mo <- collapse::fmatch(ord_cand, old$order_ids)
+            vc <- ifelse(is.na(mc), 0L, cur$order_val[mc])
+            vo <- ifelse(is.na(mo), 0L, old$order_val[mo])
+            changed_ord <- ord_cand[vc != vo]
+        } else {
+            changed_ord <- integer(0L)
+        }
+    }
+
+    out <- c(added, deleted, changed_ord, changed_rk)
+    if (length(out) > 1L) collapse::funique(out) else out
+}
+# }}}
 # log_ensure_order_rank {{{
 log_ensure_order_rank <- function(log) {
     if (is.null(log$order)) return(invisible(log))
-
-    if (!has_names(log$order, "object_rank")) {
-        set(log$order, NULL, "object_rank", seq_len(nrow(log$order)))
+    if (!inherits(log$order, "idf_order")) {
+        log$order <- as_idf_order(log$order)
     }
-
     invisible(log)
 }
 # }}}
@@ -170,54 +426,32 @@ log_new_uuid <- function(log) {
 # log_new_order {{{
 log_new_order <- function(log, id) {
     log_ensure_order_rank(log)
-
-    rank <- if (nrow(log$order)) max(log$order$object_rank) else 0L
-    log$order <- append_dt(log$order, data.table(
-        object_id = id, object_order = 1L, object_rank = rank + seq_along(id)
-    ), "object_id")
+    log$order <- idf_order_new(log$order, id)
+    invisible(log$order)
 }
 # }}}
 # log_add_order {{{
 log_add_order <- function(log, id) {
     log_ensure_order_rank(log)
-    if (!length(id) || is.null(log$order) || !nrow(log$order)) return(invisible(log$order))
-    ord <- log$order
-    if (length(id) == 1L) {
-        m <- collapse::whichv(ord$object_id, id)
-        if (length(m)) set(ord, m, "object_order", ord$object_order[m] + 1L)
-        return(invisible(ord))
-    }
-    if (!collapse::any_duplicated(id)) {
-        m <- collapse::fmatch(id, ord$object_id)
-        ok <- m[collapse::whichNA(m, invert = TRUE)]
-        if (length(ok)) set(ord, ok, "object_order", ord$object_order[ok] + 1L)
-        return(invisible(ord))
-    }
-    log$order[J(id), on = "object_id", object_order := object_order + 1L]
+    if (!length(id) || is.null(log$order) || !length(log$order$object_id)) return(invisible(log$order))
+    log$order <- idf_order_add(log$order, id)
+    invisible(log$order)
 }
 # }}}
 # log_del_order {{{
 log_del_order <- function(log, id) {
     log_ensure_order_rank(log)
-    if (!length(id) || is.null(log$order) || !nrow(log$order)) return(log$order)
-    drop <- log$order$object_id %iin% id
-    if (length(drop)) log$order <- log$order[-drop]
-    log$order
+    if (!length(id) || is.null(log$order) || !length(log$order$object_id)) return(invisible(log$order))
+    log$order <- idf_order_del(log$order, id)
+    invisible(log$order)
 }
 # }}}
 # log_reorder {{{
 log_reorder <- function(log, id) {
     log_ensure_order_rank(log)
-    if (!length(id) || is.null(log$order) || !nrow(log$order)) return(invisible(log$order))
-
-    ord <- log$order
-    m <- collapse::fmatch(id, ord$object_id)
-    ok <- collapse::whichNA(m, invert = TRUE)
-    if (!length(ok)) return(invisible(ord))
-
-    rows <- m[ok]
-    set(ord, rows, "object_rank", sort(ord$object_rank[rows]))
-    invisible(ord)
+    if (!length(id) || is.null(log$order) || !length(log$order$object_id)) return(invisible(log$order))
+    log$order <- idf_order_reorder(log$order, id)
+    invisible(log$order)
 }
 # }}}
 # log_unsaved {{{

@@ -41,10 +41,13 @@ reload_idf_env <- function (idf_env) {
     idf_env$value <- setDT(idf_env$value)
     idf_env$reference <- setDT(idf_env$reference)
     invalidate_idf_cache(idf_env)
+    idf_state_init(idf_env)
     idf_env
 }
 reload_log_env <- function (log_env) {
-    log_env$order <- setDT(log_env$order)
+    if (inherits(log_env$order, "data.table")) {
+        log_env$order <- setDT(log_env$order)
+    }
     log_ensure_order_rank(log_env)
     log_env
 }

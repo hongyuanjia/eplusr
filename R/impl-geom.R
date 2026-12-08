@@ -1007,7 +1007,7 @@ convert_geom <- function(idf, geoms = NULL, type = c("surface", "subsurface", "s
     set <- set_idf_object(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), object_set, value_set, replace = TRUE)
 
     # log
-    get_priv_env(idf)$log_add_order(c(set$changed, set$updated))
+    get_priv_env(idf)$log_add_order(set$modified)
     get_priv_env(idf)$log_unsaved()
     get_priv_env(idf)$log_new_uuid()
     get_priv_env(idf)$update_idf_env(set)
@@ -1016,7 +1016,7 @@ convert_geom <- function(idf, geoms = NULL, type = c("surface", "subsurface", "s
         add <- add_idf_object(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), object_add, value_add)
 
         # log
-        get_priv_env(idf)$log_add_order(c(add$changed, add$updated))
+        get_priv_env(idf)$log_new_order(add$modified)
         get_priv_env(idf)$log_unsaved()
         get_priv_env(idf)$log_new_uuid()
         get_priv_env(idf)$update_idf_env(add)
@@ -1592,10 +1592,13 @@ set_geom_vertices <- function(idf, geom, digits = NULL) {
     setorderv(vert, c("id", "index"))
     vert[, field_index := first_vertex - 1L + seq_len(.N), by = "id"]
 
-    add_field_property(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env()$value, "field_index")
-    get_priv_env(idf)$idf_env()$value[vert, on = c("object_id" = "id", "field_index"),
+    idf_env <- get_priv_env(idf)$idf_env()
+    idf_state_detach(idf_env, "value")
+    add_field_property(get_priv_env(idf)$idd_env(), idf_env$value, "field_index")
+    idf_env$value[vert, on = c("object_id" = "id", "field_index"),
         `:=`(value_chr = as.character(i.value), value_num = i.value)]
-    set(get_priv_env(idf)$idf_env()$value, NULL, "field_index", NULL)
+    set(idf_env$value, NULL, "field_index", NULL)
+    idf_state_bump(idf_env)
 
     # log
     get_priv_env(idf)$log_new_order(unique(vert$id))

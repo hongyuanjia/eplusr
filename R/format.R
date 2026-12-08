@@ -186,12 +186,16 @@ format_idf <- function(
     }
 
     if (!is.null(dt_order)) {
-        assert_data_frame(dt_order, any.missing = FALSE, min.cols = 2)
-        assert_names(names(dt_order), must.include = c("object_id", "object_order"))
+        if (inherits(dt_order, "idf_order")) {
+            dt_order <- log_order_dt(dt_order)
+        } else {
+            assert_data_frame(dt_order, any.missing = FALSE, min.cols = 2)
+            assert_names(names(dt_order), must.include = c("object_id", "object_order"))
 
-        dt_order <- copy(dt_order)
-        if (!has_names(dt_order, "object_rank")) {
-            set(dt_order, NULL, "object_rank", seq_len(nrow(dt_order)))
+            dt_order <- copy(dt_order)
+            if (!has_names(dt_order, "object_rank")) {
+                set(dt_order, NULL, "object_rank", seq_len(nrow(dt_order)))
+            }
         }
 
         out[dt_order, on = "object_id", `:=`(
@@ -296,7 +300,23 @@ resolve_idf_object_order <- function(obj_ids, cls_ids, dt_order = NULL,
     n <- length(obj_ids)
     if (!n) return(integer())
 
-    if (!is.null(dt_order)) {
+    if (inherits(dt_order, "idf_order")) {
+        pos <- idf_order_lookup_pos(dt_order, obj_ids)
+        obj_rk <- if (is.null(dt_order$object_rank)) pos else dt_order$object_rank[pos]
+        na_rk <- is.na(obj_rk)
+        if (any(na_rk)) obj_rk[na_rk] <- obj_ids[na_rk]
+        if (save_format == "sorted") {
+            obj_ord <- NULL
+        } else {
+            obj_ord <- integer(n)
+            if (length(dt_order$order_ids)) {
+                m_o <- collapse::fmatch(dt_order$order_ids, obj_ids)
+                ok_o <- collapse::whichNA(m_o, invert = TRUE)
+                if (length(ok_o)) obj_ord[m_o[ok_o]] <- dt_order$order_val[ok_o]
+            }
+            if (any(na_rk)) obj_ord[na_rk] <- NA_integer_
+        }
+    } else if (!is.null(dt_order)) {
         assert_data_frame(dt_order, any.missing = FALSE, min.cols = 2)
         assert_names(names(dt_order), must.include = c("object_id", "object_order"))
 

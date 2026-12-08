@@ -2144,7 +2144,7 @@ test_that("Dup", {
         "RunPeriod.*R31LAYER 1"
     )
     expect_type(dup, "list")
-    expect_equal(names(dup), c("object", "value", "reference", "changed", "updated"))
+    expect_equal(names(dup), c("object", "value", "reference", "modified"))
     expect_equal(nrow(dup$object), nrow(idf_env$object) + 4L)
     expect_equal(
         ignore_attr = TRUE,
@@ -2179,8 +2179,7 @@ test_that("Dup", {
         )
     )
     expect_equal(nrow(dup$reference), 21)
-    expect_equal(dup$changed, new_obj)
-    expect_equal(dup$updated, integer())
+    expect_equal(dup$modified, new_obj)
 })
 # }}}
 
@@ -2236,8 +2235,7 @@ test_that("Add", {
     expect_equal(nrow(l$object), n_obj)
     expect_equal(nrow(l$value), n_val)
     expect_equal(nrow(l$reference), n_ref)
-    expect_equal(l$changed, integer())
-    expect_equal(l$updated, integer())
+    expect_equal(l$modified, integer())
 
     # can handle references
     expect_equal(
@@ -2309,8 +2307,7 @@ test_that("Add", {
             src_enum = c(NA, NA, NA, 2L, 2L)
         )
     )
-    expect_equal(l$changed, new_obj)
-    expect_equal(l$updated, integer())
+    expect_equal(l$modified, new_obj)
 })
 # }}}
 
@@ -2355,8 +2352,7 @@ test_that("Set", {
     expect_equal(nrow(rp$value), n_val)
     expect_equal(rp$value$value_chr[21L], "Test")
     expect_equal(nrow(rp$reference), n_ref)
-    expect_equal(rp$changed, 8L)
-    expect_equal(rp$updated, integer())
+    expect_equal(rp$modified, 8L)
 
     expect_type(type = "list",
         {
@@ -2370,14 +2366,13 @@ test_that("Set", {
     expect_equal(floor$object$object_name_lower[16], "flr")
     expect_equal(nrow(floor$value), n_val)
     expect_equal(floor$value$value_chr[114], "Flr")
-    expect_equal(floor$reference[20:21],
+    expect_equal(floor$reference[J(c(115L, 228L)), on = "value_id"],
         data.table(object_id = c(16L, 25L), value_id = c(115L, 228L),
             src_object_id = c(14L, 16L), src_value_id = c(103L, 114L),
             src_enum = 2L
         )
     )
-    expect_equal(floor$changed, 16L)
-    expect_equal(floor$updated, 25L)
+    expect_equal(floor$modified, c(16L, 25L))
 
     # delete fields
     expect_type(type = "list",
@@ -2393,8 +2388,7 @@ test_that("Set", {
     expect_equal(nrow(rp$value), n_val)
     expect_equal(rp$value$value_chr[21L], "name")
     expect_equal(nrow(rp$reference), n_ref)
-    expect_equal(rp$changed, 8L)
-    expect_equal(rp$updated, integer())
+    expect_equal(rp$modified, 8L)
 
     expect_type(type = "list",
         {
@@ -2419,14 +2413,13 @@ test_that("Set", {
     expect_equal(mat$object$object_name_lower[12:13], c("r13layer", "r31layer"))
     expect_equal(get_idf_value(idd_env, mat, "Material:NoMass", field = "roughness")$value_chr, rep("smooth", 2))
     expect_equal(get_idf_value(idd_env, mat, "Material:NoMass", field = "thermal_absorptance")$value_num, rep(0.8, 2))
-    expect_equal(mat$reference[20:21],
+    expect_equal(mat$reference[J(c(113L, 117L)), on = "value_id"],
         data.table(object_id = c(15L, 17L), value_id = c(113L, 117L),
             src_object_id = c(12L, 13L), src_value_id = c(91L, 97L),
             src_enum = 2L
         )
     )
-    expect_equal(mat$changed, 12:13)
-    expect_equal(mat$updated, c(15L, 17L))
+    expect_equal(mat$modified, 12:13)
 
     # can handle references
     expect_type(type = "list",
@@ -2438,7 +2431,7 @@ test_that("Set", {
             l <- set_idf_object(idd_env, idf_env, l$object, l$value, level = "none")
         }
     )
-    expect_equal(l$reference[19:21],
+    expect_equal(l$reference[J(c(117L, 115L, 251L)), on = "value_id"],
         data.table(
             object_id = c(17L, 16L, 26L),
             value_id = c(117L, 115L, 251L),
@@ -2447,8 +2440,7 @@ test_that("Set", {
             src_enum = c(2L, NA, 2L)
         )
     )
-    expect_equal(l$changed, c(17L, 16L))
-    expect_equal(l$updated, 26L)
+    expect_equal(l$modified, c(17L, 16L))
 })
 # }}}
 
@@ -2467,8 +2459,7 @@ test_that("Del", {
     expect_error(del_idf_object(idd_env, idf_env, get_idf_object(idd_env, idf_env, object = c("R13WALL", "FLOOR", "ROOF31"))), class = "eplusr_error_del_referenced")
     expect_message({del <- with_verbose(del_idf_object(idd_env, idf_env, get_idf_object(idd_env, idf_env, object = c(21:26, 14)), ref_to = TRUE, ref_by = TRUE, recursive = TRUE))}, "relation")
     expect_equal(setdiff(idf_env$object$object_id, del$object$object_id), c(14:17, 21:26))
-    expect_equal(del$changed, c(21:26, 14:17))
-    expect_equal(del$updated, integer())
+    expect_equal(del$modified, c(21:26, 14:17))
 
     expect_message({
         obj <- get_idf_object(idd_env, idf_env, object = "R13LAYER")
@@ -2523,22 +2514,19 @@ test_that("Purge", {
     expect_equal(pu$object, idf_env$object)
     expect_equal(pu$value, idf_env$value)
     expect_equal(pu$reference, idf_env$reference)
-    expect_equal(pu$changed, integer())
-    expect_equal(pu$updated, integer())
+    expect_equal(pu$modified, integer())
 
     expect_type(pu <- purge_idf_object(idd_env, idf_env, get_idf_object(idd_env, idf_env, "Material:NoMass")), "list")
     expect_equal(pu$object, idf_env$object)
     expect_equal(pu$value, idf_env$value)
     expect_equal(pu$reference, idf_env$reference)
-    expect_equal(pu$changed, integer())
-    expect_equal(pu$updated, integer())
+    expect_equal(pu$modified, integer())
 
     expect_type(pu <- purge_idf_object(idd_env, idf_env, get_idf_object(idd_env, idf_env, "RunPeriod")), "list")
     expect_equal(setdiff(idf_env$object$object_id, pu$object$object_id), 8L)
     expect_equal(nrow(pu$value), nrow(idf_env$value) - nrow(get_idf_value(idd_env, idf_env, object = 8L)))
     expect_equal(pu$reference, idf_env$reference)
-    expect_equal(pu$changed, 8L)
-    expect_equal(pu$updated, integer())
+    expect_equal(pu$modified, 8L)
 })
 # }}}
 
@@ -2573,17 +2561,31 @@ test_that("Unique", {
     ref <- set(ori_val[, list(object_id, value_id)], NULL,
         c("new_object_id", "new_value_id"), new_val[, list(object_id, value_id)]
     )
+    l$reference <- data.table::copy(l$reference)
     l$reference[ref, on = c("src_value_id" = "value_id"),
         `:=`(src_object_id = i.new_object_id, src_value_id = i.new_value_id)]
 
-    expect_message(l <- with_verbose(unique_idf_object(idd_env, l, get_idf_object(idd_env, l))),
+    # When referencing objects' value_chr already matches the kept unique object,
+    # only the deleted duplicate objects are in `modified`
+    expect_message(l_same <- with_verbose(unique_idf_object(idd_env, l, get_idf_object(idd_env, l))),
         "have been removed"
     )
-    expect_equal(l$object, idf_env$object)
-    expect_equal(l$value, idf_env$value)
-    expect_equal(l$reference, idf_env$reference)
-    expect_equal(l$changed, next_ids(idf_env$object, 2L))
-    expect_equal(l$updated, c(15L, 17L))
+    expect_equal(l_same$object, idf_env$object)
+    expect_equal(l_same$value, idf_env$value)
+    expect_equal(l_same$reference, idf_env$reference)
+    expect_equal(l_same$modified, next_ids(idf_env$object, 2L))
+
+    # When referencing objects actually pointed to the duplicate names, rewriting
+    # their value_chr includes them in `modified`
+    l$value <- data.table::copy(l$value)
+    l$value[J(c(113L, 117L)), on = "value_id", value_chr := c("R13LAYER_1", "R31LAYER_1")]
+    expect_message(l_chg <- with_verbose(unique_idf_object(idd_env, l, get_idf_object(idd_env, l))),
+        "have been removed"
+    )
+    expect_equal(l_chg$object, idf_env$object)
+    expect_equal(l_chg$value, idf_env$value)
+    expect_equal(l_chg$reference, idf_env$reference)
+    expect_equal(l_chg$modified, c(next_ids(idf_env$object, 2L), 15L, 17L))
 })
 # }}}
 
@@ -2656,8 +2658,7 @@ test_that("Rename", {
         },
         c(rep("r13", 4), "flr", "roof", "r31")
     )
-    expect_equal(l$changed, c(15:17, 13L))
-    expect_equal(l$updated, 21:26)
+    expect_equal(l$modified, c(15:17, 13L, 21:26))
 })
 # }}}
 
@@ -3228,6 +3229,248 @@ test_that("get_idf_relation, get_idf_node_relation, and add_idf_relation_format_
     obj_nogrp <- get_idf_object(idd_env, idf_env, class = "Material", object = mat_id, property = "min_fields")
     expect_false("group_id" %chin% names(obj_nogrp))
     assert_read_only()
+})
+
+test_that("dirty_idx tracking, incremental reference updates, and in-place commits are exact", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idd_env <- get_priv_env(idf)$idd_env()
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # 1. expand_idf_dots_value(.type = "object") marks only edited & newly added slots dirty
+    l_obj <- expand_idf_dots_value(idd_env, idf_env,
+        `C5 - 4 IN HW CONCRETE` = list(Thickness = 0.25),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    d_obj <- attr(l_obj$value, "dirty_idx", exact = TRUE)
+    expect_identical(l_obj$value$field_index[d_obj], 3L)
+
+    # New trailing fields beyond existing object values (value_id < 0L) are also marked dirty
+    l_ext <- expand_idf_dots_value(idd_env, idf_env,
+        R13WALL = list(layer_4 = "R31LAYER"),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    d_ext <- attr(l_ext$value, "dirty_idx", exact = TRUE)
+    expect_identical(l_ext$value$field_index[d_ext], c(3L, 4L, 5L))
+    expect_false(any(c(1L, 2L) %in% l_ext$value$field_index[d_ext]))
+
+    # Class-ref broadcast marks only targeted fields across all class objects
+    l_cls_ref <- expand_idf_dots_value(idd_env, idf_env,
+        Material_NoMass := list(thermal_absorptance = 0.85),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    d_cls_ref <- attr(l_cls_ref$value, "dirty_idx", exact = TRUE)
+    expect_identical(unique(l_cls_ref$value$field_index[d_cls_ref]), 4L)
+    expect_identical(length(d_cls_ref), 2L)
+
+    # .type = "class" does not attach dirty_idx
+    l_add <- expand_idf_dots_value(idd_env, idf_env, Material = list("NewMat", "Rough", 0.1, 0.2, 500, 1000))
+    expect_null(attr(l_add$value, "dirty_idx", exact = TRUE))
+
+    # 2. expand_idf_dots_literal(.exact = TRUE) marks only input rows dirty
+    dt_lit <- data.table::data.table(id = 14L, class = "Material", index = 3L, value = 0.25)
+    l_lit <- expand_idf_dots_literal(idd_env, idf_env, dt_lit, .exact = TRUE)
+    d_lit <- attr(l_lit$value, "dirty_idx", exact = TRUE)
+    expect_identical(l_lit$value$field_index[d_lit], 3L)
+
+    # .exact = FALSE does not attach dirty_idx
+    l_lit_add <- expand_idf_dots_literal(idd_env, idf_env,
+        data.table::data.table(class = "Material", index = 1:6, value = c("M1", "Rough", "0.1", "0.2", "500", "1000")),
+        .exact = FALSE
+    )
+    expect_null(attr(l_lit_add$value, "dirty_idx", exact = TRUE))
+
+    # 3. expand_idf_regex(replacement != NULL) marks only matched rows dirty
+    l_rx <- expand_idf_regex(idd_env, idf_env, "zn", "Zone", ignore.case = TRUE)
+    expect_identical(attr(l_rx$value, "dirty_idx", exact = TRUE), which(l_rx$value$matched))
+
+    # 4. Numeric $set() on referenced Material keeps reference table untouched and skips reverse-ref scan
+    idf_num <- idf$clone(deep = TRUE)
+    num_env <- get_priv_env(idf_num)$idf_env()
+    invalidate_idf_cache(num_env)
+    ref_addr0 <- data.table::address(num_env$reference)
+    l_num <- expand_idf_dots_value(idd_env, num_env,
+        `C5 - 4 IN HW CONCRETE` = list(Thickness = 0.22),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    res_num <- set_idf_object(idd_env, num_env, l_num$object, l_num$value)
+    expect_identical(res_num$modified, 14L)
+    expect_identical(data.table::address(res_num$reference), ref_addr0)
+    expect_null(num_env$.idf_cache$ref_by_src_oid)
+
+    # 5. True Name rename via $set() cascades to referencing Construction and includes referrer in modified
+    idf_ren <- idf$clone(deep = TRUE)
+    ren_env <- get_priv_env(idf_ren)$idf_env()
+    l_ren <- expand_idf_dots_value(idd_env, ren_env,
+        `C5 - 4 IN HW CONCRETE` = list(Name = "CONC_NEW"),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    res_ren <- set_idf_object(idd_env, ren_env, l_ren$object, l_ren$value)
+    idf_state_commit(ren_env, object = res_ren$object, value = res_ren$value, reference = res_ren$reference)
+    expect_setequal(res_ren$modified, c(14L, 16L))
+    expect_identical(idf_ren$object(16L)$value(2L)[[1L]], "CONC_NEW")
+
+    # Case-only Name rename also cascades
+    idf_ren$set(CONC_NEW = list(Name = "Conc_New"))
+    expect_identical(idf_ren$object(16L)$value(2L)[[1L]], "Conc_New")
+
+    # 6. Changing object_list field updates reference (both normal & validate_level = "none"),
+    # and setting object_list field to NULL drops its reference
+    idf_ol <- idf$clone(deep = TRUE)
+    ol_env <- get_priv_env(idf_ol)$idf_env()
+    idf_ol$set(FLOOR = list(outside_layer = "R31LAYER"))
+    expect_identical(
+        ol_env$reference[object_id == 16L, src_object_id],
+        13L
+    )
+    without_checking(idf_ol$set(FLOOR = list(outside_layer = "R13LAYER")))
+    expect_identical(
+        ol_env$reference[object_id == 16L, src_object_id],
+        12L
+    )
+    without_checking(idf_ol$set(FLOOR = list(outside_layer = NULL), .default = FALSE))
+    expect_equal(nrow(ol_env$reference[object_id == 16L]), 0L)
+
+    # Setting a numeric field to NULL does not drop unrelated references
+    idf_na <- idf$clone(deep = TRUE)
+    na_env <- get_priv_env(idf_na)$idf_env()
+    n_ref0 <- nrow(na_env$reference)
+    without_checking(idf_na$set(`C5 - 4 IN HW CONCRETE` = list(Thickness = NULL), .default = FALSE))
+    expect_identical(nrow(na_env$reference), n_ref0)
+
+    # 7. Unmanaged bare list/env set_idf_object() remains pure copy-on-return
+    bare <- parse_idf_file(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"), LATEST_EPLUS_VER)
+    bare_chr_before <- data.table::copy(bare$value$value_chr)
+    l_bare <- expand_idf_dots_value(idd_env, bare,
+        `C5 - 4 IN HW CONCRETE` = list(Thickness = 0.33),
+        .type = "object", .complete = TRUE, .all = FALSE
+    )
+    res_bare <- set_idf_object(idd_env, bare, l_bare$object, l_bare$value)
+    expect_identical(bare$value$value_chr, bare_chr_before)
+    expect_identical(res_bare$value[object_id == 14L & field_id == l_bare$value$field_id[[3L]], value_num], 0.33)
+})
+
+test_that("50 sequential numeric $set() calls on HospitalLowEnergy.idf stay in-place with stable cache", {
+    skip_on_cran()
+    skip_if_not(is_avail_eplus(LATEST_EPLUS_VER))
+    path <- path_eplus_example(LATEST_EPLUS_VER, "HospitalLowEnergy.idf")
+    skip_if_not(file.exists(path))
+
+    eplusr_option(verbose_info = FALSE)
+    idf <- read_idf(path)
+    mat_id <- idf$object_id("Material", simplify = TRUE)[[1L]]
+    obj <- idf$object(mat_id)
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # Warm up cache & perform 1st set
+    obj$set(Thickness = 0.05)
+    data.table::setattr(idf_env$object, "index", NULL)
+    data.table::setattr(idf_env$value, "index", NULL)
+    data.table::setattr(idf_env$reference, "index", NULL)
+    addr1 <- data.table::address(idf_env$value)
+    ref_addr1 <- data.table::address(idf_env$reference)
+    cache1 <- idf_env$.idf_cache
+    gen1 <- idf_state_get(idf_env)$generation
+
+    for (i in seq_len(50L)) {
+        obj$set(Thickness = 0.05 + i * 0.001)
+    }
+
+    expect_identical(data.table::address(idf_env$value), addr1)
+    expect_identical(data.table::address(idf_env$reference), ref_addr1)
+    expect_identical(idf_env$.idf_cache, cache1)
+    expect_identical(idf_state_get(idf_env)$generation, gen1 + 50L)
+    expect_equal(obj$Thickness, 0.10)
+    expect_null(attr(idf_env$object, "index", exact = TRUE))
+    expect_null(attr(idf_env$value, "index", exact = TRUE))
+    expect_null(attr(idf_env$reference, "index", exact = TRUE))
+})
+
+test_that("batched drop_idf_fields() and internal with_idf_batch() preserve atomicity and CoW rollback", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    # 1. Batched drop_idf_fields() across multiple Construction & BuildingSurface:Detailed objects
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idf$set(
+        R13WALL = list(layer_2 = "C5 - 4 IN HW CONCRETE", layer_3 = "R31LAYER"),
+        FLOOR = list(layer_2 = "R13LAYER", layer_3 = "R31LAYER")
+    )
+    surfs <- idf$object_id("BuildingSurface:Detailed", simplify = TRUE)[1:2]
+    idf$object(surfs[[1L]])$set(vertex_5_x_coordinate = 1, vertex_5_y_coordinate = 2, vertex_5_z_coordinate = 3)
+    idf$object(surfs[[2L]])$set(vertex_5_x_coordinate = 4, vertex_5_y_coordinate = 5, vertex_5_z_coordinate = 6)
+
+    # Drop numbered fields on two Construction objects in one batched call
+    idf$drop(R13WALL = "Layer 2", FLOOR = "Layer 2")
+    expect_equal(idf$object("R13WALL")$value(), list(Name = "R13WALL", `Outside Layer` = "R13LAYER", `Layer 2` = "R31LAYER"))
+    expect_equal(idf$object("FLOOR")$value(), list(Name = "FLOOR", `Outside Layer` = "C5 - 4 IN HW CONCRETE", `Layer 2` = "R31LAYER"))
+    expect_true(idf$is_valid())
+
+    # Drop extensible vertex groups on two surfaces in one batched call (and .empty = TRUE in-place path)
+    idf$drop(
+        ..21 = c("Vertex 4 X-coordinate", "Vertex 4 Y-coordinate", "Vertex 4 Z-coordinate"),
+        ..22 = c("Vertex 4 X-coordinate", "Vertex 4 Y-coordinate", "Vertex 4 Z-coordinate")
+    )
+    expect_equal(length(idf$object(surfs[[1L]])$value()), 23L)
+    expect_equal(length(idf$object(surfs[[2L]])$value()), 23L)
+    expect_equal(unname(unlist(idf$object(surfs[[1L]])$value()[21:23])), c(1, 2, 3))
+    expect_equal(unname(unlist(idf$object(surfs[[2L]])$value()[21:23])), c(4, 5, 6))
+    expect_true(idf$is_valid())
+
+    # Error checks remain exact
+    expect_error(idf$drop(R13WALL = "Name"), class = "eplusr_error_drop_non_extensible")
+    expect_error(idf$drop(..21 = "Vertex 4 X-coordinate"), class = "eplusr_error_drop_incomplete_extensible")
+
+    # 2. Internal with_idf_batch(): single generation bump, mid-batch validation freshness, and CoW rollback
+    idf_b <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    b_env <- get_priv_env(idf_b)$idf_env()
+    b_log <- get_priv_env(idf_b)$m_log
+    mat <- idf_b$object(14L)
+
+    # Warm caches first
+    expect_true(idf_b$is_valid())
+    c0 <- get_idf_cache(b_env)
+    gen0 <- idf_state_get(b_env)$generation
+    val_before <- data.table::copy(b_env$value)
+    ord_before <- b_log$order
+    uuid_before <- b_log$uuid
+
+    # Mid-batch failure after an in-place mutation rolls back everything atomically!
+    expect_error(
+        with_idf_batch(b_env, b_log, {
+            mat$set(Thickness = 0.42)
+            expect_identical(mat$Thickness, 0.42)
+            # Mid-batch whole-model validate() must not see stale cache if an invalid edit occurred
+            without_checking(mat$set(Thickness = -5))
+            expect_false(idf_b$is_valid())
+            stop("abort batch!")
+        }),
+        "abort batch!"
+    )
+    expect_equal(b_env$value, val_before)
+    expect_identical(mat$Thickness, 0.1014984)
+    expect_identical(idf_state_get(b_env)$generation, gen0)
+    expect_identical(b_log$order, ord_before)
+    expect_identical(b_log$uuid, uuid_before)
+    expect_true(idf_b$is_valid())
+
+    # Successful multi-step batch bumps generation ONCE and releases temporary snapshot sharing
+    gen_pre <- idf_state_get(b_env)$generation
+    with_idf_batch(b_env, b_log, {
+        mat$set(Thickness = 0.25)
+        mat$set(Conductivity = 1.6)
+    })
+    expect_identical(idf_state_get(b_env)$generation, gen_pre + 1L)
+    expect_identical(mat$Thickness, 0.25)
+    expect_identical(mat$Conductivity, 1.6)
+    expect_false(idf_state_get(b_env)$shared_val)
+
+    # Subsequent $set() after batch stays in-place with constant value address
+    addr_post <- data.table::address(b_env$value)
+    mat$set(Thickness = 0.26)
+    expect_identical(data.table::address(b_env$value), addr_post)
 })
 # }}}
 

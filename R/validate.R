@@ -132,8 +132,15 @@ val_lower <- function(env_in, rows) {
     if (is.null(vl)) {
         act <- val_active_rows(env_in)
         vl <- rep.int(NA_character_, nrow(v))
-        if (length(act)) {
-            vl[act] <- stri_trans_tolower(.subset2(v, "value_chr")[act])
+        n_act <- length(act)
+        if (n_act) {
+            vc_act <- .subset2(v, "value_chr")[act]
+            if (n_act >= 512L) {
+                g <- collapse::GRP(vc_act, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+                vl[act] <- stri_trans_tolower(grp_group_values(g))[g$group.id]
+            } else {
+                vl[act] <- stri_trans_tolower(vc_act)
+            }
         }
         env_in$value_lower <- vl
     }
@@ -383,22 +390,29 @@ custom_validate <- function(
 #' @importFrom checkmate test_string assert_choice test_list
 # level_checks {{{
 level_checks <- function(level = eplusr_option("validate_level")) {
-    if (test_string(level)) {
-        level <- assert_choice(level, c("none", "draft", "final"))
-        if (level == "none") {
-            custom_validate()
-        } else if (level == "draft") {
-            custom_validate(
-                auto_field = TRUE, type = TRUE, unique_name = TRUE, choice = TRUE,
-                range = TRUE
-            )
-        } else if (level == "final"){
-            custom_validate(
+    if (is.character(level) && length(level) == 1L && !is.na(level)) {
+        if (identical(level, "final")) {
+            return(list(
                 required_object = TRUE, unique_object = TRUE, unique_name = TRUE,
                 extensible = TRUE, required_field = TRUE, auto_field = TRUE,
                 type = TRUE, choice = TRUE, range = TRUE, reference = TRUE
-            )
+            ))
         }
+        if (identical(level, "draft")) {
+            return(list(
+                required_object = FALSE, unique_object = FALSE, unique_name = TRUE,
+                extensible = FALSE, required_field = FALSE, auto_field = TRUE,
+                type = TRUE, choice = TRUE, range = TRUE, reference = FALSE
+            ))
+        }
+        if (identical(level, "none")) {
+            return(list(
+                required_object = FALSE, unique_object = FALSE, unique_name = FALSE,
+                extensible = FALSE, required_field = FALSE, auto_field = FALSE,
+                type = FALSE, choice = FALSE, range = FALSE, reference = FALSE
+            ))
+        }
+        assert_choice(level, c("none", "draft", "final"))
     } else if (test_list(level)) {
         assert_names(names(level), permutation.of = names(custom_validate()))
         custom_validate(
@@ -418,6 +432,89 @@ level_checks <- function(level = eplusr_option("validate_level")) {
     }
 }
 # }}}
+# copy_idf_validity {{{
+copy_idf_validity <- function(validity) {
+    out <- lapply(validity, copy)
+    setattr(out, "class", class(validity))
+    out
+}
+# }}}
+# validate_level_key {{{
+validate_level_key <- function(required_object, unique_object, unique_name,
+                               extensible, required_field, auto_field,
+                               type, choice, range, reference) {
+    paste0(
+        if (isTRUE(required_object)) "1" else "0",
+        if (isTRUE(unique_object)) "1" else "0",
+        if (isTRUE(unique_name)) "1" else "0",
+        if (isTRUE(extensible)) "1" else "0",
+        if (isTRUE(required_field)) "1" else "0",
+        if (isTRUE(auto_field)) "1" else "0",
+        if (isTRUE(type)) "1" else "0",
+        if (isTRUE(choice)) "1" else "0",
+        if (isTRUE(range)) "1" else "0",
+        if (isTRUE(reference)) "1" else "0"
+    )
+}
+# }}}
+# idf_validate_cache_match {{{
+idf_validate_cache_match <- function(cache, st, idd_env, idf_env) {
+    if (!is.environment(cache)) return(FALSE)
+    obj <- idf_env$object
+    val <- idf_env$value
+    ref <- idf_env$reference
+    identical(cache$generation, st$generation) &&
+        identical(cache$n_obj, nrow(obj)) &&
+        identical(cache$n_val, nrow(val)) &&
+        identical(cache$n_ref, nrow(ref)) &&
+        identical(cache$obj_addr, idf_table_address(obj)) &&
+        identical(cache$val_addr, idf_table_address(val)) &&
+        identical(cache$ref_addr, idf_table_address(ref)) &&
+        identical(cache$idd_n_cls, nrow(idd_env$class)) &&
+        identical(cache$idd_n_fld, nrow(idd_env$field)) &&
+        identical(cache$idd_cls_addr, idf_table_address(idd_env$class)) &&
+        identical(cache$idd_fld_addr, idf_table_address(idd_env$field))
+}
+# }}}
+# idf_validate_cache_get {{{
+idf_validate_cache_get <- function(idd_env, idf_env, level_key) {
+    st <- idf_state_get(idf_env)
+    if (is.null(st)) return(NULL)
+    cache <- get0(".idf_validate_cache", envir = idf_env, inherits = FALSE)
+    if (!idf_validate_cache_match(cache, st, idd_env, idf_env)) return(NULL)
+    hit <- get0(level_key, envir = cache$entries, inherits = FALSE)
+    if (is.null(hit)) return(NULL)
+    copy_idf_validity(hit)
+}
+# }}}
+# idf_validate_cache_set {{{
+idf_validate_cache_set <- function(idd_env, idf_env, level_key, validity) {
+    st <- idf_state_get(idf_env)
+    if (is.null(st)) return(invisible(NULL))
+    cache <- get0(".idf_validate_cache", envir = idf_env, inherits = FALSE)
+    if (!idf_validate_cache_match(cache, st, idd_env, idf_env)) {
+        obj <- idf_env$object
+        val <- idf_env$value
+        ref <- idf_env$reference
+        cache <- new.env(hash = FALSE, parent = emptyenv())
+        cache$generation <- st$generation
+        cache$n_obj <- nrow(obj)
+        cache$n_val <- nrow(val)
+        cache$n_ref <- nrow(ref)
+        cache$obj_addr <- idf_table_address(obj)
+        cache$val_addr <- idf_table_address(val)
+        cache$ref_addr <- idf_table_address(ref)
+        cache$idd_n_cls <- nrow(idd_env$class)
+        cache$idd_n_fld <- nrow(idd_env$field)
+        cache$idd_cls_addr <- idf_table_address(idd_env$class)
+        cache$idd_fld_addr <- idf_table_address(idd_env$field)
+        cache$entries <- new.env(hash = FALSE, parent = emptyenv())
+        idf_env$.idf_validate_cache <- cache
+    }
+    assign(level_key, validity, envir = cache$entries)
+    invisible(NULL)
+}
+# }}}
 # validate_on_level {{{
 # Validate input IDF data on different level
 # @param idd_env An environment that contains IDD data
@@ -426,8 +523,11 @@ level_checks <- function(level = eplusr_option("validate_level")) {
 # @param dt_value A data.table that contains value data to validate
 # @param level Strictness level to validate. Should be one of `"none"`,
 #        `"draft"` and `"final"`.
+# @param dirty_idx Optional integer row indices into `dt_value` indicating
+#        edited or added value rows during partial validation.
 # @return An IdfValidity object.
-validate_on_level <- function(idd_env, idf_env, dt_object = NULL, dt_value = NULL, level) {
+validate_on_level <- function(idd_env, idf_env, dt_object = NULL, dt_value = NULL,
+                              level, dirty_idx = NULL) {
 
     level <- level_checks(level)
 
@@ -441,7 +541,8 @@ validate_on_level <- function(idd_env, idf_env, dt_object = NULL, dt_value = NUL
         type = level$type,
         choice = level$choice,
         range = level$range,
-        reference = level$reference
+        reference = level$reference,
+        dirty_idx = dirty_idx
     )
 }
 # }}}
@@ -474,6 +575,9 @@ validate_on_level <- function(idd_env, idf_env, dt_object = NULL, dt_value = NUL
 #'        ranges specified in IDD.
 #' @param reference Whether to check if there are values that have invalid
 #'        references.
+#' @param dirty_idx Optional integer row indices into `dt_value` that were
+#'        edited or added during partial validation. When `NULL`, all rows in
+#'        `dt_value` are validated.
 #' @return An IdfValidity object.
 #' @keywords internal
 #' @export
@@ -482,23 +586,40 @@ validate_objects <- function
     idd_env, idf_env, dt_object = NULL, dt_value = NULL,
     required_object = FALSE, unique_object = FALSE, unique_name = FALSE,
     extensible = FALSE, required_field = FALSE, auto_field = FALSE,
-    type = FALSE, choice = FALSE, range = FALSE, reference = FALSE
+    type = FALSE, choice = FALSE, range = FALSE, reference = FALSE,
+    dirty_idx = NULL
 )
 {
+    # if object and value dt are not provided, validate the whole IDF without
+    # adding or removing any columns on idf_env$object / idf_env$value
+    check_whole <- is.null(dt_object) && is.null(dt_value)
+    use_cache <- check_whole && !is.null(idf_state_get(idf_env))
+    level_key <- if (use_cache) {
+        validate_level_key(
+            required_object, unique_object, unique_name, extensible,
+            required_field, auto_field, type, choice, range, reference
+        )
+    }
+
+    if (use_cache) {
+        cached <- idf_validate_cache_get(idd_env, idf_env, level_key)
+        if (!is.null(cached)) return(cached)
+    }
+
     if (!isTRUE(required_object) && !isTRUE(unique_object) && !isTRUE(unique_name) &&
         !isTRUE(extensible) && !isTRUE(required_field) && !isTRUE(auto_field) &&
         !isTRUE(type) && !isTRUE(choice) && !isTRUE(range) && !isTRUE(reference)) {
-        return(empty_validity())
+        validity <- empty_validity()
+        if (use_cache) {
+            idf_validate_cache_set(idd_env, idf_env, level_key, validity)
+            return(copy_idf_validity(validity))
+        }
+        return(validity)
     }
 
-    # if object and value dt are not provided, validate the whole IDF without
-    # adding or removing any columns on idf_env$object / idf_env$value
-    if (is.null(dt_object) && is.null(dt_value)) {
+    if (check_whole) {
         dt_object <- idf_env$object
         dt_value <- idf_env$value
-        check_whole <- TRUE
-    } else {
-        check_whole <- FALSE
     }
 
     need_lower <- isTRUE(auto_field) || isTRUE(type) || isTRUE(choice) || isTRUE(range) || isTRUE(reference)
@@ -508,7 +629,7 @@ validate_objects <- function
     idf_cache <- get_idf_cache(idf_env)
 
     # put all input into an environment; idf_env tables remain strictly read-only
-    env_in <- new.env(parent = emptyenv(), size = 10L)
+    env_in <- new.env(parent = emptyenv(), size = 12L)
     env_in$check_whole <- check_whole
     env_in$object <- dt_object
     env_in$value <- dt_value
@@ -517,13 +638,53 @@ validate_objects <- function
     env_in$idf_cache <- idf_cache
     env_in$use_active <- TRUE
     env_in$active <- NULL
+    env_in$dirty_idx <- NULL
+    if (!check_whole && !is.null(dirty_idx)) {
+        dirty_idx <- as.integer(dirty_idx)
+        n_val <- nrow(dt_value)
+        if (length(dirty_idx)) {
+            rng <- collapse::frange(dirty_idx, na.rm = FALSE)
+            if (anyNA(rng) || rng[[1L]] < 1L || rng[[2L]] > n_val) {
+                dirty_idx <- dirty_idx[!is.na(dirty_idx) & dirty_idx >= 1L & dirty_idx <= n_val]
+            }
+            if (length(dirty_idx) > 1L && is.unsorted(dirty_idx, strictly = TRUE)) {
+                dirty_idx <- sort.int(collapse::funique(dirty_idx))
+            }
+        }
+        env_in$dirty_idx <- dirty_idx
+        env_in$active <- dirty_idx
+    }
     if (need_val_checks && nrow(dt_value)) {
         env_in$f_rows <- idd_field_id_rows(idd_cache, idd_env$field, .subset2(dt_value, "field_id"))
     }
 
     if (isTRUE(required_object) && check_whole) check_missing_object(idd_env, idf_env, env_in)
     if (isTRUE(unique_object)) check_duplicate_object(idd_env, idf_env, env_in)
-    if (isTRUE(unique_name)) check_conflict_name(idd_env, idf_env, env_in)
+    if (isTRUE(unique_name)) {
+        run_conflict_name <- TRUE
+        if (!is.null(env_in$dirty_idx)) {
+            d_idx <- env_in$dirty_idx
+            run_conflict_name <- length(d_idx) > 0L &&
+                collapse::anyv(val_col(idd_env, idf_env, env_in, "is_name", d_idx), TRUE)
+            if (!run_conflict_name && nrow(dt_object) > 0L) {
+                in_oids <- .subset2(dt_object, "object_id")
+                obj_rows <- idf_object_rows(idf_env, in_oids, cache = idf_cache)
+                if (anyNA(obj_rows)) {
+                    run_conflict_name <- any(!is.na(.subset2(dt_object, "object_name_lower")[collapse::whichNA(obj_rows)]))
+                }
+                if (!run_conflict_name) {
+                    ok <- if (anyNA(obj_rows)) collapse::whichNA(obj_rows, invert = TRUE) else seq_along(obj_rows)
+                    if (length(ok)) {
+                        run_conflict_name <- !identical(
+                            .subset2(idf_env$object, "object_name_lower")[obj_rows[ok]],
+                            .subset2(dt_object, "object_name_lower")[ok]
+                        )
+                    }
+                }
+            }
+        }
+        if (run_conflict_name) check_conflict_name(idd_env, idf_env, env_in)
+    }
     if (isTRUE(extensible)) check_incomplete_extensible(idd_env, idf_env, env_in)
     if (isTRUE(required_field)) check_missing_value(idd_env, idf_env, env_in)
 
@@ -553,7 +714,15 @@ validate_objects <- function
     if (isTRUE(range)) check_invalid_range(idd_env, idf_env, env_in)
     if (isTRUE(reference)) check_invalid_reference(idd_env, idf_env, env_in)
 
-    env_in$validity
+    validity <- env_in$validity
+    if (!is.null(env_in$ref_delta)) {
+        setattr(validity, "ref_delta", env_in$ref_delta)
+    }
+    if (use_cache) {
+        idf_validate_cache_set(idd_env, idf_env, level_key, validity)
+        return(copy_idf_validity(validity))
+    }
+    validity
 }
 # }}}
 
@@ -724,7 +893,25 @@ check_conflict_name <- function(idd_env, idf_env, env_in) {
 # }}}
 # check_incomplete_extensible: incomplete extensible group {{{
 check_incomplete_extensible <- function(idd_env, idf_env, env_in) {
-    active <- val_active_rows(env_in)
+    v <- env_in$value
+    dirty_idx <- env_in$dirty_idx
+
+    if (!is.null(dirty_idx)) {
+        if (!length(dirty_idx)) return(env_in)
+        d_ext_grp <- val_col(idd_env, idf_env, env_in, "extensible_group", dirty_idx)
+        w_d_ext <- collapse::whichv(d_ext_grp > 0L, TRUE)
+        if (!length(w_d_ext)) return(env_in)
+
+        all_oids <- .subset2(v, "object_id")
+        d_oids <- collapse::funique(all_oids[dirty_idx[w_d_ext]])
+        active <- if (length(d_oids) == 1L) {
+            collapse::whichv(all_oids, d_oids)
+        } else {
+            all_oids %iin% d_oids
+        }
+    } else {
+        active <- val_active_rows(env_in)
+    }
     if (!length(active)) return(env_in)
 
     ext_grp <- val_col(idd_env, idf_env, env_in, "extensible_group", active)
@@ -733,7 +920,6 @@ check_incomplete_extensible <- function(idd_env, idf_env, env_in) {
     # no extensible group can be incomplete
     if (!length(w_rel)) return(env_in)
 
-    v <- env_in$value
     w_ext <- active[w_rel]
     vc_ext <- .subset2(v, "value_chr")[w_ext]
     na_rel <- collapse::whichNA(vc_ext)
@@ -742,70 +928,74 @@ check_incomplete_extensible <- function(idd_env, idf_env, env_in) {
     # Only inspect objects that actually contain at least one NA in an extensible field
     oids_ext <- .subset2(v, "object_id")[w_ext]
     na_oids <- collapse::funique(oids_ext[na_rel])
-    sub_rel <- oids_ext %iin% na_oids
-    w_sub <- w_ext[sub_rel]
+    sub_rel <- if (length(na_oids) == 1L) {
+        collapse::whichv(oids_ext, na_oids)
+    } else {
+        oids_ext %iin% na_oids
+    }
 
-    ext <- list(
-        row_idx = w_sub,
-        object_id = oids_ext[sub_rel],
-        class_id = val_col(idd_env, idf_env, env_in, "class_id", w_sub),
-        field_index = val_col(idd_env, idf_env, env_in, "field_index", w_sub),
-        field_id = .subset2(v, "field_id")[w_sub],
-        extensible_group = ext_grp[w_rel[sub_rel]],
-        value_id = .subset2(v, "value_id")[w_sub],
-        value_chr = vc_ext[sub_rel]
-    )
-    setDT(ext)
+    sub_vc <- vc_ext[sub_rel]
+    non_na_sub <- collapse::whichNA(sub_vc, invert = TRUE)
+    # If all extensible fields of every NA-containing object are NA,
+    # no extensible group is active (required first-group fields are handled by check_missing_value)
+    if (!length(non_na_sub)) return(env_in)
+
+    sub_oids <- oids_ext[sub_rel]
+    sub_egrp <- ext_grp[w_rel[sub_rel]]
+
+    # For each object with at least one non-NA extensible field, find its highest
+    # active extensible group. Any NA in an extensible group <= max_grp belongs to
+    # an active/earlier group (trailing all-NA groups > max_grp are allowed).
+    g <- collapse::GRP(sub_oids[non_na_sub], sort = FALSE, return.groups = TRUE, return.order = FALSE)
+    max_grp <- collapse::fmax(sub_egrp[non_na_sub], g = g, use.g.names = FALSE, na.rm = FALSE)
+
+    na_row_oids <- oids_ext[na_rel]
+    na_row_egrp <- ext_grp[w_rel[na_rel]]
+    m <- collapse::fmatch(na_row_oids, grp_group_values(g))
+    cand_sub <- collapse::whichv(!is.na(m) & na_row_egrp <= max_grp[m], TRUE)
+    if (!length(cand_sub)) return(env_in)
+
+    w_cand <- w_ext[na_rel[cand_sub]]
 
     # Required flags are cleared from expanded fields after the class-level
-    # last required field. Map every slot back to the first extensible group so
-    # active groups retain the template's actual required-field pattern.
+    # last required field. Map every candidate slot back to the first extensible
+    # group so active groups retain the template's actual required-field pattern.
     cache <- env_in$idd_cache %||% get_idd_cache(idd_env)
     cls_dt <- idd_env$class
     fld_dt <- idd_env$field
+    cand_cids <- val_col(idd_env, idf_env, env_in, "class_id", w_cand)
+    cand_fidx <- val_col(idd_env, idf_env, env_in, "field_index", w_cand)
+
     if (cache$can_index_field) {
-        fe <- .subset2(cls_dt, "first_extensible")[ext$class_id]
-        ne <- .subset2(cls_dt, "num_extensible")[ext$class_id]
-        tmpl_fidx <- fe + (ext$field_index - fe) %% ne
-        tmpl_rows <- idd_field_rows(cache, ext$class_id, tmpl_fidx)
-        set(ext, NULL, "template_required", .subset2(fld_dt, "required_field")[tmpl_rows])
+        fe <- .subset2(cls_dt, "first_extensible")[cand_cids]
+        ne <- .subset2(cls_dt, "num_extensible")[cand_cids]
+        tmpl_fidx <- fe + (cand_fidx - fe) %% ne
+        tmpl_rows <- idd_field_rows(cache, cand_cids, tmpl_fidx)
+        tmpl_req <- .subset2(fld_dt, "required_field")[tmpl_rows]
     } else {
-        add_joined_cols(cls_dt, ext, "class_id", c("first_extensible", "num_extensible"), unique_key = TRUE)
-        ext[, template_field_index :=
-            first_extensible + (field_index - first_extensible) %% num_extensible]
-        template <- fld_dt[collapse::whichv(.subset2(fld_dt, "extensible_group"), 1L),
-            list(class_id, template_field_index = field_index,
-                 template_required = required_field)]
-        add_joined_cols(template, ext, c("class_id", "template_field_index"), "template_required", unique_key = TRUE)
+        cls_rows <- idd_class_id_rows(cache, cls_dt, cand_cids)
+        fe <- .subset2(cls_dt, "first_extensible")[cls_rows]
+        ne <- .subset2(cls_dt, "num_extensible")[cls_rows]
+        tmpl_fidx <- fe + (cand_fidx - fe) %% ne
+        w_t1 <- collapse::whichv(.subset2(fld_dt, "extensible_group"), 1L)
+        t_cid <- .subset2(fld_dt, "class_id")[w_t1]
+        t_fidx <- .subset2(fld_dt, "field_index")[w_t1]
+        t_m <- collapse::fmatch(list(cand_cids, tmpl_fidx), list(t_cid, t_fidx), overid = 2L)
+        tmpl_req <- .subset2(fld_dt, "required_field")[w_t1[t_m]]
     }
 
-    # check incomplete extensible fields
-    # check if fields in an extensible group have any NA or are all NAs
-    empty_info <- ext[order(object_id, -extensible_group, -field_index),
-        list(has_any_na = any(is.na(value_chr)), is_all_na = all(is.na(value_chr))),
-        by = list(object_id, extensible_group)]
-    # if fields in one extensible group only have some NAs or do not have any
-    # NA, then extensible groups below that group cannot have any NA
-    empty_info[empty_info[is_all_na == FALSE, .I[1L], by = list(object_id)]$V1, can_be_na := is_all_na]
-    empty_info[can_be_na == FALSE | is.na(can_be_na), can_be_na := can_be_na[1L],
-        by = list(cumsum(!is.na(can_be_na)), object_id)]
-    empty_info[is.na(can_be_na), can_be_na := TRUE]
-    incomplete_group <- empty_info[
-        has_any_na == TRUE & can_be_na == FALSE,
-        list(object_id, extensible_group)
-    ]
+    bad_sub <- collapse::whichv(tmpl_req, TRUE)
+    if (!length(bad_sub)) return(env_in)
 
-    # Optional template fields can stay empty regardless of their defaults.
-    incomplete <- ext[incomplete_group, on = c("object_id", "extensible_group")][
-        is.na(value_chr) & template_required == TRUE,
-        list(row_idx, value_id)
-    ]
-
-    if (nrow(incomplete)) {
-        setorderv(incomplete, "value_id")
-        add_validity_rows(idd_env, idf_env, env_in, incomplete$row_idx, "incomplete_extensible")
+    bad_rows <- w_cand[bad_sub]
+    if (length(bad_rows) > 1L) {
+        bad_vids <- .subset2(v, "value_id")[bad_rows]
+        if (anyNA(bad_vids) || is.unsorted(bad_vids)) {
+            bad_rows <- bad_rows[collapse::radixorder(bad_vids)]
+        }
     }
 
+    add_validity_rows(idd_env, idf_env, env_in, bad_rows, "incomplete_extensible")
     env_in
 }
 # }}}
@@ -1070,8 +1260,8 @@ check_invalid_reference <- function(idd_env, idf_env, env_in) {
     bad_sub <- find_invalid_ref_sub_idx(val_vid, ref_map)
 
     if (!length(bad_sub)) {
-        # if checking new/modified objects, update reference map
-        idf_env$reference <- append_dt(idf_env$reference, ref_map, "value_id")
+        # expose pure reference delta without mutating idf_env$reference
+        env_in$ref_delta <- ref_map
         return(env_in)
     }
 
