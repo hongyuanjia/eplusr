@@ -118,7 +118,8 @@
 <span>  type <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  choice <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  range <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  reference <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  reference <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  dirty_idx <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -193,6 +194,12 @@ ranges specified in IDD.</p></dd>
 <dt id="arg-reference">reference<a class="anchor" aria-label="anchor" href="#arg-reference"></a></dt>
 <dd><p>Whether to check if there are values that have invalid
 references.</p></dd>
+
+
+<dt id="arg-dirty-idx">dirty_idx<a class="anchor" aria-label="anchor" href="#arg-dirty-idx"></a></dt>
+<dd><p>Optional integer row indices into <code>dt_value</code> that were
+edited or added during partial validation. When <code>NULL</code>, all rows in
+<code>dt_value</code> are validated.</p></dd>
 
 </dl></div>
     <div id="value">
