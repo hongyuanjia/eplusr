@@ -1026,7 +1026,8 @@ epgroup_run_models <- function(self, private, output_dir = NULL, wait = TRUE,
         state$options$echo <- TRUE
         private$m_job <- callr::r_bg(
             function(state) run_sim_event_loop(state),
-            args = list(state = state), package = TRUE
+            args = list(state = state), package = TRUE,
+            cleanup = TRUE, cleanup_tree = TRUE
         )
     }
 
@@ -1055,9 +1056,10 @@ epgroup_kill <- function(self, private) {
         return(invisible(FALSE))
     }
 
-    k <- tryCatch(proc$kill(), error = function(e) FALSE)
+    k <- sim_proc_kill(proc)
 
     if (isTRUE(k)) {
+        epgroup_cleanup_eptemp(private$m_model_store)
         verbose_info("The parametric job has been successfully killed.")
         private$m_log$killed <- TRUE
         return(invisible(TRUE))
@@ -1065,6 +1067,25 @@ epgroup_kill <- function(self, private) {
         verbose_info("Failed to kill parametric job, because it was already finished/dead.")
         return(invisible(FALSE))
     }
+}
+# }}}
+# epgroup_cleanup_eptemp {{{
+epgroup_cleanup_eptemp <- function(store) {
+    if (is.null(store)) return(invisible(NULL))
+    run_paths <- store$case_run_paths()
+    run_paths <- run_paths[!is.na(run_paths) & nzchar(run_paths)]
+    if (!length(run_paths)) return(invisible(NULL))
+
+    out_dirs <- unique(dirname(run_paths))
+    out_dirs <- out_dirs[dir.exists(out_dirs)]
+    for (d in out_dirs) {
+        eptemps <- list.dirs(d, full.names = TRUE, recursive = FALSE)
+        eptemps <- eptemps[startsWith(basename(eptemps), "EPTEMP-")]
+        if (length(eptemps)) {
+            unlink(eptemps, recursive = TRUE, force = TRUE)
+        }
+    }
+    invisible(NULL)
 }
 # }}}
 # epgroup_status {{{

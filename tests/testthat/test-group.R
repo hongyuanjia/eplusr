@@ -218,6 +218,105 @@ test_that("Group methods", {
     # }}}
 })
 
+test_that("EplusGroupJob materialization reuses cached external dependencies across shared models", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    root <- tempfile("eplusr-group-ext-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    path_idf <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    csv_path <- file.path(root, "group_sched.csv")
+    writeLines(c("Header", rep("1.0", 24L)), csv_path)
+
+    idf_path <- file.path(root, "group_ext.idf")
+    idf <- read_idf(path_idf)
+    idf$add(Schedule_File = list(
+        name = "GrpExtSched",
+        schedule_type_limits_name = "Fraction",
+        file_name = normalizePath(csv_path),
+        column_number = 1L,
+        rows_to_skip_at_top = 1L
+    ))
+    idf$save(idf_path, overwrite = TRUE, copy_external = FALSE)
+
+    epw_1 <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    epw_2 <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CO_Golden-NREL.724666_TMY3.epw")
+    grp <- group_job(idf_path, c(epw_1, epw_2, epw_1))
+    store <- get_priv_env(grp)$m_model_store
+
+    out_paths <- file.path(root, paste0("run_", 1:3), "group_ext.idf")
+    load_count <- 0L
+    orig_load <- store$load_model
+    unlockBinding("load_model", store)
+    store$load_model <- function(model_id) {
+        load_count <<- load_count + 1L
+        orig_load(model_id)
+    }
+    res <- store$materialize_cases(out_paths, copy_external = TRUE)
+
+    expect_equal(load_count, 1L)
+    for (k in 1:3) {
+        exp_csv <- normalizePath(file.path(dirname(out_paths[[k]]), basename(csv_path)))
+        expect_true(file.exists(out_paths[[k]]))
+        expect_true(file.exists(exp_csv))
+        expect_equal(res$resources[[k]], exp_csv)
+    }
+})
+
+test_that("epgroup_kill() terminates process tree and cleans up leftover EPTEMP-* directories", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    root <- tempfile("eplusr-group-kill-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    path_idf <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    grp <- group_job(rep(path_idf, 2L), NULL)
+    priv <- get_priv_env(grp)
+
+    out_dirs <- file.path(root, paste0("case_", 1:2))
+    out_paths <- file.path(out_dirs, paste0("case_", 1:2, ".idf"))
+    priv$m_model_store$materialize_cases(out_paths, copy_external = FALSE)
+
+    eptemp_1 <- file.path(out_dirs[[1L]], "EPTEMP-abc1")
+    eptemp_2 <- file.path(out_dirs[[2L]], "EPTEMP-abc2")
+    keep_dir <- file.path(out_dirs[[1L]], "OTHER-keep")
+    dir.create(eptemp_1)
+    dir.create(eptemp_2)
+    dir.create(keep_dir)
+    writeLines("tmp", file.path(eptemp_1, "in.idf"))
+
+    killed_tree <- FALSE
+    killed_plain <- FALSE
+    alive <- TRUE
+    mock_proc <- structure(list(
+        is_alive = function() alive,
+        kill_tree = function() {
+            killed_tree <<- TRUE
+            alive <<- FALSE
+            c(R = 99999L, energyplus = 99998L)
+        },
+        kill = function() {
+            killed_plain <<- TRUE
+            alive <<- FALSE
+            TRUE
+        },
+        wait = function(timeout = 500L) invisible(NULL)
+    ), class = "process")
+    priv$m_job <- mock_proc
+
+    expect_true(grp$kill())
+    expect_true(killed_tree)
+    expect_false(killed_plain)
+    expect_true(isTRUE(priv$m_log$killed))
+    expect_false(dir.exists(eptemp_1))
+    expect_false(dir.exists(eptemp_2))
+    expect_true(dir.exists(keep_dir))
+})
+
 test_that("epgroup_bind_case_tables() preserves column order, types, empty tables, and which ordering", {
     # Normal binding with reversed which ordering and numeric index coercion
     res <- epgroup_bind_case_tables(
