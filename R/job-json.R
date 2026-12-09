@@ -923,74 +923,6 @@ job_json_file_records <- function(manifest) {
     records
 }
 
-job_json_file_change <- function(record, base) {
-    if (!isTRUE(job_json_scalar_logical(record$exists, default = FALSE))) {
-        return(NULL)
-    }
-
-    path <- job_json_decode_path_nullable(record$path, base)
-    type <- job_json_scalar_character(record$type)
-    index <- job_json_scalar_integer(record$index, default = NA_integer_)
-    expected_hash <- job_json_scalar_character(record$hash)
-    algorithm <- job_json_scalar_character(record$hash_algorithm)
-    expected_size <- job_json_scalar_numeric(record$size)
-    expected_mtime <- job_json_parse_time(record$mtime)
-
-    if (is.null(path) || !file.exists(path)) {
-        return(data.table(
-            problem = "missing",
-            type = type %||% NA_character_,
-            index = index,
-            path = path %||% NA_character_,
-            expected_hash = expected_hash %||% NA_character_,
-            actual_hash = NA_character_,
-            expected_size = expected_size %||% NA_real_,
-            actual_size = NA_real_
-        ))
-    }
-
-    info <- file.info(path)
-    actual_size <- as.numeric(info$size)
-
-    if (!is.null(algorithm) && !is.null(expected_hash) && nzchar(expected_hash)) {
-        actual_hash <- job_json_file_hash(path, algorithm)$value
-        if (!identical(actual_hash, expected_hash)) {
-            return(data.table(
-                problem = "modified",
-                type = type %||% NA_character_,
-                index = index,
-                path = path,
-                expected_hash = expected_hash,
-                actual_hash = actual_hash,
-                expected_size = expected_size %||% NA_real_,
-                actual_size = actual_size
-            ))
-        }
-    } else if (job_json_file_metadata_changed(expected_size, actual_size, expected_mtime, info$mtime)) {
-        return(data.table(
-            problem = "metadata_changed",
-            type = type %||% NA_character_,
-            index = index,
-            path = path,
-            expected_hash = NA_character_,
-            actual_hash = NA_character_,
-            expected_size = expected_size %||% NA_real_,
-            actual_size = actual_size
-        ))
-    }
-
-    NULL
-}
-
-job_json_file_metadata_changed <- function(expected_size, actual_size, expected_mtime, actual_mtime) {
-    size_changed <- !is.null(expected_size) && !is.na(expected_size) &&
-        !identical(expected_size, actual_size)
-    time_changed <- !is.null(expected_mtime) && !is.na(expected_mtime) &&
-        abs(as.numeric(difftime(actual_mtime, expected_mtime, units = "secs"))) > 1
-
-    size_changed || time_changed
-}
-
 job_json_file_change_summary <- function(changes) {
     tab <- table(changes[["problem"]])
     parts <- sprintf("%i %s", as.integer(tab), names(tab))
@@ -1458,51 +1390,6 @@ job_json_file_values <- function(x) {
     as.character(x)
 }
 
-job_json_file_record <- function(type, index, path, output_dir, base, relative, hash) {
-    type <- job_json_scalar_or_null(type)
-    path <- job_json_scalar_character(path)
-
-    if (is.null(path) || is.na(path) || !nzchar(path)) {
-        return(list(
-            type = type,
-            index = index,
-            path = NULL,
-            exists = FALSE,
-            size = NULL,
-            mtime = NULL,
-            hash_algorithm = NULL,
-            hash = NULL
-        ))
-    }
-
-    path <- job_json_result_file_path(path, output_dir)
-    exists <- file.exists(path)
-    info <- if (exists) file.info(path) else NULL
-    digest <- if (exists && hash) job_json_file_hash(path) else NULL
-
-    list(
-        type = type,
-        index = index,
-        path = job_json_encode_path(path, base, relative),
-        exists = exists,
-        size = if (exists) as.numeric(info$size) else NULL,
-        mtime = if (exists) job_json_format_time(info$mtime) else NULL,
-        hash_algorithm = if (is.null(digest)) NULL else digest$algorithm,
-        hash = if (is.null(digest)) NULL else digest$value
-    )
-}
-
-job_json_result_file_path <- function(path, output_dir) {
-    if (!job_json_is_abs_path(path)) {
-        output_dir <- job_json_scalar_character(output_dir)
-        if (!is.null(output_dir) && !is.na(output_dir) && nzchar(output_dir)) {
-            path <- file.path(output_dir, path)
-        }
-    }
-
-    normalizePath(path, mustWork = FALSE)
-}
-
 job_json_file_hash <- function(path, algorithm = NULL) {
     if (is.null(algorithm)) {
         algorithm <- if (exists("sha256sum", envir = asNamespace("tools"), inherits = FALSE)) {
@@ -1945,20 +1832,6 @@ job_json_decode_epws <- function(path, base) {
     }
 
     lapply(path, job_json_decode_path_nullable, base = base)
-}
-
-job_json_rel_path <- function(path, base) {
-    base <- normalizePath(base, mustWork = FALSE)
-    path <- normalizePath(path, mustWork = FALSE)
-    prefix <- paste0(base, .Platform$file.sep)
-
-    if (identical(path, base)) {
-        "."
-    } else if (startsWith(path, prefix)) {
-        substring(path, nchar(prefix) + 1L)
-    } else {
-        path
-    }
 }
 
 job_json_is_abs_path <- function(path) {

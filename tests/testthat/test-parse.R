@@ -598,6 +598,22 @@ test_that("parse_idf_file()", {
         ! trailing comment after last object
     ", LATEST_IDF_VER)
     expect_silent(p_edge <- parse_idf_file(idf_edge, LATEST_IDF_VER))
+    expect_equal(nrow(p_edge$object), 2L)
+
+    # dcast_slash() preserves unique id/keep rows when no valid slash keys exist (minimal IDD)
+    minimal_idd <- paste(
+        "!IDD_Version 9.9.9",
+        "!IDD_BUILD 1234567890",
+        "\\group TestGroup",
+        "MinimalClass,",
+        "  A1;",
+        sep = "\n"
+    )
+    p_min_idd <- parse_idd_file(minimal_idd)
+    expect_equal(nrow(p_min_idd$class), 1L)
+    expect_equal(p_min_idd$class$class_name, "MinimalClass")
+    expect_equal(nrow(p_min_idd$field), 1L)
+    expect_equal(p_min_idd$field$field_anid, "A1")
     expect_equal(p_edge$options, list(idf_editor = TRUE, special_format = FALSE, view_in_ip = TRUE, save_format = "new_bot"))
     expect_equal(nrow(p_edge$object), 2L)
     expect_equal(p_edge$object$comment[[1L]], c(" comment 1 for version", "comment 2 !- with special token"))

@@ -768,7 +768,6 @@ dcast_slash <- function(dt, id, keys, keep = NULL) {
     sv <- dt$slash_value
     valid_keys <- c(keys$flat, keys$nest)
     hit <- collapse::whichv(sk %chin% valid_keys, TRUE)
-    if (!length(hit)) return(dt[0L, .SD, .SDcols = c(id, keep)])
 
     is_mono <- !is.unsorted(id_vec)
     first_pos <- if (is_mono) {
@@ -778,7 +777,6 @@ dcast_slash <- function(dt, id, keys, keep = NULL) {
     }
     u_ids <- id_vec[first_pos]
     M <- length(u_ids)
-    row_idx <- if (identical(u_ids, seq_len(M))) id_vec else collapse::fmatch(id_vec, u_ids)
 
     base_cols <- c(id, keep)
     out <- vector("list", length(base_cols))
@@ -786,6 +784,13 @@ dcast_slash <- function(dt, id, keys, keep = NULL) {
     for (col_nm in base_cols) {
         out[[col_nm]] <- dt[[col_nm]][first_pos]
     }
+
+    if (!length(hit)) {
+        setDT(out)
+        return(out)
+    }
+
+    row_idx <- if (identical(u_ids, seq_len(M))) id_vec else collapse::fmatch(id_vec, u_ids)
 
     g_sk <- collapse::GRP(sk[hit], sort = FALSE, return.groups = TRUE, return.order = FALSE)
     u_sk <- grp_group_values(g_sk)
@@ -1205,27 +1210,27 @@ parse_field_property_exist <- function(dt) {
     emin_u <- dt[["exist_minimum>"]]
     emax_l <- dt[["exist_maximum<"]]
 
-    i1 <- collapse::whichNA(emin, invert = TRUE)
-    if (length(i1)) { has_exist[i1] <- TRUE; lower_inc[i1] <- TRUE }
-    i2 <- collapse::whichNA(emax, invert = TRUE)
-    if (length(i2)) { has_exist[i2] <- TRUE; upper_inc[i2] <- TRUE }
-    i3 <- collapse::whichNA(emin_u, invert = TRUE)
-    if (length(i3)) { has_exist[i3] <- TRUE; emin[i3] <- emin_u[i3]; lower_inc[i3] <- FALSE }
-    i4 <- collapse::whichNA(emax_l, invert = TRUE)
-    if (length(i4)) { has_exist[i4] <- TRUE; emax[i4] <- emax_l[i4]; upper_inc[i4] <- FALSE }
+    i_min <- collapse::whichNA(emin, invert = TRUE)
+    if (length(i_min)) { has_exist[i_min] <- TRUE; lower_inc[i_min] <- TRUE }
+    i_max <- collapse::whichNA(emax, invert = TRUE)
+    if (length(i_max)) { has_exist[i_max] <- TRUE; upper_inc[i_max] <- TRUE }
+    i_min_u <- collapse::whichNA(emin_u, invert = TRUE)
+    if (length(i_min_u)) { has_exist[i_min_u] <- TRUE; emin[i_min_u] <- emin_u[i_min_u]; lower_inc[i_min_u] <- FALSE }
+    i_max_l <- collapse::whichNA(emax_l, invert = TRUE)
+    if (length(i_max_l)) { has_exist[i_max_l] <- TRUE; emax[i_max_l] <- emax_l[i_max_l]; upper_inc[i_max_l] <- FALSE }
 
     # by default use minimum and missing code as the lower and upper bound
-    i5 <- collapse::whichv(!is.na(dt$minimum) & is.na(emin), TRUE)
-    if (length(i5)) {
-        has_exist[i5] <- TRUE
-        emin[i5] <- dt$minimum[i5]
-        lower_inc[i5] <- dt$lower_incbounds[i5]
+    i_def_min <- collapse::whichv(!is.na(dt$minimum) & is.na(emin), TRUE)
+    if (length(i_def_min)) {
+        has_exist[i_def_min] <- TRUE
+        emin[i_def_min] <- dt$minimum[i_def_min]
+        lower_inc[i_def_min] <- dt$lower_incbounds[i_def_min]
     }
-    i6 <- collapse::whichv(!is.na(dt$missing_num) & is.na(emax), TRUE)
-    if (length(i6)) {
-        has_exist[i6] <- TRUE
-        emax[i6] <- dt$missing_num[i6]
-        upper_inc[i6] <- FALSE
+    i_def_max <- collapse::whichv(!is.na(dt$missing_num) & is.na(emax), TRUE)
+    if (length(i_def_max)) {
+        has_exist[i_def_max] <- TRUE
+        emax[i_def_max] <- dt$missing_num[i_def_max]
+        upper_inc[i_def_max] <- FALSE
     }
 
     set(dt, NULL, "has_exist", has_exist)

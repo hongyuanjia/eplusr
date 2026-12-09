@@ -1025,7 +1025,13 @@ idd_cache_dir <- function() {
 }
 
 idd_cache_key_hash <- function(x) {
-    cli::hash_md5(x)
+    if (exists("hash_md5", envir = asNamespace("cli"), inherits = FALSE)) {
+        return(cli::hash_md5(x))
+    }
+    tf <- tempfile("idd_key_")
+    on.exit(unlink(tf), add = TRUE)
+    writeBin(charToRaw(paste(x, collapse = "\n")), tf)
+    unname(tools::md5sum(tf))
 }
 
 idd_cache_file_meta <- function(path, encoding = "unknown") {

@@ -835,20 +835,22 @@ job_model_store_is_abs_path <- function(path) {
     grepl("^(/|[A-Za-z]:[/\\\\]|\\\\\\\\)", path)
 }
 
-IDF_EXTERNAL_DEP_FIXED_PATS <- c(
-    "Schedule:File",
-    "Construction:WindowDataFile",
-    "ExternalInterface:FunctionalMockupUnitImport",
-    "Table:IndependentVariable",
-    "Table:Lookup"
-)
+job_model_store_ext_fixed_pats <- function() {
+    cls <- IDF_EXTERNAL_DEP_CLASSES[order(nchar(IDF_EXTERNAL_DEP_CLASSES))]
+    keep <- logical(length(cls))
+    for (i in seq_along(cls)) {
+        prev <- cls[keep]
+        if (!length(prev) || !any(startsWith(cls[[i]], prev))) keep[[i]] <- TRUE
+    }
+    cls[keep]
+}
 
 job_model_store_file_has_ext_class <- function(path) {
     sz <- file.info(path)$size
     if (is.na(sz) || sz <= 0) return(FALSE)
     txt <- readChar(path, nchars = sz, useBytes = TRUE)
     opts <- stringi::stri_opts_fixed(case_insensitive = TRUE)
-    for (pat in IDF_EXTERNAL_DEP_FIXED_PATS) {
+    for (pat in job_model_store_ext_fixed_pats()) {
         if (stringi::stri_detect_fixed(txt, pat, opts_fixed = opts)) return(TRUE)
     }
     FALSE
