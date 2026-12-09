@@ -457,34 +457,267 @@ validate_level_key <- function(required_object, unique_object, unique_name,
     )
 }
 # }}}
-# idf_validate_cache_match {{{
-idf_validate_cache_match <- function(cache, st, idd_env, idf_env) {
+# get_idd_choice_lower {{{
+get_idd_choice_lower <- function(idd_env, cache = NULL) {
+    if (is.null(cache)) cache <- get_idd_cache(idd_env)
+    cho_lwr <- cache$choice_lower
+    if (!is.null(cho_lwr)) return(cho_lwr)
+
+    fld <- idd_env$field
+    cho <- .subset2(fld, "choice")
+    n <- length(cho)
+    cho_lwr <- vector("list", n)
+    is_cho <- collapse::whichv(.subset2(fld, "type_enum"), IDDFIELD_TYPE$choice)
+    if (length(is_cho)) {
+        sub_cho <- cho[is_cho]
+        lens <- lengths(sub_cho)
+        non_empty <- collapse::whichv(lens > 0L, TRUE)
+        if (length(non_empty)) {
+            flat <- unlist(sub_cho[non_empty], use.names = FALSE)
+            flat_lwr <- stri_trans_tolower(flat)
+            grp <- rep.int(seq_along(non_empty), lens[non_empty])
+            cho_lwr[is_cho[non_empty]] <- split(flat_lwr, grp)
+        }
+        zero_len <- collapse::whichv(lens, 0L)
+        if (length(zero_len)) {
+            for (k in is_cho[zero_len]) cho_lwr[[k]] <- character(0L)
+        }
+    }
+
+    cache$choice_lower <- cho_lwr
+    if (is.environment(idd_env)) idd_env$.idd_cache <- cache
+    cho_lwr
+}
+# }}}
+# idf_validate_cache_base_match {{{
+idf_validate_cache_base_match <- function(cache, idd_env, idf_env) {
     if (!is.environment(cache)) return(FALSE)
-    obj <- idf_env$object
-    val <- idf_env$value
-    ref <- idf_env$reference
-    identical(cache$generation, st$generation) &&
-        identical(cache$n_obj, nrow(obj)) &&
-        identical(cache$n_val, nrow(val)) &&
-        identical(cache$n_ref, nrow(ref)) &&
-        identical(cache$obj_addr, idf_table_address(obj)) &&
-        identical(cache$val_addr, idf_table_address(val)) &&
-        identical(cache$ref_addr, idf_table_address(ref)) &&
+    identical(cache$n_obj, nrow(idf_env$object)) &&
+        identical(cache$n_val, nrow(idf_env$value)) &&
         identical(cache$idd_n_cls, nrow(idd_env$class)) &&
         identical(cache$idd_n_fld, nrow(idd_env$field)) &&
         identical(cache$idd_cls_addr, idf_table_address(idd_env$class)) &&
         identical(cache$idd_fld_addr, idf_table_address(idd_env$field))
 }
 # }}}
+# idf_validate_prune_dirty_log {{{
+idf_validate_prune_dirty_log <- function(st, cache) {
+    if (!length(st$dirty_log_gen)) return(invisible(NULL))
+    keys <- ls(cache$entries, all.names = TRUE)
+    if (!length(keys)) return(invisible(NULL))
+    min_gen <- min(vapply(keys, function(k) {
+        e <- get(k, envir = cache$entries, inherits = FALSE)
+        e$generation %||% 0L
+    }, integer(1L)))
+    keep <- collapse::whichv(st$dirty_log_gen > min_gen, TRUE)
+    if (length(keep) < length(st$dirty_log_gen)) {
+        st$dirty_log_gen <- st$dirty_log_gen[keep]
+        st$dirty_log_oids <- st$dirty_log_oids[keep]
+    }
+    invisible(NULL)
+}
+# }}}
+# validate_subset_whole {{{
+validate_subset_whole <- function(idd_env, idf_env, target_oids, idd_cache, idf_cache,
+                                  extensible = FALSE, required_field = FALSE, auto_field = FALSE,
+                                  type = FALSE, choice = FALSE, range = FALSE, reference = FALSE) {
+    need_lower <- isTRUE(auto_field) || isTRUE(type) || isTRUE(choice) || isTRUE(range) || isTRUE(reference)
+    need_val_checks <- isTRUE(extensible) || isTRUE(required_field) || need_lower
+    if (!need_val_checks || !length(target_oids)) return(empty_validity())
+
+    obj_rows <- idf_object_rows(idf_env, target_oids, order = "table", cache = idf_cache)
+    if (!length(obj_rows)) return(empty_validity())
+    dt_object <- collapse::ss(idf_env$object, obj_rows, check = FALSE)
+    dt_value <- idf_value_slice(idf_env, target_oids, nomatch = 0L, order = "table", cache = idf_cache)
+
+    env_in <- new.env(parent = emptyenv(), size = 12L)
+    env_in$check_whole <- FALSE
+    env_in$use_idf_ref <- TRUE
+    env_in$object <- dt_object
+    env_in$value <- dt_value
+    env_in$validity <- empty_validity()
+    env_in$idd_cache <- idd_cache
+    env_in$idf_cache <- idf_cache
+    env_in$use_active <- TRUE
+    env_in$active <- NULL
+    env_in$dirty_idx <- NULL
+    if (nrow(dt_value)) {
+        env_in$f_rows <- idd_field_id_rows(idd_cache, idd_env$field, .subset2(dt_value, "field_id"))
+    }
+
+    if (isTRUE(extensible)) check_incomplete_extensible(idd_env, idf_env, env_in)
+    if (isTRUE(required_field)) check_missing_value(idd_env, idf_env, env_in)
+    if (need_lower) exclude_empty_field(idd_env, idf_env, env_in)
+    if (isTRUE(auto_field)) {
+        check_invalid_autosize(idd_env, idf_env, env_in)
+        check_invalid_autocalculate(idd_env, idf_env, env_in)
+    }
+    if (isTRUE(type) || isTRUE(choice) || isTRUE(range) || isTRUE(reference)) {
+        exclude_auto_field(idd_env, idf_env, env_in)
+    }
+    if (isTRUE(type)) {
+        check_invalid_character(idd_env, idf_env, env_in)
+        check_invalid_numeric(idd_env, idf_env, env_in)
+        check_invalid_integer(idd_env, idf_env, env_in)
+    }
+    if (isTRUE(choice)) check_invalid_choice(idd_env, idf_env, env_in)
+    if (isTRUE(range)) check_invalid_range(idd_env, idf_env, env_in)
+    if (isTRUE(reference)) check_invalid_reference(idd_env, idf_env, env_in)
+
+    env_in$validity
+}
+# }}}
+# splice_idf_validity {{{
+VAL_ROW_CHECKS <- c(
+    "incomplete_extensible", "missing_value", "invalid_autosize",
+    "invalid_autocalculate", "invalid_character", "invalid_numeric",
+    "invalid_integer", "invalid_choice", "invalid_range", "invalid_reference"
+)
+
+splice_idf_validity <- function(old_val, sub_val, target_oids, idf_env, idf_cache) {
+    out <- old_val
+    for (chk in VAL_ROW_CHECKS) {
+        old_dt <- old_val[[chk]]
+        new_dt <- sub_val[[chk]]
+        n_old <- nrow(old_dt)
+        n_new <- nrow(new_dt)
+
+        if (n_old) {
+            drop <- .subset2(old_dt, "object_id") %iin% target_oids
+            if (length(drop)) {
+                if (length(drop) == n_old) {
+                    old_dt <- NULL
+                    n_old <- 0L
+                } else {
+                    old_dt <- collapse::ss(old_dt, seq_len(n_old)[-drop], check = FALSE)
+                    n_old <- nrow(old_dt)
+                }
+            }
+        }
+
+        if (!n_old && !n_new) {
+            out[[chk]] <- if (is.null(old_dt)) empty_validity()[[chk]] else old_dt
+        } else if (!n_old) {
+            out[[chk]] <- new_dt
+        } else if (!n_new) {
+            out[[chk]] <- old_dt
+        } else {
+            comb <- rbindlist(list(old_dt, new_dt))
+            if (identical(chk, "incomplete_extensible")) {
+                vids <- .subset2(comb, "value_id")
+                if (anyNA(vids) || is.unsorted(vids)) {
+                    comb <- collapse::ss(comb, collapse::radixorder(vids), check = FALSE)
+                }
+            } else {
+                vpos <- idf_value_id_rows(idf_env, .subset2(comb, "value_id"), cache = idf_cache)
+                if (is.unsorted(vpos)) {
+                    comb <- collapse::ss(comb, collapse::radixorder(vpos), check = FALSE)
+                }
+            }
+            out[[chk]] <- comb
+        }
+    }
+    out
+}
+# }}}
 # idf_validate_cache_get {{{
-idf_validate_cache_get <- function(idd_env, idf_env, level_key) {
+idf_validate_cache_get <- function(idd_env, idf_env, level_key,
+                                   extensible = FALSE, required_field = FALSE, auto_field = FALSE,
+                                   type = FALSE, choice = FALSE, range = FALSE, reference = FALSE) {
     st <- idf_state_get(idf_env)
     if (is.null(st)) return(NULL)
     cache <- get0(".idf_validate_cache", envir = idf_env, inherits = FALSE)
-    if (!idf_validate_cache_match(cache, st, idd_env, idf_env)) return(NULL)
-    hit <- get0(level_key, envir = cache$entries, inherits = FALSE)
-    if (is.null(hit)) return(NULL)
-    copy_idf_validity(hit)
+    if (!idf_validate_cache_base_match(cache, idd_env, idf_env)) return(NULL)
+
+    entry <- get0(level_key, envir = cache$entries, inherits = FALSE)
+    if (is.null(entry)) return(NULL)
+
+    cur_obj <- idf_table_address(idf_env$object)
+    cur_val <- idf_table_address(idf_env$value)
+    cur_ref <- idf_table_address(idf_env$reference)
+    cur_n_ref <- nrow(idf_env$reference)
+
+    # Exact cache hit
+    if (identical(entry$generation, st$generation) &&
+        identical(entry$obj_addr, cur_obj) &&
+        identical(entry$val_addr, cur_val) &&
+        identical(entry$ref_addr, cur_ref) &&
+        identical(entry$n_ref, cur_n_ref)) {
+        return(copy_idf_validity(entry$validity))
+    }
+
+    # Conservative incremental validation when only non-structural, non-name edits occurred
+    entry_gen <- entry$generation
+    if (is.null(entry_gen) || entry_gen >= st$generation) return(NULL)
+    last_full <- st$last_full_inval_gen %||% st$generation
+    if (last_full > entry_gen) return(NULL)
+
+    d_idx <- if (length(st$dirty_log_gen)) collapse::whichv(st$dirty_log_gen > entry_gen, TRUE) else integer(0L)
+    dirty_oids <- if (length(d_idx)) {
+        collapse::funique(unlist(st$dirty_log_oids[d_idx], use.names = FALSE))
+    } else {
+        integer(0L)
+    }
+
+    # Comment-only or reorder-only edits: validity is unchanged
+    if (!length(dirty_oids)) {
+        entry$generation <- st$generation
+        entry$obj_addr <- cur_obj
+        entry$val_addr <- cur_val
+        entry$ref_addr <- cur_ref
+        entry$n_ref <- cur_n_ref
+        assign(level_key, entry, envir = cache$entries)
+        cache$generation <- st$generation
+        idf_validate_prune_dirty_log(st, cache)
+        return(copy_idf_validity(entry$validity))
+    }
+
+    n_obj <- nrow(idf_env$object)
+    if (length(dirty_oids) > max(256L, n_obj %/% 4L)) return(NULL)
+
+    idf_cache <- get_idf_cache(idf_env)
+    r_out <- idf_ref_slice(idf_env, dirty_oids, by = "object_id", nomatch = 0L, cache = idf_cache)
+    r_in <- idf_ref_slice(idf_env, dirty_oids, by = "src_object_id", nomatch = 0L, cache = idf_cache)
+    nbr_out <- if (nrow(r_out)) .subset2(r_out, "src_object_id") else integer(0L)
+    nbr_in <- if (nrow(r_in)) .subset2(r_in, "object_id") else integer(0L)
+    target_oids <- c(dirty_oids, nbr_out, nbr_in)
+    if (anyNA(target_oids)) target_oids <- target_oids[!is.na(target_oids)]
+    if (length(target_oids) > 1L) target_oids <- sort.int(collapse::funique(target_oids))
+
+    orows <- idf_object_rows(idf_env, target_oids, cache = idf_cache)
+    if (anyNA(orows)) target_oids <- target_oids[!is.na(orows)]
+    if (!length(target_oids) || length(target_oids) > max(512L, n_obj %/% 3L)) return(NULL)
+
+    # Fall back to full validation if an already-duplicated unique object or
+    # already-conflicting named object is edited (their cached rows contain field values)
+    old_val <- entry$validity
+    if (nrow(old_val$duplicate_object) && length(.subset2(old_val$duplicate_object, "object_id") %iin% target_oids)) {
+        return(NULL)
+    }
+    if (nrow(old_val$conflict_name) && length(.subset2(old_val$conflict_name, "object_id") %iin% target_oids)) {
+        return(NULL)
+    }
+
+    idd_cache <- get_idd_cache(idd_env)
+    sub_val <- validate_subset_whole(
+        idd_env, idf_env, target_oids, idd_cache, idf_cache,
+        extensible = extensible, required_field = required_field,
+        auto_field = auto_field, type = type, choice = choice,
+        range = range, reference = reference
+    )
+
+    updated_val <- splice_idf_validity(old_val, sub_val, target_oids, idf_env, idf_cache)
+    entry$validity <- updated_val
+    entry$generation <- st$generation
+    entry$obj_addr <- cur_obj
+    entry$val_addr <- cur_val
+    entry$ref_addr <- cur_ref
+    entry$n_ref <- cur_n_ref
+    assign(level_key, entry, envir = cache$entries)
+    cache$generation <- st$generation
+    idf_validate_prune_dirty_log(st, cache)
+
+    copy_idf_validity(updated_val)
 }
 # }}}
 # idf_validate_cache_set {{{
@@ -492,18 +725,10 @@ idf_validate_cache_set <- function(idd_env, idf_env, level_key, validity) {
     st <- idf_state_get(idf_env)
     if (is.null(st)) return(invisible(NULL))
     cache <- get0(".idf_validate_cache", envir = idf_env, inherits = FALSE)
-    if (!idf_validate_cache_match(cache, st, idd_env, idf_env)) {
-        obj <- idf_env$object
-        val <- idf_env$value
-        ref <- idf_env$reference
+    if (!idf_validate_cache_base_match(cache, idd_env, idf_env)) {
         cache <- new.env(hash = FALSE, parent = emptyenv())
-        cache$generation <- st$generation
-        cache$n_obj <- nrow(obj)
-        cache$n_val <- nrow(val)
-        cache$n_ref <- nrow(ref)
-        cache$obj_addr <- idf_table_address(obj)
-        cache$val_addr <- idf_table_address(val)
-        cache$ref_addr <- idf_table_address(ref)
+        cache$n_obj <- nrow(idf_env$object)
+        cache$n_val <- nrow(idf_env$value)
         cache$idd_n_cls <- nrow(idd_env$class)
         cache$idd_n_fld <- nrow(idd_env$field)
         cache$idd_cls_addr <- idf_table_address(idd_env$class)
@@ -511,7 +736,17 @@ idf_validate_cache_set <- function(idd_env, idf_env, level_key, validity) {
         cache$entries <- new.env(hash = FALSE, parent = emptyenv())
         idf_env$.idf_validate_cache <- cache
     }
-    assign(level_key, validity, envir = cache$entries)
+    entry <- list(
+        validity = validity,
+        generation = st$generation,
+        obj_addr = idf_table_address(idf_env$object),
+        val_addr = idf_table_address(idf_env$value),
+        ref_addr = idf_table_address(idf_env$reference),
+        n_ref = nrow(idf_env$reference)
+    )
+    assign(level_key, entry, envir = cache$entries)
+    cache$generation <- st$generation
+    idf_validate_prune_dirty_log(st, cache)
     invisible(NULL)
 }
 # }}}
@@ -602,7 +837,12 @@ validate_objects <- function
     }
 
     if (use_cache) {
-        cached <- idf_validate_cache_get(idd_env, idf_env, level_key)
+        cached <- idf_validate_cache_get(
+            idd_env, idf_env, level_key,
+            extensible = extensible, required_field = required_field,
+            auto_field = auto_field, type = type, choice = choice,
+            range = range, reference = reference
+        )
         if (!is.null(cached)) return(cached)
     }
 
@@ -1138,16 +1378,24 @@ check_invalid_choice <- function(idd_env, idf_env, env_in) {
         }
     }
 
-    # Deduplicate by field_id so each IDD field's choice vector is lowercased once
+    # Use pre-cached lowercase IDD choices so choices are never re-lowercased
     fids <- .subset2(v, "field_id")[i_cho]
     has_cho_col <- has_names(v, "choice")
-    fld_cho <- if (has_cho_col) .subset2(v, "choice") else .subset2(idd_env$field, "choice")
-    f_rows_cho <- if (has_cho_col) i_cho else val_f_rows(idd_env, env_in, i_cho)
+    if (has_cho_col) {
+        fld_cho <- .subset2(v, "choice")
+        f_rows_cho <- i_cho
+        cho_is_lwr <- FALSE
+    } else {
+        fld_cho <- get_idd_choice_lower(idd_env, env_in$idd_cache)
+        f_rows_cho <- val_f_rows(idd_env, env_in, i_cho)
+        cho_is_lwr <- TRUE
+    }
 
     g <- collapse::GRP(fids, sort = FALSE, return.groups = FALSE, return.order = FALSE)
     bad_sub <- integer(0L)
     if (g$N.groups == 1L) {
-        cho_lwr <- stri_trans_tolower(fld_cho[[f_rows_cho[[1L]]]])
+        cho_lwr <- fld_cho[[f_rows_cho[[1L]]]]
+        if (!cho_is_lwr) cho_lwr <- stri_trans_tolower(cho_lwr)
         ok <- vl %chin% cho_lwr
         if (!all(ok)) bad_sub <- collapse::whichv(ok, FALSE)
     } else {
@@ -1155,7 +1403,8 @@ check_invalid_choice <- function(idd_env, idf_env, env_in) {
         bad_parts <- vector("list", g$N.groups)
         for (gi in seq_len(g$N.groups)) {
             rows <- grp_rows[[gi]]
-            cho_lwr <- stri_trans_tolower(fld_cho[[f_rows_cho[[rows[[1L]]]]]])
+            cho_lwr <- fld_cho[[f_rows_cho[[rows[[1L]]]]]]
+            if (!cho_is_lwr) cho_lwr <- stri_trans_tolower(cho_lwr)
             ok <- vl[rows] %chin% cho_lwr
             if (!all(ok)) bad_parts[[gi]] <- rows[collapse::whichv(ok, FALSE)]
         }
@@ -1226,7 +1475,7 @@ check_invalid_reference <- function(idd_env, idf_env, env_in) {
     i_ref <- active[i_ref_rel]
     val_vid <- .subset2(v, "value_id")[i_ref]
 
-    if (isTRUE(env_in$check_whole)) {
+    if (isTRUE(env_in$check_whole) || isTRUE(env_in$use_idf_ref)) {
         bad_sub <- find_invalid_ref_sub_idx(val_vid, idf_env$reference)
         if (!length(bad_sub)) return(env_in)
 

@@ -200,6 +200,116 @@ IdfObjects <- R6::R6Class(classname = "IdfObjects",
             idfobjects_slice(self, private, which),
         # }}}
 
+        # value {{{
+        #' @description
+        #' Get field values for all objects in the collection.
+        #'
+        #' @details
+        #' `$value()` reads field values for all objects in the collection in a
+        #' single indexed lookup without materializing individual [IdfObject]
+        #' instances.
+        #'
+        #' @param which An integer vector of field indexes or a character vector
+        #'        of field names. If `NULL`, all existing fields of each object
+        #'        are returned. Default: `NULL`.
+        #' @param all If `TRUE`, values of all possible fields in each object's
+        #'        class are returned. Default: `FALSE`.
+        #' @param simplify If `TRUE`, field values are returned as character
+        #'        vectors. When `which` specifies a single field and `all` is
+        #'        `FALSE`, a named character vector with one entry per object is
+        #'        returned; otherwise a named list of character vectors is
+        #'        returned. Default: `FALSE`.
+        #' @param unit If `TRUE`, numeric field values are assigned with units
+        #'        using [units::set_units()] if applicable. Default: `FALSE`.
+        #'
+        #' @return A named list (keyed by object name) of named field-value
+        #' lists, or a named character vector / list of character vectors when
+        #' `simplify` is `TRUE`.
+        value = function(which = NULL, all = FALSE, simplify = FALSE, unit = FALSE)
+            idfobjects_value(self, private, which, all, simplify, unit),
+        # }}}
+
+        # set {{{
+        #' @description
+        #' Modify field values for all objects in the collection in one batch.
+        #'
+        #' @details
+        #' `$set()` modifies all objects in the collection in a single validated
+        #' commit. Each field value can be:
+        #'
+        #' * A scalar value (broadcast to all objects in the collection).
+        #' * An atomic vector or list with length equal to `length(self)` (one
+        #'   value per object in collection order).
+        #' * `NULL` to clear the field (or reset it to default when `.default`
+        #'   is `TRUE`).
+        #' * A one-sided formula or updater function (e.g., `~ . * 0.5` or
+        #'   `function(x) x * 0.5`) evaluated against each object's current
+        #'   field value.
+        #' * `.comment` as `NULL`, a character vector broadcast to all objects,
+        #'   or a list of length `length(self)` for per-object comments.
+        #'
+        #' For collections spanning multiple classes, every specified field must
+        #' exist in all classes represented in the collection; otherwise an
+        #' error is raised.
+        #'
+        #' @param ... Field value specifications in `field = value` format or a
+        #'        single list.
+        #' @param .default If `TRUE`, default values are used for cleared/blank
+        #'        fields if applicable. Default: `TRUE`.
+        #' @param .empty If `TRUE`, trailing empty fields are kept. Default:
+        #'        `FALSE`.
+        #'
+        #' @return The modified `IdfObjects` object itself (for chaining).
+        set = function(..., .default = TRUE, .empty = FALSE)
+            idfobjects_set(self, private, ..., .default = .default, .empty = .empty),
+        # }}}
+
+        # dup {{{
+        #' @description
+        #' Duplicate all objects in the collection.
+        #'
+        #' @param name Optional character vector of new names with length equal
+        #'        to `length(self)` (`NA_character_` entries are auto-named). If
+        #'        `NULL`, names are automatically generated. Default: `NULL`.
+        #'
+        #' @return A new `IdfObjects` collection containing the duplicated
+        #' objects.
+        dup = function(name = NULL)
+            idfobjects_dup(self, private, name),
+        # }}}
+
+        # rename {{{
+        #' @description
+        #' Rename all objects in the collection.
+        #'
+        #' @param name A character vector of new names with length equal to
+        #'        `length(self)`, or a function taking current object names and
+        #'        returning a character vector of new names.
+        #'
+        #' @return The `IdfObjects` object itself (for chaining).
+        rename = function(name)
+            idfobjects_rename(self, private, name),
+        # }}}
+
+        # del {{{
+        #' @description
+        #' Delete all objects in the collection from the parent [Idf].
+        #'
+        #' @param .ref_by If `TRUE`, objects referring to the deleted objects
+        #'        are also deleted. Default: `FALSE`.
+        #' @param .ref_to If `TRUE`, objects referred to by the deleted objects
+        #'        are also deleted if not referenced elsewhere. Default: `FALSE`.
+        #' @param .recursive If `TRUE`, `.ref_by` and `.ref_to` are applied
+        #'        recursively. Default: `FALSE`.
+        #' @param .force If `TRUE`, delete even if referenced by other objects
+        #'        or required/unique. Default: `FALSE`.
+        #'
+        #' @return The `IdfObjects` object itself, invisibly.
+        del = function(.ref_by = FALSE, .ref_to = FALSE, .recursive = FALSE, .force = FALSE)
+            idfobjects_del(self, private, .ref_by = .ref_by, .ref_to = .ref_to,
+                .recursive = .recursive, .force = .force),
+        # }}}
+
         # validate {{{
         #' @description
         #' Validate all objects in the collection.
@@ -379,6 +489,32 @@ idfobjects_group_name <- function(self, private) {
     idd_group_name_by_id(idd_env, .subset2(cls, "group_id")[m_cls])
 }
 # }}}
+# idfobjects_match_single_name {{{
+idfobjects_match_single_name <- function(self, private, name) {
+    if (is.na(name) || !nzchar(name)) return(NA_integer_)
+    ids <- private$m_object_id
+    if (!length(ids)) return(NA_integer_)
+
+    idf_env <- private$idf_env()
+    idf_cache <- get_idf_cache(idf_env)
+    if (isTRUE(idf_cache$managed)) {
+        env <- get_idf_obj_name_index(idf_env, cache = idf_cache)
+        nm_lwr <- stri_trans_tolower(name)
+        r <- get0(nm_lwr, envir = env, inherits = FALSE, ifnotfound = 0L)
+        if (r == 0L) return(NA_integer_)
+        if (r > 0L) {
+            if (!identical(.subset2(idf_env$object, "object_name")[[r]], name)) {
+                return(NA_integer_)
+            }
+            oid <- .subset2(idf_env$object, "object_id")[[r]]
+            pos <- collapse::whichv(ids, oid)
+            return(if (length(pos)) pos[[1L]] else NA_integer_)
+        }
+    }
+
+    chmatch(name, idfobjects_object_name(self, private))
+}
+# }}}
 # idfobjects_match_index {{{
 idfobjects_match_index <- function(self, private, which, single = FALSE, allow_null = FALSE) {
     if (missing(which)) {
@@ -395,9 +531,14 @@ idfobjects_match_index <- function(self, private, which, single = FALSE, allow_n
     n <- length(private$m_object_id)
     if (is.character(which)) {
         if (anyNA(which)) abort("Invalid object name: contains missing values.")
-        nm <- idfobjects_object_name(self, private)
-        pos <- chmatch(which, nm)
-        if (anyNA(pos)) abort(paste0("Unknown object name: ", surround(which[is.na(pos)][[1L]]), "."))
+        if (length(which) == 1L) {
+            pos <- idfobjects_match_single_name(self, private, which[[1L]])
+            if (is.na(pos)) abort(paste0("Unknown object name: ", surround(which[[1L]]), "."))
+        } else {
+            nm <- idfobjects_object_name(self, private)
+            pos <- chmatch(which, nm)
+            if (anyNA(pos)) abort(paste0("Unknown object name: ", surround(which[is.na(pos)][[1L]]), "."))
+        }
     } else if (is.logical(which)) {
         if (anyNA(which)) abort("Invalid object index.")
         if (length(which) != 1L && length(which) != n) {
@@ -463,6 +604,337 @@ idfobjects_slice <- function(self, private, which) {
     if (missing(which)) abort("'which' must be integer, logical, or character.")
     pos <- idfobjects_match_index(self, private, which)
     IdfObjects$new(private$m_object_id[pos], private$m_class_id[pos], private$m_parent)
+}
+# }}}
+# idfobjects_value {{{
+idfobjects_value <- function(self, private, which = NULL, all = FALSE, simplify = FALSE, unit = FALSE) {
+    ids <- private$m_object_id
+    n_obj <- length(ids)
+    if (!n_obj) {
+        if (isTRUE(simplify) && !is.null(which) && length(which) == 1L && !isTRUE(all)) {
+            return(stats::setNames(character(0L), character(0L)))
+        }
+        return(stats::setNames(list(), character(0L)))
+    }
+
+    m_obj <- idfobjects_assert_alive(private, ids)
+    idd_env <- private$idd_env()
+    idf_env <- private$idf_env()
+    idf_cache <- get_idf_cache(idf_env)
+    idd_cache <- get_idd_cache(idd_env)
+    idf_obj <- idf_env$object
+    idf_val <- idf_env$value
+    cls_dt <- idd_env$class
+    fld_dt <- idd_env$field
+
+    obj_names <- .subset2(idf_obj, "object_name")[m_obj]
+    obj_cids <- .subset2(idf_obj, "class_id")[m_obj]
+
+    if (!is.null(which)) {
+        if (!length(which)) {
+            empty_el <- if (isTRUE(simplify)) character(0L) else stats::setNames(list(), character(0L))
+            return(stats::setNames(rep(list(empty_el), n_obj), obj_names))
+        }
+        if (anyNA(which)) abort("'which' must not contain missing values.")
+
+        n_w <- length(which)
+        u_cids <- collapse::funique(obj_cids)
+        n_ucls <- length(u_cids)
+        u_crows <- idd_class_id_rows(idd_cache, cls_dt, u_cids)
+        u_num_flds <- .subset2(cls_dt, "num_fields")[u_crows]
+        u_cnms <- .subset2(cls_dt, "class_name")[u_crows]
+
+        # Resolve target field rows once per unique class
+        cls_frows <- matrix(NA_integer_, nrow = n_ucls, ncol = n_w)
+        if (is.numeric(which)) {
+            w_int <- checkmate::assert_integerish(which, lower = 1L, any.missing = FALSE, coerce = TRUE)
+            for (ci in seq_len(n_ucls)) {
+                nf <- u_num_flds[[ci]]
+                if (any(w_int > nf)) {
+                    bad_dt <- data.table(
+                        rleid = ci, class_name = u_cnms[[ci]],
+                        min_fields = 0L, num_fields = nf,
+                        field_index = w_int[w_int > nf]
+                    )
+                    abort_bad_field("index", bad_dt)
+                }
+                cls_frows[ci, ] <- idd_field_rows(idd_cache, u_cids[[ci]], w_int)
+            }
+        } else if (is.character(which)) {
+            for (ci in seq_len(n_ucls)) {
+                cid <- u_cids[[ci]]
+                fr <- match_idd_field_rows(idd_env, rep.int(cid, n_w), which,
+                    underscore = TRUE, cache = idd_cache)
+                if (is.null(fr)) {
+                    bad_nms <- character(0L)
+                    for (k_nm in which) {
+                        if (is.null(match_idd_field_rows(idd_env, cid, k_nm, underscore = TRUE, cache = idd_cache))) {
+                            bad_nms <- c(bad_nms, k_nm)
+                        }
+                    }
+                    bad_dt <- data.table(rleid = ci, class_name = u_cnms[[ci]], field_name = bad_nms)
+                    abort_bad_field("name", bad_dt)
+                }
+                cls_frows[ci, ] <- fr
+            }
+        } else {
+            abort("'which' must be an integer vector of field indexes or a character vector of field names.")
+        }
+
+        # Single indexed slice for all objects
+        val_rows <- idf_value_rows(idf_env, ids, cache = idf_cache)
+        counts <- idf_value_counts(idf_env, ids, nomatch = 0L, cache = idf_cache)
+        ends <- cumsum(counts)
+        starts <- ends - counts + 1L
+
+        v_fid_all <- .subset2(idf_val, "field_id")[val_rows]
+        v_chr_all <- .subset2(idf_val, "value_chr")[val_rows]
+        v_num_all <- .subset2(idf_val, "value_num")[val_rows]
+        fld_fids <- .subset2(fld_dt, "field_id")
+        fld_fidx <- .subset2(fld_dt, "field_index")
+
+        obj_cls_pos <- if (n_ucls == 1L) rep.int(1L, n_obj) else collapse::fmatch(obj_cids, u_cids)
+        total_out <- n_obj * n_w
+        flat_frows <- integer(total_out)
+        flat_chr <- rep.int(NA_character_, total_out)
+        flat_num <- rep.int(NA_real_, total_out)
+
+        # Fast path when all objects share a single class and values are dense 1..k
+        if (n_ucls == 1L) {
+            t_frows <- cls_frows[1L, ]
+            t_fids <- fld_fids[t_frows]
+            t_fidx <- fld_fidx[t_frows]
+            flat_frows <- rep.int(t_frows, n_obj)
+            for (k in seq_len(n_obj)) {
+                cnt <- counts[[k]]
+                if (!cnt) next
+                s <- starts[[k]]
+                e <- ends[[k]]
+                seg_fids <- v_fid_all[s:e]
+                m <- collapse::fmatch(t_fids, seg_fids)
+                ok <- collapse::whichNA(m, invert = TRUE)
+                if (length(ok)) {
+                    off <- (k - 1L) * n_w
+                    src_i <- s - 1L + m[ok]
+                    flat_chr[off + ok] <- v_chr_all[src_i]
+                    flat_num[off + ok] <- v_num_all[src_i]
+                }
+            }
+        } else {
+            for (k in seq_len(n_obj)) {
+                t_frows <- cls_frows[obj_cls_pos[[k]], ]
+                off <- (k - 1L) * n_w
+                rng <- seq.int(off + 1L, off + n_w)
+                flat_frows[rng] <- t_frows
+                cnt <- counts[[k]]
+                if (!cnt) next
+                s <- starts[[k]]
+                e <- ends[[k]]
+                m <- collapse::fmatch(fld_fids[t_frows], v_fid_all[s:e])
+                ok <- collapse::whichNA(m, invert = TRUE)
+                if (length(ok)) {
+                    src_i <- s - 1L + m[ok]
+                    flat_chr[off + ok] <- v_chr_all[src_i]
+                    flat_num[off + ok] <- v_num_all[src_i]
+                }
+            }
+        }
+
+        if (isTRUE(simplify)) {
+            if (n_w == 1L && !isTRUE(all)) {
+                return(stats::setNames(flat_chr, obj_names))
+            }
+            grp <- rep(seq_len(n_obj), each = n_w)
+            res <- split(flat_chr, grp)
+            setattr(res, "names", obj_names)
+            return(res)
+        }
+
+        val_lst <- list(
+            field_name = .subset2(fld_dt, "field_name")[flat_frows],
+            value_chr = flat_chr,
+            value_num = flat_num,
+            type_enum = .subset2(fld_dt, "type_enum")[flat_frows]
+        )
+        if (isTRUE(unit)) {
+            val_lst$units <- .subset2(fld_dt, "units")[flat_frows]
+            val_lst$ip_units <- .subset2(fld_dt, "ip_units")[flat_frows]
+        }
+        flat_vals <- get_value_list(val_lst, unit = unit)
+        res <- vector("list", n_obj)
+        for (k in seq_len(n_obj)) {
+            off <- (k - 1L) * n_w
+            res[[k]] <- flat_vals[seq.int(off + 1L, off + n_w)]
+        }
+        setattr(res, "names", obj_names)
+        return(res)
+    }
+
+    # which is NULL: return all existing (or all IDD) fields per object in one indexed slice
+    val_rows <- idf_value_rows(idf_env, ids, cache = idf_cache)
+    counts <- idf_value_counts(idf_env, ids, nomatch = 0L, cache = idf_cache)
+
+    if (!isTRUE(all)) {
+        flat_frows <- idd_field_id_rows(idd_cache, fld_dt, .subset2(idf_val, "field_id")[val_rows])
+        flat_chr <- .subset2(idf_val, "value_chr")[val_rows]
+        flat_num <- .subset2(idf_val, "value_num")[val_rows]
+        out_counts <- counts
+    } else {
+        exp_fld <- expand_idd_fields(idd_env, obj_cids, counts, all = TRUE, cache = idd_cache)
+        idd_cache <- get_idd_cache(idd_env)
+        fld_dt <- idd_env$field
+        out_counts <- exp_fld$acc_num
+        slot_offset <- exp_fld$slot_offset
+        flat_frows <- exp_fld$fld_rows
+        total_n <- length(flat_frows)
+        flat_chr <- rep.int(NA_character_, total_n)
+        flat_num <- rep.int(NA_real_, total_n)
+        if (length(val_rows)) {
+            v_obj_idx <- rep.int(seq_len(n_obj), counts)
+            v_frows <- idd_field_id_rows(idd_cache, fld_dt, .subset2(idf_val, "field_id")[val_rows])
+            v_fidx <- .subset2(fld_dt, "field_index")[v_frows]
+            keep <- collapse::whichv(v_fidx <= out_counts[v_obj_idx], TRUE)
+            if (length(keep)) {
+                pos <- slot_offset[v_obj_idx[keep]] + v_fidx[keep]
+                flat_chr[pos] <- .subset2(idf_val, "value_chr")[val_rows[keep]]
+                flat_num[pos] <- .subset2(idf_val, "value_num")[val_rows[keep]]
+            }
+        }
+    }
+
+    ends <- cumsum(out_counts)
+    starts <- ends - out_counts + 1L
+
+    if (isTRUE(simplify)) {
+        res <- vector("list", n_obj)
+        for (k in seq_len(n_obj)) {
+            res[[k]] <- if (out_counts[[k]]) flat_chr[seq.int(starts[[k]], ends[[k]])] else character(0L)
+        }
+        setattr(res, "names", obj_names)
+        return(res)
+    }
+
+    val_lst <- list(
+        field_name = .subset2(fld_dt, "field_name")[flat_frows],
+        value_chr = flat_chr,
+        value_num = flat_num,
+        type_enum = .subset2(fld_dt, "type_enum")[flat_frows]
+    )
+    if (isTRUE(unit)) {
+        val_lst$units <- .subset2(fld_dt, "units")[flat_frows]
+        val_lst$ip_units <- .subset2(fld_dt, "ip_units")[flat_frows]
+    }
+    flat_vals <- get_value_list(val_lst, unit = unit)
+    res <- vector("list", n_obj)
+    for (k in seq_len(n_obj)) {
+        res[[k]] <- if (out_counts[[k]]) flat_vals[seq.int(starts[[k]], ends[[k]])] else stats::setNames(list(), character(0L))
+    }
+    setattr(res, "names", obj_names)
+    res
+}
+# }}}
+# idfobjects_set {{{
+idfobjects_set <- function(self, private, ..., .default = TRUE, .empty = FALSE) {
+    ids <- private$m_object_id
+    if (!length(ids)) return(self)
+
+    idfobjects_assert_alive(private, ids)
+
+    lst <- list(...)
+    if (length(lst) == 1L && is.list(lst[[1L]]) && !is.object(lst[[1L]]) && is.null(names(lst))) {
+        lst <- lst[[1L]]
+    }
+
+    parent_priv <- get_priv_env(private$m_parent)
+    res <- patch_idf_objects(
+        parent_priv$idd_env(), parent_priv$idf_env(), ids, lst,
+        .default = .default, .empty = .empty,
+        allow_vector = TRUE, allow_comment = TRUE,
+        strict_fallback = FALSE
+    )
+
+    if (length(res$modified)) {
+        parent_priv$commit_idf_env(res, action = "modify")
+    }
+
+    self
+}
+# }}}
+# idfobjects_dup {{{
+idfobjects_dup <- function(self, private, name = NULL) {
+    ids <- private$m_object_id
+    if (!length(ids)) {
+        return(IdfObjects$new(integer(), integer(), private$m_parent))
+    }
+
+    idfobjects_assert_alive(private, ids)
+    if (!is.null(name)) {
+        checkmate::assert_character(name, len = length(ids))
+        new_nm <- stri_trim_both(name)
+    } else {
+        new_nm <- rep.int(NA_character_, length(ids))
+    }
+
+    parent_priv <- get_priv_env(private$m_parent)
+    idd_env <- parent_priv$idd_env()
+    idf_env <- parent_priv$idf_env()
+
+    dt_obj <- get_idf_object(idd_env, idf_env, object = ids)
+    set(dt_obj, NULL, "new_object_name", new_nm)
+
+    dup <- dup_idf_object(idd_env, idf_env, dt_obj)
+    parent_priv$commit_idf_env(dup, action = "add")
+
+    idf_return_matched(private$m_parent, parent_priv, dup$modified)
+}
+# }}}
+# idfobjects_rename {{{
+idfobjects_rename <- function(self, private, name) {
+    ids <- private$m_object_id
+    if (!length(ids)) {
+        if (!missing(name) && !is.function(name)) {
+            checkmate::assert_character(name, len = 0L)
+        }
+        return(self)
+    }
+
+    idfobjects_assert_alive(private, ids)
+    if (is.function(name)) {
+        name <- name(idfobjects_object_name(self, private))
+    }
+    checkmate::assert_character(name, len = length(ids), any.missing = FALSE)
+
+    parent_priv <- get_priv_env(private$m_parent)
+    idd_env <- parent_priv$idd_env()
+    idf_env <- parent_priv$idf_env()
+
+    dt_obj <- get_idf_object(idd_env, idf_env, object = ids)
+    set(dt_obj, NULL, "new_object_name", stri_trim_both(name))
+
+    ren <- rename_idf_object(idd_env, idf_env, dt_obj)
+    parent_priv$commit_idf_env(ren, action = "modify")
+
+    self
+}
+# }}}
+# idfobjects_del {{{
+idfobjects_del <- function(self, private, .ref_by = FALSE, .ref_to = FALSE,
+                           .recursive = FALSE, .force = FALSE) {
+    ids <- private$m_object_id
+    if (!length(ids)) return(invisible(self))
+
+    idfobjects_assert_alive(private, ids)
+
+    parent_priv <- get_priv_env(private$m_parent)
+    idd_env <- parent_priv$idd_env()
+    idf_env <- parent_priv$idf_env()
+
+    dt_obj <- get_idf_object(idd_env, idf_env, object = ids)
+    del <- del_idf_object(idd_env, idf_env, dt_obj,
+        ref_to = .ref_to, ref_by = .ref_by, recursive = .recursive, force = .force)
+    parent_priv$commit_idf_env(del, action = "del")
+
+    invisible(self)
 }
 # }}}
 # idfobjects_validate {{{
@@ -641,8 +1113,7 @@ as.list.IdfObjects <- function(x, ...) {
     self <- get_self_env(x)
     private <- get_priv_env(x)
 
-    nm <- idfobjects_object_name(self, private)
-    pos <- chmatch(name, nm)
+    pos <- idfobjects_match_single_name(self, private, name)
     if (is.na(pos)) return(NULL)
 
     id <- private$m_object_id[[pos]]
@@ -662,8 +1133,7 @@ as.list.IdfObjects <- function(x, ...) {
         if (i %chin% ls(x, all.names = TRUE)) return(NextMethod())
         self <- get_self_env(x)
         private <- get_priv_env(x)
-        nm <- idfobjects_object_name(self, private)
-        pos <- chmatch(i, nm)
+        pos <- idfobjects_match_single_name(self, private, i)
         if (is.na(pos)) return(NULL)
         id <- private$m_object_id[[pos]]
         idfobjects_assert_alive(private, id)
@@ -687,7 +1157,7 @@ as.list.IdfObjects <- function(x, ...) {
     self <- get_self_env(x)
     private <- get_priv_env(x)
 
-    pos <- if (nzchar(name)) chmatch(name, idfobjects_object_name(self, private)) else NA_integer_
+    pos <- if (nzchar(name)) idfobjects_match_single_name(self, private, name) else NA_integer_
     if (is_idfobject(value)) {
         val_priv <- get_priv_env(value)
         if (!is.na(pos)) {
@@ -722,7 +1192,7 @@ as.list.IdfObjects <- function(x, ...) {
 
     pos <- NA_integer_
     if (is.character(i) && !is.na(i) && nzchar(i)) {
-        pos <- chmatch(i, idfobjects_object_name(self, private))
+        pos <- idfobjects_match_single_name(self, private, i)
     } else if (is.numeric(i) && checkmate::test_count(i, positive = TRUE)) {
         ii <- as.integer(i)
         if (ii <= length(private$m_object_id)) pos <- ii

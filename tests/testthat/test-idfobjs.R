@@ -302,3 +302,90 @@ test_that("S7_on_build keeps base generics out of eplusr namespace for S3 dispat
     expect_true("print.IdfObjects" %in% base_s3)
     expect_true("print.IdfValidity" %in% base_s3)
 })
+
+test_that("IdfObjects mutable batch methods ($set, $rename, $dup, $del) and $value()", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+
+    mats <- idf$Material_NoMass
+    expect_equal(length(mats), 2L)
+
+    # 1. $value(): single indexed lookup matching IdfObject$value()
+    v_all <- mats$value()
+    expect_equal(v_all, lapply(mats, function(o) o$value()))
+    v_sub <- mats$value(c("Name", "Thermal_Resistance"))
+    expect_equal(v_sub, lapply(mats, function(o) o$value(c("Name", "Thermal_Resistance"))))
+    v_s1 <- mats$value("Thermal_Resistance", simplify = TRUE)
+    expect_identical(v_s1, c(R13LAYER = "2.290965", R31LAYER = "5.456"))
+    v_sm <- mats$value(c("Name", "Roughness"), simplify = TRUE)
+    expect_equal(v_sm, lapply(mats, function(o) o$value(c("Name", "Roughness"), simplify = TRUE)))
+    v_full <- mats$value(all = TRUE)
+    expect_equal(v_full, lapply(mats, function(o) o$value(all = TRUE)))
+
+    # 2. $set(): scalar broadcast, length-matched vector, updater formula/fn, .default, .comment, chaining
+    ret <- mats$set(Roughness = "Smooth", Thermal_Resistance = c(3.0, 6.0))
+    expect_identical(ret, mats)
+    expect_identical(mats$value("Roughness", simplify = TRUE), c(R13LAYER = "Smooth", R31LAYER = "Smooth"))
+    expect_equal(unname(unlist(lapply(mats$value("Thermal_Resistance"), `[[`, 1L))), c(3.0, 6.0))
+
+    # Formula updater and chaining
+    mats$set(Thermal_Resistance = ~ . * 2)$set(.comment = c("batch comment"))
+    expect_equal(unname(unlist(lapply(mats$value("Thermal_Resistance"), `[[`, 1L))), c(6.0, 12.0))
+    expect_identical(mats[[1L]]$comment(), "batch comment")
+    expect_identical(mats[[2L]]$comment(), "batch comment")
+
+    # Per-object .comment list and clearing with .default = TRUE
+    mats$set(.comment = list("c1", "c2"), Thermal_Absorptance = NULL, .default = TRUE)
+    expect_identical(mats[[1L]]$comment(), "c1")
+    expect_identical(mats[[2L]]$comment(), "c2")
+    expect_equal(mats[[1L]]$Thermal_Absorptance, 0.9)
+
+    # Length mismatch errors cleanly
+    expect_error(mats$set(Thermal_Resistance = c(1.0, 2.0, 3.0)), "length 1 or 2")
+
+    # 3. Multi-class slice: shared field works; missing field strictly errors
+    multi <- idf$objects(c("R13LAYER", "C5 - 4 IN HW CONCRETE"))
+    expect_equal(multi$class_name(), c("Material:NoMass", "Material"))
+    multi$set(Roughness = "VeryRough")
+    expect_identical(multi$value("Roughness", simplify = TRUE),
+        c(R13LAYER = "VeryRough", `C5 - 4 IN HW CONCRETE` = "VeryRough"))
+    expect_error(multi$set(Thickness = 0.1), class = "eplusr_error_invalid_field_name")
+    expect_error(multi$value("Thickness"), class = "eplusr_error_invalid_field_name")
+
+    # 4. $dup(): returns new IdfObjects collection; auto-named & explicit names
+    duped <- mats$dup()
+    expect_s3_class(duped, "IdfObjects")
+    expect_equal(length(duped), 2L)
+    expect_equal(duped$name(), c("R13LAYER 1", "R31LAYER 1"))
+
+    duped2 <- mats$dup(c("R13_COPY", "R31_COPY"))
+    expect_equal(duped2$name(), c("R13_COPY", "R31_COPY"))
+
+    # 5. $rename(): vector and function, returns self for chaining
+    ret_ren <- duped2$rename(c("R13_REN", "R31_REN"))
+    expect_identical(ret_ren, duped2)
+    expect_equal(duped2$name(), c("R13_REN", "R31_REN"))
+    duped2$rename(function(x) paste0(x, "_2"))
+    expect_equal(duped2$name(), c("R13_REN_2", "R31_REN_2"))
+
+    # O(1) single-name lookup reflects renamed & missing names accurately
+    expect_equal(duped2$R13_REN_2$id(), duped2$id()[[1L]])
+    expect_null(duped2$R13_REN)
+
+    # 6. $del(): deletes all objects in collection in one batch
+    n_before <- idf$object_num("Material:NoMass")
+    duped$del(.force = TRUE)
+    duped2$del(.force = TRUE)
+    expect_equal(idf$object_num("Material:NoMass"), n_before - 4L)
+    expect_error(duped$value(), class = "eplusr_error_invalid_object_id")
+
+    # 7. Empty collection edge cases
+    empty <- mats[integer()]
+    expect_identical(empty$set(Roughness = "Smooth"), empty)
+    expect_identical(empty$rename(character()), empty)
+    expect_equal(length(empty$dup()), 0L)
+    expect_identical(empty$del(), empty)
+    expect_identical(empty$value(), stats::setNames(list(), character()))
+    expect_identical(empty$value("Roughness", simplify = TRUE), stats::setNames(character(), character()))
+})

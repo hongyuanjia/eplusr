@@ -579,9 +579,9 @@ test_that("non-structural state bump preserves cache, isolates CoW clones, and c
         c(12L, 14L, NA_integer_, NA_integer_, NA_integer_)
     )
     expect_false(is.null(clone_env$.idf_cache$obj_name_env))
-    # Rename via $rename() clears obj_name_env so new name resolves and old name returns NA
+    # Rename via $rename() updates obj_name_env incrementally so new name resolves and old name returns NA
     idf_clone$rename(R13_RENAMED = "R13LAYER")
-    expect_null(clone_env$.idf_cache$obj_name_env)
+    expect_false(is.null(clone_env$.idf_cache$obj_name_env))
     expect_identical(
         idf_object_name_rows(clone_env, c("r13_renamed", "r13layer")),
         c(12L, NA_integer_)
@@ -623,6 +623,88 @@ test_that("non-structural state bump preserves cache, isolates CoW clones, and c
     expect_identical(idf_object_name_rows(rep_env, "c5 - 4 in hw concrete"), 14L)
     expect_error(idf_rep$Material <- "Zone, BadZone;")
     expect_identical(idf_object_name_rows(rep_env, "c5 - 4 in hw concrete"), 14L)
+})
+
+test_that("atomic state store: IdfScheduleCompact Seed-Delta log fix and non-structural cache preservation", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    sch0 <- schedule_compact(idf, "SeedSch", new = TRUE)
+    sch0$set(allday = list(..24 = 1.0), .check_range = FALSE)
+    sch_nm <- "SeedSch"
+
+    # 1. IdfScheduleCompact$set() updates m_log (uuid, order, unsaved) so Seed-Delta writes edited schedule
+    p_base <- tempfile(fileext = ".idf")
+    p_tpl <- tempfile(fileext = ".idf")
+    p_ref <- tempfile(fileext = ".idf")
+    on.exit(unlink(c(p_base, p_tpl, p_ref)), add = TRUE)
+    idf$save(p_base, overwrite = TRUE)
+
+    tpl <- idf_format_template(idf)
+    idf_mod <- idf$clone(deep = TRUE)
+    stamp_idf_lineage(idf_mod, tpl)
+    uuid_before <- get_priv_env(idf_mod)$uuid()
+    expect_false(idf_mod$is_unsaved())
+
+    sch <- schedule_compact(idf_mod, sch_nm)
+    sch$set(allday = list(..12 = 0.25, ..24 = 0.75), .check_range = FALSE)
+
+    expect_true(idf_mod$is_unsaved())
+    expect_false(identical(get_priv_env(idf_mod)$uuid(), uuid_before))
+
+    save_idf_from_template(idf_mod, tpl, p_tpl, overwrite = TRUE)
+    idf_mod$save(p_ref, overwrite = TRUE)
+    expect_identical(readLines(p_tpl), readLines(p_ref))
+    expect_true(any(grepl("0.25", readLines(p_tpl), fixed = TRUE)))
+
+    # 2. idfobj_comment(), set_geom_vertices(), idfgeom_coord_system() preserve .idf_cache
+    idf2 <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env2 <- get_priv_env(idf2)$idf_env()
+    data.table::setattr(env2$object, "index", NULL)
+    data.table::setattr(env2$value, "index", NULL)
+    data.table::setattr(env2$reference, "index", NULL)
+    c_before <- get_idf_cache(env2)
+    invisible(get_idf_obj_name_index(env2, cache = c_before))
+    val_starts_orig <- c_before$val_starts
+
+    idf2$object(14L)$comment("non-structural comment", append = NULL)
+    expect_identical(env2$.idf_cache, c_before)
+    expect_identical(env2$.idf_cache$val_starts, val_starts_orig)
+    expect_false(is.null(env2$.idf_cache$obj_name_env))
+
+    geom <- idf2$geometry()
+    geom$round_digits(3L)
+    expect_identical(env2$.idf_cache, c_before)
+    expect_identical(env2$.idf_cache$val_starts, val_starts_orig)
+    expect_null(attr(env2$value, "index", exact = TRUE))
+
+    # 3. Incremental cache maintenance across add -> dup -> rename -> del
+    idf3 <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env3 <- get_priv_env(idf3)$idf_env()
+    c3 <- get_idf_cache(env3)
+    invisible(get_idf_obj_name_index(env3, cache = c3))
+
+    added <- idf3$add(Schedule_Constant = list("IncSch1", "Fraction", 0.5))
+    expect_identical(env3$.idf_cache, c3)
+    expect_identical(idf_object_name_rows(env3, "incsch1"), nrow(env3$object))
+    expect_identical(idf_object_rows(env3, added[[1L]]$id()), nrow(env3$object))
+
+    duped <- idf3$dup(added[[1L]]$id())
+    dup_id <- duped[[1L]]$id()
+    expect_identical(env3$.idf_cache, c3)
+    expect_identical(idf_object_rows(env3, dup_id), nrow(env3$object))
+    expect_identical(idf_object_name_rows(env3, "incsch1 1"), nrow(env3$object))
+
+    idf3$rename(IncSch1_Ren = dup_id)
+    expect_identical(env3$.idf_cache, c3)
+    expect_identical(idf_object_name_rows(env3, c("incsch1_ren", "incsch1 1")), c(nrow(env3$object), NA_integer_))
+
+    idf3$del(dup_id, .force = TRUE)
+    expect_identical(env3$.idf_cache, c3)
+    expect_identical(idf_object_rows(env3, dup_id), NA_integer_)
+    expect_identical(idf_object_name_rows(env3, "incsch1_ren"), NA_integer_)
+    expect_identical(idf_object_rows(env3, added[[1L]]$id()), nrow(env3$object))
 })
 # }}}
 

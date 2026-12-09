@@ -465,9 +465,30 @@ idfsch_cmpt_update <- function (super, self, private, data, check_range = TRUE, 
     set(val, NULL, "value_num", composed$value$value_num)
     val[value_id < 0L, value_id := new_id(private$idf_env()$value, "value_id", .N)]
 
-    # overwrite value table via state-store commit (leaves object/reference CoW-shared)
+    # overwrite value table via atomic state-store commit (updates m_log + CoW-safe)
     idf_env <- private$idf_env()
-    idf_state_commit(idf_env, value = append_dt(idf_env$value, val, "object_id"))
+    oid <- load$type_limits$object_id
+    idf_cache <- get_idf_cache(idf_env)
+    m_v <- idf_value_id_rows(idf_env, val$value_id, cache = idf_cache)
+    exist_rows <- idf_value_rows(idf_env, oid, order = "table", cache = idf_cache)
+    if (length(exist_rows) == nrow(val) && !anyNA(m_v) &&
+        identical(idf_env$value$object_id[m_v], val$object_id) &&
+        identical(idf_env$value$field_id[m_v], val$field_id)) {
+        idf_state_detach(idf_env, "value", preserve_cache = TRUE)
+        set(idf_env$value, m_v, c("value_chr", "value_num"), list(val$value_chr, val$value_num))
+        idf_state_commit(
+            idf_env,
+            log = private$log_env(), action = "modify", modified = oid,
+            structural = FALSE, name_changed = FALSE, dirty_oids = oid
+        )
+    } else {
+        idf_state_commit(
+            idf_env,
+            value = append_dt(idf_env$value, val, "object_id"),
+            log = private$log_env(), action = "modify", modified = oid,
+            structural = TRUE, name_changed = FALSE
+        )
+    }
 
     self
 }

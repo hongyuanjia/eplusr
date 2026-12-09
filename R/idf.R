@@ -125,7 +125,6 @@ Idf <- R6::R6Class(classname = "Idf",
 
             # init idf tbl
             private$m_idf_env <- list2env(idf_file[c("object", "value", "reference")], parent = emptyenv())
-            idf_state_init(private$m_idf_env)
 
             # init log data
             private$m_log <- new.env(hash = FALSE, parent = emptyenv())
@@ -138,6 +137,8 @@ Idf <- R6::R6Class(classname = "Idf",
 
             private$m_log$view_in_ip <- eplusr_option("view_in_ip")
             private$m_log$save_format <- idf_file$options$save_format
+
+            idf_state_init(private$m_idf_env, log = private$m_log)
         },
         # }}}
 
@@ -2840,11 +2841,49 @@ Idf <- R6::R6Class(classname = "Idf",
         log_reorder = function(id) log_reorder(private$m_log, id),
 
         idd_env = function() get_priv_env(private$m_idd)$m_idd_env,
-        idf_env = function() private$m_idf_env,
+        idf_env = function() {
+            st <- idf_state_get(private$m_idf_env)
+            if (!is.null(st) && is.null(st$log) && is.environment(private$m_log)) {
+                st$log <- private$m_log
+            }
+            private$m_idf_env
+        },
 
         update_idf_env = function(lst) {
-            idf_state_commit(private$m_idf_env,
-                object = lst$object, value = lst$value, reference = lst$reference
+            meta <- attr(lst, "state_meta", exact = TRUE)
+            if (is.null(meta)) {
+                idf_state_commit(private$m_idf_env,
+                    object = lst$object, value = lst$value, reference = lst$reference
+                )
+            } else {
+                idf_state_commit(private$m_idf_env,
+                    object = lst$object, value = lst$value, reference = lst$reference,
+                    structural = if (!is.null(meta$structural)) meta$structural else TRUE,
+                    name_changed = if (!is.null(meta$name_changed)) meta$name_changed else TRUE,
+                    dirty_oids = meta$dirty_oids,
+                    cache_delta = meta$cache_delta,
+                    clear_obj_name = isTRUE(meta$clear_obj_name)
+                )
+            }
+        },
+
+        commit_idf_env = function(lst, action = c("modify", "add", "del", "reorder", "none"),
+                                  order_ids = NULL) {
+            action <- match.arg(action)
+            mod_ids <- if (!is.null(order_ids)) order_ids else lst$modified
+            meta <- attr(lst, "state_meta", exact = TRUE)
+            structural <- if (!is.null(meta) && !is.null(meta$structural)) meta$structural else TRUE
+            name_changed <- if (!is.null(meta) && !is.null(meta$name_changed)) meta$name_changed else structural
+            dirty_oids <- if (!is.null(meta)) meta$dirty_oids else NULL
+            cache_delta <- if (!is.null(meta)) meta$cache_delta else NULL
+            clear_obj_name <- if (!is.null(meta)) isTRUE(meta$clear_obj_name) else FALSE
+            idf_state_commit(
+                private$m_idf_env,
+                object = lst$object, value = lst$value, reference = lst$reference,
+                log = private$m_log, action = action, modified = mod_ids,
+                structural = structural, name_changed = name_changed,
+                dirty_oids = dirty_oids, cache_delta = cache_delta,
+                clear_obj_name = clear_obj_name
             )
         },
 
@@ -3086,9 +3125,12 @@ idf_reorder <- function(self, private, class, object) {
 
     if (identical(cls_obj$object_id, obj$object_id)) return(invisible(self))
 
-    private$log_reorder(obj$object_id)
-    private$log_unsaved()
-    private$log_new_uuid()
+    idf_state_commit(
+        private$idf_env(),
+        log = private$m_log, action = "reorder", modified = obj$object_id,
+        structural = FALSE, name_changed = FALSE, dirty_oids = integer(0L),
+        clear_obj_name = FALSE
+    )
 
     invisible(self)
 }
@@ -3235,12 +3277,7 @@ idf_dup <- function(self, private, ...) {
     obj <- expand_idf_dots_name(private$idd_env(), private$idf_env(), ...)
     dup <- dup_idf_object(private$idd_env(), private$idf_env(), obj)
 
-    # log
-    private$log_new_order(dup$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(dup)
+    private$commit_idf_env(dup, action = "add")
     idf_return_matched(self, private, dup$modified)
 }
 # }}}
@@ -3257,17 +3294,21 @@ idf_add <- function(self, private, ..., .default = TRUE, .all = FALSE, .env = pa
 
     if (!length(add$modified)) return(invisible(NULL))
 
-    # log
-    private$log_new_order(add$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(add)
+    private$commit_idf_env(add, action = "add")
     idf_return_matched(self, private, add$modified)
 }
 # }}}
 # idf_set {{{
 idf_set <- function(self, private, ..., .default = TRUE, .empty = FALSE, .env = parent.frame()) {
+    dots_expr <- eval(substitute(alist(...)))
+    fast <- idf_set_fast(private$idd_env(), private$idf_env(), dots_expr,
+        .default = .default, .empty = .empty, .env = .env
+    )
+    if (!is.null(fast)) {
+        private$commit_idf_env(fast$res, action = "modify")
+        return(idf_return_matched(self, private, fast$object_id))
+    }
+
     l <- expand_idf_dots_value(private$idd_env(), private$idf_env(), ...,
         .type = "object", .complete = TRUE, .all = FALSE,
         .scalar = FALSE, .pair = TRUE, .ref_assign = TRUE,
@@ -3277,12 +3318,7 @@ idf_set <- function(self, private, ..., .default = TRUE, .empty = FALSE, .env = 
     set <- set_idf_object(private$idd_env(), private$idf_env(),
         l$object, l$value, empty = .empty)
 
-    # log
-    private$log_add_order(set$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(set)
+    private$commit_idf_env(set, action = "modify")
     idf_return_matched(self, private, l$object$object_id)
 }
 # }}}
@@ -3293,12 +3329,7 @@ idf_drop <- function(self, private, ..., .empty = FALSE, .env = parent.frame()) 
     drop <- drop_idf_fields(private$idd_env(), private$idf_env(),
         l$object, l$field, empty = .empty)
 
-    # log
-    private$log_add_order(drop$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(drop)
+    private$commit_idf_env(drop, action = "modify")
     idf_return_matched(self, private, l$object$object_id)
 }
 # }}}
@@ -3308,12 +3339,7 @@ idf_del <- function(self, private, ..., .ref_by = FALSE, .ref_to = FALSE, .recur
     del <- del_idf_object(private$idd_env(), private$idf_env(), obj,
         ref_to = .ref_to, ref_by = .ref_by, recursive = .recursive, force = .force)
 
-    # log
-    private$log_del_order(del$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(del)
+    private$commit_idf_env(del, action = "del")
 
     invisible(self)
 }
@@ -3325,12 +3351,7 @@ idf_purge <- function(self, private, object = NULL, class = NULL, group = NULL) 
 
     if (!length(purge$modified)) return(invisible(self))
 
-    # log
-    private$log_del_order(purge$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(purge)
+    private$commit_idf_env(purge, action = "del")
 
     invisible(self)
 }
@@ -3351,12 +3372,7 @@ idf_unique <- function(self, private, object = NULL, class = NULL, group = NULL)
 
     del_ids <- uni$modified[collapse::whichNA(collapse::fmatch(uni$modified, uni$object$object_id))]
 
-    # log
-    private$log_del_order(del_ids)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(uni)
+    private$commit_idf_env(uni, action = "del", order_ids = del_ids)
 
     invisible(self)
 }
@@ -3366,12 +3382,7 @@ idf_rename <- function(self, private, ...) {
     obj <- expand_idf_dots_name(private$idd_env(), private$idf_env(), ..., .keep_name = TRUE)
     ren <- rename_idf_object(private$idd_env(), private$idf_env(), obj)
 
-    # log
-    private$log_add_order(ren$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(ren)
+    private$commit_idf_env(ren, action = "modify")
     idf_return_matched(self, private, obj$object_id)
 }
 # }}}
@@ -3410,12 +3421,7 @@ idf_insert <- function(self, private, ..., .unique = TRUE, .empty = FALSE) {
 
     if (!length(ins$modified)) return(invisible())
 
-    # log
-    private$log_new_order(ins$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(ins)
+    private$commit_idf_env(ins, action = "add")
     idf_return_matched(self, private, ins$modified)
 }
 # }}}
@@ -3447,12 +3453,7 @@ idf_replace_value <- function(self, private, pattern, replacement, class = NULL,
 
     rep <- set_idf_object(private$idd_env(), private$idf_env(), l$object, l$value, empty = FALSE)
 
-    # log
-    private$log_add_order(rep$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(rep)
+    private$commit_idf_env(rep, action = "modify")
     idf_return_matched(self, private, l$object$object_id)
 }
 # }}}
@@ -3467,12 +3468,7 @@ idf_paste <- function(self, private, in_ip = FALSE, ver = NULL, unique = TRUE, e
 
     if (!length(pst$modified)) return(invisible())
 
-    # log
-    private$log_new_order(pst$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(pst)
+    private$commit_idf_env(pst, action = "add")
     idf_return_matched(self, private, pst$modified)
 }
 # }}}
@@ -3487,12 +3483,7 @@ idf_load <- function(self, private, ..., .unique = TRUE, .default = TRUE, .empty
             l$object, l$value, default = FALSE, unique = .unique, empty = .empty)
 
         if (length(res$modified)) {
-            # log
-            private$log_new_order(res$modified)
-            private$log_unsaved()
-            private$log_new_uuid()
-
-            private$update_idf_env(res)
+            private$commit_idf_env(res, action = "add")
         }
         res
     })
@@ -3504,6 +3495,17 @@ idf_load <- function(self, private, ..., .unique = TRUE, .default = TRUE, .empty
 # }}}
 # idf_update {{{
 idf_update <- function(self, private, ..., .default = TRUE, .empty = FALSE) {
+    args <- list(...)
+    if (length(args) && all(vlapply(args, is.data.frame))) {
+        fast <- patch_idf_update_df(private$idd_env(), private$idf_env(), args,
+            .default = .default, .empty = .empty
+        )
+        if (!is.null(fast)) {
+            private$commit_idf_env(fast$res, action = "modify")
+            return(idf_return_matched(self, private, fast$object_id))
+        }
+    }
+
     l <- expand_idf_dots_literal(private$idd_env(), private$idf_env(), ...,
         .default = .default, .exact = TRUE
     )
@@ -3511,12 +3513,7 @@ idf_update <- function(self, private, ..., .default = TRUE, .empty = FALSE) {
     upd <- set_idf_object(private$idd_env(), private$idf_env(),
         l$object, l$value, empty = .empty)
 
-    # log
-    private$log_add_order(upd$modified)
-    private$log_unsaved()
-    private$log_new_uuid()
-
-    private$update_idf_env(upd)
+    private$commit_idf_env(upd, action = "modify")
     idf_return_matched(self, private, l$object$object_id)
 }
 # }}}
@@ -3968,10 +3965,7 @@ replace_objects_in_class <- function(self, private, class, value, unique_object 
             default = TRUE, unique = FALSE, empty = FALSE, level = chk
         )
         restore_names <- FALSE
-        private$update_idf_env(l)
-        private$log_new_order(l$modified)
-        private$log_unsaved()
-        private$log_new_uuid()
+        private$commit_idf_env(l, action = "add")
 
         # delete original objects
         if (exist) {

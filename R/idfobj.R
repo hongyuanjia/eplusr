@@ -1733,17 +1733,18 @@ idfobj_comment <- function(self, private, comment, append = TRUE, width = 0L) {
         comment = comment, append = append, width = width
     )
 
-    log_add_order(private$log_env(), obj$object_id)
-    log_unsaved(private$log_env())
-    log_new_uuid(private$log_env())
-
-    # update object in parent (detach CoW object table only)
-    idf_state_detach(idf_env, "object")
+    # update object comment in parent (detach CoW object table only, preserve cache)
+    idf_state_detach(idf_env, "object", preserve_cache = TRUE, preserve_obj_name = TRUE)
     row <- idf_object_rows(idf_env, obj$object_id)
     if (length(row) && !anyNA(row)) {
         set(idf_env$object, row, "comment", list(obj$comment))
     }
-    idf_state_bump(idf_env)
+    idf_state_commit(
+        idf_env,
+        log = private$log_env(), action = "modify", modified = obj$object_id,
+        structural = FALSE, name_changed = FALSE, dirty_oids = integer(0L),
+        clear_obj_name = FALSE
+    )
 
     self
 }
