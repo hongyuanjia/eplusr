@@ -104,9 +104,6 @@ read_rdd_batch <- function(paths, mdd = FALSE, copy = TRUE) {
             item <- parse_rdd_file(paths[[i]], mdd = mdd)[]
             assign(h, item, envir = parsed_by_hash)
         }
-        if (copy && !is.null(attr(item, "path"))) {
-            setattr(item, "path", normalizePath(paths[[i]], mustWork = FALSE))
-        }
         out[[i]] <- item
     }
 

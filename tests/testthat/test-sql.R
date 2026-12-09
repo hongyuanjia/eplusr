@@ -1268,4 +1268,63 @@ test_that("ReportDataDictionary pushdown, cached wide Date/Time reuse, and inval
     expect_equal(nrow(w_inv), 4L)
 })
 
+test_that("decode_tabular_string_col and wide_tabular_data handle NA indices, NA row_name sort, unit collisions, and direct calls", {
+    skip_on_cran()
+
+    # 1. NA_integer_ in col_idx never matches NA_integer_ in str_dict$idx (SQL INNER JOIN semantics)
+    str_dict <- list(
+        n = 2L,
+        idx = c(1L, NA_integer_),
+        val = c("A", "NA_VAL"),
+        dense = FALSE,
+        lut = NULL,
+        has_lut = NULL,
+        max_idx = 1L
+    )
+    dec <- decode_tabular_string_col(c(1L, NA_integer_), str_dict)
+    expect_equal(dec$valid, c(TRUE, FALSE))
+    expect_equal(dec$val[[1L]], "A")
+    expect_true(is.na(dec$val[[2L]]))
+
+    # 2. Unit-appending collision ("A [kWh]" + "" vs "A" + "kWh") falls back safely to dcast
+    dt_coll <- data.table::data.table(
+        report_name = "R1", report_for = "F1", table_name = "T1",
+        column_name = c("A [kWh]", "A"),
+        units = c("", "kWh"),
+        row_name = c("Row1", "Row1"),
+        value = c("10", "20")
+    )
+    expect_warning(
+        w_coll <- format_tabular_data_wide(data.table::copy(dt_coll), string_value = TRUE),
+        "fun\\.aggregate"
+    )
+    expect_equal(length(w_coll), 1L)
+    expect_true("A [kWh]" %in% names(w_coll[[1L]]))
+
+    # 3. NA row_name sorts first (matching dcast.data.table)
+    dt_na_rn <- data.table::data.table(
+        report_name = "R1", report_for = "F1", table_name = "T1",
+        column_name = c("Val", "Val"),
+        units = c("", ""),
+        row_name = c("RowB", NA_character_),
+        value = c("2", "1")
+    )
+    dt_na_rn[, row_index := c(1L, 1L)]
+    dt_na_rn[, is_num := TRUE]
+    w_na <- wide_tabular_data(data.table::copy(dt_na_rn), string_value = FALSE)
+    expect_true(is.na(w_na$row_name[[1L]]))
+    expect_equal(w_na$row_name[[2L]], "RowB")
+
+    # 4. Direct wide_tabular_data() call with has_cid = FALSE and non-NULL case_index/case_name does not fail
+    dt_direct <- data.table::data.table(
+        report_name = "R1", report_for = "F1", table_name = "T1",
+        column_name = "Val", row_name = "Row1", row_index = 1L,
+        value = "42", is_num = TRUE
+    )
+    w_dir <- wide_tabular_data(dt_direct, string_value = FALSE, case_index = 1L, case_name = "c1")
+    expect_equal(w_dir$Val, 42)
+    expect_false("index" %in% names(w_dir))
+    expect_false("case" %in% names(w_dir))
+})
+
 # vim: set fdm=marker:

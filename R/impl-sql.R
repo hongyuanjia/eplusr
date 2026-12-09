@@ -285,9 +285,63 @@ decode_tabular_string_col <- function(col_idx, str_dict) {
         }
     }
 
-    pos <- collapse::fmatch(col_idx, str_dict$idx)
+    pos <- collapse::fmatch(col_idx, str_dict$idx, nomatch = NA_integer_)
+    if (anyNA(col_idx)) pos[is.na(col_idx)] <- NA_integer_
     valid <- if (anyNA(pos)) !is.na(pos) else NULL
     list(val = str_dict$val[pos], valid = valid)
+}
+# }}}
+# duckdb_unregister_all {{{
+duckdb_unregister_all <- function(con, names) {
+    for (nm in names) {
+        tryCatch(duckdb::duckdb_unregister(con, nm), error = function(e) NULL)
+    }
+    invisible(NULL)
+}
+# }}}
+# duckdb_build_int_filter {{{
+duckdb_build_int_filter <- function(con, tbl_alias, col, vals, reg_name, join_alias, allow_in = TRUE) {
+    vals <- collapse::funique(as.integer(vals), sort = TRUE)
+    if (anyNA(vals)) vals <- vals[!is.na(vals)]
+    n <- length(vals)
+    if (!n) return(list(ok = FALSE, where = character(), join = character(), reg = character()))
+    if (n == 1L) {
+        return(list(
+            ok = TRUE,
+            where = sprintf("%s.%s = %d", tbl_alias, col, vals[[1L]]),
+            join = character(),
+            reg = character()
+        ))
+    }
+    if (is_contiguous_int(vals)) {
+        return(list(
+            ok = TRUE,
+            where = sprintf("%s.%s BETWEEN %d AND %d", tbl_alias, col, vals[[1L]], vals[[n]]),
+            join = character(),
+            reg = character()
+        ))
+    }
+    if (allow_in && n <= 64L) {
+        return(list(
+            ok = TRUE,
+            where = sprintf("%s.%s IN (%s)", tbl_alias, col, paste(vals, collapse = ",")),
+            join = character(),
+            reg = character()
+        ))
+    }
+    df <- structure(
+        list(vals),
+        names = col,
+        class = "data.frame",
+        row.names = c(NA_integer_, -n)
+    )
+    duckdb::duckdb_register(con, reg_name, df, overwrite = TRUE)
+    list(
+        ok = TRUE,
+        where = sprintf("%s.%s BETWEEN %d AND %d", tbl_alias, col, vals[[1L]], vals[[n]]),
+        join = sprintf("SEMI JOIN temp.main.%s AS %s ON %s.%s = %s.%s", reg_name, join_alias, tbl_alias, col, join_alias, col),
+        reg = reg_name
+    )
 }
 # }}}
 # read_tabular_data_con {{{
@@ -306,12 +360,7 @@ read_tabular_data_con <- function(con, filters = NULL) {
     joins <- character()
     wheres <- character()
     registered <- character()
-    on.exit(
-        for (nm in registered) {
-            tryCatch(duckdb::duckdb_unregister(con, nm), error = function(e) NULL)
-        },
-        add = TRUE
-    )
+    on.exit(duckdb_unregister_all(con, registered), add = TRUE)
 
     if (!is.null(filters)) {
         active <- names(filter_map)[!vapply(filters[names(filter_map)], is.null, logical(1L))]
@@ -325,32 +374,16 @@ read_tabular_data_con <- function(con, filters = NULL) {
                 pos <- str_lower %iin% filters[[fname]]
                 if (!length(pos)) return(empty_tabular_data_dt())
 
-                vals <- collapse::funique(str_dict$idx[pos], sort = TRUE)
-                if (anyNA(vals)) vals <- vals[!is.na(vals)]
-                n_v <- length(vals)
-                if (!n_v) return(empty_tabular_data_dt())
-
-                sql_col <- filter_map[[fname]]
-                if (n_v == 1L) {
-                    wheres <- c(wheres, sprintf("td.%s = %d", sql_col, vals[[1L]]))
-                } else if (is_contiguous_int(vals)) {
-                    wheres <- c(wheres, sprintf("td.%s BETWEEN %d AND %d", sql_col, vals[[1L]], vals[[n_v]]))
-                } else if (n_v <= 64L) {
-                    wheres <- c(wheres, sprintf("td.%s IN (%s)", sql_col, paste(vals, collapse = ",")))
-                } else {
-                    reg_name <- paste0("__eplusr_td_", fname)
-                    alias <- paste0("tf", k)
-                    df <- structure(
-                        list(vals),
-                        names = sql_col,
-                        class = "data.frame",
-                        row.names = c(NA_integer_, -n_v)
-                    )
-                    duckdb::duckdb_register(con, reg_name, df, overwrite = TRUE)
-                    registered <- c(registered, reg_name)
-                    joins <- c(joins, sprintf("SEMI JOIN temp.main.%s AS %s ON td.%s = %s.%s", reg_name, alias, sql_col, alias, sql_col))
-                    wheres <- c(wheres, sprintf("td.%s BETWEEN %d AND %d", sql_col, vals[[1L]], vals[[n_v]]))
-                }
+                flt <- duckdb_build_int_filter(
+                    con, "td", filter_map[[fname]], str_dict$idx[pos],
+                    reg_name = paste0("__eplusr_td_", fname),
+                    join_alias = paste0("tf", k),
+                    allow_in = TRUE
+                )
+                if (!flt$ok) return(empty_tabular_data_dt())
+                if (length(flt$reg)) registered <- c(registered, flt$reg)
+                if (length(flt$join)) joins <- c(joins, flt$join)
+                if (length(flt$where)) wheres <- c(wheres, flt$where)
             }
         }
     }
@@ -361,7 +394,7 @@ read_tabular_data_con <- function(con, filters = NULL) {
         "FROM TabularData AS td",
         if (length(joins)) paste(joins, collapse = " "),
         if (length(wheres)) paste("WHERE", paste(wheres, collapse = " AND ")),
-        if (length(joins)) "ORDER BY td.TabularDataIndex"
+        "ORDER BY td.TabularDataIndex"
     )
 
     raw <- duckdb::sql_query(sql_q, conn = con)
@@ -543,17 +576,13 @@ sql_batch_tabular_data <- function(sqls, index = NULL, case = NULL,
     })
 
     if (n_sql == 1L) {
-        dt <- res_list[[1L]]
-        if (!is.null(case)) {
-            set(dt, NULL, "case", case[[1L]])
-            setcolorder(dt, "case")
-        }
-        if (!is.null(index)) {
-            set(dt, NULL, "index", index[[1L]])
-            setcolorder(dt, "index")
-        }
-        if (!wide) return(dt[])
-        return(format_tabular_data_wide(dt, string_value = string_value))
+        return(finalize_single_tabular_data(
+            res_list[[1L]],
+            index = if (!is.null(index)) index[[1L]] else NULL,
+            case = if (!is.null(case)) case[[1L]] else NULL,
+            wide = wide,
+            string_value = string_value
+        ))
     }
 
     dt <- rbindlist(res_list, idcol = ".eplusr_case_id", fill = FALSE)
@@ -616,6 +645,22 @@ get_sql_report_data <- function(sql, key_value = NULL, name = NULL, year = NULL,
     res
 }
 # }}}
+# finalize_single_tabular_data {{{
+finalize_single_tabular_data <- function(dt, index = NULL, case = NULL, wide = FALSE, string_value = !wide) {
+    if (!is.null(case)) {
+        set(dt, NULL, "case", case)
+        setcolorder(dt, "case")
+    }
+    if (!is.null(index)) {
+        set(dt, NULL, "index", index)
+        setcolorder(dt, "index")
+    }
+
+    if (!wide) return(dt[])
+
+    format_tabular_data_wide(dt, string_value = string_value)
+}
+# }}}
 # get_sql_tabular_data {{{
 #' @importFrom checkmate assert_scalar
 get_sql_tabular_data <- function(sql, report_name = NULL, report_for = NULL,
@@ -639,18 +684,7 @@ get_sql_tabular_data <- function(sql, report_name = NULL, report_for = NULL,
         })
     })
 
-    if (!is.null(case)) {
-        set(dt, NULL, "case", case)
-        setcolorder(dt, "case")
-    }
-    if (!is.null(index)) {
-        set(dt, NULL, "index", index)
-        setcolorder(dt, "index")
-    }
-
-    if (!wide) return(dt[])
-
-    format_tabular_data_wide(dt, string_value = string_value)
+    finalize_single_tabular_data(dt, index = index, case = case, wide = wide, string_value = string_value)
 }
 # }}}
 # format_tabular_data_wide {{{
@@ -1124,15 +1158,27 @@ wide_tabular_data <- function(dt, string_value = TRUE,
     has_cid <- has_names(dt, ".eplusr_case_id")
     has_idx_col <- has_names(dt, "index")
     has_case_col <- has_names(dt, "case")
-    has_index <- !is.null(case_index) || has_idx_col
-    has_case <- !is.null(case_name) || has_case_col
+    has_index <- if (has_cid) (!is.null(case_index) || has_idx_col) else has_idx_col
+    has_case <- if (has_cid) (!is.null(case_name) || has_case_col) else has_case_col
 
     reserved <- c(
         ".eplusr_case_id", "index", "case",
         "report_name", "report_for", "table_name",
         "row_index", "row_name"
     )
-    can_fast_pivot <- !anyNA(cols) && all(nzchar(cols)) && !any(cols %chin% reserved)
+    can_fast_pivot <- !anyNA(cols) && all(nzchar(cols)) && !any(cols %chin% reserved) && !anyNA(dt$row_name)
+    if (can_fast_pivot) {
+        dup_keys <- if (has_cid) {
+            list(dt$.eplusr_case_id, dt$row_index, dt$row_name, dt$column_name)
+        } else {
+            c(
+                if (has_idx_col) list(dt$index),
+                if (has_case_col) list(dt$case),
+                list(dt$row_index, dt$row_name, dt$column_name)
+            )
+        }
+        if (collapse::any_duplicated(dup_keys)) can_fast_pivot <- FALSE
+    }
 
     if (can_fast_pivot) {
         rn <- dt$report_name[[1L]]
@@ -1141,13 +1187,12 @@ wide_tabular_data <- function(dt, string_value = TRUE,
 
         if (has_cid) {
             ids <- c(".eplusr_case_id", "row_index", "row_name")
-            if (is.null(case_index) && has_idx_col) {
-                idx_pos <- collapse::fmatch(seq_len(collapse::fmax(dt$.eplusr_case_id)), dt$.eplusr_case_id)
-                case_index <- dt$index[idx_pos]
-            }
-            if (is.null(case_name) && has_case_col) {
-                case_pos <- collapse::fmatch(seq_len(collapse::fmax(dt$.eplusr_case_id)), dt$.eplusr_case_id)
-                case_name <- dt$case[case_pos]
+            need_idx <- is.null(case_index) && has_idx_col
+            need_case <- is.null(case_name) && has_case_col
+            if (need_idx || need_case) {
+                cid_pos <- collapse::fmatch(seq_len(collapse::fmax(dt$.eplusr_case_id)), dt$.eplusr_case_id)
+                if (need_idx) case_index <- dt$index[cid_pos]
+                if (need_case) case_name <- dt$case[cid_pos]
             }
         } else {
             lead_id <- c("index"[has_idx_col], "case"[has_case_col])
@@ -1212,13 +1257,8 @@ wide_tabular_data <- function(dt, string_value = TRUE,
 
     # coerce type
     if (!string_value && length(cols_num)) {
-        if (can_fast_pivot) {
-            for (col in cols_num) {
-                set(dt, NULL, col, suppressWarnings(as.numeric(.subset2(dt, col))))
-            }
-        } else {
-            as_numeric <- function(x) suppressWarnings(as.numeric(x))
-            dt[, c(cols_num) := lapply(.SD, as_numeric), .SDcols = cols_num]
+        for (col in cols_num) {
+            set(dt, NULL, col, suppressWarnings(as.numeric(.subset2(dt, col))))
         }
     }
 
@@ -1400,34 +1440,14 @@ query_report_data_con <- function(con, time_idx = NULL, dict_idx = NULL) {
     joins <- character()
     wheres <- character()
     registered <- character()
-    on.exit(
-        for (nm in registered) {
-            tryCatch(duckdb::duckdb_unregister(con, nm), error = function(e) NULL)
-        },
-        add = TRUE
-    )
+    on.exit(duckdb_unregister_all(con, registered), add = TRUE)
 
     add_filter <- function(col, vals, reg_name, alias) {
-        vals <- collapse::funique(as.integer(vals), sort = TRUE)
-        if (anyNA(vals)) vals <- vals[!is.na(vals)]
-        n <- length(vals)
-        if (!n) return(FALSE)
-        if (n == 1L) {
-            wheres <<- c(wheres, sprintf("rd.%s = %d", col, vals[[1L]]))
-        } else if (is_contiguous_int(vals)) {
-            wheres <<- c(wheres, sprintf("rd.%s BETWEEN %d AND %d", col, vals[[1L]], vals[[n]]))
-        } else {
-            df <- structure(
-                list(vals),
-                names = col,
-                class = "data.frame",
-                row.names = c(NA_integer_, -n)
-            )
-            duckdb::duckdb_register(con, reg_name, df, overwrite = TRUE)
-            registered <<- c(registered, reg_name)
-            joins <<- c(joins, sprintf("SEMI JOIN temp.main.%s AS %s ON rd.%s = %s.%s", reg_name, alias, col, alias, col))
-            wheres <<- c(wheres, sprintf("rd.%s BETWEEN %d AND %d", col, vals[[1L]], vals[[n]]))
-        }
+        flt <- duckdb_build_int_filter(con, "rd", col, vals, reg_name, alias, allow_in = FALSE)
+        if (!flt$ok) return(FALSE)
+        if (length(flt$reg)) registered <<- c(registered, flt$reg)
+        if (length(flt$join)) joins <<- c(joins, flt$join)
+        if (length(flt$where)) wheres <<- c(wheres, flt$where)
         TRUE
     }
 
@@ -1535,12 +1555,7 @@ query_report_data_dict_con <- function(con, filters, all = FALSE, wide = FALSE) 
     joins <- character()
     wheres <- character()
     registered <- character()
-    on.exit(
-        for (nm in registered) {
-            tryCatch(duckdb::duckdb_unregister(con, nm), error = function(e) NULL)
-        },
-        add = TRUE
-    )
+    on.exit(duckdb_unregister_all(con, registered), add = TRUE)
 
     if (has_kv_df) {
         reg_name <- "__eplusr_dict_kv"
@@ -2011,11 +2026,6 @@ add_csv_time <- function(time) {
     } else {
         paste0(sql_col, " IN (", .sql_sep(unique(arg), FALSE), ")")
     }
-}
-`%and%` <- function(x, y) {
-    if (is.null(y)) return(x)
-    if (is.null(x)) return(y)
-    paste0("(", x, ") AND (", y, ")")
 }
 # }}}
 
