@@ -455,3 +455,146 @@ test_that("plan_idf_direct_patch() unifies eligibility, optional-field padding, 
         expect_false(plan_idf_direct_patch(idd_env, idf_env, dt_hba, tpl, check_case = TRUE)$eligible)
     })
 })
+
+test_that("Seed-Delta and direct-patch handle Table:Lookup, Table:IndependentVariable, Schedule:File and slot splicing", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+    read_bytes <- function(p) readBin(p, "raw", n = file.info(p)$size + 16L)
+
+    root <- tempfile("eplusr-tpl-ext-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    # 1. Model with Table:IndependentVariable + Table:Lookup (no external file)
+    seed_tbl_path <- file.path(root, "seed_lookup.idf")
+    idf_tbl <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf"))
+    idf_tbl$add(
+        Table_IndependentVariable = list(
+            name = "IndVar1",
+            interpolation_method = "Linear",
+            extrapolation_method = "Constant",
+            minimum_value = 0,
+            maximum_value = 100,
+            unit_type = "Dimensionless",
+            value_1 = 0,
+            value_2 = 100
+        ),
+        Table_IndependentVariableList = list(
+            name = "IndVarList1",
+            independent_variable_1_name = "IndVar1"
+        ),
+        Table_Lookup = list(
+            name = "Lookup1",
+            independent_variable_list_name = "IndVarList1",
+            normalization_method = "None",
+            output_value_1 = 1.0,
+            output_value_2 = 2.0
+        )
+    )
+    idf_tbl$save(seed_tbl_path, overwrite = TRUE, copy_external = FALSE)
+    seed_tbl <- read_idf(seed_tbl_path)
+    tpl_tbl <- idf_format_template(seed_tbl)
+    expect_true(tpl_tbl$seed_has_ext_class)
+    expect_false(tpl_tbl$seed_has_external)
+    expect_false(tpl_tbl$seed_ext_needs_resolve)
+
+    fan_id <- seed_tbl$object("Supply Fan 1")$id()
+    dt_fan <- data.table(
+        case_index = 1L,
+        object_id = fan_id,
+        class_name = "Fan:VariableVolume",
+        field_index = 3L,
+        value_chr = "0.73",
+        value_num = 0.73
+    )
+    plan_tbl <- plan_idf_direct_patch(
+        get_priv_env(seed_tbl)$idd_env(), get_priv_env(seed_tbl)$idf_env(),
+        dt_fan, tpl_tbl, check_case = TRUE
+    )
+    expect_true(plan_tbl$eligible)
+
+    for (fmt_opt in c("sorted", "new_top", "new_bot")) {
+        f_tpl <- file.path(root, paste0("tbl_tpl_", fmt_opt, ".idf"))
+        f_ref <- file.path(root, paste0("tbl_ref_", fmt_opt, ".idf"))
+        save_idf_patch_from_template(tpl_tbl, seed_tbl, dt_fan, f_tpl, format = fmt_opt, overwrite = TRUE)
+        cl_ref <- seed_tbl$clone(deep = TRUE)
+        cl_ref$update(data.table(id = fan_id, class = "Fan:VariableVolume", index = 3L, value = "0.73"))
+        cl_ref$save(f_ref, format = fmt_opt, overwrite = TRUE, copy_external = FALSE)
+        expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+    }
+
+    # 2. Model with Schedule:File (absolute resolved path): untouched external dep uses Seed-Delta & direct-patch
+    csv_1 <- file.path(root, "sched_tpl.csv")
+    writeLines(c("Header", rep("1.0", 24L)), csv_1)
+    seed_sf_path <- file.path(root, "seed_sf.idf")
+    idf_sf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf"))
+    idf_sf$add(Schedule_File = list(
+        name = "ExtSchedTpl",
+        schedule_type_limits_name = "Fraction",
+        file_name = normalizePath(csv_1),
+        column_number = 1L,
+        rows_to_skip_at_top = 1L
+    ))
+    idf_sf$save(seed_sf_path, overwrite = TRUE, copy_external = FALSE)
+    seed_sf <- read_idf(seed_sf_path)
+    tpl_sf <- idf_format_template(seed_sf)
+    expect_true(tpl_sf$seed_has_external)
+    expect_false(tpl_sf$seed_ext_needs_resolve)
+
+    fan_sf_id <- seed_sf$object("Supply Fan 1")$id()
+    dt_sf_fan <- data.table(
+        case_index = 1L,
+        object_id = fan_sf_id,
+        class_name = "Fan:VariableVolume",
+        field_index = 3L,
+        value_chr = "0.68",
+        value_num = 0.68
+    )
+    expect_true(plan_idf_direct_patch(
+        get_priv_env(seed_sf)$idd_env(), get_priv_env(seed_sf)$idf_env(),
+        dt_sf_fan, tpl_sf, check_case = TRUE
+    )$eligible)
+
+    # Patching the Schedule:File object itself is NOT direct-patch eligible (falls back cleanly)
+    sf_id <- seed_sf$object("ExtSchedTpl")$id()
+    dt_sf_self <- data.table(
+        case_index = 1L,
+        object_id = sf_id,
+        class_name = "Schedule:File",
+        field_index = 4L,
+        value_chr = "2",
+        value_num = 2
+    )
+    expect_false(plan_idf_direct_patch(
+        get_priv_env(seed_sf)$idd_env(), get_priv_env(seed_sf)$idf_env(),
+        dt_sf_self, tpl_sf, check_case = TRUE
+    )$eligible)
+
+    # Multi-order slot splicing (different object_order values 2L vs 1L) matches idf$save() byte-for-byte
+    for (fmt_opt in c("sorted", "new_top", "new_bot")) {
+        cl_tpl <- stamp_idf_lineage(seed_sf$clone(deep = TRUE), tpl_sf)
+        cl_tpl$set("Supply Fan 1" = list(fan_total_efficiency = 0.61))
+        cl_tpl$set("Supply Fan 1" = list(fan_total_efficiency = 0.69))
+        cl_tpl$set("GP01" = list(thickness = 0.025))
+        cl_ref <- seed_sf$clone(deep = TRUE)
+        cl_ref$set("Supply Fan 1" = list(fan_total_efficiency = 0.61))
+        cl_ref$set("Supply Fan 1" = list(fan_total_efficiency = 0.69))
+        cl_ref$set("GP01" = list(thickness = 0.025))
+
+        f_tpl <- file.path(root, paste0("sf_tpl_", fmt_opt, ".idf"))
+        f_ref <- file.path(root, paste0("sf_ref_", fmt_opt, ".idf"))
+        save_idf_from_template(cl_tpl, tpl_sf, f_tpl, format = fmt_opt, overwrite = TRUE, copy_external = FALSE)
+        cl_ref$save(f_ref, format = fmt_opt, overwrite = TRUE, copy_external = FALSE)
+        expect_identical(read_bytes(f_tpl), read_bytes(f_ref))
+    }
+
+    # copy_external = TRUE with active Schedule:File falls back to copy CSV and rewrite path
+    out_ext_dir <- file.path(root, "copy_ext_out")
+    dir.create(out_ext_dir)
+    f_ext <- file.path(out_ext_dir, "copied.idf")
+    cl_ext <- stamp_idf_lineage(seed_sf$clone(deep = TRUE), tpl_sf)
+    cl_ext$set("Supply Fan 1" = list(fan_total_efficiency = 0.66))
+    save_idf_from_template(cl_ext, tpl_sf, f_ext, format = "sorted", overwrite = TRUE, copy_external = TRUE)
+    expect_true(file.exists(file.path(out_ext_dir, basename(csv_1))))
+    expect_equal(read_idf(f_ext)$object("ExtSchedTpl")$File_Name, basename(csv_1))
+})

@@ -205,3 +205,87 @@ test_that("ParametricJob generated models are snapshotted and restored", {
     expect_equal(restored$cases(), param$cases())
     expect_equal(restored$cases("run"), param$cases("run"))
 })
+
+test_that("save_job(hash = FALSE), snapshot(hash = FALSE), and vectorized file verification work accurately", {
+    skip_on_cran()
+    skip_if_not(is_avail_eplus(LATEST_EPLUS_VER))
+
+    root <- normalizePath(tempfile("eplusr-job-json-vec-"), mustWork = FALSE)
+    dir.create(root, recursive = TRUE)
+    root <- normalizePath(root, mustWork = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    path_idf <- copy_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    param <- param_job(path_idf, NULL)
+    param$apply_measure(function(idf, num) idf, num = 1:3, .names = "case")
+
+    # 1. JobModelStore$snapshot(hash = FALSE) skips MD5 while keeping size/mtime
+    store <- get_priv_env(param)$m_model_store
+    snap_nohash <- store$snapshot(file.path(root, "snap_nohash"), overwrite = TRUE, hash = FALSE)
+    expect_true(all(is.na(snap_nohash$models$signature)))
+    expect_true(all(!is.na(snap_nohash$models$size) & snap_nohash$models$size > 0))
+    expect_true(all(!is.na(snap_nohash$models$mtime)))
+
+    snap_hash <- store$snapshot(file.path(root, "snap_hash"), overwrite = TRUE, hash = TRUE)
+    expect_true(all(!is.na(snap_hash$models$signature) & nzchar(snap_hash$models$signature)))
+
+    # 2. save_job(..., hash = FALSE) validates and round-trips without hashing models
+    p_nohash <- file.path(root, "param_nohash.json")
+    expect_equal(save_job(param, p_nohash, hash = FALSE), normalizePath(p_nohash, mustWork = FALSE))
+    m_nohash <- jsonlite::fromJSON(p_nohash,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    expect_true(all(vapply(m_nohash$inputs$model_store$models, function(r) is.null(r$signature), logical(1L))))
+    expect_true(all(vapply(m_nohash$inputs$model_store$models, function(r) isFALSE(r$has_external), logical(1L))))
+
+    restored_nohash <- read_job(p_nohash)
+    expect_s3_class(restored_nohash, "ParametricJob")
+    expect_equal(names(restored_nohash$models()), c("case_1", "case_2", "case_3"))
+
+    # Legacy manifest omitting has_external validates and backfills cleanly
+    m_legacy <- m_nohash
+    for (k in seq_along(m_legacy$inputs$model_store$models)) {
+        m_legacy$inputs$model_store$models[[k]]$has_external <- NULL
+    }
+    p_legacy <- file.path(root, "param_legacy.json")
+    write_job_manifest(m_legacy, p_legacy)
+    restored_legacy <- read_job(p_legacy)
+    r_store <- get_priv_env(restored_legacy)$m_model_store
+    expect_true(all(is.na(get_priv_env(r_store)$m_models$has_external)))
+    mat_out <- file.path(root, "leg_mat", paste0("c", 1:3, ".idf"))
+    r_store$materialize_cases(mat_out, copy_external = TRUE)
+    expect_identical(get_priv_env(r_store)$m_models$has_external[2:4], c(FALSE, FALSE, FALSE))
+
+    # 3. Vectorized file_info encoding and read_job() change detection (missing, modified, metadata_changed)
+    res_dir <- file.path(root, "sim_out")
+    dir.create(res_dir)
+    f_err <- file.path(res_dir, "out.err")
+    f_eso <- file.path(res_dir, "out.eso")
+    f_del <- file.path(res_dir, "out.mtr")
+    writeLines("err line 1", f_err)
+    writeLines("eso line 1", f_eso)
+    writeLines("mtr line 1", f_del)
+
+    files_list <- list(err = "out.err", eso = "out.eso", mtr = "out.mtr", empty = NA_character_)
+    enc_hashed <- job_json_encode_file_info(files_list, res_dir, base = root, relative = TRUE, hash = TRUE)
+    expect_length(enc_hashed, 4L)
+    expect_true(has_hashed_result_file(enc_hashed))
+    expect_false(enc_hashed[[4L]]$exists)
+
+    manifest_fake <- list(run = list(file_info = enc_hashed))
+    expect_equal(nrow(job_json_file_changes(manifest_fake, root)), 0L)
+
+    # Modify f_err and remove f_del -> vectorized verification catches both
+    writeLines("err line 1 modified", f_err)
+    unlink(f_del)
+    chg_hash <- job_json_file_changes(manifest_fake, root)
+    expect_equal(chg_hash$problem, c("modified", "missing"))
+    expect_equal(chg_hash$type, c("err", "mtr"))
+
+    # Without hash: detects metadata_changed when file size changes
+    enc_unhashed <- job_json_encode_file_info(list(eso = "out.eso"), res_dir, base = root, relative = TRUE, hash = FALSE)
+    expect_null(enc_unhashed[[1L]]$hash)
+    writeLines(c("eso line 1", "extra bytes to change size"), f_eso)
+    chg_meta <- job_json_file_changes(list(run = list(file_info = enc_unhashed)), root)
+    expect_equal(chg_meta$problem, "metadata_changed")
+    expect_equal(chg_meta$type, "eso")
+})

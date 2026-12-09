@@ -40,6 +40,10 @@ will be set according to the header of IDF file. If no header found,
 \item \code{num_parallel}: Maximum number of parallel simulations to run. Default:
 \code{parallel::detectCores()}.
 \item \code{verbose_info}: Whether to show information messages. Default: \code{TRUE}.
+\item \code{cache_idd}: Whether \code{\link[=use_idd]{use_idd()}} should cache parsed EnergyPlus IDD data as
+compressed RDS files under \code{tools::R_user_dir("eplusr", "cache")} to speed
+up subsequent R sessions. When \code{FALSE}, no cache files are read or written.
+Default: \code{FALSE}.
 \item \code{autocomplete}: \strong{Deprecated}. Whether to turn on autocompletion on class
 and field names. Now autocompletion is enabled all the time.
 }

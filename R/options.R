@@ -33,6 +33,7 @@ rm_global_cache <- function(type = c("idd", "epw", "eplus"), ver = NULL) {
 .options$validate_level <- "final"
 .options$view_in_ip <- FALSE
 .options$save_format <- "asis"
+.options$cache_idd <- FALSE
 .options$num_parallel <- parallel::detectCores()
 if (is.na(.options$num_parallel)) .options$num_parallel <- 1L
 # }}}
@@ -69,6 +70,11 @@ if (is.na(.options$num_parallel)) .options$num_parallel <- 1L
 #'     `parallel::detectCores()`.
 #'
 #' * `verbose_info`: Whether to show information messages. Default: `TRUE`.
+#'
+#' * `cache_idd`: Whether [use_idd()] should cache parsed EnergyPlus IDD data as
+#'   compressed RDS files under `tools::R_user_dir("eplusr", "cache")` to speed
+#'   up subsequent R sessions. When `FALSE`, no cache files are read or written.
+#'   Default: `FALSE`.
 #'
 #' * `autocomplete`: **Deprecated**. Whether to turn on autocompletion on class
 #'   and field names. Now autocompletion is enabled all the time.
@@ -117,7 +123,7 @@ eplusr_option <- function(...) {
         save_format = c("asis", "sorted", "new_top", "new_bot")
     )
 
-    onoff_opt <- c("view_in_ip", "verbose_info")
+    onoff_opt <- c("view_in_ip", "verbose_info", "cache_idd")
 
     count_opt <- c("num_parallel")
 

@@ -101,7 +101,18 @@ Idd <- R6::R6Class(classname = "Idd", cloneable = FALSE,
             private$m_log <- new.env(hash = FALSE, parent = emptyenv())
             private$m_log$uuid <- unique_id()
 
-            idd_file <- parse_idd_file(path, encoding = encoding)
+            use_disk_cache <- !is.null(private$m_path) && isTRUE(eplusr_option("cache_idd"))
+            idd_file <- if (use_disk_cache) {
+                idd_cache_read(private$m_path, encoding = encoding)
+            } else {
+                NULL
+            }
+            if (is.null(idd_file)) {
+                idd_file <- parse_idd_file(path, encoding = encoding)
+                if (use_disk_cache) {
+                    idd_cache_write(private$m_path, encoding = encoding, idd_file = idd_file)
+                }
+            }
             private$m_version <- idd_file$version
             private$m_build <- idd_file$build
 
@@ -1003,6 +1014,101 @@ format.Idd <- function(x, ...) {
 # read_idd {{{
 read_idd <- function(path, encoding = "unknown") {
     Idd$new(path, encoding = encoding)
+}
+# }}}
+
+# IDD disk cache helpers {{{
+IDD_DISK_CACHE_SCHEMA <- 1L
+
+idd_cache_dir <- function() {
+    file.path(tools::R_user_dir("eplusr", "cache"), "idd")
+}
+
+idd_cache_key_hash <- function(x) {
+    cli::hash_md5(x)
+}
+
+idd_cache_file_meta <- function(path, encoding = "unknown") {
+    info <- file.info(path)
+    if (is.na(info$size) || isTRUE(info$isdir)) return(NULL)
+    md5 <- unname(tools::md5sum(path))
+    if (is.na(md5) || !nzchar(md5)) return(NULL)
+    list(
+        schema_version = IDD_DISK_CACHE_SCHEMA,
+        package_version = as.character(utils::packageVersion("eplusr")),
+        encoding = as.character(encoding)[[1L]],
+        path = path,
+        size = as.numeric(info$size),
+        mtime = as.numeric(info$mtime),
+        md5 = md5
+    )
+}
+
+idd_cache_file_path <- function(meta) {
+    key <- paste(meta$schema_version, meta$package_version, meta$encoding, meta$path, sep = "|")
+    file.path(
+        idd_cache_dir(),
+        sprintf("idd-%s-%s.rds", meta$package_version, idd_cache_key_hash(key))
+    )
+}
+
+idd_cache_read <- function(path, encoding = "unknown") {
+    tryCatch({
+        meta <- idd_cache_file_meta(path, encoding = encoding)
+        if (is.null(meta)) return(NULL)
+        cache_file <- idd_cache_file_path(meta)
+        if (!file.exists(cache_file)) return(NULL)
+
+        obj <- readRDS(cache_file)
+        if (!is.list(obj) || !is.list(obj$meta) || !is.list(obj$data)) return(NULL)
+
+        cm <- obj$meta
+        if (!identical(cm$schema_version, meta$schema_version) ||
+            !identical(cm$package_version, meta$package_version) ||
+            !identical(cm$encoding, meta$encoding) ||
+            !identical(cm$size, meta$size) ||
+            !identical(cm$mtime, meta$mtime) ||
+            !identical(cm$md5, meta$md5)) {
+            return(NULL)
+        }
+
+        d <- obj$data
+        req_nms <- c("version", "build", "group", "class", "field", "reference")
+        if (!all(req_nms %chin% names(d))) return(NULL)
+        if (!inherits(d$group, "data.table") ||
+            !inherits(d$class, "data.table") ||
+            !inherits(d$field, "data.table") ||
+            !inherits(d$reference, "data.table")) {
+            return(NULL)
+        }
+
+        d$group <- data.table::setalloccol(d$group)
+        d$class <- data.table::setalloccol(d$class)
+        d$field <- data.table::setalloccol(d$field)
+        d$reference <- data.table::setalloccol(d$reference)
+        d
+    }, error = function(e) NULL, warning = function(w) NULL)
+}
+
+idd_cache_write <- function(path, encoding = "unknown", idd_file) {
+    tryCatch({
+        meta <- idd_cache_file_meta(path, encoding = encoding)
+        if (is.null(meta)) return(invisible(FALSE))
+
+        cache_dir <- idd_cache_dir()
+        if (!dir.exists(cache_dir)) {
+            dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
+        }
+        if (!dir.exists(cache_dir)) return(invisible(FALSE))
+
+        cache_file <- idd_cache_file_path(meta)
+        tmp_file <- sprintf("%s.tmp.%d.%s", cache_file, Sys.getpid(), unique_id())
+        on.exit(if (file.exists(tmp_file)) unlink(tmp_file), add = TRUE)
+
+        saveRDS(list(meta = meta, data = idd_file), file = tmp_file, compress = TRUE)
+        ok <- isTRUE(file.rename(tmp_file, cache_file))
+        invisible(ok)
+    }, error = function(e) invisible(FALSE), warning = function(w) invisible(FALSE))
 }
 # }}}
 

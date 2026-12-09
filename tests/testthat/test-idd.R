@@ -352,4 +352,99 @@ test_that("Idd S3 methods", {
 })
 # }}}
 
+# Opt-in disk IDD cache {{{
+test_that("opt-in disk IDD cache respects cache_idd option, invalidates cleanly, and falls back silently", {
+    tmp_root <- tempfile("eplusr-idd-cache-test-")
+    dir.create(tmp_root, recursive = TRUE)
+    on.exit(unlink(tmp_root, recursive = TRUE), add = TRUE)
+
+    cache_root <- file.path(tmp_root, "cache")
+    idd_path <- file.path(tmp_root, "custom.idd")
+    writeLines(idftext("idd", "9.9.8"), idd_path)
+
+    old_env <- Sys.getenv("R_USER_CACHE_DIR", unset = NA)
+    Sys.setenv(R_USER_CACHE_DIR = cache_root)
+    on.exit({
+        if (is.na(old_env)) Sys.unsetenv("R_USER_CACHE_DIR") else Sys.setenv(R_USER_CACHE_DIR = old_env)
+        rm_global_cache("idd", "9.9.8")
+    }, add = TRUE)
+
+    # 1. Default cache_idd = FALSE: zero files or directories created
+    expect_false(eplusr_option("cache_idd"))
+    rm_global_cache("idd", "9.9.8")
+    idd_off <- with_silent(use_idd(idd_path))
+    expect_s3_class(idd_off, "Idd")
+    expect_false(dir.exists(cache_root))
+
+    # 2. cache_idd = TRUE: writes compressed RDS on miss, hits cache on reload with truelength > 0
+    with_option(list(cache_idd = TRUE, verbose_info = FALSE), {
+        rm_global_cache("idd", "9.9.8")
+        idd_fresh <- use_idd(idd_path)
+        cache_files <- list.files(idd_cache_dir(), pattern = "\\.rds$", full.names = TRUE)
+        expect_length(cache_files, 1L)
+
+        # Verify cache hit skips parse_idd_file() completely
+        rm_global_cache("idd", "9.9.8")
+        idd_hit <- local({
+            local_mocked_bindings(
+                parse_idd_file = function(...) stop("parse_idd_file should not be called on cache hit")
+            )
+            use_idd(idd_path)
+        })
+        expect_s3_class(idd_hit, "Idd")
+        env_fresh <- get_priv_env(idd_fresh)$idd_env()
+        env_hit <- get_priv_env(idd_hit)$idd_env()
+        expect_equal(env_hit$group, env_fresh$group)
+        expect_equal(env_hit$class, env_fresh$class)
+        expect_equal(env_hit$field, env_fresh$field)
+        expect_equal(env_hit$reference, env_fresh$reference)
+        expect_gt(data.table::truelength(env_hit$group), 0L)
+        expect_gt(data.table::truelength(env_hit$class), 0L)
+        expect_gt(data.table::truelength(env_hit$field), 0L)
+        expect_gt(data.table::truelength(env_hit$reference), 0L)
+
+        # 3. Invalidation on package version mismatch in cached payload
+        payload <- readRDS(cache_files[[1L]])
+        payload$meta$package_version <- "0.0.0-stale"
+        saveRDS(payload, cache_files[[1L]])
+        rm_global_cache("idd", "9.9.8")
+        parsed_count <- 0L
+        orig_parse <- parse_idd_file
+        idd_ver_miss <- local({
+            local_mocked_bindings(
+                parse_idd_file = function(...) {
+                    parsed_count <<- parsed_count + 1L
+                    orig_parse(...)
+                }
+            )
+            use_idd(idd_path)
+        })
+        expect_equal(parsed_count, 1L)
+        expect_equal(idd_ver_miss$class_name(), idd_fresh$class_name())
+
+        # 4. Invalidation when IDD file content/size/mtime changes
+        writeLines(c(idftext("idd", "9.9.8"), "\nTestExtra,\n  A1; \\field Extra Field"), idd_path)
+        rm_global_cache("idd", "9.9.8")
+        idd_mod <- use_idd(idd_path)
+        expect_true("TestExtra" %in% idd_mod$class_name())
+
+        # 5. Corrupted cache file falls back silently to fresh parse and heals cache
+        writeBin(charToRaw("corrupted-not-an-rds-file"), cache_files[[1L]])
+        rm_global_cache("idd", "9.9.8")
+        expect_silent(idd_corr <- use_idd(idd_path))
+        expect_true("TestExtra" %in% idd_corr$class_name())
+        # Verify healed cache can be read back
+        expect_true(is.list(readRDS(cache_files[[1L]])))
+
+        # 6. Unwritable cache directory falls back silently without warning/error
+        blocker <- file.path(tmp_root, "not_a_dir")
+        writeLines("block", blocker)
+        Sys.setenv(R_USER_CACHE_DIR = blocker)
+        rm_global_cache("idd", "9.9.8")
+        expect_silent(idd_unw <- use_idd(idd_path))
+        expect_true("TestExtra" %in% idd_unw$class_name())
+    })
+})
+# }}}
+
 # vim: set fdm=marker:

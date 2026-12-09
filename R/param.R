@@ -918,7 +918,11 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
         )
     }
 
-    model_ids <- private$m_model_store$commit_models(slots, versions = as.character(seed$version()))
+    model_ids <- private$m_model_store$commit_models(
+        slots,
+        versions = as.character(seed$version()),
+        has_external = isTRUE(tpl$seed_has_external)
+    )
     committed <- TRUE
 
     private$m_log$measure_name <- "case"
@@ -1013,6 +1017,7 @@ param_apply_measure <- function(self, private, measure, ..., .names = NULL, .env
     dot_nms <- names(dots)
     n_dots <- length(dots)
     versions <- character(n_cases)
+    has_externals <- logical(n_cases)
 
     for (i in seq_len(n_cases)) {
         cli::cli_progress_update(id = progress_bar)
@@ -1032,9 +1037,11 @@ param_apply_measure <- function(self, private, measure, ..., .names = NULL, .env
 
         save_idf_from_template(res, tpl, slots$prepared_path[[i]], overwrite = TRUE, copy_external = FALSE)
         versions[[i]] <- as.character(res$version())
+        res_priv <- get_priv_env(res)
+        has_externals[[i]] <- idf_has_external_dep(res_priv$idd_env(), res_priv$idf_env())
     }
 
-    model_ids <- private$m_model_store$commit_models(slots, versions = versions)
+    model_ids <- private$m_model_store$commit_models(slots, versions = versions, has_external = has_externals)
     committed <- TRUE
 
     private$m_log$measure_name <- mea_nm

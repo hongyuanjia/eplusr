@@ -581,6 +581,28 @@ test_that("parse_idf_file()", {
             Simple  ; !- Algorithm
     ", LATEST_IDF_VER)
     expect_type(idf_parsed <- parse_idf_file(idf_str, LATEST_IDF_VER), "list")
+
+    # multi-line comments, inline comments inside objects, trailing comments, and "! ... !-" edge case
+    idf_edge <- sprintf("
+        !-Generator IDFEditor 1.50
+        !-Option OriginalOrderBottom ViewInIPunits
+        ! comment 1 for version
+        ! comment 2 !- with special token
+        Version, %s; !- inline version comment
+        ! first comment for mat
+        Material,
+            WD_EDGE, !- Name
+            ! mid-object comment
+            Rough,
+            0.1, 0.5, 1000, 900;
+        ! trailing comment after last object
+    ", LATEST_IDF_VER)
+    expect_silent(p_edge <- parse_idf_file(idf_edge, LATEST_IDF_VER))
+    expect_equal(p_edge$options, list(idf_editor = TRUE, special_format = FALSE, view_in_ip = TRUE, save_format = "new_bot"))
+    expect_equal(nrow(p_edge$object), 2L)
+    expect_equal(p_edge$object$comment[[1L]], c(" comment 1 for version", "comment 2 !- with special token"))
+    expect_equal(p_edge$object$comment[[2L]], c(" first comment for mat", " mid-object comment"))
+    expect_equal(p_edge$object$object_name, c(NA_character_, "WD_EDGE"))
 })
 # }}}
 
