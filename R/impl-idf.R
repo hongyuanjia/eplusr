@@ -4331,9 +4331,12 @@ expand_idf_regex <- function(idd_env, idf_env, pattern, replacement = NULL,
             matched_oids <- integer(0L)
         }
     } else {
-        # validate class argument identically to get_idf_value()
+        # validate class argument identically to get_idf_value() (must exist in current IDF)
         cls_ids <- .subset2(get_idd_class(idd_env, class), "class_id")
         obj_cids <- .subset2(obj_dt, "class_id")
+        if (anyNA(collapse::fmatch(cls_ids, obj_cids))) {
+            get_idf_object(idd_env, idf_env, class = class)
+        }
         cand_obj_rows <- if (length(cls_ids) == 1L) {
             collapse::whichv(obj_cids, cls_ids)
         } else {
@@ -5625,6 +5628,15 @@ patch_idf_objects <- function(idd_env, idf_env, object_ids, fields,
     u_num_flds <- .subset2(cls_dt, "num_fields")[u_crows]
     u_cnms <- .subset2(cls_dt, "class_name")[u_crows]
     u_min_flds <- .subset2(cls_dt, "min_fields")[u_crows]
+    u_num_ext <- .subset2(cls_dt, "num_extensible")[u_crows]
+
+    refresh_idd_views <- function() {
+        idd_cache <<- get_idd_cache(idd_env)
+        fld_dt <<- idd_env$field
+        cls_dt <<- idd_env$class
+        u_crows <<- idd_class_id_rows(idd_cache, cls_dt, u_cids)
+        u_num_flds <<- .subset2(cls_dt, "num_fields")[u_crows]
+    }
 
     # Matrix [n_ucls x n_val] of resolved field_index
     cls_fidx <- matrix(NA_integer_, nrow = n_ucls, ncol = n_val)
@@ -5635,13 +5647,19 @@ patch_idf_objects <- function(idd_env, idf_env, object_ids, fields,
     } else if (!has_names_in) {
         for (ci in seq_len(n_ucls)) {
             if (n_val > u_num_flds[[ci]]) {
-                if (strict_fallback) return(NULL)
-                bad_dt <- data.table(
-                    rleid = ci, class_name = u_cnms[[ci]],
-                    min_fields = 0L, num_fields = u_num_flds[[ci]],
-                    field_index = seq.int(u_num_flds[[ci]] + 1L, n_val)
-                )
-                abort_bad_field("index", bad_dt)
+                if (u_num_ext[[ci]] > 0L) {
+                    if (strict_fallback) return(NULL)
+                    get_idd_field(idd_env, u_cids[[ci]], seq_len(n_val), underscore = TRUE)
+                    refresh_idd_views()
+                } else {
+                    if (strict_fallback) return(NULL)
+                    bad_dt <- data.table(
+                        rleid = ci, class_name = u_cnms[[ci]],
+                        min_fields = 0L, num_fields = u_num_flds[[ci]],
+                        field_index = seq.int(u_num_flds[[ci]] + 1L, n_val)
+                    )
+                    abort_bad_field("index", bad_dt)
+                }
             }
             cls_fidx[ci, ] <- seq_len(n_val)
         }
@@ -5663,14 +5681,21 @@ patch_idf_objects <- function(idd_env, idf_env, object_ids, fields,
             fi_row <- rep.int(NA_integer_, n_val)
             if (length(di)) {
                 if (anyNA(idx_vals) || any(idx_vals < 1L | idx_vals > nf)) {
-                    if (strict_fallback) return(NULL)
-                    bad_i <- idx_vals[is.na(idx_vals) | idx_vals < 1L | idx_vals > nf]
-                    bad_dt <- data.table(
-                        rleid = ci, class_name = u_cnms[[ci]],
-                        min_fields = 0L, num_fields = nf,
-                        field_index = bad_i
-                    )
-                    abort_bad_field("index", bad_dt)
+                    if (!anyNA(idx_vals) && all(idx_vals >= 1L) && u_num_ext[[ci]] > 0L) {
+                        if (strict_fallback) return(NULL)
+                        get_idd_field(idd_env, cid, idx_vals, underscore = TRUE)
+                        refresh_idd_views()
+                        nf <- u_num_flds[[ci]]
+                    } else {
+                        if (strict_fallback) return(NULL)
+                        bad_i <- idx_vals[is.na(idx_vals) | idx_vals < 1L | idx_vals > nf]
+                        bad_dt <- data.table(
+                            rleid = ci, class_name = u_cnms[[ci]],
+                            min_fields = 0L, num_fields = nf,
+                            field_index = bad_i
+                        )
+                        abort_bad_field("index", bad_dt)
+                    }
                 }
                 fi_row[di] <- idx_vals
             }
@@ -5678,18 +5703,27 @@ patch_idf_objects <- function(idd_env, idf_env, object_ids, fields,
                 rows_n <- match_idd_field_rows(idd_env, rep.int(cid, length(ni)), nm_strs,
                     underscore = TRUE, cache = idd_cache)
                 if (is.null(rows_n)) {
-                    if (strict_fallback) return(NULL)
-                    # Identify exact invalid field names for this class
-                    bad_nms <- character(0L)
-                    for (k_nm in nm_strs) {
-                        if (is.null(match_idd_field_rows(idd_env, cid, k_nm, underscore = TRUE, cache = idd_cache))) {
-                            bad_nms <- c(bad_nms, k_nm)
+                    if (u_num_ext[[ci]] > 0L) {
+                        if (strict_fallback) return(NULL)
+                        fld_exp <- get_idd_field(idd_env, cid, nm_strs, underscore = TRUE)
+                        refresh_idd_views()
+                        nf <- u_num_flds[[ci]]
+                        fi_row[ni] <- .subset2(fld_exp, "field_index")
+                    } else {
+                        if (strict_fallback) return(NULL)
+                        # Identify exact invalid field names for this class
+                        bad_nms <- character(0L)
+                        for (k_nm in nm_strs) {
+                            if (is.null(match_idd_field_rows(idd_env, cid, k_nm, underscore = TRUE, cache = idd_cache))) {
+                                bad_nms <- c(bad_nms, k_nm)
+                            }
                         }
+                        bad_dt <- data.table(rleid = ci, class_name = u_cnms[[ci]], field_name = bad_nms)
+                        abort_bad_field("name", bad_dt)
                     }
-                    bad_dt <- data.table(rleid = ci, class_name = u_cnms[[ci]], field_name = bad_nms)
-                    abort_bad_field("name", bad_dt)
+                } else {
+                    fi_row[ni] <- .subset2(fld_dt, "field_index")[rows_n]
                 }
-                fi_row[ni] <- .subset2(fld_dt, "field_index")[rows_n]
             }
             if (has_pos) {
                 used <- fi_row[!is.na(fi_row)]
@@ -5702,13 +5736,20 @@ patch_idf_objects <- function(idd_env, idf_env, object_ids, fields,
                 if (length(used)) cand <- cand[is.na(collapse::fmatch(cand, used))]
                 pos_fidx <- cand[seq_len(need)]
                 if (max(pos_fidx) > nf) {
-                    if (strict_fallback) return(NULL)
-                    bad_dt <- data.table(
-                        rleid = ci, class_name = u_cnms[[ci]],
-                        min_fields = 0L, num_fields = nf,
-                        field_index = pos_fidx[pos_fidx > nf]
-                    )
-                    abort_bad_field("index", bad_dt)
+                    if (u_num_ext[[ci]] > 0L) {
+                        if (strict_fallback) return(NULL)
+                        get_idd_field(idd_env, cid, pos_fidx, underscore = TRUE)
+                        refresh_idd_views()
+                        nf <- u_num_flds[[ci]]
+                    } else {
+                        if (strict_fallback) return(NULL)
+                        bad_dt <- data.table(
+                            rleid = ci, class_name = u_cnms[[ci]],
+                            min_fields = 0L, num_fields = nf,
+                            field_index = pos_fidx[pos_fidx > nf]
+                        )
+                        abort_bad_field("index", bad_dt)
+                    }
                 }
                 fi_row[pos_k] <- pos_fidx
             } else if (n_val > 1L && collapse::any_duplicated(fi_row)) {

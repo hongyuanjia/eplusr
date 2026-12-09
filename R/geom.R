@@ -649,26 +649,15 @@ idfgeom_cal_property <- function(self, private, class = NULL, object = NULL, fun
         geoms$vertices <- geoms$vertices[!J(geoms$daylighting_point$id), on = "id"]
     }
     nv <- get_newall_vector(geoms$vertices)
+    x <- .subset2(nv, "x")
+    y <- .subset2(nv, "y")
+    z <- .subset2(nv, "z")
     if (identical(fun, get_area)) {
-        x <- .subset2(nv, "x")
-        y <- .subset2(nv, "y")
-        z <- .subset2(nv, "z")
         prop <- data.table(id = .subset2(nv, "id"), property = sqrt(x * x + y * y + z * z) / 2.0)
-    } else if (identical(fun, get_azimuth)) {
-        x <- .subset2(nv, "x")
-        y <- .subset2(nv, "y")
-        z <- .subset2(nv, "z")
+    } else if (identical(fun, get_azimuth) || identical(fun, get_tilt)) {
         mag <- sqrt(x * x + y * y + z * z)
-        d <- rad_to_deg(acos(y / mag))
-        neg <- collapse::whichv(x < 0, TRUE)
-        if (length(neg)) d[neg] <- d[neg] + 180
-        prop <- data.table(id = .subset2(nv, "id"), property = d)
-    } else if (identical(fun, get_tilt)) {
-        x <- .subset2(nv, "x")
-        y <- .subset2(nv, "y")
-        z <- .subset2(nv, "z")
-        mag <- sqrt(x * x + y * y + z * z)
-        d <- rad_to_deg(acos(z / mag))
+        axis_val <- if (identical(fun, get_azimuth)) y else z
+        d <- rad_to_deg(acos(axis_val / mag))
         neg <- collapse::whichv(x < 0, TRUE)
         if (length(neg)) d[neg] <- d[neg] + 180
         prop <- data.table(id = .subset2(nv, "id"), property = d)

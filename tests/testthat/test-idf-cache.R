@@ -705,6 +705,62 @@ test_that("atomic state store: IdfScheduleCompact Seed-Delta log fix and non-str
     expect_identical(idf_object_rows(env3, dup_id), NA_integer_)
     expect_identical(idf_object_name_rows(env3, "incsch1_ren"), NA_integer_)
     expect_identical(idf_object_rows(env3, added[[1L]]$id()), nrow(env3$object))
+
+    # 4. End-to-end ParametricJob$apply_measure() with IdfScheduleCompact writes edited schedule
+    f_seed_sch <- tempfile(fileext = ".idf")
+    dir_param_sch <- tempfile("param_sch_")
+    on.exit(unlink(c(f_seed_sch, dir_param_sch), recursive = TRUE), add = TRUE)
+    idf$save(f_seed_sch, overwrite = TRUE, copy_external = FALSE)
+    pj <- param_job(f_seed_sch, NULL)
+    mod_sch <- function(idf, val) {
+        sch <- schedule_compact(idf, sch_nm)
+        sch$set(allday = list(..12 = val, ..24 = 1.0), .check_range = FALSE)
+        idf
+    }
+    pj$apply_measure(mod_sch, val = c(0.15, 0.35))
+    saved_paths <- pj$save(dir = dir_param_sch, separate = TRUE)
+    lines_case1 <- readLines(saved_paths$model[[1L]])
+    lines_case2 <- readLines(saved_paths$model[[2L]])
+    expect_true(any(grepl("0.15", lines_case1, fixed = TRUE)))
+    expect_true(any(grepl("0.35", lines_case2, fixed = TRUE)))
+
+    # 5. CoW obj_name_env isolation when non-name mutation precedes rename/add on clone
+    idf_cow1 <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env_cow1 <- get_priv_env(idf_cow1)$idf_env()
+    invisible(get_idf_obj_name_index(env_cow1))
+    expect_identical(idf_object_name_rows(env_cow1, "r13layer"), 12L)
+
+    idf_cow2 <- idf_cow1$clone(deep = TRUE)
+    env_cow2 <- get_priv_env(idf_cow2)$idf_env()
+    # Non-name mutation clones cache with clone_names = FALSE, keeping obj_name_env shared
+    idf_cow2$object(14L)$comment("clone comment only", append = NULL)
+    expect_true(idf_state_get(env_cow2)$obj_name_shared)
+    # Subsequent rename and add on clone MUST clone obj_name_env rather than mutating parent's
+    idf_cow2$rename(R13_COW_RENAMED = "R13LAYER")
+    idf_cow2$add(Material_NoMass = list("COW_ONLY_MAT", "Rough", 1.25))
+    expect_identical(idf_object_name_rows(env_cow1, c("r13layer", "r13_cow_renamed", "cow_only_mat")),
+        c(12L, NA_integer_, NA_integer_))
+    expect_identical(idf_cow1$object("R13LAYER")$id(), 12L)
+    expect_false(idf_cow1$is_valid_name("R13_COW_RENAMED"))
+    expect_false(idf_cow1$is_valid_name("COW_ONLY_MAT"))
+    expect_identical(idf_cow2$object("R13_COW_RENAMED")$id(), 12L)
+    expect_true(idf_cow2$is_valid_name("COW_ONLY_MAT"))
+
+    # 6. with_idf_batch() rollback after comment + rename restores parent obj_name_env
+    idf_rb <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env_rb <- get_priv_env(idf_rb)$idf_env()
+    invisible(get_idf_obj_name_index(env_rb))
+    expect_error(
+        with_idf_batch(env_rb, get_priv_env(idf_rb)$m_log, {
+            idf_rb$object(14L)$comment("temp batch comment", append = NULL)
+            idf_rb$rename(R13_TEMP_RB = "R13LAYER")
+            stop("forced rollback")
+        }),
+        "forced rollback"
+    )
+    expect_identical(idf_object_name_rows(env_rb, c("r13layer", "r13_temp_rb")), c(12L, NA_integer_))
+    expect_identical(idf_rb$object("R13LAYER")$id(), 12L)
+    expect_false(idf_rb$is_valid_name("R13_TEMP_RB"))
 })
 # }}}
 

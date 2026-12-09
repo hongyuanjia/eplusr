@@ -977,6 +977,11 @@ test_that("$search_value()", {
         vapply(idf$search_value("WALL"), function (x) x$id(), integer(1)),
         c(`WALL-1` = 2L, `WALL-1PF` = 3L)
     )
+    # Valid IDD class absent from IDF must still abort with invalid_class_name
+    expect_error(
+        idf$search_value("WALL", class = "Shading:Site:Detailed"),
+        class = "eplusr_error_invalid_class_name"
+    )
 })
 # }}}
 

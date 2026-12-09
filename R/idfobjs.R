@@ -643,22 +643,33 @@ idfobjects_value <- function(self, private, which = NULL, all = FALSE, simplify 
         u_crows <- idd_class_id_rows(idd_cache, cls_dt, u_cids)
         u_num_flds <- .subset2(cls_dt, "num_fields")[u_crows]
         u_cnms <- .subset2(cls_dt, "class_name")[u_crows]
+        u_num_ext <- .subset2(cls_dt, "num_extensible")[u_crows]
 
-        # Resolve target field rows once per unique class
-        cls_frows <- matrix(NA_integer_, nrow = n_ucls, ncol = n_w)
+        # Resolve target field indexes once per unique class (expanding extensible groups if needed)
+        cls_fidx <- matrix(NA_integer_, nrow = n_ucls, ncol = n_w)
         if (is.numeric(which)) {
             w_int <- checkmate::assert_integerish(which, lower = 1L, any.missing = FALSE, coerce = TRUE)
             for (ci in seq_len(n_ucls)) {
+                cid <- u_cids[[ci]]
                 nf <- u_num_flds[[ci]]
                 if (any(w_int > nf)) {
-                    bad_dt <- data.table(
-                        rleid = ci, class_name = u_cnms[[ci]],
-                        min_fields = 0L, num_fields = nf,
-                        field_index = w_int[w_int > nf]
-                    )
-                    abort_bad_field("index", bad_dt)
+                    if (u_num_ext[[ci]] > 0L) {
+                        get_idd_field(idd_env, cid, w_int, underscore = TRUE)
+                        idd_cache <- get_idd_cache(idd_env)
+                        fld_dt <- idd_env$field
+                        cls_dt <- idd_env$class
+                        u_crows <- idd_class_id_rows(idd_cache, cls_dt, u_cids)
+                        u_num_flds <- .subset2(cls_dt, "num_fields")[u_crows]
+                    } else {
+                        bad_dt <- data.table(
+                            rleid = ci, class_name = u_cnms[[ci]],
+                            min_fields = 0L, num_fields = nf,
+                            field_index = w_int[w_int > nf]
+                        )
+                        abort_bad_field("index", bad_dt)
+                    }
                 }
-                cls_frows[ci, ] <- idd_field_rows(idd_cache, u_cids[[ci]], w_int)
+                cls_fidx[ci, ] <- w_int
             }
         } else if (is.character(which)) {
             for (ci in seq_len(n_ucls)) {
@@ -666,19 +677,36 @@ idfobjects_value <- function(self, private, which = NULL, all = FALSE, simplify 
                 fr <- match_idd_field_rows(idd_env, rep.int(cid, n_w), which,
                     underscore = TRUE, cache = idd_cache)
                 if (is.null(fr)) {
-                    bad_nms <- character(0L)
-                    for (k_nm in which) {
-                        if (is.null(match_idd_field_rows(idd_env, cid, k_nm, underscore = TRUE, cache = idd_cache))) {
-                            bad_nms <- c(bad_nms, k_nm)
+                    if (u_num_ext[[ci]] > 0L) {
+                        fld_exp <- get_idd_field(idd_env, cid, which, underscore = TRUE)
+                        idd_cache <- get_idd_cache(idd_env)
+                        fld_dt <- idd_env$field
+                        cls_dt <- idd_env$class
+                        u_crows <- idd_class_id_rows(idd_cache, cls_dt, u_cids)
+                        u_num_flds <- .subset2(cls_dt, "num_fields")[u_crows]
+                        cls_fidx[ci, ] <- .subset2(fld_exp, "field_index")
+                    } else {
+                        bad_nms <- character(0L)
+                        for (k_nm in which) {
+                            if (is.null(match_idd_field_rows(idd_env, cid, k_nm, underscore = TRUE, cache = idd_cache))) {
+                                bad_nms <- c(bad_nms, k_nm)
+                            }
                         }
+                        bad_dt <- data.table(rleid = ci, class_name = u_cnms[[ci]], field_name = bad_nms)
+                        abort_bad_field("name", bad_dt)
                     }
-                    bad_dt <- data.table(rleid = ci, class_name = u_cnms[[ci]], field_name = bad_nms)
-                    abort_bad_field("name", bad_dt)
+                } else {
+                    cls_fidx[ci, ] <- .subset2(fld_dt, "field_index")[fr]
                 }
-                cls_frows[ci, ] <- fr
             }
         } else {
             abort("'which' must be an integer vector of field indexes or a character vector of field names.")
+        }
+
+        # Map resolved field indexes to current idd_env$field rows (after any extensible expansion)
+        cls_frows <- matrix(NA_integer_, nrow = n_ucls, ncol = n_w)
+        for (ci in seq_len(n_ucls)) {
+            cls_frows[ci, ] <- idd_field_rows(idd_cache, u_cids[[ci]], cls_fidx[ci, ])
         }
 
         # Single indexed slice for all objects

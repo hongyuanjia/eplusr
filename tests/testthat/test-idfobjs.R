@@ -388,4 +388,25 @@ test_that("IdfObjects mutable batch methods ($set, $rename, $dup, $del) and $val
     expect_identical(empty$del(), empty)
     expect_identical(empty$value(), stats::setNames(list(), character()))
     expect_identical(empty$value("Roughness", simplify = TRUE), stats::setNames(character(), character()))
+
+    # 8. Extensible fields beyond current IDD num_fields in $set() and $value()
+    idf_ext <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    surfs <- idf_ext$objects_in_class("BuildingSurface:Detailed")[1:2]
+    # Fresh IDD has 11 + 3*4 = 23 fields (4 vertices) for BuildingSurface:Detailed;
+    # setting and reading vertex 5 (fields 24-26) must auto-expand IDD fields.
+    surfs$set(
+        vertex_5_x_coordinate = c(1.0, 2.0),
+        vertex_5_y_coordinate = c(3.0, 4.0),
+        vertex_5_z_coordinate = c(5.0, 6.0)
+    )
+    expect_equal(unname(unlist(lapply(surfs$value("vertex_5_x_coordinate"), `[[`, 1L))), c(1.0, 2.0))
+    expect_equal(unname(unlist(lapply(surfs$value("vertex_5_y_coordinate"), `[[`, 1L))), c(3.0, 4.0))
+    expect_equal(unname(unlist(lapply(surfs$value(26L), `[[`, 1L))), c(5.0, 6.0))
+    # Also test reading an unexpanded extensible field (vertex 6, field 27) via $value()
+    v6 <- surfs$value("vertex_6_x_coordinate")
+    expect_equal(length(v6), 2L)
+    expect_true(all(vapply(v6, function(x) is.na(x[[1L]]), logical(1L))))
+    v6_idx <- surfs$value(27L)
+    expect_equal(length(v6_idx), 2L)
+    expect_true(all(vapply(v6_idx, function(x) is.na(x[[1L]]), logical(1L))))
 })
