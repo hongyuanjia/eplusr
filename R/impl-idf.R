@@ -7667,15 +7667,6 @@ add_idf_relation_format_cols <- function(idd_env, idf_env, ref) {
 # }}}
 
 # NODES
-# get_idf_node_relation {{{
-#' Extract node relations
-#'
-#' @inheritParams get_idf_relation
-#'
-#' @return A data.table.
-#'
-#' @keywords internal
-#' @export
 # get_idd_node_class_ids {{{
 get_idd_node_class_ids <- function(idd_env, cache = get_idd_cache(idd_env)) {
     nc <- cache$node_class_ids
@@ -7688,6 +7679,15 @@ get_idd_node_class_ids <- function(idd_env, cache = get_idd_cache(idd_env)) {
     nc
 }
 # }}}
+# get_idf_node_relation {{{
+#' Extract node relations
+#'
+#' @inheritParams get_idf_relation
+#'
+#' @return A data.table.
+#'
+#' @keywords internal
+#' @export
 get_idf_node_relation <- function(idd_env, idf_env, object_id = NULL, value_id = NULL,
                                    object = NULL, class = NULL, group = NULL,
                                    name = FALSE, keep_all = FALSE, depth = 0L) {
