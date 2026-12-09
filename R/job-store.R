@@ -706,6 +706,14 @@ job_model_store_models <- function(x = NULL) {
 
     x <- setDT(x)
     if (!"has_external" %in% names(x)) set(x, NULL, "has_external", NA)
+    if (!"signature" %in% names(x)) {
+        set(x, NULL, "signature", NA_character_)
+    } else if (!is.character(x$signature)) {
+        set(x, NULL, "signature", as.character(x$signature))
+    }
+    if ("name" %in% names(x) && !is.character(x$name)) {
+        set(x, NULL, "name", as.character(x$name))
+    }
     if (!"mtime" %in% names(x)) set(x, NULL, "mtime", as.POSIXct(NA))
     x
 }

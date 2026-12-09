@@ -241,6 +241,23 @@ test_that("save_job(hash = FALSE), snapshot(hash = FALSE), and vectorized file v
     expect_s3_class(restored_nohash, "ParametricJob")
     expect_equal(names(restored_nohash$models()), c("case_1", "case_2", "case_3"))
 
+    # Restored hash = FALSE store preserves character signature column and re-hashes cleanly
+    nh_store <- get_priv_env(restored_nohash)$m_model_store
+    expect_type(get_priv_env(nh_store)$m_models$signature, "character")
+    expect_silent(sigs_re <- nh_store$case_signatures(ensure = TRUE))
+    expect_type(sigs_re, "character")
+    expect_false(anyNA(sigs_re))
+    expect_true(all(nzchar(sigs_re)))
+    expect_silent(seed_sig_re <- nh_store$model_signature(nh_store$seed_model_id(), ensure = TRUE))
+    expect_true(is.character(seed_sig_re) && !is.na(seed_sig_re) && nzchar(seed_sig_re))
+
+    p_rehash <- file.path(root, "param_rehash.json")
+    expect_silent(save_job(restored_nohash, p_rehash, hash = TRUE))
+    m_rehash <- jsonlite::fromJSON(p_rehash,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    expect_true(all(vapply(m_rehash$inputs$model_store$models,
+        function(r) is.character(r$signature) && nzchar(r$signature), logical(1L))))
+
     # Legacy manifest omitting has_external validates and backfills cleanly
     m_legacy <- m_nohash
     for (k in seq_along(m_legacy$inputs$model_store$models)) {

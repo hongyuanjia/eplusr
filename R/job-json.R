@@ -1559,15 +1559,19 @@ job_json_decode_model_store <- function(x, base) {
     models <- job_json_decode_table(x$models)
     if (nrow(models)) {
         set(models, NULL, "model_id", as.integer(models$model_id))
+        set(models, NULL, "role", as.character(models$role))
+        set(models, NULL, "name", as.character(models$name))
         set(models, NULL, "source_path",
             job_json_decode_path_vector(models$source_path, base))
         set(models, NULL, "prepared_path",
             job_json_decode_path_vector(models$prepared_path, base))
+        set(models, NULL, "version", as.character(models$version))
         set(models, NULL, "sql", as.logical(models$sql))
         set(models, NULL, "dict", as.logical(models$dict))
         if ("has_external" %in% names(models)) {
             set(models, NULL, "has_external", as.logical(models$has_external))
         }
+        set(models, NULL, "signature", as.character(models$signature))
         set(models, NULL, "size", as.numeric(models$size))
         set(models, NULL, "mtime", job_json_parse_time(models$mtime))
     }
@@ -1576,6 +1580,7 @@ job_json_decode_model_store <- function(x, base) {
     if (nrow(cases)) {
         set(cases, NULL, "case_index", as.integer(cases$case_index))
         set(cases, NULL, "model_id", as.integer(cases$model_id))
+        set(cases, NULL, "name", as.character(cases$name))
         set(cases, NULL, "run_path",
             job_json_decode_path_vector(cases$run_path, base))
     }
