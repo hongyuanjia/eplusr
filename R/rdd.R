@@ -77,6 +77,49 @@ read_mdd <- function(path) {
 }
 # }}}
 
+# read_rdd_batch {{{
+read_rdd_batch <- function(paths, mdd = FALSE, copy = TRUE) {
+    n <- length(paths)
+    if (!n) return(list())
+
+    ext <- if (mdd) "mdd" else "rdd"
+    u_paths <- collapse::funique(paths)
+    for (p in u_paths) assert_file_exists(p, "r", ext)
+
+    hashes <- unname(tools::md5sum(u_paths))
+    path_idx <- collapse::fmatch(paths, u_paths)
+    path_hashes <- hashes[path_idx]
+
+    parsed_by_hash <- new.env(parent = emptyenv())
+    out <- vector("list", n)
+
+    for (i in seq_len(n)) {
+        h <- path_hashes[[i]]
+        if (is.na(h) || !nzchar(h)) {
+            item <- parse_rdd_file(paths[[i]], mdd = mdd)[]
+        } else if (exists(h, envir = parsed_by_hash, inherits = FALSE)) {
+            base_item <- get(h, envir = parsed_by_hash, inherits = FALSE)
+            item <- if (copy) copy(base_item) else base_item
+        } else {
+            item <- parse_rdd_file(paths[[i]], mdd = mdd)[]
+            assign(h, item, envir = parsed_by_hash)
+        }
+        if (copy && !is.null(attr(item, "path"))) {
+            setattr(item, "path", normalizePath(paths[[i]], mustWork = FALSE))
+        }
+        out[[i]] <- item
+    }
+
+    out
+}
+# }}}
+
+# read_mdd_batch {{{
+read_mdd_batch <- function(paths, copy = TRUE) {
+    read_rdd_batch(paths, mdd = TRUE, copy = copy)
+}
+# }}}
+
 # parse_rdd_file {{{
 parse_rdd_file <- function(path, mdd = FALSE) {
     rdd <- data.table(index = integer(), reported_time_step = character(),
