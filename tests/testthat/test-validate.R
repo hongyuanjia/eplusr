@@ -945,6 +945,35 @@ test_that("incremental whole-model validate() matches fresh full validation bit-
     expect_true(idf$is_valid("final"))
     assert_inc_parity(idf_cl, "final")
     assert_inc_parity(idf, "final")
+
+    # 12. Comment-only edit hits zero-dirty-oid fast path; multiple errors splice & sort accurately
+    idf_cm <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    v_cm0 <- idf_cm$validate("final")
+    idf_cm$object(14L)$comment("comment only", append = NULL)
+    expect_identical(idf_cm$validate("final"), v_cm0)
+
+    # Multiple errors across two objects (comb splice + radixorder sorting + partial removal)
+    without_checking(idf_cm$Material_NoMass$R31LAYER$Thermal_Resistance <- -5)
+    assert_inc_parity(idf_cm, "final")
+    without_checking(idf_cm$Material_NoMass$R13LAYER$Thermal_Resistance <- -2)
+    assert_inc_parity(idf_cm, "final")
+    without_checking(idf_cm$Material_NoMass$R31LAYER$Thermal_Resistance <- 5.456)
+    assert_inc_parity(idf_cm, "final")
+
+    # Fallback when editing an already-duplicated unique object or already-conflicting named object
+    without_checking(idf_cm$add(Building = list("DupBldg")))
+    v_dup <- idf_cm$validate("final")
+    expect_gt(nrow(v_dup$duplicate_object), 0L)
+    bldg1 <- idf_cm$objects_in_class("Building")[[1L]]
+    without_checking(bldg1$Terrain <- "City")
+    assert_inc_parity(idf_cm, "final")
+
+    idf_cn <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    without_checking(idf_cn$add(Material_NoMass = list("R13LAYER", "Rough", 2.0)))
+    v_cn <- idf_cn$validate("final")
+    expect_gt(nrow(v_cn$conflict_name), 0L)
+    without_checking(idf_cn$Material_NoMass[[1L]]$Thermal_Resistance <- 3.0)
+    assert_inc_parity(idf_cn, "final")
 })
 # }}}
 

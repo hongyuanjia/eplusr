@@ -5787,86 +5787,36 @@ patch_idf_objects <- function(idd_env, idf_env, object_ids, fields,
         } else if (is_idf_value_updater(v)) {
             upd_groups[[length(upd_groups) + 1L]] <- rng
             upd_funs[[length(upd_funs) + 1L]] <- v
-        } else if (is.double(v) && !is.object(v)) {
+        } else if (!is.object(v) && (is.double(v) || is.integer(v) || is.character(v) || is.logical(v))) {
             lv <- length(v)
             if (lv == 1L) {
                 if (is.na(v)) {
                     if (strict_fallback) return(NULL)
                     abort(sprintf("Field '%s' value cannot be NA. Use NULL to clear a field.", fld_lbl))
                 }
-                p_vnum[rng] <- v
-                p_vchr[rng] <- as.character(v)
             } else if (isTRUE(allow_vector) && lv == m) {
                 if (anyNA(v)) {
                     abort(sprintf("Field '%s' vector cannot contain NA. Use a list with NULL elements to clear specific fields.", fld_lbl))
                 }
-                p_vnum[rng] <- v
-                p_vchr[rng] <- as.character(v)
             } else {
                 if (strict_fallback) return(NULL)
                 abort(sprintf("Field '%s' value must have length 1%s, not %i.",
                     fld_lbl, if (isTRUE(allow_vector)) paste0(" or ", m) else "", lv))
             }
-        } else if (is.integer(v) && !is.object(v)) {
-            lv <- length(v)
-            if (lv == 1L) {
-                if (is.na(v)) {
-                    if (strict_fallback) return(NULL)
-                    abort(sprintf("Field '%s' value cannot be NA. Use NULL to clear a field.", fld_lbl))
-                }
+            if (is.double(v) || is.integer(v)) {
                 p_vnum[rng] <- as.double(v)
                 p_vchr[rng] <- as.character(v)
-            } else if (isTRUE(allow_vector) && lv == m) {
-                if (anyNA(v)) {
-                    abort(sprintf("Field '%s' vector cannot contain NA. Use a list with NULL elements to clear specific fields.", fld_lbl))
-                }
-                p_vnum[rng] <- as.double(v)
-                p_vchr[rng] <- as.character(v)
-            } else {
-                if (strict_fallback) return(NULL)
-                abort(sprintf("Field '%s' value must have length 1%s, not %i.",
-                    fld_lbl, if (isTRUE(allow_vector)) paste0(" or ", m) else "", lv))
-            }
-        } else if (is.character(v) && !is.object(v)) {
-            lv <- length(v)
-            if (lv == 1L) {
-                if (is.na(v)) {
-                    if (strict_fallback) return(NULL)
-                    abort(sprintf("Field '%s' value cannot be NA. Use NULL to clear a field.", fld_lbl))
-                }
+            } else if (is.character(v)) {
                 ch <- stri_trim_both(v)
-                if (nzchar(ch)) p_vchr[rng] <- ch
-            } else if (isTRUE(allow_vector) && lv == m) {
-                if (anyNA(v)) {
-                    abort(sprintf("Field '%s' vector cannot contain NA. Use a list with NULL elements to clear specific fields.", fld_lbl))
+                if (lv == 1L) {
+                    if (nzchar(ch)) p_vchr[rng] <- ch
+                } else {
+                    ch[!nzchar(ch)] <- NA_character_
+                    p_vchr[rng] <- ch
                 }
-                ch <- stri_trim_both(v)
-                ch[!nzchar(ch)] <- NA_character_
-                p_vchr[rng] <- ch
             } else {
-                if (strict_fallback) return(NULL)
-                abort(sprintf("Field '%s' value must have length 1%s, not %i.",
-                    fld_lbl, if (isTRUE(allow_vector)) paste0(" or ", m) else "", lv))
-            }
-        } else if (is.logical(v) && !is.object(v)) {
-            lv <- length(v)
-            if (lv == 1L) {
-                if (is.na(v)) {
-                    if (strict_fallback) return(NULL)
-                    abort(sprintf("Field '%s' value cannot be NA. Use NULL to clear a field.", fld_lbl))
-                }
                 if (is.null(p_vlgl)) p_vlgl <- rep.int(NA, n_patch)
                 p_vlgl[rng] <- v
-            } else if (isTRUE(allow_vector) && lv == m) {
-                if (anyNA(v)) {
-                    abort(sprintf("Field '%s' vector cannot contain NA. Use a list with NULL elements to clear specific fields.", fld_lbl))
-                }
-                if (is.null(p_vlgl)) p_vlgl <- rep.int(NA, n_patch)
-                p_vlgl[rng] <- v
-            } else {
-                if (strict_fallback) return(NULL)
-                abort(sprintf("Field '%s' value must have length 1%s, not %i.",
-                    fld_lbl, if (isTRUE(allow_vector)) paste0(" or ", m) else "", lv))
             }
         } else if (isTRUE(allow_vector) && is.list(v) && !is.object(v) && length(v) == m) {
             for (k in seq_len(m)) {
@@ -8168,7 +8118,10 @@ get_idf_table <- function(idd_env, idf_env, class = NULL, object = NULL,
             return(data.table(id = integer(), name = character(), class = character()))
         }
 
-        g_row <- collapse::GRP(.subset2(val, "rleid"), sort = TRUE, return.groups = TRUE)
+        g_row <- collapse::GRP(
+            list(.subset2(val, "rleid"), .subset2(val, "id")),
+            sort = TRUE, return.groups = TRUE
+        )
         n_rows <- g_row$N.groups
         row_starts <- g_row$group.starts
         row_idx <- g_row$group.id

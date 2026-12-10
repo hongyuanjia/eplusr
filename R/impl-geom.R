@@ -1786,57 +1786,29 @@ apply_upper_left_corner_rule <- function(vertices) {
     ids <- .subset2(vertices, "id")
     is_contig <- (n_grp == 1L) || (sum(ids[-1L] != ids[-n]) == n_grp - 1L)
 
-    if (is_contig) {
-        starts <- g$group.starts
-        for (k in collapse::whichv(has_poly, TRUE)) {
-            s <- starts[k]
-            m <- sizes[k]
-            e <- s + m - 1L
-            max_y <- -Inf
-            min_x <- Inf
-            ulc_index <- 1L
-            for (i in seq_len(m)) {
-                idx <- s + i - 1L
-                ayi <- ay[idx]
-                axi <- ax[idx]
-                if (max_y < ayi || (max_y < ayi + 1E-5 && min_x > axi)) {
-                    ulc_index <- i
-                    max_y <- ayi
-                    min_x <- axi
-                }
-            }
-            if (ulc_index != 1L) {
-                rot <- c(seq.int(s + ulc_index - 1L, e), seq.int(s, s + ulc_index - 2L))
-                rng <- seq.int(s, e)
-                x_out[rng] <- x[rot]
-                y_out[rng] <- y[rot]
-                z_out[rng] <- z[rot]
+    starts <- if (is_contig) g$group.starts else NULL
+    grp_rows <- if (is_contig) NULL else collapse::gsplit(seq_len(n), g)
+    for (k in collapse::whichv(has_poly, TRUE)) {
+        rows_k <- if (is_contig) seq.int(starts[k], starts[k] + sizes[k] - 1L) else grp_rows[[k]]
+        m <- length(rows_k)
+        max_y <- -Inf
+        min_x <- Inf
+        ulc_index <- 1L
+        for (i in seq_len(m)) {
+            idx <- rows_k[i]
+            ayi <- ay[idx]
+            axi <- ax[idx]
+            if (max_y < ayi || (max_y < ayi + 1E-5 && min_x > axi)) {
+                ulc_index <- i
+                max_y <- ayi
+                min_x <- axi
             }
         }
-    } else {
-        grp_rows <- collapse::gsplit(seq_len(n), g)
-        for (k in collapse::whichv(has_poly, TRUE)) {
-            rows_k <- grp_rows[[k]]
-            m <- length(rows_k)
-            max_y <- -Inf
-            min_x <- Inf
-            ulc_index <- 1L
-            for (i in seq_len(m)) {
-                idx <- rows_k[i]
-                ayi <- ay[idx]
-                axi <- ax[idx]
-                if (max_y < ayi || (max_y < ayi + 1E-5 && min_x > axi)) {
-                    ulc_index <- i
-                    max_y <- ayi
-                    min_x <- axi
-                }
-            }
-            if (ulc_index != 1L) {
-                rot <- rows_k[c(seq.int(ulc_index, m), seq_len(ulc_index - 1L))]
-                x_out[rows_k] <- x[rot]
-                y_out[rows_k] <- y[rot]
-                z_out[rows_k] <- z[rot]
-            }
+        if (ulc_index != 1L) {
+            rot <- rows_k[c(seq.int(ulc_index, m), seq_len(ulc_index - 1L))]
+            x_out[rows_k] <- x[rot]
+            y_out[rows_k] <- y[rot]
+            z_out[rows_k] <- z[rot]
         }
     }
 

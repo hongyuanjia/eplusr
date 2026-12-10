@@ -2850,21 +2850,7 @@ Idf <- R6::R6Class(classname = "Idf",
         },
 
         update_idf_env = function(lst) {
-            meta <- attr(lst, "state_meta", exact = TRUE)
-            if (is.null(meta)) {
-                idf_state_commit(private$m_idf_env,
-                    object = lst$object, value = lst$value, reference = lst$reference
-                )
-            } else {
-                idf_state_commit(private$m_idf_env,
-                    object = lst$object, value = lst$value, reference = lst$reference,
-                    structural = if (!is.null(meta$structural)) meta$structural else TRUE,
-                    name_changed = if (!is.null(meta$name_changed)) meta$name_changed else TRUE,
-                    dirty_oids = meta$dirty_oids,
-                    cache_delta = meta$cache_delta,
-                    clear_obj_name = isTRUE(meta$clear_obj_name)
-                )
-            }
+            idf_commit_result(private$m_idf_env, NULL, lst, action = "none")
         },
 
         commit_idf_env = function(lst, action = c("modify", "add", "del", "reorder", "none"),
@@ -3923,11 +3909,19 @@ replace_objects_in_class <- function(self, private, class, value, unique_object 
             set(obj_dt, obj_rows, "object_name_lower",
                 paste0(orig_lower, stri_rand_strings(length(orig_lower), 15L))
             )
-            idf_state_bump(idf_env, invalidate_cache = FALSE, structural = FALSE, clear_obj_name = TRUE)
+            idf_state_commit(
+                idf_env, object = obj_dt, action = "none",
+                invalidate_cache = FALSE, structural = FALSE,
+                name_changed = FALSE, clear_obj_name = TRUE
+            )
             restore_names <- TRUE
             on.exit(if (restore_names) {
                 set(obj_dt, obj_rows, "object_name_lower", orig_lower)
-                idf_state_bump(idf_env, invalidate_cache = FALSE, structural = FALSE, clear_obj_name = TRUE)
+                idf_state_commit(
+                    idf_env, object = obj_dt, action = "none",
+                    invalidate_cache = FALSE, structural = FALSE,
+                    name_changed = FALSE, clear_obj_name = TRUE
+                )
             }, add = TRUE)
         }
 

@@ -761,6 +761,24 @@ test_that("atomic state store: IdfScheduleCompact Seed-Delta log fix and non-str
     expect_identical(idf_object_name_rows(env_rb, c("r13layer", "r13_temp_rb")), c(12L, NA_integer_))
     expect_identical(idf_rb$object("R13LAYER")$id(), 12L)
     expect_false(idf_rb$is_valid_name("R13_TEMP_RB"))
+
+    # 7. Duplicate-name recount on delete and rename (n_rem > 1, n_rem == 1, n_rem == 0)
+    idf_dn <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env_dn <- get_priv_env(idf_dn)$idf_env()
+    invisible(get_idf_obj_name_index(env_dn))
+    a1 <- idf_dn$add(Zone = list("R13LAYER"))
+    a2 <- idf_dn$add(Schedule_Constant = list("R13LAYER", "Fraction", 0.5))
+    expect_identical(idf_object_name_rows(env_dn, "r13layer"), NA_integer_)
+    # Delete one duplicate (tail): still 2 remaining -> still ambiguous (-1L)
+    idf_dn$del(a2[[1L]]$id(), .force = TRUE)
+    expect_identical(idf_object_name_rows(env_dn, "r13layer"), NA_integer_)
+    # Rename second duplicate -> only original R13LAYER left -> unique row restored!
+    idf_dn$rename(ZONE_R13_UNIQ = a1[[1L]]$id())
+    expect_identical(idf_object_name_rows(env_dn, c("r13layer", "zone_r13_uniq")), c(12L, nrow(env_dn$object)))
+    # Non-tail delete clears obj_name_env safely and rebuilds on demand
+    idf_dn$del(14L, .force = TRUE)
+    expect_null(env_dn$.idf_cache$obj_name_env)
+    expect_identical(idf_object_name_rows(env_dn, "r13layer"), 12L)
 })
 # }}}
 

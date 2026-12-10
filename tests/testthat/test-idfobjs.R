@@ -392,21 +392,54 @@ test_that("IdfObjects mutable batch methods ($set, $rename, $dup, $del) and $val
     # 8. Extensible fields beyond current IDD num_fields in $set() and $value()
     idf_ext <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
     surfs <- idf_ext$objects_in_class("BuildingSurface:Detailed")[1:2]
-    # Fresh IDD has 11 + 3*4 = 23 fields (4 vertices) for BuildingSurface:Detailed;
-    # setting and reading vertex 5 (fields 24-26) must auto-expand IDD fields.
-    surfs$set(
-        vertex_5_x_coordinate = c(1.0, 2.0),
-        vertex_5_y_coordinate = c(3.0, 4.0),
-        vertex_5_z_coordinate = c(5.0, 6.0)
-    )
-    expect_equal(unname(unlist(lapply(surfs$value("vertex_5_x_coordinate"), `[[`, 1L))), c(1.0, 2.0))
-    expect_equal(unname(unlist(lapply(surfs$value("vertex_5_y_coordinate"), `[[`, 1L))), c(3.0, 4.0))
-    expect_equal(unname(unlist(lapply(surfs$value(26L), `[[`, 1L))), c(5.0, 6.0))
-    # Also test reading an unexpanded extensible field (vertex 6, field 27) via $value()
-    v6 <- surfs$value("vertex_6_x_coordinate")
-    expect_equal(length(v6), 2L)
-    expect_true(all(vapply(v6, function(x) is.na(x[[1L]]), logical(1L))))
-    v6_idx <- surfs$value(27L)
-    expect_equal(length(v6_idx), 2L)
-    expect_true(all(vapply(v6_idx, function(x) is.na(x[[1L]]), logical(1L))))
+    # Compute vertex indices guaranteed to exceed current IDD num_fields even in a warm session
+    cur_nf <- idf_ext$definition("BuildingSurface:Detailed")$num_fields()
+    next_v <- (cur_nf - 11L) %/% 3L + 1L
+    vx_nm <- paste0("vertex_", next_v, "_x_coordinate")
+    vy_nm <- paste0("vertex_", next_v, "_y_coordinate")
+    vz_idx <- 11L + next_v * 3L
+    args_ext <- stats::setNames(list(c(1.0, 2.0), c(3.0, 4.0), c(5.0, 6.0)),
+        c(vx_nm, vy_nm, paste0("..", vz_idx)))
+    without_checking(surfs$set(args_ext))
+    expect_equal(unname(unlist(lapply(surfs$value(vx_nm), `[[`, 1L))), c(1.0, 2.0))
+    expect_equal(unname(unlist(lapply(surfs$value(vy_nm), `[[`, 1L))), c(3.0, 4.0))
+    expect_equal(unname(unlist(lapply(surfs$value(vz_idx), `[[`, 1L))), c(5.0, 6.0))
+    # Unexpanded vertex beyond cur_nf via $value() (character and numeric index)
+    v_next_nm <- paste0("vertex_", next_v + 1L, "_x_coordinate")
+    v_next_idx <- 11L + (next_v + 1L) * 3L + 1L
+    v_chr <- surfs$value(v_next_nm)
+    expect_equal(length(v_chr), 2L)
+    expect_true(all(vapply(v_chr, function(x) is.na(x[[1L]]), logical(1L))))
+    v_num <- surfs$value(v_next_idx)
+    expect_equal(length(v_num), 2L)
+    expect_true(all(vapply(v_num, function(x) is.na(x[[1L]]), logical(1L))))
+
+    # 9. $value() and $set() edge cases: unit=TRUE, empty which, invalid which, list/integer/logical values, errors
+    expect_equal(mats$value(character()), stats::setNames(list(stats::setNames(list(), character()), stats::setNames(list(), character())), mats$name()))
+    expect_equal(mats$value(character(), simplify = TRUE), stats::setNames(list(character(), character()), mats$name()))
+    expect_error(mats$value(NA_character_), "missing values")
+    expect_error(mats$value(TRUE), "integer vector")
+    expect_error(mats$value(999L), class = "eplusr_error_invalid_field_index")
+    v_u <- mats$value("Thermal_Resistance", unit = TRUE)
+    expect_s3_class(v_u[[1L]][[1L]], "units")
+    # Single-list form, positional, integer, logical, per-object list with NULL & updater
+    mats$set(list(Roughness = c("Rough", "Smooth"), Thermal_Resistance = list(2.5, ~ . + 1)))
+    expect_equal(unname(unlist(lapply(mats$value("Thermal_Resistance"), `[[`, 1L))), c(2.5, 13.0))
+    sc <- idf$objects_in_class("SimulationControl")
+    sc$set(list(TRUE, FALSE))
+    expect_identical(sc$value(1:2, simplify = TRUE)[[1L]], c("Yes", "No"))
+    # Error paths: Version, NA value, NA in vector, invalid list element, invalid comment, duplicate field
+    expect_error(idf$objects_in_class("Version")$set(version_identifier = "9.0"), class = "eplusr_error_set_version")
+    expect_error(mats$set(Thermal_Resistance = NA_real_), "cannot be NA")
+    expect_error(mats$set(Thermal_Resistance = c(1.0, NA_real_)), "cannot contain NA")
+    expect_error(mats$set(Thermal_Resistance = list(1.0, c(2.0, 3.0))), "Invalid element")
+    expect_error(mats$set(Thermal_Resistance = new.env()), "Invalid value")
+    expect_error(mats$set(.comment = list("ok", 123)), "character vector without NAs")
+    expect_error(mats$set(.comment = 123), "character vector without NAs")
+    expect_error(mats$set(Roughness = "Rough", Roughness = "Smooth"), class = "eplusr_error_dots_dup_name")
+    expect_error(mats$set(..999 = 1), class = "eplusr_error_invalid_field_index")
+    expect_error(mats$set(list("a", "b", "c", "d", "e", "f", "g", "h", "i", "j")), class = "eplusr_error_invalid_field_index")
+    expect_error(mats$set(list(Roughness = "Rough", ..2 = "Smooth")), class = "eplusr_error_dots_dup_name")
+    # Empty $set() returns self unchanged
+    expect_identical(mats$set(), mats)
 })
