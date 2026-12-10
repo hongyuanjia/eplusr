@@ -1528,12 +1528,7 @@ idf_ref_grp_idx <- function(idx, ids_int) {
 idf_ref_extra_hits <- function(idx, ids_int) {
     ex_ids <- idx$extra_ids
     if (is.null(ex_ids) || !length(ex_ids)) return(integer(0L))
-    hit <- ex_ids %iin% ids_int
-    if (anyNA(ids_int) && anyNA(ex_ids)) {
-        na_h <- collapse::whichNA(ex_ids)
-        hit <- if (length(hit)) sort.int(c(hit, na_h)) else na_h
-    }
-    hit
+    ex_ids %iin% ids_int
 }
 # }}}
 # idf_ref_input_merge_extra {{{

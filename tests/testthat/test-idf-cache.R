@@ -860,6 +860,17 @@ test_that("conservative ref_by_src_oid maintenance, extra-tail lookups, CoW isol
     expect_identical(idf_ref_rows(env, c(id_mnew, id_r13, 99999L), by = "src_object_id", order = "table"),
         which(env$reference$src_object_id %in% c(id_mnew, id_r13)))
 
+    # Pure append containing an unresolved (NA src_object_id) reference in extra_ids/extra_rows
+    # must match NA once without duplicating rows in either input or table order
+    without_checking(idf$add(Construction = list("NEW_CONST_UNRES", "NO_SUCH_MAT_XYZ")))
+    expect_false(is.null(env$.idf_cache$ref_by_src_oid))
+    expect_true(anyNA(env$.idf_cache$ref_by_src_oid$extra_ids))
+    expect_identical(idf_ref_rows(env, NA_integer_, by = "src_object_id"),
+        which(is.na(env$reference$src_object_id)))
+    expect_identical(idf_ref_rows(env, c(id_r13, NA_integer_), by = "src_object_id", order = "table"),
+        which(env$reference$src_object_id %in% c(id_r13, NA_integer_)))
+    check_src_ref_parity(env, c(id_r13, NA_integer_, id_mnew, 99999L, NA_integer_))
+
     # 2. Sorted append fast path (starting from empty reference table)
     idf_emp <- empty_idf(LATEST_EPLUS_VER)
     env_emp <- get_priv_env(idf_emp)$idf_env()
