@@ -442,4 +442,31 @@ test_that("IdfObjects mutable batch methods ($set, $rename, $dup, $del) and $val
     expect_error(mats$set(list(Roughness = "Rough", ..2 = "Smooth")), class = "eplusr_error_dots_dup_name")
     # Empty $set() returns self unchanged
     expect_identical(mats$set(), mats)
+
+    # 10. IdfObjects$set() comment preservation & resolve_patch_specs() direct error/edge coverage
+    mats$set(.comment = c("keep_l1", "keep_l2"))
+    mats$set(Roughness = "MediumSmooth")
+    expect_identical(mats[[1L]]$comment(), c("keep_l1", "keep_l2"))
+    expect_identical(mats[[2L]]$comment(), c("keep_l1", "keep_l2"))
+    mats$set(.comment = NULL)
+    expect_null(mats[[1L]]$comment())
+    expect_null(mats[[2L]]$comment())
+
+    # Direct patch_idf_objects() edge & error paths (strict_fallback = FALSE)
+    idd_e <- get_priv_env(idf)$idd_env()
+    idf_e <- get_priv_env(idf)$idf_env()
+    m_ids <- mats$id()
+    expect_error(patch_idf_objects(idd_e, idf_e, m_ids, 123), "Field specifications")
+    expect_error(patch_idf_objects(idd_e, idf_e, c(m_ids[1L], m_ids[1L]), list(Roughness = "Rough")), class = "eplusr_error_set_same")
+    expect_error(patch_idf_objects(idd_e, idf_e, 999999L, list(Roughness = "Rough")), class = "eplusr_error")
+    expect_error(patch_idf_objects(idd_e, idf_e, m_ids, list(.comment = "x"), allow_comment = FALSE), "not allowed")
+    expect_error(patch_idf_objects(idd_e, idf_e, m_ids, list(Roughness = "Rough", ..2 = "Smooth", "extra")), class = "eplusr_error_dots_dup_name")
+    expect_error(patch_idf_objects(idd_e, idf_e, m_ids, list(NoSuchField = 1)), class = "eplusr_error_invalid_field_name")
+    expect_error(patch_idf_objects(idd_e, idf_e, m_ids, list("a", "b", "c", "d", "e", "f", "g", "h", "i", Roughness = "Rough")), class = "eplusr_error_invalid_field_index")
+    # Positional extensible expansion via patch_idf_objects()
+    s_id <- idf$object_id("BuildingSurface:Detailed")[[1L]][[1L]]
+    cur_nf2 <- idd_e$class[class_name == "BuildingSurface:Detailed", num_fields]
+    pos_vals <- c(as.list(rep(list(NULL), cur_nf2)), list(9.5))
+    res_pos_ext <- patch_idf_objects(idd_e, idf_e, s_id, pos_vals, .default = FALSE, level = "none")
+    expect_identical(res_pos_ext$modified, s_id)
 })
