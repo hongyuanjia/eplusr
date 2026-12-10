@@ -1192,11 +1192,10 @@ job_locate_output <- function(self, private, suffix = ".err", strict = TRUE, mus
 # }}}
 # job_output_errors {{{
 job_output_errors <- function(self, private, info = FALSE) {
+    assert_flag(info)
     path_err <- job_locate_output(self, private, ".err")
 
-    err <- parse_err_file(path_err)
-
-    if (!info) err[!J("Info"), on = "level"] else err
+    parse_err_file(path_err, info = info)
 }
 # }}}
 # job_sql_path {{{
@@ -1382,15 +1381,16 @@ get_init_epw <- function(epw) {
         }
         path <- epw
     } else {
-        epw <- if (!is_epw(epw)) read_epw(epw) else epw$clone(deep = TRUE)
+        if (!is_epw(epw)) epw <- read_epw(epw)
 
-        if (is.null(epw$path())) {
+        path <- epw$path()
+        if (is.null(path)) {
             abort("The Epw object is not created from local file. Please save it using `$save()` before running.", "epw_not_local")
         }
 
-        if (!utils::file_test("-f", epw$path())) {
+        if (!utils::file_test("-f", path)) {
             abort(paste0("Failed to locate the local EPW file of input Epw object. ",
-                "Path: ", surround(epw$path()), " ",
+                "Path: ", surround(path), " ",
                 "Please re-save it to disk using `$save()` before running."
             ), "epw_path_not_exist")
         }
@@ -1398,8 +1398,6 @@ get_init_epw <- function(epw) {
         if (epw$is_unsaved()) {
             abort("Epw has been modified since read or last saved. Please save it using `$save()` before running.", "epw_not_saved")
         }
-
-        path <- epw$path()
     }
 
     normalizePath(path)

@@ -701,4 +701,80 @@ test_that("Multi-case ParametricJob output methods preserve exact schemas and wh
     expect_equal(td_wide[[1L]]$case, c("beta", "alpha"))
 })
 
+test_that("epgroup_output_errors() passes info directly to parse_err_file() with exact parity", {
+    tmp_dir <- tempfile("group_err_")
+    dir.create(tmp_dir, recursive = TRUE)
+    tmp_dir <- normalizePath(tmp_dir, mustWork = TRUE)
+    on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
+
+    d1 <- file.path(tmp_dir, "c1")
+    d2 <- file.path(tmp_dir, "c2")
+    dir.create(d1)
+    dir.create(d2)
+
+    m1 <- normalizePath(file.path(d1, "c1.idf"), mustWork = FALSE)
+    m2 <- normalizePath(file.path(d2, "c2.idf"), mustWork = FALSE)
+    err1 <- file.path(d1, "c1.err")
+    err2 <- file.path(d2, "c2.err")
+
+    writeLines(c(
+        "Program Version,EnergyPlus, Version 24.2.0-94a887817b, YMD=2025.01.15 10:30",
+        "   ************* Testing Individual Branch Integrity",
+        "   ** Warning ** First warning in case 1",
+        "   **   ~~~   ** detail line",
+        "   ************* EnergyPlus Completed Successfully-- 1 Warning; 0 Severe Errors;"
+    ), err1)
+    writeLines(c(
+        "Program Version,EnergyPlus, Version 24.2.0-94a887817b, YMD=2025.01.15 10:30",
+        "   ************* Testing Individual Branch Integrity",
+        "   ************* EnergyPlus Completed Successfully-- 0 Warning; 0 Severe Errors;"
+    ), err2)
+
+    now <- Sys.time()
+    jobs_dt <- data.table(
+        index = 1:2,
+        status = c("completed", "completed"),
+        model = c(m1, m2),
+        weather = rep(NA_character_, 2L),
+        energyplus_exe = rep("energyplus", 2L),
+        exit_status = c(0L, 0L),
+        start_time = rep(now, 2L),
+        end_time = rep(now, 2L),
+        output_dir = normalizePath(c(d1, d2), mustWork = FALSE),
+        stdout = vector("list", 2L),
+        stderr = vector("list", 2L),
+        result = vector("list", 2L)
+    )
+    priv <- new.env(parent = emptyenv())
+    priv$m_model_store <- list(
+        case_names = function() c("Case_1", "Case_2"),
+        case_count = function() 2L,
+        cases_valid = function() TRUE
+    )
+    priv$m_epws_path <- NULL
+    priv$m_log <- new.env(parent = emptyenv())
+    priv$m_log$killed <- NULL
+    priv$m_log$end_time <- now
+    priv$m_job <- list(jobs = jobs_dt, options = list())
+
+    seen_info <- logical()
+    orig_parse <- parse_err_file
+    res_noinfo <- with_mocked_bindings(
+        epgroup_output_errors(NULL, priv, which = c(2L, 1L), info = FALSE),
+        parse_err_file = function(path, info = TRUE) {
+            seen_info <<- c(seen_info, info)
+            orig_parse(path, info = info)
+        }
+    )
+    expect_equal(seen_info, c(FALSE, FALSE))
+    expect_equal(names(res_noinfo), c("Case_2", "Case_1"))
+    expect_equal(nrow(res_noinfo$Case_2), 0L)
+    expect_equal(res_noinfo$Case_1, read_err(err1)[!data.table::J("Info"), on = "level"])
+
+    res_info <- epgroup_output_errors(NULL, priv, which = c(2L, 1L), info = TRUE)
+    expect_equal(names(res_info), c("Case_2", "Case_1"))
+    expect_equal(res_info$Case_2, read_err(err2))
+    expect_equal(res_info$Case_1, read_err(err1))
+})
+
 # vim: set fdm=marker:
