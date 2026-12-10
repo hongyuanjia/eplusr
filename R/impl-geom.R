@@ -339,6 +339,16 @@ get_zone_transformation <- function(idf) {
         zone <- data.table(id = integer(), name = character(), x = double(), y = double(), z = double())
     } else {
         z_ids <- .subset2(idf_env$object, "object_id")[obj_rows]
+        if (length(z_ids) > 1L && !is.null(priv$m_log$order)) {
+            ord_dt <- data.table(object_id = z_ids)
+            add_idf_object_rank(ord_dt, priv$m_log$order)
+            rnk <- .subset2(ord_dt, "object_rank")
+            if (is.unsorted(rnk)) {
+                ord <- collapse::radixorder(rnk, z_ids)
+                obj_rows <- obj_rows[ord]
+                z_ids <- z_ids[ord]
+            }
+        }
         z_nms <- .subset2(idf_env$object, "object_name")[obj_rows]
         n_z <- length(z_ids)
 
@@ -476,15 +486,8 @@ extract_geom <- function(idf, object = NULL, geom_class = NULL) {
 }
 # }}}
 
-# extract_geom_surface {{{
-extract_geom_surface <- function(idf, geom_class = NULL, object = NULL) {
-    if (is.null(geom_class)) geom_class <- get_geom_class(idf, object)
-
-    if (!nrow(geom_class)) return(list(meta = data.table(), vertices = data.table()))
-
-    detailed <- extract_geom_surface_detailed(idf, geom_class)
-    simple <- extract_geom_surface_simple(idf, geom_class)
-
+# geom_combine_detailed_simple {{{
+geom_combine_detailed_simple <- function(detailed, simple) {
     if (!nrow(simple$meta)) {
         meta <- detailed$meta
         vertices <- detailed$vertices
@@ -500,10 +503,21 @@ extract_geom_surface <- function(idf, geom_class = NULL, object = NULL) {
         if (!is.null(attr(vertices, "sorted"))) setattr(vertices, "sorted", NULL)
         if (is.unsorted(.subset2(meta, "id"))) setorderv(meta, "id")
         if (is.unsorted(.subset2(vertices, "id"))) setorderv(vertices, "id")
-        list(meta = meta, vertices = vertices)
-    } else {
-        list(meta = meta, vertices = vertices)
     }
+    list(meta = meta, vertices = vertices)
+}
+# }}}
+
+# extract_geom_surface {{{
+extract_geom_surface <- function(idf, geom_class = NULL, object = NULL) {
+    if (is.null(geom_class)) geom_class <- get_geom_class(idf, object)
+
+    if (!nrow(geom_class)) return(list(meta = data.table(), vertices = data.table()))
+
+    detailed <- extract_geom_surface_detailed(idf, geom_class)
+    simple <- extract_geom_surface_simple(idf, geom_class)
+
+    geom_combine_detailed_simple(detailed, simple)
 }
 # }}}
 
@@ -677,25 +691,7 @@ extract_geom_subsurface <- function(idf, geom_class = NULL, object = NULL, surfa
     detailed <- extract_geom_subsurface_detailed(idf, geom_class)
     simple <- extract_geom_subsurface_simple(idf, geom_class, surface = surface)
 
-    if (!nrow(simple$meta)) {
-        meta <- detailed$meta
-        vertices <- detailed$vertices
-    } else if (!nrow(detailed$meta)) {
-        meta <- simple$meta
-        vertices <- simple$vertices
-    } else {
-        meta <- rbindlist(list(detailed$meta, simple$meta))
-        vertices <- rbindlist(list(detailed$vertices, simple$vertices))
-    }
-    if (nrow(meta)) {
-        if (!is.null(attr(meta, "sorted"))) setattr(meta, "sorted", NULL)
-        if (!is.null(attr(vertices, "sorted"))) setattr(vertices, "sorted", NULL)
-        if (is.unsorted(.subset2(meta, "id"))) setorderv(meta, "id")
-        if (is.unsorted(.subset2(vertices, "id"))) setorderv(vertices, "id")
-        list(meta = meta, vertices = vertices)
-    } else {
-        list(meta = meta, vertices = vertices)
-    }
+    geom_combine_detailed_simple(detailed, simple)
 }
 # }}}
 
@@ -890,25 +886,7 @@ extract_geom_shading <- function(idf, geom_class = NULL, object = NULL, subsurfa
     detailed <- extract_geom_shading_detailed(idf, geom_class)
     simple <- extract_geom_shading_simple(idf, geom_class, subsurface = subsurface)
 
-    if (!nrow(simple$meta)) {
-        meta <- detailed$meta
-        vertices <- detailed$vertices
-    } else if (!nrow(detailed$meta)) {
-        meta <- simple$meta
-        vertices <- simple$vertices
-    } else {
-        meta <- rbindlist(list(detailed$meta, simple$meta))
-        vertices <- rbindlist(list(detailed$vertices, simple$vertices))
-    }
-    if (nrow(meta)) {
-        if (!is.null(attr(meta, "sorted"))) setattr(meta, "sorted", NULL)
-        if (!is.null(attr(vertices, "sorted"))) setattr(vertices, "sorted", NULL)
-        if (is.unsorted(.subset2(meta, "id"))) setorderv(meta, "id")
-        if (is.unsorted(.subset2(vertices, "id"))) setorderv(vertices, "id")
-        list(meta = meta, vertices = vertices)
-    } else {
-        list(meta = meta, vertices = vertices)
-    }
+    geom_combine_detailed_simple(detailed, simple)
 }
 # }}}
 
@@ -1013,22 +991,12 @@ extract_detailed_vertices_from_vecs <- function(oids, egrp, fidx, vnum) {
         extensible_group_index := seq_len(.N)]
     vertices <- dcast.data.table(vertices, object_id + extensible_group ~ extensible_group_index,
         value.var = "value_num")
+    for (col in c("1", "2", "3")) {
+        if (!col %chin% names(vertices)) set(vertices, NULL, col, NA_real_)
+    }
+    setcolorder(vertices, c("object_id", "extensible_group", "1", "2", "3"))
     setnames(vertices, c("id", "index", "x", "y", "z"))
     vertices
-}
-# }}}
-# extract_detailed_vertices_3stride {{{
-extract_detailed_vertices_3stride <- function(dt) {
-    v_idx <- collapse::whichv(.subset2(dt, "extensible_group"), 0L, invert = TRUE)
-    if (!length(v_idx)) {
-        return(data.table(id = integer(), index = integer(), x = double(), y = double(), z = double()))
-    }
-    extract_detailed_vertices_from_vecs(
-        oids = .subset2(dt, "object_id")[v_idx],
-        egrp = .subset2(dt, "extensible_group")[v_idx],
-        fidx = .subset2(dt, "field_index")[v_idx],
-        vnum = .subset2(dt, "value_num")[v_idx]
-    )
 }
 # }}}
 
@@ -1318,14 +1286,6 @@ extract_geom_daylighting_point <- function(idf, geom_class = NULL, object = NULL
         # direct value slice via idf_value_rows + idd_field_id_rows
         objs <- geom_resolve_objects(idd_env, idf_env, geom_class$class, geom_class$id)
         u_oid <- objs$object_id
-        if (is.unsorted(u_oid)) {
-            ord <- collapse::radixorder(u_oid)
-            u_oid <- u_oid[ord]
-            objs$object_id <- u_oid
-            objs$object_name <- objs$object_name[ord]
-            objs$class_id <- objs$class_id[ord]
-            objs$class_name <- objs$class_name[ord]
-        }
         n_obj <- length(u_oid)
 
         v_rows <- idf_value_rows(idf_env, u_oid, order = "table")
@@ -1374,6 +1334,7 @@ extract_geom_daylighting_point <- function(idf, geom_class = NULL, object = NULL
             iz <- collapse::whichv(vf, 5L); if (length(iz)) v_z[oid_pos[iz]] <- vn[iz]
         }
         vertices <- data.table(id = u_oid, index = rep.int(1L, n_obj), x = v_x, y = v_y, z = v_z)
+        if (n_obj > 1L && is.unsorted(u_oid)) setorderv(vertices, "id")
     } else {
         meta <- data.table()
         vertices <- data.table()

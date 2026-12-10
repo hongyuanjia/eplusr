@@ -441,6 +441,14 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
             c_gid <- .subset2(cls_dt, "group_id")
             c_cid <- .subset2(cls_dt, "class_id")
             c_nm <- .subset2(cls_dt, "class_name")
+            obj_cids <- .subset2(obj_dt, "class_id")
+
+            # match baseline private$m_parent$is_valid_group(grp): return empty
+            # data.table() if neither geometry group has any objects in the IDF
+            grp_cids <- c_cid[c_gid %iin% gids]
+            if (!length(grp_cids) || !length(obj_cids %iin% grp_cids)) {
+                return(data.table())
+            }
 
             extra_cids <- c_cid[collapse::fmatch(c("Building", "GlobalGeometryRules"), c_nm)]
             extra_cids <- extra_cids[collapse::whichNA(extra_cids, invert = TRUE)]
@@ -464,7 +472,7 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
             }
 
             keep_cids <- c_cid[cand_rows[keep_c]]
-            o_rows <- .subset2(obj_dt, "class_id") %iin% keep_cids
+            o_rows <- obj_cids %iin% keep_cids
             if (!length(o_rows)) {
                 return(data.table(
                     class_name = character(0L), object_id = integer(0L),
@@ -473,7 +481,12 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
                 ))
             }
 
-            m <- collapse::fmatch(.subset2(obj_dt, "class_id")[o_rows], keep_cids)
+            m <- collapse::fmatch(obj_cids[o_rows], keep_cids)
+            if (length(m) > 1L && is.unsorted(m)) {
+                ord <- collapse::radixorder(m, o_rows)
+                o_rows <- o_rows[ord]
+                m <- m[ord]
+            }
             data.table(
                 class_name = cand_nm[keep_c][m],
                 object_id = .subset2(obj_dt, "object_id")[o_rows],

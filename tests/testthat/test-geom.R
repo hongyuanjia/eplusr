@@ -162,6 +162,28 @@ test_that("IdfGeometry construction, subset extraction, and parent-sync detectio
     idf2$object(surf_id)$set(vertex_1_x_coordinate = 100.0)
     new_area <- g2$area(object = surf_id)$area
     expect_false(isTRUE(all.equal(old_area, new_area)))
+
+    # Empty-geometry IDF with only Building (no Thermal Zones and Surfaces / Daylighting objects)
+    idf_empty_g <- empty_idf(LATEST_EPLUS_VER)
+    idf_empty_g$add(Building = list("B1"))
+    g_emp <- suppressWarnings(IdfGeometry$new(idf_empty_g))
+    expect_identical(nrow(get_priv_env(g_emp)$geom_class()), 0L)
+
+    # Reordered Zones respect m_log$order in get_zone_transformation()
+    idf_ord <- empty_idf(LATEST_EPLUS_VER)
+    idf_ord$add(Zone = list("Z1", 0, 1, 2, 3), Zone = list("Z2", 0, 4, 5, 6))
+    z_ids <- idf_ord$object_id("Zone", simplify = TRUE)
+    get_priv_env(idf_ord)$log_reorder(rev(z_ids))
+    expect_identical(get_zone_transformation(idf_ord)$id, rev(z_ids))
+
+    # Truncated vertex extensible group (<3 coords) pads missing coords with NA safely
+    v_trunc <- extract_detailed_vertices_from_vecs(
+        oids = c(10L, 10L), egrp = c(1L, 1L), fidx = c(12L, 13L), vnum = c(1.5, 2.5)
+    )
+    expect_identical(names(v_trunc), c("id", "index", "x", "y", "z"))
+    expect_identical(v_trunc$x, 1.5)
+    expect_identical(v_trunc$y, 2.5)
+    expect_true(is.na(v_trunc$z))
 })
 
 # vim: set fdm=marker:

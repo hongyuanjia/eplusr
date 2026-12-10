@@ -223,20 +223,23 @@ epw_header_class_val_rows <- function(idd_env, header, class_name) {
     .subset2(header$value, "object_id") %iin% oids
 }
 # }}}
+# epw_header_cache_valid {{{
+epw_header_cache_valid <- function(cache, st, header) {
+    !is.null(cache) &&
+        identical(cache$generation, st$generation) &&
+        identical(cache$obj_addr, idf_table_address(header$object)) &&
+        identical(cache$val_addr, idf_table_address(header$value)) &&
+        identical(cache$n_val, nrow(header$value))
+}
+# }}}
 # epw_header_cache_get {{{
 epw_header_cache_get <- function(header, key) {
     if (!is.environment(header)) return(NULL)
     st <- idf_state_get(header)
     if (is.null(st)) return(NULL)
     cache <- get0(".epw_header_cache", envir = header, inherits = FALSE)
-    if (is.null(cache)) return(NULL)
+    if (!epw_header_cache_valid(cache, st, header)) return(NULL)
     val_dt <- header$value
-    if (!identical(cache$generation, st$generation) ||
-        !identical(cache$obj_addr, idf_table_address(header$object)) ||
-        !identical(cache$val_addr, idf_table_address(val_dt)) ||
-        !identical(cache$n_val, nrow(val_dt))) {
-        return(NULL)
-    }
     entry <- cache[[key]]
     if (is.null(entry)) return(NULL)
     rows <- entry$rows
@@ -257,20 +260,13 @@ epw_header_cache_set <- function(idd_env, header, key, value) {
     st <- idf_state_get(header)
     if (is.null(st)) return(invisible(value))
     val_dt <- header$value
-    obj_addr <- idf_table_address(header$object)
-    val_addr <- idf_table_address(val_dt)
-    n_val <- nrow(val_dt)
     cache <- get0(".epw_header_cache", envir = header, inherits = FALSE)
-    if (is.null(cache) ||
-        !identical(cache$generation, st$generation) ||
-        !identical(cache$obj_addr, obj_addr) ||
-        !identical(cache$val_addr, val_addr) ||
-        !identical(cache$n_val, n_val)) {
+    if (!epw_header_cache_valid(cache, st, header)) {
         cache <- new.env(hash = FALSE, parent = emptyenv())
         cache$generation <- st$generation
-        cache$obj_addr <- obj_addr
-        cache$val_addr <- val_addr
-        cache$n_val <- n_val
+        cache$obj_addr <- idf_table_address(header$object)
+        cache$val_addr <- idf_table_address(val_dt)
+        cache$n_val <- nrow(val_dt)
         header$.epw_header_cache <- cache
     }
     cls_nm <- if (identical(key, "period")) EPW_CLASS$period else EPW_CLASS$holiday
