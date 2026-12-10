@@ -5475,11 +5475,26 @@ patch_idf_fields_core <- function(idd_env, idf_env, object_ids,
     setDT(dt_value)
 
     filled_def <- integer(0L)
-    if (isTRUE(default) && isTRUE(default_all_blank) && nrow(dt_value)) {
-        was_na <- is.na(.subset2(dt_value, "value_chr"))
-        if (any(was_na)) {
-            dt_value <- assign_idf_value_default(idd_env, idf_env, dt_value)
-            filled_def <- collapse::whichv(was_na & !is.na(.subset2(dt_value, "value_chr")), TRUE)
+    if (isTRUE(default) && nrow(dt_value)) {
+        if (isTRUE(default_all_blank)) {
+            was_na <- is.na(.subset2(dt_value, "value_chr"))
+            if (any(was_na)) {
+                dt_value <- assign_idf_value_default(idd_env, idf_env, dt_value)
+                filled_def <- collapse::whichv(was_na & !is.na(.subset2(dt_value, "value_chr")), TRUE)
+            }
+        } else if (is.integer(default_all_blank) && length(default_all_blank)) {
+            sub_i <- which((.subset2(dt_value, "rleid") %in% default_all_blank) & is.na(.subset2(dt_value, "value_chr")))
+            if (length(sub_i)) {
+                sub_dt <- assign_idf_value_default(idd_env, idf_env, collapse::ss(dt_value, sub_i, check = FALSE))
+                filled_sub <- !is.na(.subset2(sub_dt, "value_chr"))
+                if (any(filled_sub)) {
+                    filled_def <- sub_i[filled_sub]
+                    set(dt_value, filled_def, c("value_chr", "value_num"), list(
+                        .subset2(sub_dt, "value_chr")[filled_sub],
+                        .subset2(sub_dt, "value_num")[filled_sub]
+                    ))
+                }
+            }
         }
     }
 
@@ -5829,6 +5844,7 @@ patch_idf_objects <- function(idd_env, idf_env, object_ids, fields,
                               allow_vector = FALSE, allow_list = allow_vector,
                               allow_comment = TRUE,
                               clear_comment = FALSE,
+                              default_empty_objects = FALSE,
                               strict_fallback = FALSE,
                               level = eplusr_option("validate_level")) {
     m <- length(object_ids)
@@ -5888,7 +5904,7 @@ patch_idf_objects <- function(idd_env, idf_env, object_ids, fields,
     )
     if (is.null(spec)) return(NULL)
 
-    if (!spec$n_val && !spec$has_comment) {
+    if (!spec$n_val && !spec$has_comment && !isTRUE(default_empty_objects)) {
         return(list(
             object = idf_env$object,
             value = idf_env$value,
@@ -5906,7 +5922,8 @@ patch_idf_objects <- function(idd_env, idf_env, object_ids, fields,
         updaters = updaters_arg,
         comments = spec$comments, has_comment = spec$has_comment,
         clear_comment = clear_comment,
-        default = .default, empty = .empty, level = level
+        default = .default, empty = .empty, level = level,
+        default_all_blank = isTRUE(default_empty_objects) && !spec$n_val
     )
 }
 # }}}
@@ -6204,6 +6221,7 @@ idf_set_fast <- function(idd_env, idf_env, dots_expr, .default = TRUE, .empty = 
             .default = .default, .empty = .empty,
             allow_vector = allow_vec[[1L]], allow_list = FALSE,
             allow_comment = TRUE, clear_comment = TRUE,
+            default_empty_objects = TRUE,
             strict_fallback = TRUE, level = level
         )
         if (is.null(res)) return(NULL)
@@ -6220,6 +6238,7 @@ idf_set_fast <- function(idd_env, idf_env, dots_expr, .default = TRUE, .empty = 
     has_any_lgl <- FALSE
     upd_groups <- list()
     upd_funs <- list()
+    emp_obj_l <- list()
     obj_off <- 0L
     patch_off <- 0L
 
@@ -6259,6 +6278,8 @@ idf_set_fast <- function(idd_env, idf_env, dots_expr, .default = TRUE, .empty = 
                 upd_funs <- c(upd_funs, spec$upd_funs)
             }
             patch_off <- patch_off + n_pk
+        } else if (isTRUE(.default)) {
+            emp_obj_l[[length(emp_obj_l) + 1L]] <- seq.int(obj_off + 1L, length.out = m_k)
         }
         obj_off <- obj_off + m_k
     }
@@ -6274,7 +6295,8 @@ idf_set_fast <- function(idd_env, idf_env, dots_expr, .default = TRUE, .empty = 
         comments = obj_cmts,
         has_comment = TRUE,
         clear_comment = TRUE,
-        default = .default, empty = .empty, level = level
+        default = .default, empty = .empty, level = level,
+        default_all_blank = if (length(emp_obj_l)) unlist(emp_obj_l, use.names = FALSE) else FALSE
     )
     list(res = res, object_id = all_oids)
 }
@@ -6498,7 +6520,7 @@ del_idf_object <- function(idd_env, idf_env, dt_object, ref_to = FALSE, ref_by =
             # objects
             id_ref_by <- setdiff(unique(rel$ref_by$object_id), id_del)
             idx_src <- get_idf_ref_index(idf_env, "src_object_id")
-            id_src <- id_ref_by[!is.na(idf_ref_grp_idx(idx_src, id_ref_by))]
+            id_src <- id_ref_by[idf_ref_has_id(idx_src, id_ref_by)]
             if (!force && length(id_src)) {
                 id_ref_by <- setdiff(id_ref_by, id_src)
                 if (in_verbose()) {
@@ -8475,55 +8497,47 @@ get_idf_table <- function(idd_env, idf_env, class = NULL, object = NULL,
         cols_ext <- unique(ext$field)
     }
 
+    if (!wide) {
+        keep_cols <- c("id", "name", "class", "index", "field", "value")
+        drop_cols <- setdiff(names(val), keep_cols)
+        if (length(drop_cols)) set(val, NULL, drop_cols, NULL)
+        setcolorder(val, keep_cols)
+        return(val[])
+    }
+
     if (string_value) {
-        if (wide) {
-            res <- setcolorder(
-                dcast(val, rleid + id + name + class ~ field, value.var = "value"),
-                c("id", "name", "class", unique(val$field))
-            )
-            set(res, NULL, "rleid", NULL)[]
-        } else {
-            keep_cols <- c("id", "name", "class", "index", "field", "value")
-            drop_cols <- setdiff(names(val), keep_cols)
-            if (length(drop_cols)) set(val, NULL, drop_cols, NULL)
-            setcolorder(val, keep_cols)
-            val[]
-        }
+        res <- setcolorder(
+            dcast(val, rleid + id + name + class ~ field, value.var = "value"),
+            c("id", "name", "class", unique(val$field))
+        )
+        set(res, NULL, "rleid", NULL)[]
     } else {
-        if (wide) {
-            val <- setcolorder(
-                dcast(val, rleid + id + name + class ~ field, value.var = "value", fill = NA),
-                c("id", "name", "class", unique(val$field))
-            )
-            set(val, NULL, "rleid", NULL)
+        val <- setcolorder(
+            dcast(val, rleid + id + name + class ~ field, value.var = "value", fill = NA),
+            c("id", "name", "class", unique(val$field))
+        )
+        set(val, NULL, "rleid", NULL)
 
-            cols <- setdiff(names(val), c("id", "name", "class"))
-            if (group_ext == "none") cols_ext <- character()
-            if (!unit) {
-                val[, c(setdiff(cols, cols_ext)) := lapply(.SD, unlist, recursive = FALSE, use.names = FALSE),
-                    .SDcols = setdiff(cols, cols_ext)]
-            } else {
-                # get unit attributes
-                unit <- val[, lapply(.SD, function(x) list(attr(x[[1]], "units"))), .SDcols = cols]
+        cols <- setdiff(names(val), c("id", "name", "class"))
+        if (group_ext == "none") cols_ext <- character()
+        if (!unit) {
+            val[, c(setdiff(cols, cols_ext)) := lapply(.SD, unlist, recursive = FALSE, use.names = FALSE),
+                .SDcols = setdiff(cols, cols_ext)]
+        } else {
+            # get unit attributes
+            unit <- val[, lapply(.SD, function(x) list(attr(x[[1]], "units"))), .SDcols = cols]
 
-                val[, c(setdiff(cols, cols_ext)) := lapply(.SD, unlist, recursive = FALSE, use.names = FALSE),
-                    .SDcols = setdiff(cols, cols_ext)]
+            val[, c(setdiff(cols, cols_ext)) := lapply(.SD, unlist, recursive = FALSE, use.names = FALSE),
+                .SDcols = setdiff(cols, cols_ext)]
 
-                # only need to handle non-extensible groups
-                for (nm in setdiff(names(unit), cols_ext)) {
-                    if (!is.null(unit[[nm]][[1L]])) {
-                        set(val, NULL, nm, setattr(setattr(val[[nm]], "units", unit[[nm]][[1L]]), "class", "units"))
-                    }
+            # only need to handle non-extensible groups
+            for (nm in setdiff(names(unit), cols_ext)) {
+                if (!is.null(unit[[nm]][[1L]])) {
+                    set(val, NULL, nm, setattr(setattr(val[[nm]], "units", unit[[nm]][[1L]]), "class", "units"))
                 }
             }
-            val[]
-        } else {
-            keep_cols <- c("id", "name", "class", "index", "field", "value")
-            drop_cols <- setdiff(names(val), keep_cols)
-            if (length(drop_cols)) set(val, NULL, drop_cols, NULL)
-            setcolorder(val, keep_cols)
-            val[]
         }
+        val[]
     }
 }
 # }}}

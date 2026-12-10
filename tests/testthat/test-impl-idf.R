@@ -3620,12 +3620,35 @@ test_that("linear-time recursive relations and del_recursive_relation parity acr
         depth = 1L, class = "Schedule:Compact", match_all = TRUE)
     expect_identical(r_d1_f, r_d1_t)
 
-    # Node relation recursive traversal with and without class filter
-    rn_all <- get_idf_node_relation(idd_env, idf_env, object_id = idf$object_id("Fan:VariableVolume")[[1L]][[1L]], depth = NULL)
+    # Node relation recursive traversal across finite depths (0, 1, 2) and infinite (NULL) + class filter
+    fan_id <- idf$object_id("Fan:VariableVolume")[[1L]][[1L]]
+    rn_d0 <- get_idf_node_relation(idd_env, idf_env, object_id = fan_id, depth = 0L)
+    rn_d1 <- get_idf_node_relation(idd_env, idf_env, object_id = fan_id, depth = 1L)
+    rn_d2 <- get_idf_node_relation(idd_env, idf_env, object_id = fan_id, depth = 2L)
+    rn_all <- get_idf_node_relation(idd_env, idf_env, object_id = fan_id, depth = NULL)
     expect_s3_class(rn_all, "data.table")
-    rn_filt <- get_idf_node_relation(idd_env, idf_env, object_id = idf$object_id("Fan:VariableVolume")[[1L]][[1L]],
+    expect_true(nrow(rn_d0) > 0L)
+    expect_identical(rn_d1, rn_d0)
+    expect_true(all(rn_d1$dep == 0L))
+    expect_true(all(rn_d2$dep <= 1L))
+    expect_identical(rn_d2[dep == 0L], rn_d1)
+    expect_identical(rn_all[dep <= 1L], rn_d2)
+    expect_false(is.unsorted(rn_all$dep))
+    coil_ids <- idf$object_id("Coil:Cooling:Water", simplify = TRUE)
+    rn_filt <- get_idf_node_relation(idd_env, idf_env, object_id = fan_id,
         depth = NULL, class = "Coil:Cooling:Water")
     expect_s3_class(rn_filt, "data.table")
+    expect_true(nrow(rn_filt) > 0L)
+    expect_true(any(rn_filt$object_id %in% coil_ids))
+
+    # direction = "all" parity across depths 0, 1, 2, NULL via Idf$object_relation()
+    for (d in list(0L, 1L, 2L, NULL)) {
+        r_all <- idf$object_relation(fan_id, direction = "all", depth = d)
+        expect_identical(names(r_all), c("ref_to", "ref_by", "node"))
+        expect_identical(r_all$ref_to, idf$object_relation(fan_id, direction = "ref_to", depth = d)$ref_to)
+        expect_identical(r_all$ref_by, idf$object_relation(fan_id, direction = "ref_by", depth = d)$ref_by)
+        expect_identical(r_all$node, idf$object_relation(fan_id, direction = "node", depth = d)$node)
+    }
 
     # IDD recursive relation with include filter (exercises R/impl-idd.R layers + del_recursive_relation)
     idd_rel <- get_idd_relation(idd_env, class_id = idd_env$class[class_name == "Branch", class_id],

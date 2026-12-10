@@ -424,6 +424,42 @@ format_idf_values_fast <- function(value_chr, value_num, is_end, field_label,
 }
 # }}}
 
+# format_ordered_idf_values {{{
+format_ordered_idf_values <- function(idd_env, fmt_cache, dt_value, obj_ids, leading, sep_at, field) {
+    cache <- fmt_cache$cache
+    n_val <- nrow(dt_value)
+    m <- length(obj_ids)
+
+    obj_pos <- collapse::fmatch(.subset2(dt_value, "object_id"), obj_ids)
+    frows <- idd_field_id_rows(cache, idd_env$field, .subset2(dt_value, "field_id"))
+    fidx <- .subset2(idd_env$field, "field_index")[frows]
+
+    already_ordered <- !anyNA(obj_pos) && !is.unsorted(obj_pos) && (
+        n_val <= 1L || !any((obj_pos[-1L] == obj_pos[-n_val]) & (fidx[-1L] < fidx[-n_val]))
+    )
+    if (already_ordered) {
+        val_chr <- .subset2(dt_value, "value_chr")
+        val_num <- if (has_names(dt_value, "value_num")) .subset2(dt_value, "value_num") else NULL
+    } else {
+        vord <- collapse::radixorder(obj_pos, fidx)
+        obj_pos <- obj_pos[vord]
+        frows <- frows[vord]
+        val_chr <- .subset2(dt_value, "value_chr")[vord]
+        val_num <- if (has_names(dt_value, "value_num")) .subset2(dt_value, "value_num")[vord] else NULL
+    }
+
+    n_fld <- tabulate(obj_pos, nbins = m)
+    is_end <- cumsum(n_fld)
+    fld_lbl <- if (field && sep_at >= 0L) fmt_cache$field_label[frows] else NULL
+
+    fld <- format_idf_values_fast(
+        val_chr, val_num, is_end = is_end, field_label = fld_lbl,
+        leading = leading, sep_at = sep_at, field = field
+    )
+    list(n_fld = n_fld, fld = fld)
+}
+# }}}
+
 # format_idf_lines {{{
 format_idf_lines <- function(
     idd_env, dt_object, dt_value, dt_order = NULL,
@@ -468,32 +504,9 @@ format_idf_lines <- function(
     crows <- idd_class_id_rows(cache, idd_env$class, cls_ids)
 
     # map value rows to object position and field index
-    obj_pos <- collapse::fmatch(.subset2(dt_value, "object_id"), obj_ids)
-    frows <- idd_field_id_rows(cache, idd_env$field, .subset2(dt_value, "field_id"))
-    fidx <- .subset2(idd_env$field, "field_index")[frows]
-
-    already_ordered <- !is.unsorted(obj_pos) && (
-        n_val <= 1L || !any((obj_pos[-1L] == obj_pos[-n_val]) & (fidx[-1L] < fidx[-n_val]))
-    )
-    if (already_ordered) {
-        val_chr <- .subset2(dt_value, "value_chr")
-        val_num <- if (has_names(dt_value, "value_num")) .subset2(dt_value, "value_num") else NULL
-    } else {
-        vord <- collapse::radixorder(obj_pos, fidx)
-        obj_pos <- obj_pos[vord]
-        frows <- frows[vord]
-        val_chr <- .subset2(dt_value, "value_chr")[vord]
-        val_num <- if (has_names(dt_value, "value_num")) .subset2(dt_value, "value_num")[vord] else NULL
-    }
-
-    n_fld <- tabulate(obj_pos, nbins = m)
-    is_end <- cumsum(n_fld)
-    fld_lbl <- if (field && sep_at >= 0L) fmt_cache$field_label[frows] else NULL
-
-    fld <- format_idf_values_fast(
-        val_chr, val_num, is_end = is_end, field_label = fld_lbl,
-        leading = leading, sep_at = sep_at, field = field
-    )
+    fv <- format_ordered_idf_values(idd_env, fmt_cache, dt_value, obj_ids, leading, sep_at, field)
+    n_fld <- fv$n_fld
+    fld <- fv$fld
 
     is_new_cls <- if (save_format == "sorted") c(TRUE, cls_ids[-1L] != cls_ids[-m]) else rep.int(FALSE, m)
     n_chdr <- ifelse(is_new_cls, 3L, 0L)
@@ -562,32 +575,9 @@ format_idf_object_blocks <- function(
     m <- length(obj_ids)
     crows <- idd_class_id_rows(cache, idd_env$class, cls_ids)
 
-    obj_pos <- collapse::fmatch(.subset2(dt_value, "object_id"), obj_ids)
-    frows <- idd_field_id_rows(cache, idd_env$field, .subset2(dt_value, "field_id"))
-    fidx <- .subset2(idd_env$field, "field_index")[frows]
-
-    already_ordered <- !is.unsorted(obj_pos) && (
-        n_val <= 1L || !any((obj_pos[-1L] == obj_pos[-n_val]) & (fidx[-1L] < fidx[-n_val]))
-    )
-    if (already_ordered) {
-        val_chr <- .subset2(dt_value, "value_chr")
-        val_num <- if (has_names(dt_value, "value_num")) .subset2(dt_value, "value_num") else NULL
-    } else {
-        vord <- collapse::radixorder(obj_pos, fidx)
-        obj_pos <- obj_pos[vord]
-        frows <- frows[vord]
-        val_chr <- .subset2(dt_value, "value_chr")[vord]
-        val_num <- if (has_names(dt_value, "value_num")) .subset2(dt_value, "value_num")[vord] else NULL
-    }
-
-    n_fld <- tabulate(obj_pos, nbins = m)
-    is_end <- cumsum(n_fld)
-    fld_lbl <- if (field && sep_at >= 0L) fmt_cache$field_label[frows] else NULL
-
-    fld <- format_idf_values_fast(
-        val_chr, val_num, is_end = is_end, field_label = fld_lbl,
-        leading = leading, sep_at = sep_at, field = field
-    )
+    fv <- format_ordered_idf_values(idd_env, fmt_cache, dt_value, obj_ids, leading, sep_at, field)
+    n_fld <- fv$n_fld
+    fld <- fv$fld
 
     if (comment) {
         cmts <- dt_object$comment[m_obj]

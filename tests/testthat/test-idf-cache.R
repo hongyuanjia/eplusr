@@ -922,6 +922,28 @@ test_that("conservative ref_by_src_oid maintenance, extra-tail lookups, CoW isol
     idf_c$del("CLONE_CONST", .force = TRUE)
     expect_null(env_c$.idf_cache$ref_by_src_oid)
     check_src_ref_parity(env_c, c(id_r13, id_r31))
+
+    # 6. Regression: del_idf_object(.ref_by = TRUE, .force = FALSE) MUST detect incoming refs in ref_by_src_oid$extra_ids
+    idf_del <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env_del <- get_priv_env(idf_del)$idf_env()
+    m_tgt <- idf_del$add(Material_NoMass = list("DEL_TGT_MAT", "Rough", 1.5))[[1L]]
+    c_mid <- idf_del$add(Construction = list("DEL_MID_CONST", "DEL_TGT_MAT"))[[1L]]
+    # Warm ref_by_src_oid BEFORE S_TOP is added so c_mid is absent from base grp_ids
+    invisible(get_idf_ref_index(env_del, by = "src_object_id"))
+    expect_true(is.na(idf_ref_grp_idx(env_del$.idf_cache$ref_by_src_oid, c_mid$id())))
+    # Pure reference append: BuildingSurface:Detailed referencing DEL_MID_CONST goes into extra_ids
+    idf_del$add(BuildingSurface_Detailed = list(
+        "DEL_TOP_SURF", "Wall", "DEL_MID_CONST", "ZONE ONE", NULL, "Outdoors",
+        NULL, "SunExposed", "WindExposed", 0.5, 4,
+        0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0
+    ))
+    expect_false(is.null(env_del$.idf_cache$ref_by_src_oid$extra_ids))
+    expect_true(c_mid$id() %in% env_del$.idf_cache$ref_by_src_oid$extra_ids)
+    # Deleting m_tgt with .ref_by = TRUE, .force = FALSE MUST skip c_mid (since DEL_TOP_SURF refers to it)
+    idf_del$del(m_tgt$id(), .ref_by = TRUE, .force = FALSE)
+    expect_false(idf_del$is_valid_id(m_tgt$id()))
+    expect_true(idf_del$is_valid_id(c_mid$id()))
+    expect_true(idf_del$is_valid_name("DEL_TOP_SURF"))
 })
 # }}}
 

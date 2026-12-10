@@ -2163,6 +2163,37 @@ test_that("unified idf_set_fast() handles multi-broadcast, mixed, extensible, co
     expect_identical(idf$object(id_r13)$comment(), "preserved_cmt")
     expect_identical(idf$object(id_r31)$comment(), "preserved_cmt")
 
+    # Comment-only / empty Idf$set(..., .default = TRUE) fills existing blank fields with IDD defaults
+    idf_def <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    m_def1 <- idf_def$add(Material_NoMass = list("DEF_MAT_1", "Rough", 1.5, NULL, 0.7), .default = FALSE)[[1L]]
+    m_def2 <- idf_def$add(Material_NoMass = list("DEF_MAT_2", "Rough", 1.5, NULL, 0.7), .default = FALSE)[[1L]]
+    expect_true(is.na(m_def1$value(4L)[[1L]]))
+    expect_true(is.na(m_def2$value(4L)[[1L]]))
+    # With .default = FALSE, comment-only keeps blank field NA
+    idf_def$set(DEF_MAT_1 = list(.comment = "no default"), .default = FALSE)
+    expect_identical(idf_def$object(m_def1$id())$comment(), "no default")
+    expect_true(is.na(idf_def$object(m_def1$id())$value(4L)[[1L]]))
+    # With .default = TRUE, single comment-only edit fills blank Thermal Absorptance with IDD default (0.9)
+    idf_def$set(DEF_MAT_1 = list(.comment = "with default"), .default = TRUE)
+    expect_identical(idf_def$object(m_def1$id())$comment(), "with default")
+    expect_equal(idf_def$object(m_def1$id())$value(4L)[[1L]], 0.9)
+    # Multi-object Idf$set(): comment-only entry fills blanks while non-empty entry keeps untouched blanks NA
+    m_def3 <- idf_def$add(Material_NoMass = list("DEF_MAT_3", "Rough", 1.5, NULL, 0.7), .default = FALSE)[[1L]]
+    idf_def$set(
+        DEF_MAT_2 = list(.comment = "multi cmt only"),
+        DEF_MAT_3 = list(Roughness = "Smooth"),
+        .default = TRUE
+    )
+    expect_identical(idf_def$object(m_def2$id())$comment(), "multi cmt only")
+    expect_equal(idf_def$object(m_def2$id())$value(4L)[[1L]], 0.9)
+    expect_identical(idf_def$object(m_def3$id())$Roughness, "Smooth")
+    expect_true(is.na(idf_def$object(m_def3$id())$value(4L)[[1L]]))
+    # Empty list() in Idf$set(..., .default = TRUE) clears comment and fills blanks
+    idf_def$set(DEF_MAT_3 = list(.comment = "to clear"), .default = FALSE)
+    idf_def$set(DEF_MAT_3 = list(), .default = TRUE)
+    expect_null(idf_def$object(m_def3$id())$comment())
+    expect_equal(idf_def$object(m_def3$id())$value(4L)[[1L]], 0.9)
+
     # 3. Extensible fields beyond current num_fields run through idf_set_fast() without fallback
     surf_id <- idf$object_id("BuildingSurface:Detailed")[[1L]][[1L]]
     surf_nm <- idf$object(surf_id)$name()

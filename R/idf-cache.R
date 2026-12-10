@@ -1524,6 +1524,29 @@ idf_ref_grp_idx <- function(idx, ids_int) {
     gi
 }
 # }}}
+# idf_ref_group_rows {{{
+idf_ref_group_rows <- function(idx, gi) {
+    if (is.na(gi)) return(integer(0L))
+    pos <- seq.int(idx$starts[[gi]], idx$ends[[gi]])
+    if (idx$is_sorted) pos else idx$rows[pos]
+}
+# }}}
+# idf_ref_has_id {{{
+idf_ref_has_id <- function(idx, ids_int) {
+    n <- length(ids_int)
+    if (!n) return(logical(0L))
+    has <- !is.na(idf_ref_grp_idx(idx, ids_int))
+    ex_ids <- idx$extra_ids
+    if (!is.null(ex_ids) && length(ex_ids) && !all(has)) {
+        miss <- which(!has)
+        m_ids <- ids_int[miss]
+        in_ex <- !is.na(collapse::fmatch(m_ids, ex_ids))
+        if (anyNA(ex_ids) && anyNA(m_ids)) in_ex[is.na(m_ids)] <- TRUE
+        has[miss[in_ex]] <- TRUE
+    }
+    has
+}
+# }}}
 # idf_ref_extra_hits {{{
 idf_ref_extra_hits <- function(idx, ids_int) {
     ex_ids <- idx$extra_ids
@@ -1555,19 +1578,9 @@ idf_ref_input_merge_extra <- function(idx, ids_int, gi, ex_hit) {
 
     out_l <- vector("list", n)
     sz <- integer(n)
-    starts <- idx$starts
-    ends <- idx$ends
-    is_s <- idx$is_sorted
-    base_rows <- idx$rows
 
     for (k in seq_len(n)) {
-        gk <- gi[[k]]
-        b_k <- if (is.na(gk)) {
-            integer(0L)
-        } else {
-            pos <- seq.int(starts[[gk]], ends[[gk]])
-            if (is_s) pos else base_rows[pos]
-        }
+        b_k <- idf_ref_group_rows(idx, gi[[k]])
         e_k <- if (is.na(ids_int[[k]])) {
             ex_na_rows
         } else {
@@ -1598,12 +1611,7 @@ idf_ref_rows <- function(idf_env, ids, by = c("object_id", "src_object_id"),
 
     if (n == 1L) {
         gi <- idf_ref_grp_idx(idx, ids_int)
-        base_r <- if (is.na(gi)) {
-            integer(0L)
-        } else {
-            pos <- seq.int(idx$starts[[gi]], idx$ends[[gi]])
-            if (idx$is_sorted) pos else idx$rows[pos]
-        }
+        base_r <- idf_ref_group_rows(idx, gi)
         if (!length(ex_hit)) return(base_r)
         return(c(base_r, idx$extra_rows[ex_hit]))
     }
@@ -1949,12 +1957,7 @@ idf_ref_slice <- function(idf_env, ids, by = c("object_id", "src_object_id", "va
     }
 
     if (n == 1L) {
-        base_r <- if (is.na(gi)) {
-            integer(0L)
-        } else {
-            pos <- seq.int(idx$starts[[gi]], idx$ends[[gi]])
-            if (idx$is_sorted) pos else idx$rows[pos]
-        }
+        base_r <- idf_ref_group_rows(idx, gi)
         rows <- if (length(ex_hit)) c(base_r, idx$extra_rows[ex_hit]) else base_r
         if (!length(rows)) {
             out <- collapse::ss(ref, NA_integer_, check = TRUE)
