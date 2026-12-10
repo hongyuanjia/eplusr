@@ -124,4 +124,66 @@ test_that("Ticket 07: vectorized geometry kernel matches scalar math bit-for-bit
 })
 # }}}
 
+test_that("IdfGeometry construction, subset extraction, and parent-sync detection", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "HospitalLowEnergy.idf"))
+
+    # Full construction and subset construction
+    g_full <- IdfGeometry$new(idf)
+    geoms_full <- get_priv_env(g_full)$geoms()
+    expect_identical(nrow(geoms_full$zone), 130L)
+    expect_identical(nrow(geoms_full$surface), 795L)
+    expect_identical(nrow(geoms_full$subsurface), 125L)
+    expect_identical(nrow(geoms_full$shading), 25L)
+    expect_identical(nrow(geoms_full$daylighting_point), 48L)
+
+    sub_ids <- c(geoms_full$surface$id[1:3], geoms_full$subsurface$id[1:2], geoms_full$daylighting_point$id[1:2])
+    g_sub <- IdfGeometry$new(idf, object = sub_ids)
+    geoms_sub <- get_priv_env(g_sub)$geoms()
+    expect_identical(nrow(geoms_sub$surface), 3L)
+    expect_identical(nrow(geoms_sub$subsurface), 2L)
+    expect_identical(nrow(geoms_sub$daylighting_point), 2L)
+    expect_identical(get_priv_env(g_sub)$m_log$object, sub_ids)
+
+    # Parent-sync detection: non-geometry mutation does NOT re-extract, geometry mutation DOES
+    idf2 <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5ZoneAirCooled.idf"))
+    g2 <- IdfGeometry$new(idf2)
+    addr_before <- data.table::address(get_priv_env(g2)$m_geoms$vertices)
+    # Modify non-geometry object (Material)
+    mat_id <- idf2$object_id("Material", simplify = TRUE)[[1L]]
+    idf2$object(mat_id)$set(roughness = "Smooth")
+    expect_identical(data.table::address(get_priv_env(g2)$geoms()$vertices), addr_before)
+
+    # Modify geometry object (BuildingSurface:Detailed vertex) -> must re-extract
+    surf_id <- get_priv_env(g2)$m_geoms$surface$id[[1L]]
+    old_area <- g2$area(object = surf_id)$area
+    idf2$object(surf_id)$set(vertex_1_x_coordinate = 100.0)
+    new_area <- g2$area(object = surf_id)$area
+    expect_false(isTRUE(all.equal(old_area, new_area)))
+
+    # Empty-geometry IDF with only Building (no Thermal Zones and Surfaces / Daylighting objects)
+    idf_empty_g <- empty_idf(LATEST_EPLUS_VER)
+    idf_empty_g$add(Building = list("B1"))
+    g_emp <- suppressWarnings(IdfGeometry$new(idf_empty_g))
+    expect_identical(nrow(get_priv_env(g_emp)$geom_class()), 0L)
+
+    # Reordered Zones respect m_log$order in get_zone_transformation()
+    idf_ord <- empty_idf(LATEST_EPLUS_VER)
+    idf_ord$add(Zone = list("Z1", 0, 1, 2, 3), Zone = list("Z2", 0, 4, 5, 6))
+    z_ids <- idf_ord$object_id("Zone", simplify = TRUE)
+    get_priv_env(idf_ord)$log_reorder(rev(z_ids))
+    expect_identical(get_zone_transformation(idf_ord)$id, rev(z_ids))
+
+    # Truncated vertex extensible group (<3 coords) pads missing coords with NA safely
+    v_trunc <- extract_detailed_vertices_from_vecs(
+        oids = c(10L, 10L), egrp = c(1L, 1L), fidx = c(12L, 13L), vnum = c(1.5, 2.5)
+    )
+    expect_identical(names(v_trunc), c("id", "index", "x", "y", "z"))
+    expect_identical(v_trunc$x, 1.5)
+    expect_identical(v_trunc$y, 2.5)
+    expect_true(is.na(v_trunc$z))
+})
+
 # vim: set fdm=marker:

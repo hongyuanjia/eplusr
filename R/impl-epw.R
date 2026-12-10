@@ -172,13 +172,20 @@ get_epw_idd <- function(version = "before_2021") {
 #    01:00:00, Hour of 2 corresponds to the period between 01:00:01 to 02:00:00,
 #    and etc. The minute column is **not used** to determine currently sub-hour
 #    time.
-parse_epw_file <- function(path, encoding = "unknown") {
+parse_epw_file <- function(path, encoding = "unknown", cache_out = NULL) {
+    # read header lines once for both version-specs detection and header parsing
+    header_lines <- read_lines(path, nrows = 8L, encoding = encoding)
+
     # get the correct EPW specs
-    idd <- get_epw_idd(get_epw_ver_specs(path))
+    idd <- get_epw_idd(get_epw_ver_specs(path, encoding = encoding, header_lines = header_lines))
     idd_env <- get_priv_env(idd)$idd_env()
 
-    # read and parse header
-    epw_header <- parse_epw_header(idd_env, path, encoding = encoding)
+    # read and parse header (capturing parsed holiday/period metadata once)
+    parsed_meta <- if (is.environment(cache_out)) cache_out else new.env(hash = FALSE, parent = emptyenv())
+    epw_header <- parse_epw_header(
+        idd_env, path, encoding = encoding,
+        header_lines = header_lines, cache_out = parsed_meta
+    )
     attr(epw_header, "version_specs") <- idd$version_specs()
 
     # read core weather data
@@ -190,8 +197,11 @@ parse_epw_file <- function(path, encoding = "unknown") {
     # parse date time
     epw_data[, datetime := stringi::stri_datetime_create(year, month, day, hour, tz = "UTC", lenient = TRUE)]
 
-    # match date time
-    matched <- match_epw_data(idd_env, epw_header, epw_data)
+    # match date time using already-parsed period and holiday metadata
+    matched <- match_epw_data(
+        idd_env, epw_header, epw_data,
+        dp = parsed_meta$period, holiday = parsed_meta$holiday
+    )
 
     # clean and set column order
     set(epw_data, NULL, "line", NULL)
@@ -201,21 +211,129 @@ parse_epw_file <- function(path, encoding = "unknown") {
 }
 # }}}
 ## HEADER
+# epw_header_class_val_rows {{{
+epw_header_class_val_rows <- function(idd_env, header, class_name) {
+    cls_dt <- idd_env$class
+    m <- collapse::fmatch(class_name, .subset2(cls_dt, "class_name"))
+    if (is.na(m)) return(integer(0L))
+    cls_id <- .subset2(cls_dt, "class_id")[[m]]
+    obj_dt <- header$object
+    oids <- .subset2(obj_dt, "object_id")[collapse::whichv(.subset2(obj_dt, "class_id"), cls_id)]
+    if (!length(oids)) return(integer(0L))
+    .subset2(header$value, "object_id") %iin% oids
+}
+# }}}
+# epw_header_cache_valid {{{
+epw_header_cache_valid <- function(cache, st, header) {
+    !is.null(cache) &&
+        identical(cache$generation, st$generation) &&
+        identical(cache$obj_addr, idf_table_address(header$object)) &&
+        identical(cache$val_addr, idf_table_address(header$value)) &&
+        identical(cache$n_val, nrow(header$value))
+}
+# }}}
+# epw_header_cache_get {{{
+epw_header_cache_get <- function(header, key) {
+    if (!is.environment(header)) return(NULL)
+    st <- idf_state_get(header)
+    if (is.null(st)) return(NULL)
+    cache <- get0(".epw_header_cache", envir = header, inherits = FALSE)
+    if (!epw_header_cache_valid(cache, st, header)) return(NULL)
+    val_dt <- header$value
+    entry <- cache[[key]]
+    if (is.null(entry)) return(NULL)
+    rows <- entry$rows
+    val_chr <- .subset2(val_dt, "value_chr")
+    val_num <- .subset2(val_dt, "value_num")
+    if (!identical(val_chr[rows], entry$val_chr) || !identical(val_num[rows], entry$val_num)) {
+        return(NULL)
+    }
+    if (length(entry$leap_row) && !identical(val_chr[entry$leap_row], entry$leap_chr)) {
+        return(NULL)
+    }
+    entry$value
+}
+# }}}
+# epw_header_cache_set {{{
+epw_header_cache_set <- function(idd_env, header, key, value) {
+    if (!is.environment(header)) return(invisible(value))
+    st <- idf_state_get(header)
+    if (is.null(st)) return(invisible(value))
+    val_dt <- header$value
+    cache <- get0(".epw_header_cache", envir = header, inherits = FALSE)
+    if (!epw_header_cache_valid(cache, st, header)) {
+        cache <- new.env(hash = FALSE, parent = emptyenv())
+        cache$generation <- st$generation
+        cache$obj_addr <- idf_table_address(header$object)
+        cache$val_addr <- idf_table_address(val_dt)
+        cache$n_val <- nrow(val_dt)
+        header$.epw_header_cache <- cache
+    }
+    cls_nm <- if (identical(key, "period")) EPW_CLASS$period else EPW_CLASS$holiday
+    rows <- epw_header_class_val_rows(idd_env, header, cls_nm)
+    val_chr <- .subset2(val_dt, "value_chr")
+    val_num <- .subset2(val_dt, "value_num")
+    leap_row <- integer(0L)
+    leap_chr <- character(0L)
+    if (identical(key, "period")) {
+        hol_rows <- epw_header_class_val_rows(idd_env, header, EPW_CLASS$holiday)
+        if (length(hol_rows)) {
+            leap_row <- hol_rows[[1L]]
+            leap_chr <- val_chr[leap_row]
+        }
+    }
+    cache[[key]] <- list(
+        value = value,
+        rows = rows,
+        val_chr = val_chr[rows],
+        val_num = val_num[rows],
+        leap_row = leap_row,
+        leap_chr = leap_chr
+    )
+    invisible(value)
+}
+# }}}
+# get_epw_header_period {{{
+get_epw_header_period <- function(idd_env, header, strict = FALSE, copy_dt = FALSE) {
+    cached <- epw_header_cache_get(header, "period")
+    if (is.null(cached)) {
+        cached <- parse_epw_header_period(idd_env, header, strict = strict, transform = TRUE)
+        epw_header_cache_set(idd_env, header, "period", cached)
+    }
+    if (copy_dt) {
+        list(interval = cached$interval, period = copy(cached$period))
+    } else {
+        cached
+    }
+}
+# }}}
+# get_epw_header_holiday {{{
+get_epw_header_holiday <- function(idd_env, header, strict = FALSE, copy_dt = FALSE) {
+    cached <- epw_header_cache_get(header, "holiday")
+    if (is.null(cached)) {
+        cached <- parse_epw_header_holiday(idd_env, header, strict = strict, transform = TRUE)
+        epw_header_cache_set(idd_env, header, "holiday", cached)
+    }
+    if (copy_dt) {
+        list(leapyear = cached$leapyear, dst = cached$dst, holiday = copy(cached$holiday))
+    } else {
+        cached
+    }
+}
+# }}}
 # get_epw_ver_specs {{{
 # guess the version of DESIGN CONDITIONS specs
-get_epw_ver_specs <- function(path, encoding = "unknown") {
-    dt_in <- read_lines(path, nrows = 8L, encoding = encoding)
-
-    # in case header does not any fields, e.g. "LOCATION\n"
-    dt_in[!stri_detect_fixed(string, ","), string := paste0(string, ",")]
+get_epw_ver_specs <- function(path, encoding = "unknown", header_lines = NULL) {
+    dt_in <- if (is.null(header_lines)) read_lines(path, nrows = 8L, encoding = encoding) else header_lines
 
     str <- stri_split_fixed(dt_in$string, ",")
     cls <- stri_trans_toupper(vapply(str, .subset2, "", 1L))
     ind <- match(EPW_CLASS$design, cls)
+    if (is.na(ind)) return("before_2021")
     val <- stri_trans_toupper(str[[ind]][-1L])
 
     # in case of invalid EPW file, use the original one by default
-    if (is.na(ind) || length(val) < 20L) return("before_2021")
+    if (length(val) < 20L) return("before_2021")
 
     # Handle design conditions in ASHRAE HOF 2021, which adds a new field named
     # 'Wind shelter factor' in heating conditions and removes an existing field
@@ -232,8 +350,13 @@ get_epw_ver_specs <- function(path, encoding = "unknown") {
 }
 # }}}
 # parse_epw_header {{{
-parse_epw_header <- function(idd_env, path, strict = FALSE, encoding = "unknown") {
-    dt_in <- read_lines(path, nrows = 8L, encoding = encoding)
+parse_epw_header <- function(idd_env, path, strict = FALSE, encoding = "unknown",
+                             header_lines = NULL, cache_out = NULL) {
+    dt_in <- if (is.null(header_lines)) {
+        read_lines(path, nrows = 8L, encoding = encoding)
+    } else {
+        copy(header_lines)
+    }
 
     # in case header does not any fields, e.g. "LOCATION\n"
     dt_in[!stri_detect_fixed(string, ","), string := paste0(string, ",")]
@@ -340,7 +463,7 @@ parse_epw_header <- function(idd_env, path, strict = FALSE, encoding = "unknown"
         }
     }
 
-    validate_epw_header(idd_env, header, strict = strict)
+    validate_epw_header(idd_env, header, strict = strict, cache_out = cache_out)
     header
 }
 # }}}
@@ -704,7 +827,7 @@ parse_epw_header_period <- function(idd_env, header, strict = FALSE, transform =
 }
 # }}}
 # validate_epw_header {{{
-validate_epw_header <- function(idd_env, header, strict = FALSE) {
+validate_epw_header <- function(idd_env, header, strict = FALSE, cache_out = NULL) {
     # validation against IDD_env
     valid <- validate_epw_header_basic(idd_env, header)
     assert_valid(valid, epw = TRUE)
@@ -712,8 +835,13 @@ validate_epw_header <- function(idd_env, header, strict = FALSE) {
     parse_epw_header_design(idd_env,  header, strict = strict, transform = FALSE)
     parse_epw_header_typical(idd_env, header, strict = strict, transform = FALSE)
     parse_epw_header_ground(idd_env,  header, strict = strict, transform = FALSE)
-    parse_epw_header_holiday(idd_env, header, strict = strict, transform = FALSE)
-    parse_epw_header_period(idd_env,  header, strict = strict, transform = FALSE)
+    if (is.environment(cache_out)) {
+        cache_out$holiday <- parse_epw_header_holiday(idd_env, header, strict = strict, transform = TRUE)
+        cache_out$period <- parse_epw_header_period(idd_env,  header, strict = strict, transform = TRUE)
+    } else {
+        parse_epw_header_holiday(idd_env, header, strict = strict, transform = FALSE)
+        parse_epw_header_period(idd_env,  header, strict = strict, transform = FALSE)
+    }
 
     header
 }
@@ -1353,50 +1481,65 @@ parse_epw_data <- function(idd_env, path, encoding = "unknown") {
     cls <- idd_env$class[collapse::fmatch(EPW_CLASS$data, idd_env$class$class_name)]
     type <- unlist(get_epw_data_type(idd_env))
 
-    # parse the rest of file {{{
+    # parse the rest of file in a single fread() pass {{{
     # colnames refers to column "Long Name" in Table 2.8 in
     # "AuxiliaryPrograms.pdf" of EnergyPlus 8.6
-    # TODO: fread will directly skip those few abnormal rows
-    header_epw_data <- fread(path, sep = ",", skip = num_header, nrows = 0L, header = FALSE, encoding = encoding)
-    if (ncol(header_epw_data) != cls$min_fields) {
-        parse_error("epw", "Invalid weather data column", num = 1L,
-            post = sprintf("Expected %i fields in EPW weather data instead of '%i' in current file",
-                cls$min_fields, ncol(header_epw_data)),
-            subtype = "data_column"
-        )
-    }
-
     # As documented, fread will only promote a column to a higher type if
     # colClasses requests it. It won't downgrade a column to a lower type since
     # NAs would result.
-
-    # This means that even if a column is specified as integer in colClasses, it
-    # still could be resulted as character or double.
-    epw_data <- suppressWarnings(fread(path, skip = num_header, col.names = names(type), colClasses = type))
+    col_classes <- split(seq_along(type), unname(type))
+    epw_data <- suppressWarnings(fread(
+        path, sep = ",", skip = num_header, header = FALSE, encoding = encoding,
+        colClasses = col_classes
+    ))
+    if (ncol(epw_data) != cls$min_fields) {
+        parse_error("epw", "Invalid weather data column", num = 1L,
+            post = sprintf("Expected %i fields in EPW weather data instead of '%i' in current file",
+                cls$min_fields, ncol(epw_data)),
+            subtype = "data_column"
+        )
+    }
+    setnames(epw_data, names(type))
     epw_data <- check_epw_data_type(idd_env, epw_data, type)
     # }}}
 
-    # handle abnormal values of present weather codes
-    epw_data[, present_weather_codes := {
-        # delete single quote, e.g. "'999999999'", as fread() will read then as it is
-        stri_sub(present_weather_codes[stri_sub(present_weather_codes, 1L, 1L) == "'"], 1L, 1L) <- ""
-        stri_sub(present_weather_codes[stri_sub(present_weather_codes, -1L, -1L) == "'"], -1L, -1L) <- ""
+    # handle abnormal values of present weather codes over deduplicated unique values
+    pwc <- .subset2(epw_data, "present_weather_codes")
+    if (length(pwc)) {
+        u_pwc <- collapse::funique(pwc)
+        u_clean <- u_pwc
+        # delete single quote, e.g. "'999999999'", as fread() will read them as is
+        i1 <- collapse::whichv(stri_sub(u_clean, 1L, 1L), "'")
+        if (length(i1)) stri_sub(u_clean[i1], 1L, 1L) <- ""
+        i2 <- collapse::whichv(stri_sub(u_clean, -1L, -1L), "'")
+        if (length(i2)) stri_sub(u_clean[i2], -1L, -1L) <- ""
         # if not a 9-length string, including empty string "", replace with default missing code
-        present_weather_codes[nchar(present_weather_codes) != 9L] <-
-            get_idd_field(idd_env, EPW_CLASS$data, "present_weather_codes",
+        bad_len <- collapse::whichv(nchar(u_clean) != 9L, TRUE)
+        if (length(bad_len)) {
+            u_clean[bad_len] <- get_idd_field(idd_env, EPW_CLASS$data, "present_weather_codes",
                 underscore = TRUE, property = "missing_chr")$missing_chr
+        }
         # replace non-digits with "9"
-        stri_replace_all_charclass(present_weather_codes, "[^0-9]", "9")
-    }]
+        u_clean <- stri_replace_all_charclass(u_clean, "[^0-9]", "9")
+        if (!identical(u_clean, u_pwc)) {
+            new_pwc <- if (length(u_pwc) == 1L) {
+                rep.int(u_clean, length(pwc))
+            } else {
+                u_clean[collapse::fmatch(pwc, u_pwc)]
+            }
+            set(epw_data, NULL, "present_weather_codes", new_pwc)
+        }
+    }
 
     epw_data
 }
 # }}}
 # match_epw_data {{{
-match_epw_data <- function(idd_env, epw_header, epw_data, period = NULL, tz = "UTC") {
-    dp <- parse_epw_header_period(idd_env, epw_header)
-    holiday <- parse_epw_header_holiday(idd_env, epw_header)
-    data_period <- match_epw_data_period(dp$period, period)
+match_epw_data <- function(idd_env, epw_header, epw_data, period = NULL, tz = "UTC",
+                           dp = NULL, holiday = NULL) {
+    if (is.null(dp)) dp <- get_epw_header_period(idd_env, epw_header, copy_dt = FALSE)
+    if (is.null(holiday)) holiday <- get_epw_header_holiday(idd_env, epw_header, copy_dt = FALSE)
+    data_period <- copy(match_epw_data_period(dp$period, period))
 
     # check if real year
     realyear <- get_epwdate_type(data_period$start_day) == EPWDATE_TYPE$ymd
@@ -1598,6 +1741,17 @@ get_epw_datetime_year <- function(start_year, start_day, end_day, num, step) {
 # get_epw_data_range {{{
 get_epw_data_range <- function(idd_env, type = c("valid", "exist"), field = NULL) {
     type <- match.arg(type)
+    cache_key <- if (type == "valid") ".epw_range_valid" else ".epw_range_exist"
+    if (is.environment(idd_env)) {
+        cached <- get0(cache_key, envir = idd_env, inherits = FALSE)
+        if (!is.null(cached)) {
+            if (is.null(field)) return(cached)
+            if (is.character(field) && all(field %chin% names(cached))) {
+                return(cached[field])
+            }
+        }
+    }
+
     prop <- c("type_enum", "field_name_us")
 
     if (type == "valid") {
@@ -1633,7 +1787,11 @@ get_epw_data_range <- function(idd_env, type = c("valid", "exist"), field = NULL
     range <- fld$range
     setattr(range, "names", fld$field_name_us)
     # exclude non-applicable
-    range[!names(range) %chin% c("year", "month", "day", "hour", "minute", "data_source", "present_weather_codes")]
+    range <- range[!names(range) %chin% c("year", "month", "day", "hour", "minute", "data_source", "present_weather_codes")]
+    if (is.null(field) && is.environment(idd_env)) {
+        idd_env[[cache_key]] <- range
+    }
+    range
 }
 # }}}
 # get_epw_data_missing_code {{{
@@ -1669,14 +1827,28 @@ get_epw_data_fill_action <- function(type = c("missing", "out_of_range")) {
 # }}}
 # get_epw_data_unit {{{
 get_epw_data_unit <- function(idd_env, field = NULL) {
+    if (is.null(field) && is.environment(idd_env)) {
+        cached <- get0(".epw_data_unit", envir = idd_env, inherits = FALSE)
+        if (!is.null(cached)) return(cached)
+    }
+
     fld <- get_idd_field(idd_env, EPW_CLASS$data, field, c("units", "field_name_us"), underscore = TRUE)
     fld <- fld[collapse::whichNA(fld$units, invert = TRUE)]
 
-    setattr(as.list(fld$units), "names", fld$field_name_us)
+    res <- setattr(as.list(fld$units), "names", fld$field_name_us)
+    if (is.null(field) && is.environment(idd_env)) {
+        idd_env$.epw_data_unit <- res
+    }
+    res
 }
 # }}}
 # get_epw_data_type {{{
 get_epw_data_type <- function(idd_env, field = NULL) {
+    if (is.null(field) && is.environment(idd_env)) {
+        cached <- get0(".epw_data_type", envir = idd_env, inherits = FALSE)
+        if (!is.null(cached)) return(cached)
+    }
+
     fld <- get_idd_field(idd_env, EPW_CLASS$data, field,
         c("type", "field_name_us"), underscore = TRUE
     )
@@ -1685,23 +1857,47 @@ get_epw_data_type <- function(idd_env, field = NULL) {
     if (length(i)) set(fld, i, "type", "double")
     i <- collapse::whichv(fld$type, "alpha")
     if (length(i)) set(fld, i, "type", "character")
-    setattr(as.list(fld$type), "names", fld$field_name_us)
+    res <- setattr(as.list(fld$type), "names", fld$field_name_us)
+    if (is.null(field) && is.environment(idd_env)) {
+        idd_env$.epw_data_type <- res
+    }
+    res
 }
 # }}}
 # check_epw_data_range{{{
 check_epw_data_range <- function(epw_data, range, merge = TRUE) {
-    m <- epw_data[, apply2(.SD, range, function(x, y) !is.na(x) & in_range(x, y)), .SDcols = names(range)]
-
-    if (!merge) return(lapply(m, function(x) which(!x)))
+    nms <- names(range)
+    if (!merge) {
+        out <- vector("list", length(nms))
+        names(out) <- nms
+        for (k in seq_along(nms)) {
+            x <- .subset2(epw_data, nms[[k]])
+            ok <- in_range(x, range[[k]])
+            out[[k]] <- collapse::whichv(ok, TRUE, invert = TRUE)
+        }
+        return(out)
+    }
 
     assert_names(names(epw_data), must.include = "line")
-    m[, c(names(range)) := lapply(.SD, function(x) {x[x == FALSE] <- NA;x}), .SDcols = names(range)]
-    set(m, NULL, "line", epw_data$line)
+    n <- nrow(epw_data)
+    acc <- logical(n)
+    abn_vars <- character(0L)
+    if (length(nms)) {
+        for (k in seq_along(nms)) {
+            nm <- nms[[k]]
+            x <- .subset2(epw_data, nm)
+            ok <- in_range(x, range[[k]])
+            bad_idx <- collapse::whichv(ok, TRUE, invert = TRUE)
+            if (length(bad_idx)) {
+                abn_vars <- c(abn_vars, nm)
+                acc[bad_idx] <- TRUE
+            }
+        }
+    }
 
+    res <- .subset2(epw_data, "line")[collapse::whichv(acc, TRUE)]
     # store abnormal variables. See #326
-    abnormal <- na.omit(m, invert = TRUE)
-    nm <- names(which(unlist(abnormal[, lapply(.SD, anyNA), .SDcols = -"line"])))
-    setattr(abnormal$line, "variable", nm)
+    setattr(res, "variable", abn_vars)
 }
 # }}}
 # check_epw_data_type{{{
@@ -1710,42 +1906,47 @@ check_epw_data_type <- function(idd_env, epw_data, type = NULL) {
     assert_names(names(type))
     assert_data_table(epw_data)
     assert_names(names(epw_data), must.include = names(type))
-    setcolorder(epw_data, names(type))
+    nms_t <- names(type)
+    if (!identical(names(epw_data)[seq_along(nms_t)], nms_t)) {
+        setcolorder(epw_data, nms_t)
+    }
 
-    type_detected <- epw_data[, vcapply(.SD, typeof)]
     for (j in seq_along(type)) {
-        if (type[[j]] == "integer") {
+        col <- .subset2(epw_data, j)
+        det_j <- typeof(col)
+        tgt_j <- type[[j]]
+        if (tgt_j == "integer") {
             # handle integerish
-            if (
-                type_detected[[j]] == "integer" ||
-                (
-                    type_detected[[j]] == "double" && checkmate::test_integerish(epw_data[[j]])
-                )
-            ) {
-                # remove all derived S3 class
-                set(epw_data, NULL, j, as.integer(epw_data[[j]]))
+            if (det_j == "integer") {
+                # only coerce when derived S3 class/attributes must be removed
+                if (!is.null(attributes(col))) set(epw_data, NULL, j, as.integer(col))
+            } else if (det_j == "double" && checkmate::test_integerish(col)) {
+                set(epw_data, NULL, j, as.integer(col))
             } else {
                 parse_error("epw", "Failed to parse variables as integer", num = 1L,
                     post = paste0("Failed variables: ",
-                        get_idd_field(idd_env, EPW_CLASS$data, names(type)[[j]], underscore = TRUE)$field_name),
+                        get_idd_field(idd_env, EPW_CLASS$data, nms_t[[j]], underscore = TRUE)$field_name),
                     subtype = "data_type"
                 )
             }
-        } else if (type[[j]] == "double") {
+        } else if (tgt_j == "double") {
             # it is ok to coerce integer to double
-            if (type_detected[[j]] %chin% c("integer", "double")) {
-                # remove all derived S3 class
-                set(epw_data, NULL, j, as.double(epw_data[[j]]))
+            if (det_j == "double") {
+                if (!is.null(attributes(col))) set(epw_data, NULL, j, as.double(col))
+            } else if (det_j == "integer") {
+                set(epw_data, NULL, j, as.double(col))
             } else {
                 parse_error("epw", "Failed to parse variables as double", num = 1L,
                     post = paste0("Failed variables: ",
-                        get_idd_field(idd_env, EPW_CLASS$data, names(type)[[j]], underscore = TRUE)$field_name),
+                        get_idd_field(idd_env, EPW_CLASS$data, nms_t[[j]], underscore = TRUE)$field_name),
                     subtype = "data_type"
                 )
             }
         } else {
-            # remove all derived S3 class
-            set(epw_data, NULL, j, as.character(epw_data[[j]]))
+            # remove all derived S3 class when needed
+            if (det_j != "character" || !is.null(attributes(col))) {
+                set(epw_data, NULL, j, as.character(col))
+            }
         }
     }
 
@@ -1765,7 +1966,7 @@ get_epw_data <- function(idd_env, epw_header, epw_data, matched, period = 1L, st
     assert_flag(update)
 
     # get data periods
-    dp <- parse_epw_header_period(idd_env, epw_header, TRUE)
+    dp <- get_epw_header_period(idd_env, epw_header, strict = TRUE, copy_dt = FALSE)
     if (period > nrow(dp$period)) {
         abort(paste0("Invalid data period index found. EPW contains only ",
             nrow(dp$period), " data period(s) but ", surround(period), " is specified."
@@ -1776,22 +1977,24 @@ get_epw_data <- function(idd_env, epw_header, epw_data, matched, period = 1L, st
     p <- dp$period[period]
 
     # leap year
-    leapyear <- parse_epw_header_holiday(idd_env, epw_header, TRUE)$leapyear
+    leapyear <- get_epw_header_holiday(idd_env, epw_header, strict = TRUE, copy_dt = FALSE)$leapyear
 
     # get match info
     m <- matched[period]
 
     # get data
-    i <- seq(matched$row[period], length.out = matched$num[period])
-    d <- epw_data[i]
+    row_start <- matched$row[[period]]
+    row_num <- matched$num[[period]]
+    i <- seq.int(row_start, length.out = row_num)
+    d <- if (row_start == 1L && row_num == nrow(epw_data)) copy(epw_data) else epw_data[i]
 
     can_update <- FALSE
 
     # check if real year
     realyear <- get_epwdate_type(p$start_day) == EPWDATE_TYPE$ymd
 
-    datetime <- d$datetime
-    year <- lubridate::year(datetime)
+    datetime <- .subset2(d, "datetime")
+    year <- NULL
     # use the year column
     if (is.null(start_year)) {
         if (realyear) {
@@ -1827,9 +2030,18 @@ get_epw_data <- function(idd_env, epw_header, epw_data, matched, period = 1L, st
             # 29th instead of Mar 1st. Here reset the date to Mar 1st manually
             # to avoid invalid date if derived start year is a non-leap year
             # See #552
-            if (!leapyear && length(is_feb28 <- which(d$month == 2L & d$day == 28L)) && mday(datetime[max(is_feb28)]) == 29L) {
-                lubridate::month(datetime[max(is_feb28)]) <- 3L
-                lubridate::mday(datetime[max(is_feb28)]) <- 1L
+            if (!leapyear) {
+                feb_i <- collapse::whichv(.subset2(d, "month"), 2L)
+                if (length(feb_i)) {
+                    feb28_i <- feb_i[collapse::whichv(.subset2(d, "day")[feb_i], 28L)]
+                    if (length(feb28_i)) {
+                        last_feb28 <- feb28_i[[length(feb28_i)]]
+                        if (mday(datetime[[last_feb28]]) == 29L) {
+                            lubridate::month(datetime[last_feb28]) <- 3L
+                            lubridate::mday(datetime[last_feb28]) <- 1L
+                        }
+                    }
+                }
             }
             lubridate::year(datetime) <- year
         }
@@ -1885,8 +2097,9 @@ get_epw_data <- function(idd_env, epw_header, epw_data, matched, period = 1L, st
     # original data should not have any NA as this has been checked when
     # parsing. NA will be introduced in cases when input year is a leap year:
     # "2016-02-29" + lubridate::years(1)
-    if (can_update && any(j <- is.na(datetime))) {
-        j <- which(j)
+    if (can_update && anyNA(datetime)) {
+        if (is.null(year)) year <- lubridate::year(.subset2(d, "datetime"))
+        j <- collapse::whichNA(datetime)
         invld <- if (length(j) > 10L) {
             set(d[j[1:10]], NULL, "new_year", year[j[1:10]])
         } else {
@@ -1903,7 +2116,7 @@ get_epw_data <- function(idd_env, epw_header, epw_data, matched, period = 1L, st
         )
     }
 
-    set(d, NULL, "datetime", datetime)
+    if (can_update) set(d, NULL, "datetime", datetime)
 
     if (update && can_update) set(d, NULL, "year", year(d$datetime))
 
@@ -2163,31 +2376,62 @@ fill_epw_data_abnormal_special <- function(epw_data, loc, action, init_value, co
     epw_data
 }
 # }}}
-# add_epw_data_unit {{{
-add_epw_data_unit <- function(idd_env, epw_data) {
+# get_epw_symbolic_units {{{
+get_epw_symbolic_units <- function(idd_env) {
+    if (is.environment(idd_env) && isNamespaceLoaded("units")) {
+        cached <- get0(".epw_sym_units", envir = idd_env, inherits = FALSE)
+        if (!is.null(cached)) return(cached)
+    }
+
     check_units("add units to EPW data")
 
     unit <- get_epw_data_unit(idd_env)
+    u_raw <- unlist(unit, use.names = FALSE)
+    # change to standard SI units via direct lookup
+    m_u <- collapse::fmatch(u_raw, FIELD_UNIT_TABLE$si_name)
+    std_u <- FIELD_UNIT_TABLE$si_standard_name[m_u]
+    u <- ifelse(!is.na(std_u), std_u, u_raw)
 
-    # change to standard SI units
-    u <- FIELD_UNIT_TABLE[J(unlist(unit)), on = "si_name", mult = "first"][
-        !is.na(si_standard_name), si_name := si_standard_name]$si_name
-    unit <- setattr(as.list(u), "names", names(unit))
+    # parse each unique unit string once into symbolic_units
+    u_uniq <- collapse::funique(u)
+    sym_uniq <- lapply(u_uniq, function(s) {
+        attr(units::set_units(numeric(), s, mode = "standard"), "units")
+    })
+    sym <- sym_uniq[collapse::fmatch(u, u_uniq)]
+    setattr(sym, "names", names(unit))
 
-    for (nm in names(unit)) {
-        set(epw_data, NULL, nm, units::set_units(epw_data[[nm]], unit[[nm]], mode = "standard"))
+    if (is.environment(idd_env)) {
+        idd_env$.epw_sym_units <- sym
+    }
+    sym
+}
+# }}}
+# add_epw_data_unit {{{
+add_epw_data_unit <- function(idd_env, epw_data) {
+    sym <- get_epw_symbolic_units(idd_env)
+
+    for (nm in names(sym)) {
+        col <- .subset2(epw_data, nm)
+        if (inherits(col, "units")) {
+            set(epw_data, NULL, nm, units::set_units(col, sym[[nm]], mode = "standard"))
+        } else {
+            set(epw_data, NULL, nm, structure(as.double(col), units = sym[[nm]], class = "units"))
+        }
     }
     epw_data
 }
 # }}}
 # drop_epw_data_unit {{{
 drop_epw_data_unit <- function(idd_env, epw_data) {
-    check_units("drop units from EPW data")
+    if (!isNamespaceLoaded("units")) {
+        check_units("drop units from EPW data")
+    }
 
     unit <- get_epw_data_unit(idd_env)
     for (nm in names(unit)) {
-        if (inherits(epw_data[[nm]], "units")) {
-            set(epw_data, NULL, nm, units::drop_units(epw_data[[nm]]))
+        col <- .subset2(epw_data, nm)
+        if (inherits(col, "units")) {
+            set(epw_data, NULL, nm, units::drop_units(col))
         }
     }
     epw_data
@@ -2253,7 +2497,7 @@ set_epw_data <- function(idd_env, epw_header, epw_data, matched, data, realyear 
 #' @importFrom checkmate assert_count
 del_epw_data <- function(idd_env, epw_header, epw_data, matched, period) {
     assert_count(period, positive = TRUE)
-    dp <- parse_epw_header_period(idd_env, epw_header)
+    dp <- get_epw_header_period(idd_env, epw_header, copy_dt = FALSE)
     m <- match_epw_data_period(matched, period)
 
     # check if this is the only data period.
