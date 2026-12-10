@@ -148,6 +148,11 @@ and <code><a href="https://rdrr.io/r/base/lapply.html" class="external-link">vap
 <li><p><a href="#method-IdfObjects-object"><code>IdfObjects$object()</code></a></p></li>
 <li><p><a href="#method-IdfObjects-objects"><code>IdfObjects$objects()</code></a></p></li>
 <li><p><a href="#method-IdfObjects-slice"><code>IdfObjects$slice()</code></a></p></li>
+<li><p><a href="#method-IdfObjects-value"><code>IdfObjects$value()</code></a></p></li>
+<li><p><a href="#method-IdfObjects-set"><code>IdfObjects$set()</code></a></p></li>
+<li><p><a href="#method-IdfObjects-dup"><code>IdfObjects$dup()</code></a></p></li>
+<li><p><a href="#method-IdfObjects-rename"><code>IdfObjects$rename()</code></a></p></li>
+<li><p><a href="#method-IdfObjects-del"><code>IdfObjects$del()</code></a></p></li>
 <li><p><a href="#method-IdfObjects-validate"><code>IdfObjects$validate()</code></a></p></li>
 <li><p><a href="#method-IdfObjects-is_valid"><code>IdfObjects$is_valid()</code></a></p></li>
 <li><p><a href="#method-IdfObjects-to_table"><code>IdfObjects$to_table()</code></a></p></li>
@@ -353,13 +358,180 @@ names used to subset before materializing. Default: <code>NULL</code>.</p></dd>
 
 </div>
 
+<p></p><hr><a id="method-IdfObjects-value"></a><div class="section">
+<h3 id="idfobjects-value-"><code>IdfObjects$value()</code><a class="anchor" aria-label="anchor" href="#idfobjects-value-"></a></h3>
+<p>Get field values for all objects in the collection.</p><div class="section">
+<h4 id="usage-13">Usage<a class="anchor" aria-label="anchor" href="#usage-13"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfObjects</span><span class="op">$</span><span class="fu">value</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span>, all <span class="op">=</span> <span class="cn">FALSE</span>, simplify <span class="op">=</span> <span class="cn">FALSE</span>, unit <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>which</code></dt>
+<dd><p>An integer vector of field indexes or a character vector
+of field names. If <code>NULL</code>, all existing fields of each object
+are returned. Default: <code>NULL</code>.</p></dd>
+
+      <dt><code>all</code></dt>
+<dd><p>If <code>TRUE</code>, values of all possible fields in each object's
+class are returned. Default: <code>FALSE</code>.</p></dd>
+
+      <dt><code>simplify</code></dt>
+<dd><p>If <code>TRUE</code>, field values are returned as character
+vectors. When <code>which</code> specifies a single field and <code>all</code> is
+<code>FALSE</code>, a named character vector with one entry per object is
+returned; otherwise a named list of character vectors is
+returned. Default: <code>FALSE</code>.</p></dd>
+
+      <dt><code>unit</code></dt>
+<dd><p>If <code>TRUE</code>, numeric field values are assigned with units
+using <code><a href="https://r-quantities.github.io/units/reference/units.html" class="external-link">units::set_units()</a></code> if applicable. Default: <code>FALSE</code>.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="details-1">Details<a class="anchor" aria-label="anchor" href="#details-1"></a></h4>
+<p><code>$value()</code> reads field values for all objects in the collection in a
+single indexed lookup without materializing individual <a href="IdfObject.html">IdfObject</a>
+instances.</p>
+</div><p></p><div class="section">
+<h4 id="returns-13">Returns<a class="anchor" aria-label="anchor" href="#returns-13"></a></h4>
+<p>A named list (keyed by object name) of named field-value
+lists, or a named character vector / list of character vectors when
+<code>simplify</code> is <code>TRUE</code>.</p>
+</div>
+
+</div>
+
+<p></p><hr><a id="method-IdfObjects-set"></a><div class="section">
+<h3 id="idfobjects-set-"><code>IdfObjects$set()</code><a class="anchor" aria-label="anchor" href="#idfobjects-set-"></a></h3>
+<p>Modify field values for all objects in the collection in one batch.</p><div class="section">
+<h4 id="usage-14">Usage<a class="anchor" aria-label="anchor" href="#usage-14"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfObjects</span><span class="op">$</span><span class="fu">set</span><span class="op">(</span><span class="va">...</span>, .default <span class="op">=</span> <span class="cn">TRUE</span>, .empty <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>...</code></dt>
+<dd><p>Field value specifications in <code>field = value</code> format or a
+single list.</p></dd>
+
+      <dt><code>.default</code></dt>
+<dd><p>If <code>TRUE</code>, default values are used for cleared/blank
+fields if applicable. Default: <code>TRUE</code>.</p></dd>
+
+      <dt><code>.empty</code></dt>
+<dd><p>If <code>TRUE</code>, trailing empty fields are kept. Default:
+<code>FALSE</code>.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="details-2">Details<a class="anchor" aria-label="anchor" href="#details-2"></a></h4>
+<p><code>$set()</code> modifies all objects in the collection in a single validated
+commit. Each field value can be:</p><ul><li><p>A scalar value (broadcast to all objects in the collection).</p></li>
+<li><p>An atomic vector or list with length equal to <code>length(self)</code> (one
+value per object in collection order).</p></li>
+<li><p><code>NULL</code> to clear the field (or reset it to default when <code>.default</code>
+is <code>TRUE</code>).</p></li>
+<li><p>A one-sided formula or updater function (e.g., <code>~ . * 0.5</code> or
+<code>function(x) x * 0.5</code>) evaluated against each object's current
+field value.</p></li>
+<li><p><code>.comment</code> as <code>NULL</code>, a character vector broadcast to all objects,
+or a list of length <code>length(self)</code> for per-object comments.</p></li>
+</ul><p>For collections spanning multiple classes, every specified field must
+exist in all classes represented in the collection; otherwise an
+error is raised.</p>
+</div><p></p><div class="section">
+<h4 id="returns-14">Returns<a class="anchor" aria-label="anchor" href="#returns-14"></a></h4>
+<p>The modified <code>IdfObjects</code> object itself (for chaining).</p>
+</div>
+
+</div>
+
+<p></p><hr><a id="method-IdfObjects-dup"></a><div class="section">
+<h3 id="idfobjects-dup-"><code>IdfObjects$dup()</code><a class="anchor" aria-label="anchor" href="#idfobjects-dup-"></a></h3>
+<p>Duplicate all objects in the collection.</p><div class="section">
+<h4 id="usage-15">Usage<a class="anchor" aria-label="anchor" href="#usage-15"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfObjects</span><span class="op">$</span><span class="fu">dup</span><span class="op">(</span>name <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>name</code></dt>
+<dd><p>Optional character vector of new names with length equal
+to <code>length(self)</code> (<code>NA_character_</code> entries are auto-named). If
+<code>NULL</code>, names are automatically generated. Default: <code>NULL</code>.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="returns-15">Returns<a class="anchor" aria-label="anchor" href="#returns-15"></a></h4>
+<p>A new <code>IdfObjects</code> collection containing the duplicated
+objects.</p>
+</div>
+
+</div>
+
+<p></p><hr><a id="method-IdfObjects-rename"></a><div class="section">
+<h3 id="idfobjects-rename-"><code>IdfObjects$rename()</code><a class="anchor" aria-label="anchor" href="#idfobjects-rename-"></a></h3>
+<p>Rename all objects in the collection.</p><div class="section">
+<h4 id="usage-16">Usage<a class="anchor" aria-label="anchor" href="#usage-16"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfObjects</span><span class="op">$</span><span class="fu">rename</span><span class="op">(</span><span class="va">name</span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>name</code></dt>
+<dd><p>A character vector of new names with length equal to
+<code>length(self)</code>, or a function taking current object names and
+returning a character vector of new names.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="returns-16">Returns<a class="anchor" aria-label="anchor" href="#returns-16"></a></h4>
+<p>The <code>IdfObjects</code> object itself (for chaining).</p>
+</div>
+
+</div>
+
+<p></p><hr><a id="method-IdfObjects-del"></a><div class="section">
+<h3 id="idfobjects-del-"><code>IdfObjects$del()</code><a class="anchor" aria-label="anchor" href="#idfobjects-del-"></a></h3>
+<p>Delete all objects in the collection from the parent <a href="Idf.html">Idf</a>.</p><div class="section">
+<h4 id="usage-17">Usage<a class="anchor" aria-label="anchor" href="#usage-17"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfObjects</span><span class="op">$</span><span class="fu">del</span><span class="op">(</span></span>
+<span>  .ref_by <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  .ref_to <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  .recursive <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  .force <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="arguments-8">Arguments<a class="anchor" aria-label="anchor" href="#arguments-8"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>.ref_by</code></dt>
+<dd><p>If <code>TRUE</code>, objects referring to the deleted objects
+are also deleted. Default: <code>FALSE</code>.</p></dd>
+
+      <dt><code>.ref_to</code></dt>
+<dd><p>If <code>TRUE</code>, objects referred to by the deleted objects
+are also deleted if not referenced elsewhere. Default: <code>FALSE</code>.</p></dd>
+
+      <dt><code>.recursive</code></dt>
+<dd><p>If <code>TRUE</code>, <code>.ref_by</code> and <code>.ref_to</code> are applied
+recursively. Default: <code>FALSE</code>.</p></dd>
+
+      <dt><code>.force</code></dt>
+<dd><p>If <code>TRUE</code>, delete even if referenced by other objects
+or required/unique. Default: <code>FALSE</code>.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="returns-17">Returns<a class="anchor" aria-label="anchor" href="#returns-17"></a></h4>
+<p>The <code>IdfObjects</code> object itself, invisibly.</p>
+</div>
+
+</div>
+
 <p></p><hr><a id="method-IdfObjects-validate"></a><div class="section">
 <h3 id="idfobjects-validate-"><code>IdfObjects$validate()</code><a class="anchor" aria-label="anchor" href="#idfobjects-validate-"></a></h3>
 <p>Validate all objects in the collection.</p><div class="section">
-<h4 id="usage-13">Usage<a class="anchor" aria-label="anchor" href="#usage-13"></a></h4>
+<h4 id="usage-18">Usage<a class="anchor" aria-label="anchor" href="#usage-18"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfObjects</span><span class="op">$</span><span class="fu">validate</span><span class="op">(</span>level <span class="op">=</span> <span class="fu"><a href="../reference/eplusr_option.html">eplusr_option</a></span><span class="op">(</span><span class="st">"validate_level"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
+<h4 id="arguments-9">Arguments<a class="anchor" aria-label="anchor" href="#arguments-9"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>level</code></dt>
 <dd><p>One of <code>"none"</code>, <code>"draft"</code>, <code>"final"</code> or a list
 generated using <code><a href="level_checks.html">level_checks()</a></code>. Default:
@@ -368,7 +540,7 @@ generated using <code><a href="level_checks.html">level_checks()</a></code>. Def
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-13">Returns<a class="anchor" aria-label="anchor" href="#returns-13"></a></h4>
+<h4 id="returns-18">Returns<a class="anchor" aria-label="anchor" href="#returns-18"></a></h4>
 <p>An <code>IdfValidity</code> object.</p>
 </div>
 
@@ -377,10 +549,10 @@ generated using <code><a href="level_checks.html">level_checks()</a></code>. Def
 <p></p><hr><a id="method-IdfObjects-is_valid"></a><div class="section">
 <h3 id="idfobjects-is-valid-"><code>IdfObjects$is_valid()</code><a class="anchor" aria-label="anchor" href="#idfobjects-is-valid-"></a></h3>
 <p>Check if there are no validation errors in the collection.</p><div class="section">
-<h4 id="usage-14">Usage<a class="anchor" aria-label="anchor" href="#usage-14"></a></h4>
+<h4 id="usage-19">Usage<a class="anchor" aria-label="anchor" href="#usage-19"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfObjects</span><span class="op">$</span><span class="fu">is_valid</span><span class="op">(</span>level <span class="op">=</span> <span class="fu"><a href="../reference/eplusr_option.html">eplusr_option</a></span><span class="op">(</span><span class="st">"validate_level"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
+<h4 id="arguments-10">Arguments<a class="anchor" aria-label="anchor" href="#arguments-10"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>level</code></dt>
 <dd><p>One of <code>"none"</code>, <code>"draft"</code>, <code>"final"</code> or a list
 generated using <code><a href="level_checks.html">level_checks()</a></code>. Default:
@@ -389,7 +561,7 @@ generated using <code><a href="level_checks.html">level_checks()</a></code>. Def
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-14">Returns<a class="anchor" aria-label="anchor" href="#returns-14"></a></h4>
+<h4 id="returns-19">Returns<a class="anchor" aria-label="anchor" href="#returns-19"></a></h4>
 <p>A single logical value of <code>TRUE</code> or <code>FALSE</code>.</p>
 </div>
 
@@ -398,7 +570,7 @@ generated using <code><a href="level_checks.html">level_checks()</a></code>. Def
 <p></p><hr><a id="method-IdfObjects-to_table"></a><div class="section">
 <h3 id="idfobjects-to-table-"><code>IdfObjects$to_table()</code><a class="anchor" aria-label="anchor" href="#idfobjects-to-table-"></a></h3>
 <p>Format the collection as a data.frame.</p><div class="section">
-<h4 id="usage-15">Usage<a class="anchor" aria-label="anchor" href="#usage-15"></a></h4>
+<h4 id="usage-20">Usage<a class="anchor" aria-label="anchor" href="#usage-20"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfObjects</span><span class="op">$</span><span class="fu">to_table</span><span class="op">(</span></span>
 <span>  string_value <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  unit <span class="op">=</span> <span class="cn">TRUE</span>,</span>
@@ -409,7 +581,7 @@ generated using <code><a href="level_checks.html">level_checks()</a></code>. Def
 <span>  force <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
+<h4 id="arguments-11">Arguments<a class="anchor" aria-label="anchor" href="#arguments-11"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>string_value</code></dt>
 <dd><p>If <code>TRUE</code>, all field values are returned as
 character. If <code>FALSE</code>, <code>value</code> column in returned
@@ -457,7 +629,7 @@ table instead of throwing an error. Default: <code>FALSE</code>.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-15">Returns<a class="anchor" aria-label="anchor" href="#returns-15"></a></h4>
+<h4 id="returns-20">Returns<a class="anchor" aria-label="anchor" href="#returns-20"></a></h4>
 <p>A <a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a>.</p>
 </div>
 
@@ -466,7 +638,7 @@ table instead of throwing an error. Default: <code>FALSE</code>.</p></dd>
 <p></p><hr><a id="method-IdfObjects-to_string"></a><div class="section">
 <h3 id="idfobjects-to-string-"><code>IdfObjects$to_string()</code><a class="anchor" aria-label="anchor" href="#idfobjects-to-string-"></a></h3>
 <p>Format the collection as IDF strings.</p><div class="section">
-<h4 id="usage-16">Usage<a class="anchor" aria-label="anchor" href="#usage-16"></a></h4>
+<h4 id="usage-21">Usage<a class="anchor" aria-label="anchor" href="#usage-21"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfObjects</span><span class="op">$</span><span class="fu">to_string</span><span class="op">(</span></span>
 <span>  comment <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  header <span class="op">=</span> <span class="cn">FALSE</span>,</span>
@@ -476,7 +648,7 @@ table instead of throwing an error. Default: <code>FALSE</code>.</p></dd>
 <span>  field <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
+<h4 id="arguments-12">Arguments<a class="anchor" aria-label="anchor" href="#arguments-12"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>comment</code></dt>
 <dd><p>If <code>FALSE</code>, all comments will not be included.
 Default: <code>TRUE</code>.</p></dd>
@@ -503,7 +675,7 @@ comments. Default: <code>TRUE</code>.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-16">Returns<a class="anchor" aria-label="anchor" href="#returns-16"></a></h4>
+<h4 id="returns-21">Returns<a class="anchor" aria-label="anchor" href="#returns-21"></a></h4>
 <p>A character vector.</p>
 </div>
 
@@ -512,10 +684,10 @@ comments. Default: <code>TRUE</code>.</p></dd>
 <p></p><hr><a id="method-IdfObjects-print"></a><div class="section">
 <h3 id="idfobjects-print-"><code>IdfObjects$print()</code><a class="anchor" aria-label="anchor" href="#idfobjects-print-"></a></h3>
 <p>Print the collection.</p><div class="section">
-<h4 id="usage-17">Usage<a class="anchor" aria-label="anchor" href="#usage-17"></a></h4>
+<h4 id="usage-22">Usage<a class="anchor" aria-label="anchor" href="#usage-22"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfObjects</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span>zoom <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"object"</span>, <span class="st">"field"</span><span class="op">)</span>, order <span class="op">=</span> <span class="cn">TRUE</span>, n <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-8">Arguments<a class="anchor" aria-label="anchor" href="#arguments-8"></a></h4>
+<h4 id="arguments-13">Arguments<a class="anchor" aria-label="anchor" href="#arguments-13"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>zoom</code></dt>
 <dd><p>Control how detailed the collection should be printed.
 Should be one of <code>"object"</code> and <code>"field"</code>. Default:
@@ -533,7 +705,7 @@ objects. Default: <code>NULL</code>.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-17">Returns<a class="anchor" aria-label="anchor" href="#returns-17"></a></h4>
+<h4 id="returns-22">Returns<a class="anchor" aria-label="anchor" href="#returns-22"></a></h4>
 <p>The <code>IdfObjects</code> object itself, invisibly.</p>
 </div>
 
@@ -542,10 +714,10 @@ objects. Default: <code>NULL</code>.</p></dd>
 <p></p><hr><a id="method-IdfObjects-clone"></a><div class="section">
 <h3 id="idfobjects-clone-"><code>IdfObjects$clone()</code><a class="anchor" aria-label="anchor" href="#idfobjects-clone-"></a></h3>
 <p>The objects of this class are cloneable with this method.</p><div class="section">
-<h4 id="usage-18">Usage<a class="anchor" aria-label="anchor" href="#usage-18"></a></h4>
+<h4 id="usage-23">Usage<a class="anchor" aria-label="anchor" href="#usage-23"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfObjects</span><span class="op">$</span><span class="fu">clone</span><span class="op">(</span>deep <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-9">Arguments<a class="anchor" aria-label="anchor" href="#arguments-9"></a></h4>
+<h4 id="arguments-14">Arguments<a class="anchor" aria-label="anchor" href="#arguments-14"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>deep</code></dt>
 <dd><p>Whether to make a deep clone.</p></dd>
 
