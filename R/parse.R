@@ -199,11 +199,16 @@ parse_idf_file <- function(path, idd = NULL, ref = TRUE, encoding = "unknown") {
     # read IDF string and get version first to get corresponding IDD
     idf_dt <- read_lines(path, encoding = encoding)
     # delete blank lines
-    idf_dt <- idf_dt[!stri_isempty(string)]
+    keep_non_empty <- collapse::whichv(stri_isempty(idf_dt$string), FALSE)
+    if (length(keep_non_empty) < nrow(idf_dt)) {
+        idf_dt <- collapse::ss(idf_dt, keep_non_empty, check = FALSE)
+    }
 
     idf_ver <- get_idf_ver(idf_dt)
 
-    if (has_ext(path, "ddy")) {
+    is_ddy <- is.character(path) && length(path) == 1L &&
+        !stri_detect_fixed(path, "\n") && has_ext(path, "ddy")
+    if (is_ddy) {
         idd <- withCallingHandlers(get_idd_from_ver(idf_ver, idd),
             eplusr_warning = function(w) invokeRestart("muffleWarning")
         )
@@ -358,173 +363,210 @@ clean_idd_lines <- function(dt) {
 
 # sep_idd_lines {{{
 sep_idd_lines <- function(dt, col = "string") {
-    # mark first slash
-    set(dt, NULL, "slash_loc", stri_locate_first_fixed(dt$string, "\\")[, 1L])
+    s <- dt$string
+    n <- length(s)
+    body <- s
+    slash_key <- rep.int(NA_character_, n)
+    slash_value <- rep.int(NA_character_, n)
 
-    setindexv(dt, "slash_loc")
+    slash_loc <- stri_locate_first_fixed(s, "\\")[, 1L]
+    has_sl <- collapse::whichNA(slash_loc, invert = TRUE)
 
-    # separate field and slash
-    dt[J(NA_integer_), on = "slash_loc", `:=`(body = string)]
-    # also remove slash and delete extra spaces, like "\ group Hybrid Model"
-    dt[!J(NA_integer_), on = "slash_loc", `:=`(
-        body = stri_trim_right(stri_sub(string, to = slash_loc - 1L)),
-        slash = stri_trim_left(stri_sub(string, slash_loc + 1L))
-    )]
+    if (length(has_sl)) {
+        s_sl <- s[has_sl]
+        sl <- slash_loc[has_sl]
 
-    # separate slash key and values
-    set(dt, NULL, "space_loc", stri_locate_first_charclass(dt$slash, "[\\:\\ ]")[, 1L])
-    data.table::setnafill(dt, fill = 0L, cols = "space_loc")
-    dt[!J(NA_integer_), on = "slash_loc", `:=`(
-        slash_key = stri_trans_tolower(stri_sub(slash, to = space_loc - 1L)),
-        slash_value = stri_trim_left(stri_sub(slash, space_loc + 1L))
-    )]
+        # Most IDD lines start with "\" (sl == 1L) -> empty body without stri_sub
+        at1 <- collapse::whichv(sl, 1L)
+        if (length(at1)) body[has_sl[at1]] <- ""
+        gt1 <- collapse::whichv(sl > 1L, TRUE)
+        if (length(gt1)) {
+            body[has_sl[gt1]] <- stri_trim_right(stri_sub(s_sl[gt1], to = sl[gt1] - 1L))
+        }
 
-    setindexv(dt, "slash_key")
+        # remove slash and delete extra spaces, like "\ group Hybrid Model"
+        slash <- stri_trim_left(stri_sub(s_sl, sl + 1L))
+        space_loc <- stri_locate_first_charclass(slash, "[\\:\\ ]")[, 1L]
+        na_sp <- collapse::whichNA(space_loc)
+        if (length(na_sp)) space_loc[na_sp] <- 0L
 
-    # a) for logical slash key, e.g. "\required-field"
-    dt[J(IDD_SLASHKEY$type$lgl), on = "slash_key", `:=`(slash_value = "TRUE")]
-    # b) for numeric value slash with comments, e.g. "\extensible:<#> -some comments"
-    # https://stackoverflow.com/questions/3575331/how-do-extract-decimal-number-from-string-in-c-sharp/3575807
-    dt[J(c(IDD_SLASHKEY$type$int, IDD_SLASHKEY$type$dbl)), on = "slash_key",
-        `:=`(slash_value = stri_extract_first_regex(slash_value, "[-+]?([0-9]*\\.?[0-9]+(?:[eE][-+]?[0-9]+)?|Inf)"))
-    ]
+        sk <- stri_trans_tolower(stri_sub(slash, to = space_loc - 1L))
+        sv <- stri_trim_left(stri_sub(slash, space_loc + 1L))
 
-    # change all values of reference, object-list and refercne-class-name to
-    # lower case
-    dt[J(c("reference", "reference-class-name", "object-list")), on = "slash_key",
-        `:=`(slash_value = stri_trans_tolower(slash_value))
-    ]
-    # check for mismatched object-list and reference
-    refs <- dt[J(c("reference-class-name", "reference")), on = "slash_key", unique(slash_value), nomatch = 0L]
-    invld_objlst <- which(dt$slash_key == "object-list" & !dt$slash_value %chin% refs)
-    if (length(invld_objlst)) {
-        parse_error("idd", "Invalid \\object-list value", dt[invld_objlst],
-            post = "Neither paired \\reference nor \\reference-class-name exist for \\object-list above."
-        )
+        # a) for logical slash key, e.g. "\required-field"
+        lgl_idx <- collapse::whichv(sk %chin% IDD_SLASHKEY$type$lgl, TRUE)
+        if (length(lgl_idx)) sv[lgl_idx] <- "TRUE"
+
+        # b) for numeric value slash with comments, e.g. "\extensible:<#> -some comments"
+        num_idx <- collapse::whichv(sk %chin% c(IDD_SLASHKEY$type$int, IDD_SLASHKEY$type$dbl), TRUE)
+        if (length(num_idx)) {
+            sv[num_idx] <- stri_extract_first_regex(
+                sv[num_idx], "[-+]?([0-9]*\\.?[0-9]+(?:[eE][-+]?[0-9]+)?|Inf)"
+            )
+        }
+
+        # change all values of reference, object-list and reference-class-name to lower case
+        ref_idx <- collapse::whichv(sk %chin% c("reference", "reference-class-name", "object-list"), TRUE)
+        if (length(ref_idx)) sv[ref_idx] <- stri_trans_tolower(sv[ref_idx])
+
+        # check for mismatched object-list and reference
+        r_src <- collapse::whichv(sk %chin% c("reference-class-name", "reference"), TRUE)
+        refs <- if (length(r_src)) collapse::funique(sv[r_src]) else character(0L)
+        ol_idx <- collapse::whichv(sk, "object-list")
+        if (length(ol_idx)) {
+            bad_ol <- ol_idx[!sv[ol_idx] %chin% refs]
+            if (length(bad_ol)) {
+                parse_error("idd", "Invalid \\object-list value", collapse::ss(dt, has_sl[bad_ol], check = FALSE),
+                    post = "Neither paired \\reference nor \\reference-class-name exist for \\object-list above."
+                )
+            }
+        }
+
+        # check invalid slash keys
+        valid_keys <- unlist(IDD_SLASHKEY$type, use.names = FALSE)
+        bad_k <- collapse::whichv(sk %chin% valid_keys, FALSE)
+        if (length(bad_k)) {
+            parse_error("idd", "Invalid slash key", collapse::ss(dt, has_sl[bad_k], check = FALSE))
+        }
+
+        # check invalid \format value (lowercase only the small subset)
+        fmt_idx <- collapse::whichv(sk, "format")
+        if (length(fmt_idx)) {
+            bad_fmt <- fmt_idx[!stri_trans_tolower(sv[fmt_idx]) %chin%
+                c("singleline", "vertices", "compactschedule", "fluidproperty", "viewfactor", "spectral")]
+            if (length(bad_fmt)) {
+                parse_error("idd", "Invalid format value", collapse::ss(dt, has_sl[bad_fmt], check = FALSE))
+            }
+        }
+
+        # check invalid \type value
+        typ_idx <- collapse::whichv(sk, "type")
+        if (length(typ_idx)) {
+            bad_typ <- typ_idx[!stri_trans_tolower(sv[typ_idx]) %chin%
+                c("integer", "real", "alpha", "choice", "object-list", "external-list", "node")]
+            if (length(bad_typ)) {
+                parse_error("idd", "Invalid type value", collapse::ss(dt, has_sl[bad_typ], check = FALSE))
+            }
+        }
+
+        # check invalid \external-list value
+        ext_idx <- collapse::whichv(sk, "external-list")
+        if (length(ext_idx)) {
+            bad_ext <- ext_idx[!stri_trans_tolower(sv[ext_idx]) %chin%
+                c("autorddvariable", "autorddmeter", "autorddvariablemeter")]
+            if (length(bad_ext)) {
+                parse_error("idd", "Invalid external list value", collapse::ss(dt, has_sl[bad_ext], check = FALSE))
+            }
+        }
+
+        slash_key[has_sl] <- sk
+        slash_value[has_sl] <- sv
     }
 
-    # check invalid slash keys
-    invld_key <- dt[!J(c(NA_character_, unlist(IDD_SLASHKEY$type))), on = "slash_key", which = TRUE]
-    if (length(invld_key))
-        parse_error("idd", "Invalid slash key", dt[invld_key])
-
-    # check invalid slash value {{{
-    set(dt, NULL, "slash_value_lower", stri_trans_tolower(dt[["slash_value"]]))
-
-    # check invalid \format value
-    invld_val <- which(dt$slash_key == "format" &
-         !dt$slash_value_lower %chin% c("singleline", "vertices",
-             "compactschedule", "fluidproperty", "viewfactor", "spectral")
-    )
-    if (length(invld_val))
-        parse_error("idd", "Invalid format value", dt[invld_val])
-
-    # check invalid \type value
-    invld_val <- which(
-        dt$slash_key == "type" &
-        !dt$slash_value_lower %chin% c("integer", "real", "alpha", "choice",
-            "object-list", "external-list", "node")
-    )
-    if (length(invld_val))
-        parse_error("idd", "Invalid type value", dt[invld_val])
-
-    # check invalid \external-list value
-    invld_val <- which(
-        dt$slash_key == "external-list" &
-        !dt$slash_value_lower %chin% c("autorddvariable", "autorddmeter", "autorddvariablemeter")
-    )
-    if (length(invld_val))
-        parse_error("idd", "Invalid external list value", dt[invld_val])
-    # }}}
-
-    set(dt, NULL, c("slash", "slash_loc", "space_loc", "slash_value_lower"), NULL)
-
+    set(dt, NULL, "body", body)
+    set(dt, NULL, "slash_key", slash_key)
+    set(dt, NULL, "slash_value", slash_value)
     dt
 }
 # }}}
 
 # mark_idd_lines {{{
 mark_idd_lines <- function(dt, type_enum) {
-    setindexv(dt, "slash_key")
-
-    # add type indicator
-    set(dt, NULL, "type", type_enum$unknown)
-
-    set(dt, NULL, "semicolon", stri_endswith_fixed(dt$body, ";"))
-
-    setindexv(dt, "slash_key")
+    body <- dt$body
+    sk <- dt$slash_key
+    n <- length(body)
+    type <- rep.int(type_enum$unknown, n)
 
     # mark slash lines
-    dt[stri_isempty(body), `:=`(type = type_enum$slash)]
+    is_empty <- stri_isempty(body)
+    type[is_empty] <- type_enum$slash
 
     # mark group
-    dt[J("group"), on = "slash_key", `:=`(type = type_enum$group)]
+    grp_idx <- collapse::whichv(sk, "group")
+    if (length(grp_idx)) type[grp_idx] <- type_enum$group
 
-    # mark class
-    # cannot use empty slash_key as an indicator because in some versions, class
-    # slash may in the same line as class names
-    dt[stri_endswith_fixed(body, ","), `:=`(type = type_enum$class)]
+    # mark class, field, field_last only on lines with non-empty body
+    non_empty <- collapse::whichv(is_empty, FALSE)
+    if (length(non_empty)) {
+        b_ne <- body[non_empty]
+        t_ne <- type[non_empty]
+        is_comma <- stri_endswith_fixed(b_ne, ",")
+        is_semi <- stri_endswith_fixed(b_ne, ";")
 
-    # mark field
-    dt[stri_detect_regex(body, "^([AN]\\d+\\s*,\\s*)+|(([AN]\\d+\\s*,\\s*)*[AN]\\d+\\s*;)$"),
-        `:=`(type = type_enum$field)
-    ]
+        if (any(is_comma)) t_ne[is_comma] <- type_enum$class
 
-    # mark last field per class
-    dt[J(type_enum$field, TRUE), on = c("type", "semicolon"), `:=`(type = type_enum$field_last)]
+        is_fld <- stri_detect_regex(b_ne, "^([AN]\\d+\\s*,\\s*)+|(([AN]\\d+\\s*,\\s*)*[AN]\\d+\\s*;)$")
+        if (any(is_fld)) {
+            t_ne[is_fld] <- type_enum$field
+            is_fl <- is_fld & is_semi
+            if (any(is_fl)) t_ne[is_fl] <- type_enum$field_last
+        }
 
-    # ignore section if exists, e.g. "Simulation Data;"
-    dt <- dt[!J(TRUE, type_enum$unknown), on = c("semicolon", "type")]
+        type[non_empty] <- t_ne
 
-    # if there are still known lines, throw an error
-    if (any(dt$type == type_enum$unknown)) {
-        parse_error("idd", "Invalid line", dt[type == type_enum$unknown])
+        # ignore section if exists, e.g. "Simulation Data;"
+        drop_sub <- collapse::whichv(is_semi & t_ne == type_enum$unknown, TRUE)
+        if (length(drop_sub)) {
+            keep <- seq_len(n)[-non_empty[drop_sub]]
+            dt <- collapse::ss(dt, keep, check = FALSE)
+            type <- type[keep]
+        }
     }
 
-    set(dt, NULL, "semicolon", NULL)
+    # if there are still unknown lines, throw an error
+    unk <- collapse::whichv(type, type_enum$unknown)
+    if (length(unk)) {
+        parse_error("idd", "Invalid line", collapse::ss(dt, unk, check = FALSE))
+    }
+
+    set(dt, NULL, "type", type)
+    dt
 }
 # }}}
 
 # sep_group_table {{{
 sep_group_table <- function(dt, type_enum) {
-    setindexv(dt, "type")
+    type <- dt$type
+    n <- length(type)
+    is_group <- collapse::whichv(type, type_enum$group)
 
-    is_group <- dt[J(type_enum$group), on = "type", which = TRUE, nomatch = 0L]
-
-    dt[is_group, `:=`(group_id = seq_along(slash_key), group_name = slash_value)]
-    dt_group <- dt[is_group, .SD, .SDcols = c("group_id", "group_name", "line")]
-
-    # assign default group if necessary
-    if (!nrow(dt_group)) {
+    if (!length(is_group)) {
         parse_warn("idd", "Missing group name", num = 1L,
             post = "No '\\group' key found. All classes will be assgined to a group named 'Default Group'."
         )
-
-        set(dt, NULL, c("group_id", "group_name"), list(1L, "Default Group"))
-        dt_group <- data.table(group_id = 1L, group_name = "Default Group", line = 0L)
+        set(dt, NULL, "group_id", rep.int(1L, n))
+        dt_group <- data.table(group_id = 1L, group_name = "Default Group")
+        return(list(left = dt, group = dt_group))
     }
 
-    # check missing group
-    if (any(dt$line < dt_group$line[1L])) {
-        invld_grp <- dt[line < dt_group$line[1L]]
+    dt_group <- data.table(
+        group_id = seq_along(is_group),
+        group_name = dt$slash_value[is_group]
+    )
+
+    first_grp_line <- dt$line[[is_group[[1L]]]]
+    pre_rows <- collapse::whichv(dt$line < first_grp_line, TRUE)
+    has_pre <- length(pre_rows) > 0L
+
+    if (has_pre) {
+        invld_grp <- collapse::ss(dt, pre_rows, check = FALSE)
         parse_warn("idd", "Missing group name",
-            invld_grp, invld_grp[type == type_enum$class, .N],
-            post = "Those classes will be assgined to a group named 'Default Group'.",
+            invld_grp, sum(type[pre_rows] == type_enum$class),
+            post = "Those classes will be assgined to a group named 'Default Group'."
         )
-
-        dt[invld_grp, on = "line", `:=`(group_id = 1L, group_name = "Default Group")]
-        dt_group <- rbindlist(list(
-            data.table(group_id = 1L, group_name = "Default Group", line = 0L),
-            dt_group[, `:=`(group_id = group_id + 1L)]
-        ))
+        dt_group <- data.table(
+            group_id = seq_len(nrow(dt_group) + 1L),
+            group_name = c("Default Group", dt_group$group_name)
+        )
     }
-    set(dt_group, NULL, "line", NULL)
 
-    # fill downwards
-    dt[, `:=`(group_id = group_id[1L]), by = cumsum(!is.na(group_id))]
+    # fill group_id downwards via monotonic cumsum
+    gid <- cumsum(type == type_enum$group) + if (has_pre) 1L else 0L
 
     # remove group lines
-    dt <- dt[!J(type_enum$group), on = "type", .SD, .SDcols = !"group_name"]
+    keep <- collapse::whichv(type, type_enum$group, invert = TRUE)
+    dt <- collapse::ss(dt, keep, check = FALSE)
+    set(dt, NULL, "group_id", gid[keep])
 
     list(left = dt, group = dt_group)
 }
@@ -532,163 +574,183 @@ sep_group_table <- function(dt, type_enum) {
 
 # sep_class_table {{{
 sep_class_table <- function(dt, type_enum) {
-    setindexv(dt, "type")
-    dt[J(type_enum$class), on = "type", `:=`(
-        class_id = seq_along(body),
-        class_name = stri_trim_right(stri_sub(body, to = -2L))
-    )]
+    n <- nrow(dt)
+    type <- dt$type
+    body <- dt$body
+    sk <- dt$slash_key
+
+    cls_rows <- collapse::whichv(type, type_enum$class)
+    n_cls <- length(cls_rows)
+    cls_names <- stri_trim_right(stri_sub(body[cls_rows], to = -2L))
 
     # check duplicated class names
-    dup_cls <- dt[J(type_enum$class), on = "type", line[duplicated(class_name)], nomatch = 0L]
-    if (length(dup_cls)) {
-        invld_cls <- dt[class_name %in% dt[line %in% dup_cls, class_name]]
-        parse_error("idd", "Duplicated class names found", invld_cls, length(dup_cls))
+    if (collapse::any_duplicated(cls_names)) {
+        dup_nm <- collapse::funique(cls_names[duplicated(cls_names)])
+        dup_n <- sum(duplicated(cls_names))
+        invld_rows <- cls_rows[cls_names %chin% dup_nm]
+        parse_error("idd", "Duplicated class names found", collapse::ss(dt, invld_rows, check = FALSE), dup_n)
     }
 
-    # fill downwards
-    dt[, `:=`(class_id = class_id[1L], class_name = class_name[1L]), by = cumsum(!is.na(class_id))]
+    # fill class_id downwards via monotonic cumsum
+    cid <- cumsum(type == type_enum$class)
 
-    # check missing class name
-    if (anyNA(dt$class_id)) {
-        invld_cls <- dt[is.na(class_id)]
-        parse_error("idd", "Missing class name", invld_cls, invld_cls[type == type_enum$field_last, .N])
+    # check missing class name before first class
+    if (n && cid[[1L]] == 0L) {
+        na_rows <- collapse::whichv(cid, 0L)
+        invld_cls <- collapse::ss(dt, na_rows, check = FALSE)
+        parse_error("idd", "Missing class name", invld_cls, sum(type[na_rows] == type_enum$field_last))
     }
 
-    # add expected type indicator
-    set(dt, NULL, "type_exp", dt$type)
-    dt[J(c(type_enum$field, type_enum$field_last)), on = "type", `:=`(type_exp = type_enum$field)]
-    l <- dt[J(c(type_enum$field, type_enum$field_last)), on = "type", line[.N], by = class_id, nomatch = 0L]$V1
-    dt[J(l), on = "line", `:=`(type_exp = type_enum$field_last)]
+    # check missing class name (multiple field_last in one class) & incomplete class
+    fld_rows <- collapse::whichv(type == type_enum$field | type == type_enum$field_last, TRUE)
+    nf <- length(fld_rows)
+    f_cid <- cid[fld_rows]
+    is_last_f <- if (nf == 0L) logical(0L) else if (nf == 1L) TRUE else c(f_cid[-1L] != f_cid[-nf], TRUE)
+    last_fld_rows <- fld_rows[is_last_f]
+    not_last_fld_rows <- fld_rows[!is_last_f]
 
-    setindexv(dt, c("type", "type_exp"))
-    # check missing class name
-    mis_cls <- dt[J(type_enum$field_last, type_enum$field), on = c("type", "type_exp"), nomatch = 0L]
-    if (nrow(mis_cls)) {
-        invld_cls <- dt[class_id %in% mis_cls$class_id]
+    bad_mis <- not_last_fld_rows[type[not_last_fld_rows] == type_enum$field_last]
+    if (length(bad_mis)) {
+        mis_cids <- collapse::funique(cid[bad_mis])
+        invld_cls <- collapse::ss(dt, cid %iin% mis_cids, check = FALSE)
+        set(invld_cls, NULL, "class_id", cid[cid %iin% mis_cids])
         invld_cls[, `:=`(line_s = line)]
         invld_cls <- invld_cls[
             invld_cls[, list(line_s = line[1L] + 1L), by = class_id],
             on = list(class_id, line_s > line_s)
         ]
-        if (invld_cls[.N, type] == type_enum$field_last) {
-            n <- invld_cls[type == type_enum$field_last, .N]
+        n_err <- if (invld_cls[.N, type] == type_enum$field_last) {
+            invld_cls[type == type_enum$field_last, .N]
         } else {
-            n <- invld_cls[type == type_enum$field_last, .N] + 1L
+            invld_cls[type == type_enum$field_last, .N] + 1L
         }
-        parse_error("idd", "Missing class name", invld_cls, n)
+        parse_error("idd", "Missing class name", invld_cls, n_err)
     }
 
-    # check incomplete class
-    incomp_cls <- dt[J(type_enum$field, type_enum$field_last), on = c("type", "type_exp"), class_id, nomatch = 0L]
-    if (length(incomp_cls)) {
-        invld_cls <- dt[class_id %in% incomp_cls]
-        parse_error("idd", "Incomplete class", invld_cls, length(incomp_cls))
+    bad_inc <- last_fld_rows[type[last_fld_rows] == type_enum$field]
+    if (length(bad_inc)) {
+        inc_cids <- cid[bad_inc]
+        parse_error("idd", "Incomplete class", collapse::ss(dt, cid %iin% inc_cids, check = FALSE), length(inc_cids))
     }
 
-    # after checking possible errors, resign type
-    dt[J(type_enum$field_last), on = "type", `:=`(type = type_enum$field)]
+    # after checking possible errors, normalize field_last to field
+    if (length(last_fld_rows)) type[last_fld_rows] <- type_enum$field
 
-    # line when class starts
-    s <- dt[, list(start = line[1L]), by = class_id]
-    # line when class slash ends
-    e <- dt[J(type_enum$field), on = "type", list(end = line[1L] - 1L), by = class_id, nomatch = 0L]
-    # join
-    i <- merge(s, e, by = "class_id", all = TRUE)
-
-    # manually add "\format" if there is no slash in class
-    if (any(same <- i$start == i$end)) {
-        setindexv(dt, "class_id")
-        # in case that class slash is on the same line as clas name
-        ins <- dt[J(i[same, class_id], NA_character_), on = c("class_id", "slash_key"), mult = "first", nomatch = 0L]
-        ins[, `:=`(
-            string = "\\format standard",
-            body = "format standard",
-            slash_key = "format",
-            slash_value = "standard",
-            type = type_enum$slash,
-            line = line + 1L
-        )]
-
-        # insert
-        dt <- rbindlist(list(ins, dt))
-        setorderv(dt, "line")
-
-        # change added line number
-        dt[dt[J(ins$class_id), on = "class_id", .I[2L], by = class_id, nomatch = 0L]$V1,
-            `:=`(line = line - 1L)]
+    # locate first field row per class_id
+    first_fld_by_cid <- rep.int(n + 1L, n_cls)
+    if (nf) {
+        is_first_f <- if (nf == 1L) TRUE else c(TRUE, f_cid[-1L] != f_cid[-nf])
+        first_fld_by_cid[f_cid[is_first_f]] <- fld_rows[is_first_f]
     }
 
-    setindexv(dt, "line")
+    row_seq <- seq_len(n)
+    is_left <- row_seq >= first_fld_by_cid[cid]
 
-    # get table
-    dt_class <- i[dt, on = list(class_id, start <= line, end >= line),
-        nomatch = 0L][!J(NA_character_), on = "slash_key", .SD,
-        .SDcols = -c("string", "body", "type", "type_exp", "end")]
+    # extract class slash rows (before first field row, with non-NA slash_key)
+    cls_sl_rows <- collapse::whichv(!is_left & !is.na(sk), TRUE)
+    cls_sl_cid <- cid[cls_sl_rows]
 
-    dt <- dt[!J(c(dt_class$start, s$start)), on = "line", .SD,
-        .SDcols = -c("line", "string", "type_exp", "group_id", "class_name")]
+    # manually add "\format standard" for classes with no class slash lines
+    no_sl_cid <- collapse::whichv(cls_rows == (first_fld_by_cid - 1L) & is.na(sk[cls_rows]), TRUE)
 
-    set(dt_class, NULL, "start", NULL)
+    if (length(no_sl_cid)) {
+        all_cid <- c(cls_sl_cid, no_sl_cid)
+        all_gid <- c(dt$group_id[cls_sl_rows], dt$group_id[cls_rows[no_sl_cid]])
+        all_cnm <- c(cls_names[cls_sl_cid], cls_names[no_sl_cid])
+        all_sk <- c(sk[cls_sl_rows], rep.int("format", length(no_sl_cid)))
+        all_sv <- c(dt$slash_value[cls_sl_rows], rep.int("standard", length(no_sl_cid)))
+        ord <- collapse::radixorder(all_cid)
+        dt_class <- list(
+            class_id = all_cid[ord],
+            slash_key = all_sk[ord],
+            slash_value = all_sv[ord],
+            group_id = all_gid[ord],
+            class_name = all_cnm[ord]
+        )
+    } else {
+        dt_class <- list(
+            class_id = cls_sl_cid,
+            slash_key = sk[cls_sl_rows],
+            slash_value = dt$slash_value[cls_sl_rows],
+            group_id = dt$group_id[cls_sl_rows],
+            class_name = cls_names[cls_sl_cid]
+        )
+    }
+    setDT(dt_class)
 
-    list(left = dt, class = dt_class)
+    left_rows <- collapse::whichv(is_left, TRUE)
+    dt_left <- list(
+        body = body[left_rows],
+        slash_key = sk[left_rows],
+        slash_value = dt$slash_value[left_rows],
+        type = type[left_rows],
+        class_id = cid[left_rows]
+    )
+    setDT(dt_left)
+
+    list(left = dt_left, class = dt_class)
 }
 # }}}
 
 # get_field_table {{{
 get_field_table <- function(dt, type_enum) {
-    # add row indicator
-    set(dt, NULL, "row", seq_len(nrow(dt)))
+    n <- nrow(dt)
+    type <- dt$type
+    body <- dt$body
 
-    setindexv(dt, "type")
+    fld_idx <- collapse::whichv(type, type_enum$field)
+    fc <- stri_count_charclass(body[fld_idx], "[,;]")
 
-    # count field number per line
-    dt[J(type_enum$field), on = "type", `:=`(field_count = stri_count_charclass(body, "[,;]"))]
+    con_sub <- collapse::whichv(fc > 1L, TRUE)
+    sgl_sub <- collapse::whichv(fc == 1L, TRUE)
 
-    set(dt, NULL, "type", NULL)
-    setindexv(dt, "field_count")
+    if (!length(con_sub)) {
+        field_anid <- rep.int(NA_character_, n)
+        if (length(sgl_sub)) {
+            sgl_rows <- fld_idx[sgl_sub]
+            field_anid[sgl_rows] <- stri_trans_toupper(stri_trim_right(stri_sub(body[sgl_rows], to = -2L)))
+        }
+        cid <- dt$class_id
+        sk <- dt$slash_key
+        sv <- dt$slash_value
+    } else {
+        con_rows <- fld_idx[con_sub]
+        s_con <- stri_split_charclass(body[con_rows], "[,;]", omit_empty = TRUE)
+        l_con <- lengths(s_con)
 
-    # get all slash lines
-    slsh <- dt[J(NA_integer_), on = "field_count", nomatch = 0L]
-    set(slsh, NULL, "field_count", NULL)
-    set(slsh, NULL, "field_anid", NA_character_)
+        counts <- rep.int(1L, n)
+        counts[con_rows] <- l_con
+        ends <- cumsum(counts)
+        starts <- ends - counts + 1L
+        n_tot <- ends[[n]]
 
-    # get all single field lines
-    sgl <- dt[J(1L), on = "field_count", nomatch = 0L]
-    set(sgl, NULL, "field_count", NULL)
-    sgl[, `:=`(field_anid = stri_trim_right(stri_sub(body, to = -2L)))]
+        field_anid <- rep.int(NA_character_, n_tot)
+        if (length(sgl_sub)) {
+            sgl_rows <- fld_idx[sgl_sub]
+            field_anid[starts[sgl_rows]] <- stri_trans_toupper(stri_trim_right(stri_sub(body[sgl_rows], to = -2L)))
+        }
+        con_pos <- sequence(l_con, from = starts[con_rows])
+        field_anid[con_pos] <- stri_trans_toupper(stri_trim_both(unlist(s_con, use.names = FALSE)))
 
-    # get all condensed field lines
-    con <- dt[field_count > 1L]
-    set(con, NULL, "field_count", NULL)
+        cid <- rep.int(dt$class_id, counts)
+        sk <- rep.int(dt$slash_key, counts)
+        sv <- rep.int(dt$slash_value, counts)
+    }
 
-    # split fields and slashes
-    ## hats off to Matt Dowle:
-    ## https://stackoverflow.com/questions/15673662/applying-a-function-to-each-row-of-a-data-table
-    con <- con[, {
-        s <- stri_split_charclass(body, "[,;]", omit_empty = TRUE)
-        l <- vapply(s, length, integer(1L))
-        list(
-            row = rep(row, l),
-            body = rep(body, l),
-            class_id = rep(class_id, l),
-            slash_key = rep(slash_key, l),
-            slash_value = rep(slash_value, l),
-            field_anid = stri_trim_both(unlist(s))
-        )
-    }]
+    # fill field_id and field_anid downwards via monotonic cumsum (replaces roll = TRUE join)
+    has_anid <- !is.na(field_anid)
+    field_id <- cumsum(has_anid)
+    anid_vals <- field_anid[has_anid]
+    field_anid <- anid_vals[field_id]
 
-    # combine
-    dt_field <- setorderv(rbindlist(list(slsh, sgl, con), use.names = TRUE), "row")
-
-    # fill downwards id and anid
-    set(dt_field, NULL, "id", seq_len(nrow(dt_field)))
-    left <- dt_field[!is.na(field_anid),
-        list(id, field_id = .I, field_anid = stri_trans_toupper(field_anid))
-    ]
-    set(dt_field, NULL, "field_anid", NULL)
-    dt_field <- left[dt_field, on = "id", roll = TRUE]
-    set(dt_field, NULL, "id", NULL)
-
+    dt_field <- list(
+        field_id = field_id,
+        field_anid = field_anid,
+        class_id = cid,
+        slash_key = sk,
+        slash_value = sv
+    )
+    setDT(dt_field)
     dt_field
 }
 # }}}
@@ -697,34 +759,76 @@ get_field_table <- function(dt, type_enum) {
 dcast_slash <- function(dt, id, keys, keep = NULL) {
     if (!is.null(keep)) assert_names(names(dt), must.include = keep)
 
-    f <- stats::as.formula(paste0(paste0(id[[1L]], collapse = "+"), "~slash_key"))
+    id_col <- id[[1L]]
+    id_vec <- dt[[id_col]]
+    n <- length(id_vec)
+    if (!n) return(dt[0L, .SD, .SDcols = c(id, keep)])
 
-    setindexv(dt, "slash_key")
-    setindexv(dt, c(id[[1L]], "slash_key"))
+    sk <- dt$slash_key
+    sv <- dt$slash_value
+    valid_keys <- c(keys$flat, keys$nest)
+    hit <- collapse::whichv(sk %chin% valid_keys, TRUE)
 
-    i <- unique(dt[, .SD, .SDcols = c(id, keep)], by = c(id[[1L]]))
-    setindexv(i, id[[1L]])
-
-    flat <- unique(dt[J(keys$flat), on = "slash_key", nomatch = 0L], by = c(id[[1L]], "slash_key"))
-    if (nrow(flat)) flat <- dcast.data.table(flat, f, value.var = "slash_value")
-
-    nest <- dt[J(keys$nest), on = "slash_key", nomatch = 0L,
-        {list(slash_value = list(slash_value))}, by = c(id[[1L]], "slash_key")
-    ]
-    if (nrow(nest)) nest <- dcast.data.table(nest, f, value.var = "slash_value")
-
-    # combine
-    if (nrow(flat) && nrow(nest)) {
-        set(flat[i, on = c(id[[1L]])], NULL, setdiff(names(nest), id[[1L]]),
-            nest[J(i[[id[[1L]]]]), on = c(id[[1L]]), .SD, .SDcols = -id[[1L]]]
-        )
-    } else if (!nrow(flat)) {
-        nest[i, on = c(id[[1L]])]
-    } else if (!nrow(nest)) {
-        flat[i, on = c(id[[1L]])]
+    is_mono <- !is.unsorted(id_vec)
+    first_pos <- if (is_mono) {
+        if (n == 1L) 1L else collapse::whichv(c(TRUE, id_vec[-1L] != id_vec[-n]), TRUE)
     } else {
-        dt[0L, .SD, .SDcols = c(id, keep)]
+        collapse::whichv(duplicated(id_vec), FALSE)
     }
+    u_ids <- id_vec[first_pos]
+    M <- length(u_ids)
+
+    base_cols <- c(id, keep)
+    out <- vector("list", length(base_cols))
+    names(out) <- base_cols
+    for (col_nm in base_cols) {
+        out[[col_nm]] <- dt[[col_nm]][first_pos]
+    }
+
+    if (!length(hit)) {
+        setDT(out)
+        return(out)
+    }
+
+    row_idx <- if (identical(u_ids, seq_len(M))) id_vec else collapse::fmatch(id_vec, u_ids)
+
+    g_sk <- collapse::GRP(sk[hit], sort = FALSE, return.groups = TRUE, return.order = FALSE)
+    u_sk <- grp_group_values(g_sk)
+    sk_groups <- collapse::gsplit(hit, g_sk)
+
+    for (gi in seq_along(u_sk)) {
+        k <- u_sk[[gi]]
+        r <- sk_groups[[gi]]
+        ri <- row_idx[r]
+        nr <- length(ri)
+
+        if (k %chin% keys$flat) {
+            if (nr > 1L) {
+                kf <- if (is_mono) c(TRUE, ri[-1L] != ri[-nr]) else !duplicated(ri)
+                if (!all(kf)) {
+                    ri <- ri[kf]
+                    r <- r[kf]
+                }
+            }
+            col <- rep.int(NA_character_, M)
+            col[ri] <- sv[r]
+            out[[k]] <- col
+        } else {
+            col <- vector("list", M)
+            vals <- sv[r]
+            has_dup <- if (nr <= 1L) FALSE else if (is_mono) any(ri[-1L] == ri[-nr]) else collapse::any_duplicated(ri)
+            if (!has_dup) {
+                col[ri] <- as.list(vals)
+            } else {
+                g_k <- collapse::GRP(ri, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+                col[grp_group_values(g_k)] <- collapse::gsplit(vals, g_k)
+            }
+            out[[k]] <- col
+        }
+    }
+
+    setDT(out)
+    out
 }
 # }}}
 
@@ -732,46 +836,43 @@ dcast_slash <- function(dt, id, keys, keep = NULL) {
 complete_property <- function(dt, type, ref, epw = FALSE) {
     type <- match.arg(type, c("class", "field"))
     keys <- switch(type, class = IDD_SLASHKEY$class, field = IDD_SLASHKEY$field)
+    n <- nrow(dt)
 
-    # get slash type from slash key
-    slash_type <- function(key) {
-        types <- IDD_SLASHKEY$type
-        chk <- vapply(types, function(type) key %in% type, logical(1L))
-        names(types)[chk]
-    }
-
-    # get slash type checking function from slash key
-    slash_is_type <- function(key) {
-        switch(slash_type(key), lgl = is.logical, int = is.integer, dbl = is.double,
-            chr = is.character, lst = is.list)
-    }
-
-    # get slash type conversion function from slash key
-    slash_as_type <- function(key) {
-        switch(slash_type(key), lgl = as.logical, int = as.integer, dbl = as.double,
-            chr = as.character, lst = c)
-    }
-
-    # get slash initial value from slash key
-    slash_init_value <- function(key) {
-        res <- switch(slash_type(key), lgl = "FALSE", lst = list(), NA_character_)
-        slash_as_type(key)(res)
-    }
-
-    # convert property column types
-    types <- unlist(IDD_SLASHKEY$type, use.names = FALSE)
-    for (key in intersect(names(dt), types)) {
-        if (!slash_is_type(key)(dt[[key]])) {
-            set(dt, NULL, key, slash_as_type(key)(dt[[key]]))
-            set(dt, seq_len(nrow(dt))[is.na(dt[[key]])], key, slash_init_value(key))
+    # convert existing property column types cleanly in one pass
+    cur_nms <- names(dt)
+    for (key in intersect(cur_nms, IDD_SLASHKEY$type$lgl)) {
+        col <- dt[[key]]
+        if (!is.logical(col)) {
+            v <- !is.na(col) & col == "TRUE"
+            set(dt, NULL, key, v)
         }
     }
+    for (key in intersect(cur_nms, IDD_SLASHKEY$type$int)) {
+        col <- dt[[key]]
+        if (!is.integer(col)) set(dt, NULL, key, as.integer(col))
+    }
+    for (key in intersect(cur_nms, IDD_SLASHKEY$type$dbl)) {
+        col <- dt[[key]]
+        if (!is.double(col)) set(dt, NULL, key, as.double(col))
+    }
 
-    # add missing property columns if necessary
+    # add missing property columns with exact pre-sized typed vectors
     cols <- unlist(keys, use.names = FALSE)
     if (!epw) cols <- setdiff(cols, c("missing", "exist-minimum", "exist-minimum>", "exist-maximum", "exist-maximum<"))
-    for (key in cols) {
-        if (!has_names(dt, key)) set(dt, NULL, key, slash_init_value(key))
+    miss_cols <- setdiff(cols, cur_nms)
+    for (key in miss_cols) {
+        init_v <- if (key %chin% IDD_SLASHKEY$type$lgl) {
+            rep.int(FALSE, n)
+        } else if (key %chin% IDD_SLASHKEY$type$int) {
+            rep.int(NA_integer_, n)
+        } else if (key %chin% IDD_SLASHKEY$type$dbl) {
+            rep.int(NA_real_, n)
+        } else if (key %chin% IDD_SLASHKEY$type$lst) {
+            if (n == 1L) list(list(NULL)) else vector("list", n)
+        } else {
+            rep.int(NA_character_, n)
+        }
+        set(dt, NULL, key, init_v)
     }
 
     dt <- switch(type,
@@ -786,39 +887,58 @@ complete_property <- function(dt, type, ref, epw = FALSE) {
 # parse_class_property {{{
 parse_class_property <- function(dt, ref) {
     # rename column names to lower case
-    nms <- stri_replace_all_fixed(names(dt), "-", "_")
-    setnames(dt, nms)
+    setnames(dt, stri_replace_all_fixed(names(dt), "-", "_"))
 
-    dt[is.na(format), `:=`(format = "standard")]
-    dt[is.na(min_fields), `:=`(min_fields = 0L)]
-    dt[is.na(extensible), `:=`(extensible = 0L)]
+    n_cls <- nrow(dt)
 
-    # rename
+    na_fmt <- collapse::whichNA(dt$format)
+    if (length(na_fmt)) set(dt, na_fmt, "format", "standard")
+    na_mf <- collapse::whichNA(dt$min_fields)
+    if (length(na_mf)) set(dt, na_mf, "min_fields", 0L)
+    na_ext <- collapse::whichNA(dt$extensible)
+    if (length(na_ext)) set(dt, na_ext, "extensible", 0L)
+
     setnames(dt, "extensible", "num_extensible")
 
-    # get max field per class
-    set(dt, NULL, "num_fields", ref[, .N, by = class_id]$N)
+    ref_cid <- ref$class_id
+    cid_seq <- identical(dt$class_id, seq_len(n_cls))
+    if (cid_seq) {
+        num_fields <- tabulate(ref_cid, nbins = n_cls)
 
-    # add `has_name`
-    set(dt, NULL, "has_name", ref[, any(is_name), by = class_id]$V1)
+        has_name <- logical(n_cls)
+        nm_idx <- collapse::whichv(ref$is_name, TRUE)
+        if (length(nm_idx)) has_name[ref_cid[nm_idx]] <- TRUE
 
-    # add info about the index of last required field
-    set(dt, NULL, "last_required",
-        ref[required_field == TRUE, field_index[.N], by = list(class_id)][
+        last_required <- integer(n_cls)
+        req_idx <- collapse::whichv(ref$required_field, TRUE)
+        if (length(req_idx)) last_required[ref_cid[req_idx]] <- ref$field_index[req_idx]
+
+        first_extensible <- integer(n_cls)
+        ext1_idx <- collapse::whichv(ref$extensible_group, 1L)
+        if (length(ext1_idx)) {
+            r_ext1 <- rev(ext1_idx)
+            first_extensible[ref_cid[r_ext1]] <- ref$field_index[r_ext1]
+        }
+    } else {
+        num_fields <- ref[, .N, by = class_id]$N
+        has_name <- ref[, any(is_name), by = class_id]$V1
+        last_required <- ref[required_field == TRUE, field_index[.N], by = list(class_id)][
             J(dt$class_id), on = "class_id"][is.na(V1), `:=`(V1 = 0L)]$V1
-    )
-
-    # add first extensible index
-    set(dt, NULL, "first_extensible",
-        ref[extensible_group == 1L, field_index[1L], by = list(class_id)][
+        first_extensible <- ref[extensible_group == 1L, field_index[1L], by = list(class_id)][
             J(dt$class_id), on = "class_id"][is.na(V1), `:=`(V1 = 0L)]$V1
-    )
+    }
 
-    # add num of extensible group
-    set(dt, NULL, "num_extensible_group", 0L)
-    dt[num_extensible > 0L, `:=`(
-        num_extensible_group = (num_fields - first_extensible + 1L) %/% num_extensible
-    )]
+    set(dt, NULL, "num_fields", num_fields)
+    set(dt, NULL, "has_name", has_name)
+    set(dt, NULL, "last_required", last_required)
+    set(dt, NULL, "first_extensible", first_extensible)
+
+    num_ext_grp <- integer(n_cls)
+    has_ext <- collapse::whichv(dt$num_extensible > 0L, TRUE)
+    if (length(has_ext)) {
+        num_ext_grp[has_ext] <- (num_fields[has_ext] - first_extensible[has_ext] + 1L) %/% dt$num_extensible[has_ext]
+    }
+    set(dt, NULL, "num_extensible_group", num_ext_grp)
 
     # add normalized class names
     set(dt, NULL, "class_name_us", lower_name(dt$class_name))
@@ -827,6 +947,7 @@ parse_class_property <- function(dt, ref) {
     ignore <- setdiff(names(dt), unlist(CLASS_COLS, use.names = FALSE))
     if (length(ignore) > 0L) set(dt, NULL, ignore, NULL)
     setcolorder(dt, unlist(CLASS_COLS, use.names = FALSE))
+    if (!is.unsorted(dt$class_id)) setattr(dt, "sorted", "class_id")
 
     dt
 }
@@ -835,15 +956,28 @@ parse_class_property <- function(dt, ref) {
 # parse_field_property {{{
 parse_field_property <- function(dt, ref, epw = FALSE) {
     # rename column names to lower case
-    nms <- stri_replace_all_fixed(names(dt), "-", "_")
-    setnames(dt, nms)
+    setnames(dt, stri_replace_all_fixed(names(dt), "-", "_"))
 
-    # complete types
-    dt[is.na(type) & stri_startswith_fixed(field_anid, "A"), `:=`(type = "alpha")]
-    dt[is.na(type) & stri_startswith_fixed(field_anid, "N"), `:=`(type = "real")]
+    # complete types on NA rows only
+    na_t <- collapse::whichNA(dt$type)
+    if (length(na_t)) {
+        anid_na <- dt$field_anid[na_t]
+        is_a <- stri_startswith_fixed(anid_na, "A")
+        is_n <- stri_startswith_fixed(anid_na, "N")
+        if (any(is_a)) set(dt, na_t[is_a], "type", "alpha")
+        if (any(is_n)) set(dt, na_t[is_n], "type", "real")
+    }
 
     # add field index
-    set(dt, NULL, "field_index", rowidv(dt, "class_id"))
+    cid <- dt$class_id
+    if (!is.unsorted(cid) && nrow(dt) > 0L) {
+        n_f <- length(cid)
+        starts <- collapse::whichv(c(TRUE, cid[-1L] != cid[-n_f]), TRUE)
+        lens <- c(starts[-1L] - starts[-length(starts)], n_f - starts[[length(starts)]] + 1L)
+        set(dt, NULL, "field_index", sequence(lens))
+    } else {
+        set(dt, NULL, "field_index", rowidv(dt, "class_id"))
+    }
 
     # transform all type values to lower-case
     set(dt, NULL, "type", stri_trans_tolower(dt[["type"]]))
@@ -892,76 +1026,106 @@ parse_field_property <- function(dt, ref, epw = FALSE) {
 
 # parse_field_property_extensible_group {{{
 parse_field_property_extensible_group <- function(dt, ref) {
-    ext <- dt[begin_extensible == TRUE, list(class_id, field_index)]
-    # only count once
-    ext <- ext[, list(first_extensible = field_index[1L]), by = class_id]
+    n_f <- nrow(dt)
+    be_rows <- collapse::whichv(dt$begin_extensible, TRUE)
 
     # handle the case when there is no extensible fields
-    if (!has_names(ref, "extensible") || !nrow(ext)) {
-        set(dt, NULL, "extensible_group", 0L)
+    if (!has_names(ref, "extensible") || !length(be_rows)) {
+        set(dt, NULL, "extensible_group", integer(n_f))
         return(dt)
     }
 
-    # add extensible field number
-    ext <- ref[, list(class_id, num_extensible = as.integer(extensible))][ext, on = "class_id"]
-    # NOTE: few chances are classes not marked as extensible but with extensible fields
-    ext <- ext[!J(NA_integer_), on = "num_extensible"]
+    be_cid <- dt$class_id[be_rows]
+    be_fidx <- dt$field_index[be_rows]
+    # keep first begin_extensible per class_id
+    if (length(be_cid) > 1L) {
+        first_be <- !duplicated(be_cid)
+        be_cid <- be_cid[first_be]
+        be_fidx <- be_fidx[first_be]
+    }
 
-    # add total field number
-    set(ext, NULL, "num_fields", dt[ext, on = "class_id", .N, by = class_id]$N)
+    m_ref <- collapse::fmatch(be_cid, ref$class_id)
+    num_ext <- as.integer(ref$extensible[m_ref])
+    ok <- collapse::whichNA(num_ext, invert = TRUE)
+    if (!length(ok)) {
+        set(dt, NULL, "extensible_group", integer(n_f))
+        return(dt)
+    }
 
-    # add total extensible group number
-    set(ext, NULL, "num_group", 0L)
-    # exclude incomplete groups
-    ext[, `:=`(num_group = as.integer((num_fields - first_extensible + 1L) / num_extensible))]
+    be_cid <- be_cid[ok]
+    be_fidx <- be_fidx[ok]
+    num_ext <- num_ext[ok]
 
-    # add field extensible group number
-    ext[, `:=`(extensible_group = list(
-            c(rep(0L, first_extensible - 1L), rep(seq_len(num_group), each = num_extensible))
-        )),
-        by = class_id
-    ]
-    ext <- ext[, {
-        n <- num_group * num_extensible + (first_extensible - 1L)
-        group <- unlist(extensible_group)
-        id <- rep(class_id, n)
-        index <- unlist(lapply(n, seq_len))
-        list(class_id = id, field_index = index, extensible_group = group)
-    }]
+    # compute class field starts/counts directly from monotonic dt$class_id
+    cid <- dt$class_id
+    ext_grp <- integer(n_f)
+    if (!is.unsorted(cid)) {
+        max_cid <- max(cid)
+        nf_by_cid <- tabulate(cid, nbins = max_cid)
+        starts_by_cid <- cumsum(nf_by_cid) - nf_by_cid
+        num_fields <- nf_by_cid[be_cid]
+        num_group <- as.integer((num_fields - be_fidx + 1L) / num_ext)
+        has_g <- collapse::whichv(num_group > 0L, TRUE)
+        for (k in has_g) {
+            ck <- be_cid[[k]]
+            fk <- be_fidx[[k]]
+            nk <- num_ext[[k]]
+            gk <- num_group[[k]]
+            s0 <- starts_by_cid[[ck]] + fk
+            ext_grp[s0:(s0 + gk * nk - 1L)] <- rep(seq_len(gk), each = nk)
+        }
+    } else {
+        ext <- data.table(class_id = be_cid, first_extensible = be_fidx, num_extensible = num_ext)
+        set(ext, NULL, "num_fields", dt[ext, on = "class_id", .N, by = class_id]$N)
+        ext[, `:=`(num_group = as.integer((num_fields - first_extensible + 1L) / num_extensible))]
+        ext[, `:=`(extensible_group = list(
+                c(rep(0L, first_extensible - 1L), rep(seq_len(num_group), each = num_extensible))
+            )), by = class_id]
+        ext <- ext[, {
+            n <- num_group * num_extensible + (first_extensible - 1L)
+            list(class_id = rep(class_id, n), field_index = sequence(n), extensible_group = unlist(extensible_group))
+        }]
+        m_dt <- collapse::fmatch(list(ext$class_id, ext$field_index), list(dt$class_id, dt$field_index), overid = 2L)
+        ok_m <- collapse::whichNA(m_dt, invert = TRUE)
+        if (length(ok_m)) ext_grp[m_dt[ok_m]] <- ext$extensible_group[ok_m]
+    }
 
-    # insert into the main dt
-    dt[ext, on = c("class_id", "field_index"), `:=`(extensible_group = ext$extensible_group)]
-    dt[is.na(extensible_group), `:=`(extensible_group = 0L)]
-
+    set(dt, NULL, "extensible_group", ext_grp)
     dt
 }
 # }}}
 
 # parse_field_property_name {{{
 parse_field_property_name <- function(dt) {
-    # add name indicator
-    set(dt, NULL, "is_name", FALSE)
-    ## name fields:
-    ## a) fields with name equal to "Name" with type being "alpha" or "node"
-    ## b) fields can be referenced and does not reference others
-    dt[
-        (field == "Name" & type %chin% c("alpha", "node")) |
-        (!vlapply(reference, is.null) & vlapply(object_list, is.null)),
-        `:=`(is_name = TRUE)
-    ]
+    # name fields:
+    # a) fields with name equal to "Name" with type being "alpha" or "node"
+    # b) fields can be referenced and do not reference others
+    is_name <- (!is.na(dt$field) & dt$field == "Name" & dt$type %chin% c("alpha", "node")) |
+        (lengths(dt$reference) > 0L & lengths(dt$object_list) == 0L)
+    set(dt, NULL, "is_name", is_name)
 
-    # fill missing ip units
-    unit_dt <- FIELD_UNIT_TABLE[FIELD_UNIT_TABLE[, .I[1], by = si_name]$V1,
-        .SD, .SDcols = c("si_name", "ip_name")
-    ]
-    dt <- unit_dt[dt, on = list(si_name = units)][is.na(ip_units), `:=`(ip_units = ip_name)]
-    setnames(dt, "si_name", "units")
-    set(dt, NULL, "ip_name", NULL)
-    dt[is.na(ip_units) & ip_units == "unknown", `:=`(ip_units = units)]
+    # fill missing ip units via direct fmatch (no full-table join/copy)
+    u_first <- !duplicated(FIELD_UNIT_TABLE$si_name)
+    si_names <- FIELD_UNIT_TABLE$si_name[u_first]
+    ip_names <- FIELD_UNIT_TABLE$ip_name[u_first]
+
+    na_ip <- collapse::whichNA(dt$ip_units)
+    if (length(na_ip)) {
+        u_sub <- dt$units[na_ip]
+        has_u <- collapse::whichNA(u_sub, invert = TRUE)
+        if (length(has_u)) {
+            m_u <- collapse::fmatch(u_sub[has_u], si_names)
+            hit_u <- collapse::whichNA(m_u, invert = TRUE)
+            if (length(hit_u)) {
+                set(dt, na_ip[has_u[hit_u]], "ip_units", ip_names[m_u[hit_u]])
+            }
+        }
+    }
 
     # add field names
     setnames(dt, "field", "field_name")
-    dt[is.na(field_name), `:=`(field_name = field_anid)]
+    na_fn <- collapse::whichNA(dt$field_name)
+    if (length(na_fn)) set(dt, na_fn, "field_name", dt$field_anid[na_fn])
 
     dt
 }
@@ -969,122 +1133,186 @@ parse_field_property_name <- function(dt) {
 
 # parse_field_property_default {{{
 parse_field_property_default <- function(dt) {
-    set(dt, NULL, "default_num", NA_real_)
+    n <- nrow(dt)
+    def_num <- rep.int(NA_real_, n)
+    idx <- collapse::whichv(dt$type_enum <= IDDFIELD_TYPE$real & !is.na(dt$default), TRUE)
+    if (length(idx)) def_num[idx] <- suppressWarnings(as.double(dt$default[idx]))
+    set(dt, NULL, "default_num", def_num)
     set(dt, NULL, "default_chr", dt$default)
-    dt[type_enum <= IDDFIELD_TYPE$real, `:=`(default_num = suppressWarnings(as.double(default)))]
     dt
 }
 # }}}
 
 # parse_field_property_missing {{{
 parse_field_property_missing <- function(dt) {
-    set(dt, NULL, "missing_num", NA_real_)
+    n <- nrow(dt)
+    mis_num <- rep.int(NA_real_, n)
+    idx <- collapse::whichv(dt$type_enum <= IDDFIELD_TYPE$real & !is.na(dt$missing), TRUE)
+    if (length(idx)) mis_num[idx] <- suppressWarnings(as.double(dt$missing[idx]))
+    set(dt, NULL, "missing_num", mis_num)
     set(dt, NULL, "missing_chr", dt$missing)
-    dt[type_enum <= IDDFIELD_TYPE$real, `:=`(missing_num = suppressWarnings(as.double(missing)))]
     dt
 }
 # }}}
 
 # parse_field_property_range {{{
 parse_field_property_range <- function(dt) {
-    set(dt, NULL, c("has_range", "lower_incbounds", "upper_incbounds"), FALSE)
+    n <- nrow(dt)
+    has_range <- logical(n)
+    lower_inc <- logical(n)
+    upper_inc <- logical(n)
 
-    setnames(dt, c("minimum>", "maximum<"), c("minimum_u", "maximum_l"))
-    dt[!J(NA_real_), on = "minimum", `:=`(has_range = TRUE, lower_incbounds = TRUE)]
-    dt[!J(NA_real_), on = "maximum", `:=`(has_range = TRUE, upper_incbounds = TRUE)]
-    dt[!J(NA_real_), on = "minimum_u", `:=`(has_range = TRUE, minimum = minimum_u)]
-    dt[!J(NA_real_), on = "maximum_l", `:=`(has_range = TRUE, maximum = maximum_l)]
+    min_v <- dt$minimum
+    max_v <- dt$maximum
+    min_u <- dt[["minimum>"]]
+    max_l <- dt[["maximum<"]]
 
-    set(dt, NULL, c("minimum_u", "maximum_l"), NULL)
+    i_min <- collapse::whichNA(min_v, invert = TRUE)
+    if (length(i_min)) {
+        has_range[i_min] <- TRUE
+        lower_inc[i_min] <- TRUE
+    }
+    i_max <- collapse::whichNA(max_v, invert = TRUE)
+    if (length(i_max)) {
+        has_range[i_max] <- TRUE
+        upper_inc[i_max] <- TRUE
+    }
+    i_min_u <- collapse::whichNA(min_u, invert = TRUE)
+    if (length(i_min_u)) {
+        has_range[i_min_u] <- TRUE
+        min_v[i_min_u] <- min_u[i_min_u]
+    }
+    i_max_l <- collapse::whichNA(max_l, invert = TRUE)
+    if (length(i_max_l)) {
+        has_range[i_max_l] <- TRUE
+        max_v[i_max_l] <- max_l[i_max_l]
+    }
+
+    set(dt, NULL, "has_range", has_range)
+    set(dt, NULL, "lower_incbounds", lower_inc)
+    set(dt, NULL, "upper_incbounds", upper_inc)
+    set(dt, NULL, "minimum", min_v)
+    set(dt, NULL, "maximum", max_v)
+    set(dt, NULL, c("minimum>", "maximum<"), NULL)
     dt
 }
 # }}}
 
 # parse_field_property_exist {{{
 parse_field_property_exist <- function(dt) {
-    set(dt, NULL, c("has_exist", "exist_lower_incbounds", "exist_upper_incbounds"), FALSE)
+    n <- nrow(dt)
+    has_exist <- logical(n)
+    lower_inc <- logical(n)
+    upper_inc <- logical(n)
 
-    setnames(dt, c("exist_minimum>", "exist_maximum<"), c("exist_minimum_u", "exist_maximum_l"))
+    emin <- dt$exist_minimum
+    emax <- dt$exist_maximum
+    emin_u <- dt[["exist_minimum>"]]
+    emax_l <- dt[["exist_maximum<"]]
 
-    dt[!J(NA_real_), on = "exist_minimum", `:=`(has_exist = TRUE, exist_lower_incbounds = TRUE)]
-    dt[!J(NA_real_), on = "exist_maximum", `:=`(has_exist = TRUE, exist_upper_incbounds = TRUE)]
-    dt[!J(NA_real_), on = "exist_minimum_u", `:=`(has_exist = TRUE,
-        exist_minimum = exist_minimum_u, exist_lower_incbounds = FALSE)]
-    dt[!J(NA_real_), on = "exist_maximum_l", `:=`(has_exist = TRUE,
-        exist_maximum = exist_maximum_l, exist_upper_incbounds = FALSE)]
+    i_min <- collapse::whichNA(emin, invert = TRUE)
+    if (length(i_min)) { has_exist[i_min] <- TRUE; lower_inc[i_min] <- TRUE }
+    i_max <- collapse::whichNA(emax, invert = TRUE)
+    if (length(i_max)) { has_exist[i_max] <- TRUE; upper_inc[i_max] <- TRUE }
+    i_min_u <- collapse::whichNA(emin_u, invert = TRUE)
+    if (length(i_min_u)) { has_exist[i_min_u] <- TRUE; emin[i_min_u] <- emin_u[i_min_u]; lower_inc[i_min_u] <- FALSE }
+    i_max_l <- collapse::whichNA(emax_l, invert = TRUE)
+    if (length(i_max_l)) { has_exist[i_max_l] <- TRUE; emax[i_max_l] <- emax_l[i_max_l]; upper_inc[i_max_l] <- FALSE }
 
     # by default use minimum and missing code as the lower and upper bound
-    dt[!is.na(minimum) & is.na(exist_minimum), `:=`(
-        has_exist = TRUE, exist_minimum = minimum, exist_lower_incbounds = lower_incbounds
-    )]
-    dt[!is.na(missing_num) & is.na(exist_maximum), `:=`(
-        has_exist = TRUE, exist_maximum = missing_num, exist_upper_incbounds = FALSE
-    )]
+    i_def_min <- collapse::whichv(!is.na(dt$minimum) & is.na(emin), TRUE)
+    if (length(i_def_min)) {
+        has_exist[i_def_min] <- TRUE
+        emin[i_def_min] <- dt$minimum[i_def_min]
+        lower_inc[i_def_min] <- dt$lower_incbounds[i_def_min]
+    }
+    i_def_max <- collapse::whichv(!is.na(dt$missing_num) & is.na(emax), TRUE)
+    if (length(i_def_max)) {
+        has_exist[i_def_max] <- TRUE
+        emax[i_def_max] <- dt$missing_num[i_def_max]
+        upper_inc[i_def_max] <- FALSE
+    }
 
-    set(dt, NULL, c("exist_minimum_u", "exist_maximum_l"), NULL)
+    set(dt, NULL, "has_exist", has_exist)
+    set(dt, NULL, "exist_lower_incbounds", lower_inc)
+    set(dt, NULL, "exist_upper_incbounds", upper_inc)
+    set(dt, NULL, "exist_minimum", emin)
+    set(dt, NULL, "exist_maximum", emax)
+    set(dt, NULL, c("exist_minimum>", "exist_maximum<"), NULL)
     dt
 }
 # }}}
 
 # parse_field_reference_table {{{
 parse_field_reference_table <- function(dt) {
-    # mark source type
-    set(dt, NULL, "src_enum", IDDFIELD_SOURCE$none)
-
-    setindexv(dt, "field_id")
+    n <- nrow(dt)
+    src_enum <- rep.int(IDDFIELD_SOURCE$none, n)
 
     # for \object-list
-    obj_fld <- dt[, {
-        l <- vapply(object_list, length, integer(1L))
-        # handle the case when there is no \object-list
-        obj_lst <- if (all(l == 0L)) character(0) else unlist(object_list)
-        list(
-            class_id = rep(class_id[l > 0L], l[l > 0L]),
-            field_id = rep(field_id[l > 0L], l[l > 0L]),
-            object_list = obj_lst
+    l_ol <- lengths(dt$object_list)
+    w_ol <- collapse::whichv(l_ol > 0L, TRUE)
+    if (length(w_ol)) {
+        # fix errors when object-list fields have type "alpha"
+        set(dt, w_ol, "type", "object-list")
+        set(dt, w_ol, "type_enum", IDDFIELD_TYPE$object_list)
+        obj_fld <- list(
+            class_id = rep.int(dt$class_id[w_ol], l_ol[w_ol]),
+            field_id = rep.int(dt$field_id[w_ol], l_ol[w_ol]),
+            object_list = unlist(dt$object_list[w_ol], use.names = FALSE)
         )
-    }]
-    # fix errors when object-list fields having an type of "alpha"
-    dt[obj_fld, on = "field_id", `:=`(type = "object-list", type_enum = IDDFIELD_TYPE$object_list)]
+        setDT(obj_fld)
+    } else {
+        obj_fld <- data.table(class_id = integer(0L), field_id = integer(0L), object_list = character(0L))
+    }
 
     # for \reference-class-name
-    ref_cls <- dt[, {
-        l <- vapply(reference_class_name, length, integer(1L))
-        # handle the case when there is no \reference-class-name
-        enum <- {if (all(l == 0L)) integer(0) else IDDFIELD_SOURCE$class}
-        dt[J(field_id[l > 0L]), on = "field_id", src_enum := IDDFIELD_SOURCE$class]
-        list(
-            reference = unlist(reference_class_name),
-            src_field_id = rep(field_id[l > 0L], l[l > 0L]),
-            src_class_id = rep(class_id[l > 0L], l[l > 0L]),
-            src_enum = enum
+    l_rc <- lengths(dt$reference_class_name)
+    w_rc <- collapse::whichv(l_rc > 0L, TRUE)
+    if (length(w_rc)) {
+        src_enum[w_rc] <- IDDFIELD_SOURCE$class
+        rc_vals <- unlist(dt$reference_class_name[w_rc], use.names = FALSE)
+        ref_cls <- list(
+            reference = rc_vals,
+            src_field_id = rep.int(dt$field_id[w_rc], l_rc[w_rc]),
+            src_class_id = rep.int(dt$class_id[w_rc], l_rc[w_rc]),
+            src_enum = rep.int(IDDFIELD_SOURCE$class, length(rc_vals))
         )
-    }]
+        setDT(ref_cls)
+    } else {
+        ref_cls <- data.table(reference = character(0L), src_field_id = integer(0L),
+            src_class_id = integer(0L), src_enum = integer(0L))
+    }
 
     # for \reference
-    ref_fld <- dt[, {
-        l <- vapply(reference, length, integer(1L))
-        fld <- l > 0L
-        mx <- fld & src_enum == IDDFIELD_SOURCE$class
-        src_enum[fld] <- IDDFIELD_SOURCE$field
-        dt[J(field_id[fld]), on = "field_id", src_enum := IDDFIELD_SOURCE$field]
-        dt[J(field_id[mx]), on = "field_id", src_enum := IDDFIELD_SOURCE$mixed]
-        list(
-            reference = unlist(reference[fld]),
-            src_field_id = rep(field_id[fld], l[fld]),
-            src_class_id = rep(class_id[fld], l[fld]),
-            src_enum = rep(src_enum[fld], l[fld])
+    l_rf <- lengths(dt$reference)
+    w_rf <- collapse::whichv(l_rf > 0L, TRUE)
+    if (length(w_rf)) {
+        is_mx <- src_enum[w_rf] == IDDFIELD_SOURCE$class
+        src_enum[w_rf] <- IDDFIELD_SOURCE$field
+        if (any(is_mx)) src_enum[w_rf[is_mx]] <- IDDFIELD_SOURCE$mixed
+        rf_vals <- unlist(dt$reference[w_rf], use.names = FALSE)
+        ref_fld <- list(
+            reference = rf_vals,
+            src_field_id = rep.int(dt$field_id[w_rf], l_rf[w_rf]),
+            src_class_id = rep.int(dt$class_id[w_rf], l_rf[w_rf]),
+            src_enum = rep.int(IDDFIELD_SOURCE$field, length(rf_vals))
         )
-    }]
+        setDT(ref_fld)
+    } else {
+        ref_fld <- data.table(reference = character(0L), src_field_id = integer(0L),
+            src_class_id = integer(0L), src_enum = integer(0L))
+    }
 
-    # handle the case when there is neither no \reference nor \reference-class-name
-    if (nrow(ref_fld) == 0L && nrow(ref_cls) == 0L) {
+    set(dt, NULL, "src_enum", src_enum)
+
+    # handle the case when there is neither \reference nor \reference-class-name
+    if (!nrow(ref_fld) && !nrow(ref_cls)) {
         return(list(
             left = dt,
             reference = data.table(
-                class_id = integer(0), field_id = integer(0),
-                src_class_id = integer(0), src_field_id = integer(0),
-                src_enum = integer(0)
+                class_id = integer(0L), field_id = integer(0L),
+                src_class_id = integer(0L), src_field_id = integer(0L),
+                src_enum = integer(0L)
             )
         ))
     }
@@ -1107,89 +1335,129 @@ parse_field_reference_table <- function(dt) {
 
 # sep_idf_lines {{{
 sep_idf_lines <- function(dt, type_enum) {
-    # mark location of first occurrence "!" and "!-"
-    dt[, `:=`(excl_loc = stri_locate_first_fixed(string, "!")[, 1L])]
-    dt[, `:=`(spcl_loc = stri_locate_first_fixed(string, "!-")[, 1L])]
+    s <- dt$string
+    n <- length(s)
+    body <- s
+    comment <- rep.int("", n)
 
-    setindexv(dt, c("excl_loc", "spcl_loc"))
+    if (n) {
+        excl_loc <- stri_locate_first_fixed(s, "!")[, 1L]
+        has_excl <- collapse::whichNA(excl_loc, invert = TRUE)
+        if (length(has_excl)) {
+            el <- excl_loc[has_excl]
 
-    # sep values and comments
-    dt[is.na(excl_loc), `:=`(body = string, comment = "")]
-    dt[!is.na(excl_loc), `:=`(
-        body = stri_trim_right(stri_sub(string, to = excl_loc - 1L)),
-        comment = stri_sub(string, excl_loc + 1L)
-    )]
-    dt[excl_loc <= spcl_loc, `:=`(excl_loc = NA_integer_)]
-    dt[is.na(excl_loc) & !is.na(spcl_loc), `:=`(comment = stri_trim_left(stri_sub(comment, 2L)))]
+            # Inline comments (el > 1L): strip comment to form body; inline
+            # comment text is unused by header/object/value parsing.
+            gt1 <- collapse::whichv(el > 1L, TRUE)
+            if (length(gt1)) {
+                idx_gt1 <- has_excl[gt1]
+                body[idx_gt1] <- stri_trim_right(stri_sub(s[idx_gt1], to = el[gt1] - 1L))
+            }
 
-    set(dt, NULL, c("excl_loc", "spcl_loc"), NULL)
+            # Full-line comments / special header comments (el == 1L)
+            at1 <- collapse::whichv(el, 1L)
+            if (length(at1)) {
+                idx_at1 <- has_excl[at1]
+                s_at1 <- s[idx_at1]
+                body[idx_at1] <- ""
+                cmt_at1 <- stri_sub(s_at1, 2L)
+                # Scan "!-" only on comment lines (lines starting with "!")
+                has_spcl <- collapse::whichv(stri_detect_fixed(s_at1, "!-"), TRUE)
+                if (length(has_spcl)) {
+                    cmt_at1[has_spcl] <- stri_trim_left(stri_sub(cmt_at1[has_spcl], 2L))
+                }
+                comment[idx_at1] <- cmt_at1
+            }
+        }
+    }
 
+    set(dt, NULL, "body", body)
+    set(dt, NULL, "comment", comment)
     dt
 }
 # }}}
 
 # mark_idf_lines {{{
 mark_idf_lines <- function(dt, type_enum) {
-    # add type indicator
-    set(dt, NULL, "type", type_enum$unknown)
+    s <- dt$string
+    body <- dt$body
+    comment <- dt$comment
+    n <- length(s)
+    type <- rep.int(type_enum$unknown, n)
 
-    setindexv(dt, "type")
-
-    # macro line
-    l_m <- dt[stri_startswith_fixed(string, "#"), which = TRUE]
-    if (length(l_m)) {
-        dt[l_m, c("type", "body", "comment") :=({
-            macro <- stri_split_fixed(string, " ", n = 2L, omit_empty = TRUE, simplify = TRUE)[, 1L]
-            is_m <- macro %in% MACRO_DICT
+    if (n) {
+        # macro line
+        l_m <- collapse::whichv(stri_startswith_fixed(s, "#"), TRUE)
+        if (length(l_m)) {
+            macro <- stri_split_fixed(s[l_m], " ", n = 2L, omit_empty = TRUE, simplify = TRUE)[, 1L]
+            is_m <- macro %chin% MACRO_DICT
             if (any(is_m)) {
-                type[is_m] <- type_enum$macro
-                body[is_m] <- ""
-                comment <- string
-            }
+                m_rows <- l_m[is_m]
+                type[m_rows] <- type_enum$macro
+                body[m_rows] <- ""
+                comment[l_m] <- s[l_m]
+                set(dt, NULL, "body", body)
+                set(dt, NULL, "comment", comment)
 
-            list(type, body, comment)
-        })]
-
-        if (nrow(dt[type == type_enum$macro])) {
-            parse_warn("idf", "Marco lines found", dt[type == type_enum$macro],
-                post = paste0(
-                    "Currently, IMF is not fully supported. All ",
-                    "EpMacro lines will be treated as normal comments of ",
-                    "the nearest downwards object."
+                parse_warn("idf", "Marco lines found", collapse::ss(dt, m_rows, check = FALSE),
+                    post = paste0(
+                        "Currently, IMF is not fully supported. All ",
+                        "EpMacro lines will be treated as normal comments of ",
+                        "the nearest downwards object."
+                    )
                 )
-            )
+            }
+        }
+
+        # normal and special comments ("!-" is a subset of "!")
+        c_rows <- collapse::whichv(stri_startswith_fixed(s, "!"), TRUE)
+        if (length(c_rows)) {
+            type[c_rows] <- type_enum$comment
+            sp_sub <- collapse::whichv(stri_startswith_fixed(s[c_rows], "!-"), TRUE)
+            if (length(sp_sub)) type[c_rows[sp_sub]] <- type_enum$special
+        }
+
+        # mark values and last value in object on remaining non-comment/macro lines
+        u_rows <- collapse::whichv(type, type_enum$unknown)
+        if (length(u_rows)) {
+            b_u <- body[u_rows]
+            is_v <- stri_endswith_fixed(b_u, ",")
+            is_l <- stri_endswith_fixed(b_u, ";")
+            if (any(is_v)) type[u_rows[is_v]] <- type_enum$value
+            if (any(is_l)) type[u_rows[is_l]] <- type_enum$value_last
+
+            bad_sub <- collapse::whichv(is_v | is_l, FALSE)
+            if (length(bad_sub)) {
+                set(dt, NULL, "type", type)
+                parse_error("idf", "Invalid line found", collapse::ss(dt, u_rows[bad_sub], check = FALSE), subtype = "line")
+            }
         }
     }
 
-    # normal comments
-    dt[stri_startswith_fixed(string, "!"), `:=`(type = type_enum$comment)]
-
-    # special comments
-    dt[stri_startswith_fixed(string, "!-"), `:=`(type = type_enum$special)]
-
-    # mark values in object
-    dt[stri_endswith_fixed(body, ","), `:=`(type = type_enum$value)]
-
-    # mark last value in object
-    dt[stri_endswith_fixed(body, ";"), `:=`(type = type_enum$value_last)]
-
-    # if there are still known lines, throw an error
-    if (nrow(dt[type == type_enum$unknown]) > 0L) {
-        parse_error("idf", "Invalid line found", dt[type == type_enum$unknown], subtype = "line")
-    }
-
+    set(dt, NULL, "type", type)
     dt
 }
 # }}}
 
 # sep_header_options {{{
 sep_header_options <- function(dt, type_enum) {
-    dt_opt <- dt[J(type_enum$special), on = "type"]
-    dt <- dt[!dt_opt, on = "line"]
+    opt <- list(idf_editor = FALSE, special_format = FALSE, view_in_ip = FALSE,
+        save_format = "sorted")
 
-    s <- stri_split_fixed(dt_opt[['comment']], " ", n = 2, simplify = TRUE)
-    set(dt_opt, NULL, "header", stri_trans_tolower(s[, 1L]))
-    set(dt_opt, NULL, "value", stri_trans_tolower(s[, 2L]))
+    sp_rows <- collapse::whichv(dt$type, type_enum$special)
+    if (!length(sp_rows)) {
+        return(list(left = dt, options = opt))
+    }
+
+    cmts <- dt$comment[sp_rows]
+    keep <- collapse::whichv(dt$type, type_enum$special, invert = TRUE)
+    dt <- collapse::ss(dt, keep, check = FALSE)
+
+    res <- list(left = dt, options = opt)
+
+    s <- stri_split_fixed(cmts, " ", n = 2L, simplify = TRUE)
+    headers <- stri_trans_tolower(s[, 1L])
+    values <- stri_trans_tolower(s[, 2L])
 
     # all available options
     opts <- list(
@@ -1203,32 +1471,20 @@ sep_header_options <- function(dt, type_enum) {
         )
     )
 
-    # helper
-    get_option <- function(header, value) {
-        if (header %in% names(opts)) {
-            opt <- opts[[header]]
-            vals <- stri_split_fixed(value, " ", omit_empty = TRUE)[[1L]]
-            names(opt)[opt %in% vals]
-        }
-    }
+    valid_hdr <- collapse::whichv(headers %chin% names(opts), TRUE)
+    if (!length(valid_hdr)) return(res)
 
-    # only parse lines with valid headers
-    dt_opt <- dt_opt[header %in% names(opts)]
-
-    opt <- list(idf_editor = FALSE, special_format = FALSE, view_in_ip = FALSE,
-        save_format = "sorted")
-
-    res <- list(left = dt, options = opt)
-
-    if (!nrow(dt_opt)) return(res)
-
-    out <- unlist(dt_opt[, `:=`(options = list(get_option(header, value))), by = line]$options)
+    out <- unlist(lapply(valid_hdr, function(k) {
+        opt_map <- opts[[headers[[k]]]]
+        vals <- stri_split_fixed(values[[k]], " ", omit_empty = TRUE)[[1L]]
+        names(opt_map)[opt_map %chin% vals]
+    }), use.names = FALSE)
 
     if (!length(out)) return(res)
 
     save_format <- c("sorted", "new_top", "new_bot")
     for (lgl in setdiff(out, save_format)) res$options[[lgl]] <- TRUE
-    sf <- save_format[save_format %in% out][1L]
+    sf <- save_format[save_format %chin% out][1L]
     if (!is.na(sf)) res$options$save_format <- sf
 
     res
@@ -1237,149 +1493,191 @@ sep_header_options <- function(dt, type_enum) {
 
 # sep_object_table {{{
 sep_object_table <- function(dt, type_enum, idd) {
-    # object id
-    left <- dt[J(type_enum$value_last), on = "type", list(line, object_id = seq_along(line)), nomatch = 0L]
-    dt <- left[dt, on = "line", roll = -Inf]
+    n <- nrow(dt)
+    type <- dt$type
+    body <- dt$body
+    comment <- dt$comment
+
+    # monotonic cumsum object framing (replaces roll = -Inf join)
+    is_last <- type == type_enum$value_last
+    last_idx <- collapse::whichv(is_last, TRUE)
+    n_obj <- length(last_idx)
+
+    if (n_obj) {
+        object_id <- cumsum(is_last) + 1L - is_last
+        last_pos <- last_idx[[n_obj]]
+        if (last_pos < n) {
+            tail_rows <- seq.int(last_pos + 1L, n)
+            object_id[tail_rows] <- NA_integer_
+        } else {
+            tail_rows <- integer(0L)
+        }
+    } else {
+        object_id <- rep.int(NA_integer_, n)
+        tail_rows <- seq_len(n)
+    }
 
     # check incomplete object
-    incomp_obj <- dt[is.na(object_id) & type >= type_enum$value]
-    if (nrow(incomp_obj)) {
-        parse_error("idf", "Incomplete object", dt[is.na(object_id)], 1L, subtype = "object")
+    if (length(tail_rows) && any(type[tail_rows] >= type_enum$value)) {
+        parse_error("idf", "Incomplete object", collapse::ss(dt, tail_rows, check = FALSE), 1L, subtype = "object")
     }
 
-    # extract class names
-    dt[dt[type >= type_enum$value, .I[1L], by = list(object_id)]$V1,
-        c("type", "class_name_lower", "body") :=({
-            n <- stri_locate_first_fixed(body, ",")[, 1L]
-            # in case there are invalid class names ends with semicolon
-            n[is.na(n)] <- 0L
-            l <- stri_length(body)
-            class_name_lower <- stri_trim_right(stri_trans_tolower(stri_sub(body, to = n - 1L)))
-            body[n < l] <- stri_trim_left(stri_sub(body[n < l], n[n < l] + 1L))
-            type[n <  l] <- type_enum$object_value
-            type[n == l] <- type_enum$object
-            list(type, class_name_lower, body)
-        })
-    ]
+    if (n_obj) {
+        val_rows <- collapse::whichv(type >= type_enum$value, TRUE)
+        v_oid <- object_id[val_rows]
+        n_vr <- length(val_rows)
+        is_first <- if (n_vr == 1L) TRUE else c(TRUE, v_oid[-1L] != v_oid[-n_vr])
+        obj_first_row <- val_rows[is_first]
 
-    # add class id and name (non-mutating lookup against cached lowercase names)
-    set(dt, NULL, c("class_id", "class_name", "group_id"),
-        list(NA_integer_, NA_character_, NA_integer_)
-    )
-    idx_cls <- collapse::whichNA(dt$class_name_lower, invert = TRUE)
-    if (length(idx_cls)) {
+        b_cls <- body[obj_first_row]
+        loc_c <- stri_locate_first_fixed(b_cls, ",")[, 1L]
+        # in case there are invalid class names ending with semicolon
+        loc_c[is.na(loc_c)] <- 0L
+        len_b <- stri_length(b_cls)
+        cls_nm_lwr <- stri_trim_right(stri_trans_tolower(stri_sub(b_cls, to = loc_c - 1L)))
+
+        iv <- collapse::whichv(loc_c < len_b, TRUE)
+        if (length(iv)) {
+            body[obj_first_row[iv]] <- stri_trim_left(stri_sub(b_cls[iv], loc_c[iv] + 1L))
+            type[obj_first_row[iv]] <- type_enum$object_value
+        }
+        oc <- collapse::whichv(loc_c == len_b, TRUE)
+        if (length(oc)) {
+            type[obj_first_row[oc]] <- type_enum$object
+        }
+
+        # non-mutating class lookup against cached lowercase names
         cls_dt <- idd$class
         cache <- get_idd_cache(idd)
-        nm_in <- dt$class_name_lower[idx_cls]
-        u_nm <- collapse::funique(nm_in)
+        u_nm <- collapse::funique(cls_nm_lwr)
         u_m <- collapse::fmatch(u_nm, cache$class_name_lower)
-        m <- if (length(u_nm) == 1L) rep.int(u_m, length(nm_in)) else u_m[collapse::fmatch(nm_in, u_nm)]
-        set(dt, idx_cls, c("class_id", "class_name", "group_id"),
-            list(cls_dt$class_id[m], cls_dt$class_name[m], cls_dt$group_id[m])
-        )
+        m <- if (length(u_nm) == 1L) rep.int(u_m, n_obj) else u_m[collapse::fmatch(cls_nm_lwr, u_nm)]
+        obj_class_id <- cls_dt$class_id[m]
+        obj_class_name <- cls_dt$class_name[m]
+
+        # check for multiple Version
+        ver_oid <- collapse::whichv(obj_class_name, "Version")
+        if (length(ver_oid) > 1L) {
+            err_rows <- object_id %iin% ver_oid
+            parse_error("idf", "Multiple IDF versions found", collapse::ss(dt, err_rows, check = FALSE), length(ver_oid), subtype = "ver")
+        }
+
+        # check invalid class name
+        invld_oid <- collapse::whichNA(obj_class_id)
+        if (length(invld_oid)) {
+            parse_error("idf", "Invalid class name", collapse::ss(dt, obj_first_row[invld_oid], check = FALSE), subtype = "class")
+        }
+    } else {
+        obj_class_id <- integer(0L)
     }
 
-    # check for version {{{
-    id_ver <- dt[class_name == "Version", object_id]
-
-    # if multiple version found, stop
-    if (length(id_ver) > 1L) {
-        parse_error("idf", "Multiple IDF versions found", dt[object_id %in% id_ver], length(id_ver), subtype = "ver")
-    }
-    # }}}
-
-    # check invalid class name
-    invld_obj <- dt[is.na(class_id) & !is.na(class_name_lower)]
-    if (nrow(invld_obj)) {
-        parse_error("idf", "Invalid class name", invld_obj, subtype = "class")
-    }
-
-    # fill class id and class name
-    left <- dt[!is.na(class_id), list(line, class_id, class_name, group_id)]
-    set(dt, NULL, c("class_id", "class_name", "group_id", "class_name_lower"), NULL)
-    dt_cmt <- left[dt[type < type_enum$value], on = "line", roll = -Inf]
-    dt_val <- left[dt[type > type_enum$comment], on = "line", roll = Inf]
-    dt <- setorderv(rbindlist(list(dt_cmt, dt_val)), "line")
-
-    # lines with type "object" and "object_value" are duplicated
-    dt <- unique(dt)
-
-    # get table
-    dt_object <- dt[type <= type_enum$object_value, .SD, .SDcols = c("object_id", "class_id", "comment", "type")]
-
-    # clean comment
-    clean_comment <- function(x, type) {
-        x <- x[type == type_enum$comment]
-        if (!length(x)) NULL else x
+    # aggregate object comments in one vectorized collapse::rsplit() pass
+    obj_comments <- vector("list", n_obj)
+    if (n_obj) {
+        cmt_rows <- collapse::whichv(type, type_enum$comment)
+        if (length(cmt_rows)) {
+            if (length(tail_rows)) cmt_rows <- cmt_rows[cmt_rows <= last_pos]
+            if (length(cmt_rows)) {
+                cmt_oids <- object_id[cmt_rows]
+                u_cmt_oids <- collapse::funique(cmt_oids)
+                obj_comments[u_cmt_oids] <- collapse::rsplit(comment[cmt_rows], cmt_oids, use.names = FALSE)
+            }
+        }
     }
 
-    dt_object <- dt_object[,
-        list(class_id = class_id[1L], comment = list(clean_comment(comment, type))),
-        by = object_id
-    ]
+    dt_object <- list(
+        object_id = seq_len(n_obj),
+        class_id = obj_class_id,
+        comment = obj_comments
+    )
+    setDT(dt_object)
 
-    # if trailing comments are found, give message
-    if (dt_object[.N, is.na(class_id)]) dt_object <- dt_object[-.N]
+    # direct obj_class_id[object_id] indexing for value-bearing rows
+    keep_val <- collapse::whichv(type > type_enum$object, TRUE)
+    val_oid <- object_id[keep_val]
+    dt_left <- list(
+        line = dt$line[keep_val],
+        string = dt$string[keep_val],
+        body = body[keep_val],
+        object_id = val_oid,
+        class_id = obj_class_id[val_oid]
+    )
+    setDT(dt_left)
 
-    dt <- dt[type > type_enum$object]
-    # remove unuseful columns
-    set(dt, NULL, c("class_name", "group_id", "type", "comment"), NULL)
-
-    list(left = dt, object = dt_object)
+    list(left = dt_left, object = dt_object)
 }
 # }}}
 
 # get_value_table {{{
 get_value_table <- function(dt, idd, escape = FALSE) {
-    # count value number per line
-    set(dt, NULL, "value_count", stri_count_fixed(dt$body, ",") + stri_endswith_fixed(dt$body, ";"))
-
-    # in case there are multiple semicolon in one line
-    if (any(stri_count_fixed(dt$body, ";") > 1L) && !escape) {
-        parse_error("idf", "Invalid line found", dt[stri_count_fixed(body, ";") > 1L], subtype = "line")
+    n_vl <- nrow(dt)
+    if (!n_vl) {
+        return(data.table(
+            value_id = integer(0L), value_chr = character(0L), value_num = numeric(0L),
+            object_id = integer(0L), field_id = integer(0L), is_name = logical(0L),
+            type_enum = integer(0L), src_enum = integer(0L), class_name = character(0L),
+            units = character(0L), ip_units = character(0L)
+        ))
     }
 
-    setindexv(dt, "value_count")
+    body <- dt$body
 
-    # get all comments and single value lines
-    sgl <- dt[value_count < 2L]
-    set(sgl, NULL, "value_count", NULL)
-    set(sgl, NULL, "value_chr", stri_trim_right(stri_sub(sgl$body, to = -2L)))
+    # in case there are multiple semicolons in one line
+    if (!escape) {
+        n_semi <- stri_count_fixed(body, ";")
+        bad_semi <- collapse::whichv(n_semi > 1L, TRUE)
+        if (length(bad_semi)) {
+            parse_error("idf", "Invalid line found", collapse::ss(dt, bad_semi, check = FALSE), subtype = "line")
+        }
+    }
 
-    # get all condensed value lines
-    con <- dt[value_count > 1L]
+    # count value number per line
+    v_cnt <- stri_count_fixed(body, ",") + as.integer(stri_endswith_fixed(body, ";"))
 
-    # split values
-    con <- con[, {
-        s <- stri_split_charclass(body, "[,;]", n = value_count, omit_empty = NA, tokens_only = TRUE)
-        l <- vapply(s, length, integer(1L))
-        list(
-            line = rep(line, l),
-            body = rep(body, l),
-            string = rep(string, l),
-            object_id = rep(object_id, l),
-            class_id = rep(class_id, l),
-            value_chr = stri_trim_both(unlist(s))
-        )
-    }]
+    # offset-aligned value extraction (no sgl/con split, rbindlist, or re-sorting)
+    con_idx <- collapse::whichv(v_cnt > 1L, TRUE)
+    if (!length(con_idx)) {
+        value_chr <- stri_trim_right(stri_sub(body, to = -2L))
+        v_oid <- dt$object_id
+        v_cid <- dt$class_id
+        counts <- NULL
+    } else {
+        s_con <- stri_split_charclass(body[con_idx], "[,;]", n = v_cnt[con_idx], omit_empty = NA, tokens_only = TRUE)
+        l_con <- lengths(s_con)
+        counts <- rep.int(1L, n_vl)
+        counts[con_idx] <- l_con
+        ends <- cumsum(counts)
+        starts <- ends - counts + 1L
+        n_tot <- ends[[n_vl]]
 
-    # combine
-    dt <- setorderv(rbindlist(list(sgl, con), use.names = TRUE), "line")
+        value_chr <- character(n_tot)
+        sgl_idx <- collapse::whichv(v_cnt < 2L, TRUE)
+        if (length(sgl_idx)) {
+            value_chr[starts[sgl_idx]] <- stri_trim_right(stri_sub(body[sgl_idx], to = -2L))
+        }
+        con_pos <- sequence(l_con, from = starts[con_idx])
+        value_chr[con_pos] <- stri_trim_both(unlist(s_con, use.names = FALSE))
 
-    # add value id
-    set(dt, NULL, "value_id", seq_len(nrow(dt)))
-    # add field index
-    set(dt, NULL, "field_index", rowidv(dt, "object_id"))
+        v_oid <- rep.int(dt$object_id, counts)
+        v_cid <- rep.int(dt$class_id, counts)
+    }
 
     # replace empty value with NA
-    dt[stri_isempty(value_chr), `:=`(value_chr = NA_character_)]
+    emp <- collapse::whichv(stri_isempty(value_chr), TRUE)
+    if (length(emp)) value_chr[emp] <- NA_character_
 
-    # in order to get the object id with wrong field number
-    dt_max <- dt[, list(class_id = class_id[[1L]], field_index = max(field_index)), by = "object_id"]
+    # compute per-object field count directly from monotonic object_id
+    n_obs <- length(v_oid)
+    is_new_o <- if (n_obs == 1L) TRUE else c(TRUE, v_oid[-1L] != v_oid[-n_obs])
+    o_starts <- collapse::whichv(is_new_o, TRUE)
+    n_obj <- length(o_starts)
+    obs_cnt <- c(o_starts[-1L] - o_starts[-n_obj], n_obs - o_starts[[n_obj]] + 1L)
+    max_oid <- v_oid[o_starts]
+    max_cid <- v_cid[o_starts]
 
     # only use the max field index to speed up
     fld <- tryCatch(
-        get_idd_field(idd, dt_max$class_id, dt_max$field_index,
+        get_idd_field(idd, max_cid, obs_cnt,
             c("type_enum", "src_enum", "is_name", "units", "ip_units"),
             complete = TRUE
         ),
@@ -1388,58 +1686,100 @@ get_value_table <- function(dt, idd, escape = FALSE) {
 
     # issue parse error if invalid field number found
     if (inherits(fld, "eplusr_error_invalid_field_index")) {
-        # get invalid class id and field number
         invld <- set(fld$data, NULL, "field_index", NULL)
-        # find which object has invalid field number
+        dt_max <- data.table(object_id = max_oid, class_id = max_cid, field_index = obs_cnt)
         obj <- dt_max[invld, on = c("class_id", field_index = "field_in")]$object_id
 
-        # modify message
+        v_line <- if (is.null(counts)) dt$line else rep.int(dt$line, counts)
+        v_str <- if (is.null(counts)) dt$string else rep.int(dt$string, counts)
+        dt_err <- data.table(
+            line = v_line, string = v_str, object_id = v_oid,
+            class_id = v_cid, field_index = sequence(obs_cnt)
+        )
         msg <- gsub(" *#\\d+\\|", "-->", gsub("index", "number", fld$message))
-        parse_error("idf", "Invalid field number", dt[J(obj), on = "object_id"], post = msg, subtype = "field")
+        parse_error("idf", "Invalid field number", dt_err[J(obj), on = "object_id"], post = msg, subtype = "field")
     }
 
-    # bind columns
-    # NOTE: make sure all necessary fields are there
-    set(fld, NULL, "object_id", dt_max$object_id[fld$rleid])
-    set(fld, NULL, c("rleid", "field_in"), NULL)
-    set(dt, NULL, "class_id", NULL)
-    dt <- dt[fld, on = c("object_id", "field_index")]
+    # offset-aligned value assembly (replaces 84k-row two-column join)
+    n_fld <- nrow(fld)
+    out_oid <- max_oid[fld$rleid]
+    if (n_fld == n_obs) {
+        out_vid <- seq_len(n_obs)
+        out_chr <- value_chr
+    } else {
+        acc_cnt <- tabulate(fld$rleid, nbins = n_obj)
+        fld_starts <- cumsum(acc_cnt) - acc_cnt
+        obs_pos <- sequence(obs_cnt, from = fld_starts + 1L)
 
-    # fill data for missing fields
-    dt[is.na(line), `:=`(value_id = new_id(dt, "value_id", length(value_id)))]
+        out_chr <- rep.int(NA_character_, n_fld)
+        out_chr[obs_pos] <- value_chr
 
-    # add numeric type values
-    dt[type_enum <= IDDFIELD_TYPE$real, `:=`(value_num = suppressWarnings(as.numeric(value_chr)))]
-    # update value_chr upon the numeric value
-    dt[!is.na(value_num), `:=`(value_chr = as.character(value_num))]
-    setnafill(dt, "locf", cols = "object_id")
+        out_vid <- integer(n_fld)
+        out_vid[obs_pos] <- seq_len(n_obs)
+        pad_pos <- collapse::whichv(out_vid, 0L)
+        if (length(pad_pos)) {
+            out_vid[pad_pos] <- seq.int(n_obs + 1L, length.out = length(pad_pos))
+        }
+    }
 
-    # only keep useful columns
-    nms <- c("value_id", "value_chr", "value_num", "object_id", "field_id",
-        "is_name", "type_enum", "src_enum", "class_name", "units", "ip_units"
+    # numeric conversion on numeric non-NA fields only
+    out_num <- rep.int(NA_real_, n_fld)
+    num_idx <- collapse::whichv(fld$type_enum <= IDDFIELD_TYPE$real & !is.na(out_chr), TRUE)
+    if (length(num_idx)) {
+        v_num <- suppressWarnings(as.numeric(out_chr[num_idx]))
+        out_num[num_idx] <- v_num
+        ok_num <- collapse::whichNA(v_num, invert = TRUE)
+        if (length(ok_num)) {
+            out_chr[num_idx[ok_num]] <- as.character(v_num[ok_num])
+        }
+    }
+
+    res <- list(
+        value_id = out_vid,
+        value_chr = out_chr,
+        value_num = out_num,
+        object_id = out_oid,
+        field_id = fld$field_id,
+        is_name = fld$is_name,
+        type_enum = fld$type_enum,
+        src_enum = fld$src_enum,
+        class_name = fld$class_name,
+        units = fld$units,
+        ip_units = fld$ip_units
     )
-    ignore <- setdiff(names(dt), nms)
-    if (length(ignore) > 0L) set(dt, NULL, ignore, NULL)
-    setcolorder(dt, nms)
-
-    dt
+    setDT(res)
+    res
 }
 # }}}
 
 # update_object_name {{{
 update_object_name <- function(dt_object, dt_value) {
     if (!nrow(dt_value)) return(dt_object)
-    dt_nm <- dt_value[is_name == TRUE,
-        list(object_name = value_chr, object_name_lower = stri_trans_tolower(value_chr)),
-        by = "object_id"]
-    if (!nrow(dt_nm)) {
+    nm_rows <- collapse::whichv(dt_value$is_name, TRUE)
+    if (!length(nm_rows)) {
         if (!has_names(dt_object, "object_name")) {
             return(set(dt_object, NULL, c("object_name", "object_name_lower"), NA_character_))
         } else {
             return(dt_object)
         }
     }
-    dt_object[dt_nm, on = "object_id", `:=`(object_name = i.object_name, object_name_lower = i.object_name_lower)]
+    nm_oid <- dt_value$object_id[nm_rows]
+    nm_chr <- dt_value$value_chr[nm_rows]
+    nm_lwr <- stri_trans_tolower(nm_chr)
+    if (!has_names(dt_object, "object_name")) {
+        set(dt_object, NULL, "object_name", NA_character_)
+        set(dt_object, NULL, "object_name_lower", NA_character_)
+    }
+    m <- if (identical(dt_object$object_id, seq_len(nrow(dt_object)))) {
+        nm_oid
+    } else {
+        collapse::fmatch(nm_oid, dt_object$object_id)
+    }
+    ok <- collapse::whichNA(m, invert = TRUE)
+    if (length(ok)) {
+        set(dt_object, m[ok], "object_name", nm_chr[ok])
+        set(dt_object, m[ok], "object_name_lower", nm_lwr[ok])
+    }
     dt_object
 }
 # }}}

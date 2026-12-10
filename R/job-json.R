@@ -255,7 +255,7 @@ JOB_JSON_SCHEMA_DEFS <- '{
       ],
       "subset.of": [
         "model_id", "role", "name", "source_path", "prepared_path",
-        "version", "sql", "dict", "signature", "size", "mtime"
+        "version", "sql", "dict", "has_external", "signature", "size", "mtime"
       ]
     },
     "fields": {
@@ -272,7 +272,8 @@ JOB_JSON_SCHEMA_DEFS <- '{
       "version": { "check": { "kind": "string", "min.chars": 1 } },
       "sql": { "check": { "kind": "flag" } },
       "dict": { "check": { "kind": "flag" } },
-      "signature": { "check": { "kind": "string", "min.chars": 1 } },
+      "has_external": { "$ref": "#/$defs/flag_or_null" },
+      "signature": { "$ref": "#/$defs/nullable_string" },
       "size": { "check": { "kind": "number", "lower": 0 } },
       "mtime": { "$ref": "#/$defs/nullable_string" }
     }
@@ -813,11 +814,93 @@ job_json_file_changes <- function(manifest, base) {
     records <- job_json_file_records(manifest)
     if (!length(records)) return(data.table())
 
-    out <- lapply(records, function(record) job_json_file_change(record, base))
-    out <- out[!vapply(out, is.null, logical(1L))]
-    if (!length(out)) return(data.table())
+    keep_rec <- vlapply(records, function(r) {
+        isTRUE(job_json_scalar_logical(r$exists, default = FALSE))
+    })
+    records <- records[keep_rec]
+    n <- length(records)
+    if (!n) return(data.table())
 
-    rbindlist(out, fill = TRUE)
+    paths <- vcapply(records, function(r) {
+        p <- job_json_decode_path_nullable(r$path, base)
+        if (is.null(p)) NA_character_ else p
+    })
+    types <- vcapply(records, function(r) job_json_scalar_character(r$type) %||% NA_character_)
+    indices <- viapply(records, function(r) job_json_scalar_integer(r$index, default = NA_integer_))
+    expected_hashes <- vcapply(records, function(r) job_json_scalar_character(r$hash) %||% NA_character_)
+    algorithms <- vcapply(records, function(r) job_json_scalar_character(r$hash_algorithm) %||% NA_character_)
+    expected_sizes <- vapply(records, function(r) {
+        s <- job_json_scalar_numeric(r$size)
+        if (is.null(s)) NA_real_ else s
+    }, numeric(1L))
+    expected_mtimes <- job_json_parse_time(lapply(records, "[[", "mtime"))
+
+    exists_vec <- logical(n)
+    has_path <- which(!is.na(paths))
+    if (length(has_path)) {
+        exists_vec[has_path] <- file.exists(paths[has_path])
+    }
+
+    problem <- rep.int(NA_character_, n)
+    actual_hashes <- rep.int(NA_character_, n)
+    actual_sizes <- rep.int(NA_real_, n)
+
+    miss_idx <- which(!exists_vec)
+    if (length(miss_idx)) {
+        problem[miss_idx] <- "missing"
+    }
+
+    ex_idx <- which(exists_vec)
+    if (length(ex_idx)) {
+        info <- file.info(paths[ex_idx])
+        ex_sizes <- as.numeric(info$size)
+        ex_mtimes <- info$mtime
+        actual_sizes[ex_idx] <- ex_sizes
+
+        use_hash <- !is.na(algorithms[ex_idx]) & !is.na(expected_hashes[ex_idx]) & nzchar(expected_hashes[ex_idx])
+        hash_pos <- which(use_hash)
+        if (length(hash_pos)) {
+            h_idx <- ex_idx[hash_pos]
+            u_algs <- unique(algorithms[h_idx])
+            for (alg in u_algs) {
+                sub_pos <- h_idx[algorithms[h_idx] == alg]
+                act <- job_json_file_hash(paths[sub_pos], alg)$value
+                actual_hashes[sub_pos] <- act
+                changed <- is.na(act) | act != expected_hashes[sub_pos]
+                if (any(changed)) problem[sub_pos[changed]] <- "modified"
+            }
+        }
+
+        meta_pos <- which(!use_hash)
+        if (length(meta_pos)) {
+            m_idx <- ex_idx[meta_pos]
+            exp_sz <- expected_sizes[m_idx]
+            act_sz <- ex_sizes[meta_pos]
+            size_changed <- !is.na(exp_sz) & (is.na(act_sz) | exp_sz != act_sz)
+            exp_mt <- expected_mtimes[m_idx]
+            act_mt <- ex_mtimes[meta_pos]
+            time_changed <- !is.na(exp_mt) & (is.na(act_mt) | abs(as.numeric(difftime(act_mt, exp_mt, units = "secs"))) > 1)
+            changed <- size_changed | time_changed
+            if (any(changed)) problem[m_idx[changed]] <- "metadata_changed"
+        }
+    }
+
+    chg <- which(!is.na(problem))
+    if (!length(chg)) return(data.table())
+
+    exp_hash_out <- expected_hashes[chg]
+    exp_hash_out[problem[chg] == "metadata_changed"] <- NA_character_
+
+    data.table(
+        problem = problem[chg],
+        type = types[chg],
+        index = indices[chg],
+        path = paths[chg],
+        expected_hash = exp_hash_out,
+        actual_hash = actual_hashes[chg],
+        expected_size = expected_sizes[chg],
+        actual_size = actual_sizes[chg]
+    )
 }
 
 job_json_file_records <- function(manifest) {
@@ -838,74 +921,6 @@ job_json_file_records <- function(manifest) {
     }
 
     records
-}
-
-job_json_file_change <- function(record, base) {
-    if (!isTRUE(job_json_scalar_logical(record$exists, default = FALSE))) {
-        return(NULL)
-    }
-
-    path <- job_json_decode_path_nullable(record$path, base)
-    type <- job_json_scalar_character(record$type)
-    index <- job_json_scalar_integer(record$index, default = NA_integer_)
-    expected_hash <- job_json_scalar_character(record$hash)
-    algorithm <- job_json_scalar_character(record$hash_algorithm)
-    expected_size <- job_json_scalar_numeric(record$size)
-    expected_mtime <- job_json_parse_time(record$mtime)
-
-    if (is.null(path) || !file.exists(path)) {
-        return(data.table(
-            problem = "missing",
-            type = type %||% NA_character_,
-            index = index,
-            path = path %||% NA_character_,
-            expected_hash = expected_hash %||% NA_character_,
-            actual_hash = NA_character_,
-            expected_size = expected_size %||% NA_real_,
-            actual_size = NA_real_
-        ))
-    }
-
-    info <- file.info(path)
-    actual_size <- as.numeric(info$size)
-
-    if (!is.null(algorithm) && !is.null(expected_hash) && nzchar(expected_hash)) {
-        actual_hash <- job_json_file_hash(path, algorithm)$value
-        if (!identical(actual_hash, expected_hash)) {
-            return(data.table(
-                problem = "modified",
-                type = type %||% NA_character_,
-                index = index,
-                path = path,
-                expected_hash = expected_hash,
-                actual_hash = actual_hash,
-                expected_size = expected_size %||% NA_real_,
-                actual_size = actual_size
-            ))
-        }
-    } else if (job_json_file_metadata_changed(expected_size, actual_size, expected_mtime, info$mtime)) {
-        return(data.table(
-            problem = "metadata_changed",
-            type = type %||% NA_character_,
-            index = index,
-            path = path,
-            expected_hash = NA_character_,
-            actual_hash = NA_character_,
-            expected_size = expected_size %||% NA_real_,
-            actual_size = actual_size
-        ))
-    }
-
-    NULL
-}
-
-job_json_file_metadata_changed <- function(expected_size, actual_size, expected_mtime, actual_mtime) {
-    size_changed <- !is.null(expected_size) && !is.na(expected_size) &&
-        !identical(expected_size, actual_size)
-    time_changed <- !is.null(expected_mtime) && !is.na(expected_mtime) &&
-        abs(as.numeric(difftime(actual_mtime, expected_mtime, units = "secs"))) > 1
-
-    size_changed || time_changed
 }
 
 job_json_file_change_summary <- function(changes) {
@@ -976,14 +991,14 @@ job_json_manifest <- function(x, path, overwrite, relative, hash) {
         created_at = job_json_format_time(current()),
         paths_relative_to = if (relative) "." else NULL,
         inputs = switch(kind,
-            EplusJob = job_json_eplus_inputs(priv, path, overwrite, relative),
-            EplusGroupJob = job_json_group_inputs(priv, path, overwrite, relative),
-            ParametricJob = job_json_parametric_inputs(priv, path, overwrite, relative)
+            EplusJob = job_json_eplus_inputs(priv, path, overwrite, relative, hash = hash),
+            EplusGroupJob = job_json_group_inputs(priv, path, overwrite, relative, hash = hash),
+            ParametricJob = job_json_parametric_inputs(priv, path, overwrite, relative, hash = hash)
         ),
         log = switch(kind,
             EplusJob = job_json_eplus_log(priv),
-            EplusGroupJob = job_json_group_log(priv),
-            ParametricJob = job_json_parametric_log(priv)
+            EplusGroupJob = job_json_group_log(priv, hash = hash),
+            ParametricJob = job_json_parametric_log(priv, hash = hash)
         ),
         run = switch(kind,
             EplusJob = job_json_encode_energyplus_result(priv$m_job, base, relative, hash),
@@ -999,25 +1014,25 @@ job_json_manifest <- function(x, path, overwrite, relative, hash) {
     out
 }
 
-job_json_eplus_inputs <- function(private, path, overwrite, relative) {
+job_json_eplus_inputs <- function(private, path, overwrite, relative, hash = TRUE) {
     base <- dirname(path)
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
-            path = path, overwrite = overwrite),
+            path = path, overwrite = overwrite, hash = hash),
         epw = job_json_encode_path(private$m_epw_path, base, relative)
     )
 }
 
-job_json_group_inputs <- function(private, path, overwrite, relative) {
+job_json_group_inputs <- function(private, path, overwrite, relative, hash = TRUE) {
     base <- dirname(path)
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
-            path = path, overwrite = overwrite),
+            path = path, overwrite = overwrite, hash = hash),
         epws = job_json_encode_path(private$m_epws_path, base, relative)
     )
 }
 
-job_json_parametric_inputs <- function(private, path, overwrite, relative) {
+job_json_parametric_inputs <- function(private, path, overwrite, relative, hash = TRUE) {
     base <- dirname(path)
     weather_tbl <- private$m_case_state$weather_cases_table()
     weather_cases <- job_json_encode_weather_cases(weather_tbl, base, relative)
@@ -1029,7 +1044,7 @@ job_json_parametric_inputs <- function(private, path, overwrite, relative) {
 
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
-            path = path, overwrite = overwrite),
+            path = path, overwrite = overwrite, hash = hash),
         weather = job_json_encode_path(legacy_weather, base, relative),
         weather_cases = weather_cases
     )
@@ -1044,11 +1059,11 @@ job_json_encode_weather_cases <- function(weather, base, relative) {
     job_json_encode_table(weather)
 }
 
-job_json_encode_model_store <- function(store, base, relative, path, overwrite) {
+job_json_encode_model_store <- function(store, base, relative, path, overwrite, hash = TRUE) {
     stem <- tools::file_path_sans_ext(basename(path))
     dir <- normalizePath(file.path(base, paste0(stem, "_files"), "model_store"),
         mustWork = FALSE)
-    snapshot <- store$snapshot(dir, overwrite = overwrite)
+    snapshot <- store$snapshot(dir, overwrite = overwrite, hash = hash)
 
     models <- snapshot$models
     if (nrow(models)) {
@@ -1087,11 +1102,11 @@ job_json_eplus_log <- function(private) {
     )
 }
 
-job_json_group_log <- function(private) {
+job_json_group_log <- function(private, hash = TRUE) {
     log <- private$m_log
     store <- private$m_model_store
     idf_uuid <- if (!is.null(store) && store$has_cases()) {
-        unname(store$case_signatures())
+        unname(store$case_signatures(ensure = isTRUE(hash)))
     } else {
         character()
     }
@@ -1106,16 +1121,16 @@ job_json_group_log <- function(private) {
     )
 }
 
-job_json_parametric_log <- function(private) {
+job_json_parametric_log <- function(private, hash = TRUE) {
     store <- private$m_model_store
     seed_uuid <- if (!is.null(store) && !is.null(store$seed_model_id())) {
-        store$model_signature(store$seed_model_id())
+        job_json_scalar_or_null(store$model_signature(store$seed_model_id(), ensure = isTRUE(hash)))
     } else {
         NULL
     }
-    utils::modifyList(job_json_group_log(private), list(
+    utils::modifyList(job_json_group_log(private, hash = hash), list(
         seed_uuid = seed_uuid
-    ))
+    ), keep.null = TRUE)
 }
 
 job_json_parametric_state <- function(private) {
@@ -1153,9 +1168,16 @@ job_json_encode_group_run <- function(x, base, relative, hash) {
 
 job_json_encode_group_jobs <- function(jobs, base, relative, hash) {
     if (is.null(jobs)) return(NULL)
+    n_jobs <- nrow(jobs)
+    if (!n_jobs) return(list())
 
-    rows <- vector("list", nrow(jobs))
-    for (i in seq_len(nrow(jobs))) {
+    # Pre-encode all result file_info entries in one vectorized filesystem + hash pass
+    file_infos <- job_json_encode_group_file_infos(jobs$result, base, relative, hash)
+
+    rows <- vector("list", n_jobs)
+    has_resrc <- "resources" %in% names(jobs)
+    for (i in seq_len(n_jobs)) {
+        res_i <- jobs$result[[i]]
         row <- list(
             index = as.integer(jobs$index[[i]]),
             status = jobs$status[[i]],
@@ -1165,7 +1187,7 @@ job_json_encode_group_jobs <- function(jobs, base, relative, hash) {
             energyplus_exe = job_json_encode_path(jobs$energyplus_exe[[i]], base, relative),
             annual = as.logical(jobs$annual[[i]]),
             design_day = as.logical(jobs$design_day[[i]]),
-            resources = if ("resources" %in% names(jobs)) {
+            resources = if (has_resrc) {
                 job_json_encode_path(jobs$resources[[i]], base, relative)
             } else {
                 NULL
@@ -1175,7 +1197,10 @@ job_json_encode_group_jobs <- function(jobs, base, relative, hash) {
             end_time = job_json_format_time(jobs$end_time[[i]]),
             stdout = job_json_encode_value(jobs$stdout[[i]]),
             stderr = job_json_encode_value(jobs$stderr[[i]]),
-            result = job_json_encode_energyplus_result(jobs$result[[i]], base, relative, hash)
+            result = job_json_encode_energyplus_result(
+                res_i, base, relative, hash,
+                file_info = file_infos[[i]]
+            )
         )
         rows[[i]] <- row
     }
@@ -1183,7 +1208,7 @@ job_json_encode_group_jobs <- function(jobs, base, relative, hash) {
     rows
 }
 
-job_json_encode_energyplus_result <- function(x, base, relative, hash) {
+job_json_encode_energyplus_result <- function(x, base, relative, hash, file_info = NULL) {
     if (is.null(x)) return(NULL)
     if (inherits(x, "process")) {
         abort("Cannot save unretrieved background EnergyPlus process state.",
@@ -1198,35 +1223,164 @@ job_json_encode_energyplus_result <- function(x, base, relative, hash) {
         exit_status = job_json_scalar_or_null(x$exit_status),
         output_dir = job_json_encode_path(x$output_dir, base, relative),
         file = job_json_encode_value(x$file),
-        file_info = job_json_encode_file_info(x$file, x$output_dir, base, relative, hash),
+        file_info = if (!is.null(file_info)) file_info else job_json_encode_file_info(x$file, x$output_dir, base, relative, hash),
         run = job_json_encode_table(x$run)
     )
 }
 
-job_json_encode_file_info <- function(files, output_dir, base, relative, hash) {
+job_json_collect_file_entries <- function(files, output_dir) {
     if (is.null(files)) return(NULL)
 
     types <- names(files)
-    if (is.null(types)) types <- rep(NA_character_, length(files))
+    if (is.null(types)) types <- rep.int(NA_character_, length(files))
 
-    out <- list()
-    for (i in seq_along(files)) {
-        paths <- job_json_file_values(files[[i]])
-        if (!length(paths)) next
+    val_list <- lapply(files, job_json_file_values)
+    lens <- lengths(val_list)
+    keep <- which(lens > 0L)
+    if (!length(keep)) {
+        return(list(
+            type = character(),
+            index = integer(),
+            raw_path = character(),
+            output_dir = character()
+        ))
+    }
 
-        for (j in seq_along(paths)) {
-            out[[length(out) + 1L]] <- job_json_file_record(
-                type = types[[i]],
-                index = if (length(paths) > 1L) j else NULL,
-                path = paths[[j]],
-                output_dir = output_dir,
-                base = base,
-                relative = relative,
-                hash = hash
-            )
+    lens_k <- lens[keep]
+    idx_vec <- integer(sum(lens_k))
+    pos <- 1L
+    for (k in seq_along(keep)) {
+        lk <- lens_k[[k]]
+        idx_vec[pos:(pos + lk - 1L)] <- if (lk > 1L) seq_len(lk) else NA_integer_
+        pos <- pos + lk
+    }
+
+    out_dir_chr <- job_json_scalar_character(output_dir) %||% NA_character_
+    list(
+        type = rep.int(types[keep], lens_k),
+        index = idx_vec,
+        raw_path = unlist(val_list[keep], use.names = FALSE),
+        output_dir = rep.int(out_dir_chr, sum(lens_k))
+    )
+}
+
+job_json_build_file_records <- function(types, indices, raw_paths, output_dirs, base, relative, hash) {
+    n <- length(raw_paths)
+    if (!n) return(list())
+
+    valid <- !is.na(raw_paths) & nzchar(raw_paths)
+    resolved <- rep.int(NA_character_, n)
+    if (any(valid)) {
+        v_idx <- which(valid)
+        rp <- raw_paths[v_idx]
+        od <- output_dirs[v_idx]
+        need_dir <- !job_json_is_abs_path(rp) & !is.na(od) & nzchar(od)
+        if (any(need_dir)) {
+            rp[need_dir] <- file.path(od[need_dir], rp[need_dir])
+        }
+        resolved[v_idx] <- normalizePath(rp, mustWork = FALSE)
+    }
+
+    exists_vec <- logical(n)
+    v_idx <- which(valid)
+    if (length(v_idx)) {
+        exists_vec[v_idx] <- file.exists(resolved[v_idx])
+    }
+
+    sizes <- rep.int(NA_real_, n)
+    mtimes <- rep.int(NA_character_, n)
+    hash_alg <- NULL
+    hashes <- rep.int(NA_character_, n)
+
+    ex_idx <- which(exists_vec)
+    if (length(ex_idx)) {
+        ex_paths <- resolved[ex_idx]
+        info <- file.info(ex_paths)
+        sizes[ex_idx] <- as.numeric(info$size)
+        mtimes[ex_idx] <- job_json_format_time(info$mtime)
+        if (isTRUE(hash)) {
+            digest <- job_json_file_hash(ex_paths)
+            hash_alg <- digest$algorithm
+            hashes[ex_idx] <- digest$value
         }
     }
 
+    enc_paths <- rep.int(NA_character_, n)
+    if (length(v_idx)) {
+        enc_paths[v_idx] <- job_json_encode_path(resolved[v_idx], base, relative)
+    }
+
+    out <- vector("list", n)
+    for (k in seq_len(n)) {
+        ex <- exists_vec[[k]]
+        out[[k]] <- list(
+            type = if (is.na(types[[k]])) NULL else types[[k]],
+            index = if (is.na(indices[[k]])) NULL else indices[[k]],
+            path = if (is.na(enc_paths[[k]])) NULL else enc_paths[[k]],
+            exists = ex,
+            size = if (ex) sizes[[k]] else NULL,
+            mtime = if (ex) mtimes[[k]] else NULL,
+            hash_algorithm = if (ex && !is.null(hash_alg)) hash_alg else NULL,
+            hash = if (ex && !is.null(hash_alg)) hashes[[k]] else NULL
+        )
+    }
+    out
+}
+
+job_json_encode_file_info <- function(files, output_dir, base, relative, hash) {
+    if (is.null(files)) return(NULL)
+    entries <- job_json_collect_file_entries(files, output_dir)
+    if (!length(entries$raw_path)) return(list())
+    job_json_build_file_records(
+        entries$type, entries$index, entries$raw_path, entries$output_dir,
+        base = base, relative = relative, hash = hash
+    )
+}
+
+job_json_encode_group_file_infos <- function(results, base, relative, hash) {
+    n <- length(results)
+    out <- vector("list", n)
+    collected <- vector("list", n)
+    counts <- integer(n)
+
+    for (i in seq_len(n)) {
+        res_i <- results[[i]]
+        if (is.null(res_i) || inherits(res_i, "process") || is.null(res_i$file)) next
+        ent <- job_json_collect_file_entries(res_i$file, res_i$output_dir)
+        collected[[i]] <- ent
+        counts[[i]] <- length(ent$raw_path)
+    }
+
+    tot <- sum(counts)
+    if (!tot) {
+        for (i in seq_len(n)) {
+            if (!is.null(collected[[i]])) out[[i]] <- list()
+        }
+        return(out)
+    }
+
+    has_c <- which(counts > 0L)
+    all_types <- unlist(lapply(collected[has_c], `[[`, "type"), use.names = FALSE)
+    all_indices <- unlist(lapply(collected[has_c], `[[`, "index"), use.names = FALSE)
+    all_paths <- unlist(lapply(collected[has_c], `[[`, "raw_path"), use.names = FALSE)
+    all_dirs <- unlist(lapply(collected[has_c], `[[`, "output_dir"), use.names = FALSE)
+
+    all_records <- job_json_build_file_records(
+        all_types, all_indices, all_paths, all_dirs,
+        base = base, relative = relative, hash = hash
+    )
+
+    pos <- 1L
+    for (i in seq_len(n)) {
+        if (is.null(collected[[i]])) next
+        ci <- counts[[i]]
+        if (!ci) {
+            out[[i]] <- list()
+        } else {
+            out[[i]] <- all_records[pos:(pos + ci - 1L)]
+            pos <- pos + ci
+        }
+    }
     out
 }
 
@@ -1234,51 +1388,6 @@ job_json_file_values <- function(x) {
     if (is.null(x)) return(character())
     if (is.list(x) && !is.data.frame(x)) return(unlist(x, use.names = FALSE))
     as.character(x)
-}
-
-job_json_file_record <- function(type, index, path, output_dir, base, relative, hash) {
-    type <- job_json_scalar_or_null(type)
-    path <- job_json_scalar_character(path)
-
-    if (is.null(path) || is.na(path) || !nzchar(path)) {
-        return(list(
-            type = type,
-            index = index,
-            path = NULL,
-            exists = FALSE,
-            size = NULL,
-            mtime = NULL,
-            hash_algorithm = NULL,
-            hash = NULL
-        ))
-    }
-
-    path <- job_json_result_file_path(path, output_dir)
-    exists <- file.exists(path)
-    info <- if (exists) file.info(path) else NULL
-    digest <- if (exists && hash) job_json_file_hash(path) else NULL
-
-    list(
-        type = type,
-        index = index,
-        path = job_json_encode_path(path, base, relative),
-        exists = exists,
-        size = if (exists) as.numeric(info$size) else NULL,
-        mtime = if (exists) job_json_format_time(info$mtime) else NULL,
-        hash_algorithm = if (is.null(digest)) NULL else digest$algorithm,
-        hash = if (is.null(digest)) NULL else digest$value
-    )
-}
-
-job_json_result_file_path <- function(path, output_dir) {
-    if (!job_json_is_abs_path(path)) {
-        output_dir <- job_json_scalar_character(output_dir)
-        if (!is.null(output_dir) && !is.na(output_dir) && nzchar(output_dir)) {
-            path <- file.path(output_dir, path)
-        }
-    }
-
-    normalizePath(path, mustWork = FALSE)
 }
 
 job_json_file_hash <- function(path, algorithm = NULL) {
@@ -1337,12 +1446,19 @@ job_json_decode_model_store <- function(x, base) {
     models <- job_json_decode_table(x$models)
     if (nrow(models)) {
         set(models, NULL, "model_id", as.integer(models$model_id))
+        set(models, NULL, "role", as.character(models$role))
+        set(models, NULL, "name", as.character(models$name))
         set(models, NULL, "source_path",
             job_json_decode_path_vector(models$source_path, base))
         set(models, NULL, "prepared_path",
             job_json_decode_path_vector(models$prepared_path, base))
+        set(models, NULL, "version", as.character(models$version))
         set(models, NULL, "sql", as.logical(models$sql))
         set(models, NULL, "dict", as.logical(models$dict))
+        if ("has_external" %in% names(models)) {
+            set(models, NULL, "has_external", as.logical(models$has_external))
+        }
+        set(models, NULL, "signature", as.character(models$signature))
         set(models, NULL, "size", as.numeric(models$size))
         set(models, NULL, "mtime", job_json_parse_time(models$mtime))
     }
@@ -1351,6 +1467,7 @@ job_json_decode_model_store <- function(x, base) {
     if (nrow(cases)) {
         set(cases, NULL, "case_index", as.integer(cases$case_index))
         set(cases, NULL, "model_id", as.integer(cases$model_id))
+        set(cases, NULL, "name", as.character(cases$name))
         set(cases, NULL, "run_path",
             job_json_decode_path_vector(cases$run_path, base))
     }
@@ -1661,12 +1778,19 @@ job_json_is_scalar <- function(x) {
 job_json_encode_path <- function(path, base, relative) {
     if (is.null(path)) return(NULL)
     path <- as.character(path)
-    out <- rep(NA_character_, length(path))
+    out <- rep.int(NA_character_, length(path))
     ok <- !is.na(path)
-    out[ok] <- normalizePath(path[ok], mustWork = FALSE)
-
-    if (relative) {
-        out[ok] <- vcapply(out[ok], job_json_rel_path, base = base)
+    if (any(ok)) {
+        norm_p <- normalizePath(path[ok], mustWork = FALSE)
+        if (relative) {
+            base_norm <- normalizePath(base, mustWork = FALSE)
+            prefix <- paste0(base_norm, .Platform$file.sep)
+            is_same <- norm_p == base_norm
+            is_under <- !is_same & startsWith(norm_p, prefix)
+            if (any(is_same)) norm_p[is_same] <- "."
+            if (any(is_under)) norm_p[is_under] <- substring(norm_p[is_under], nchar(prefix) + 1L)
+        }
+        out[ok] <- norm_p
     }
 
     if (length(out) == 1L) out[[1L]] else out
@@ -1708,20 +1832,6 @@ job_json_decode_epws <- function(path, base) {
     }
 
     lapply(path, job_json_decode_path_nullable, base = base)
-}
-
-job_json_rel_path <- function(path, base) {
-    base <- normalizePath(base, mustWork = FALSE)
-    path <- normalizePath(path, mustWork = FALSE)
-    prefix <- paste0(base, .Platform$file.sep)
-
-    if (identical(path, base)) {
-        "."
-    } else if (startsWith(path, prefix)) {
-        substring(path, nchar(prefix) + 1L)
-    } else {
-        path
-    }
 }
 
 job_json_is_abs_path <- function(path) {

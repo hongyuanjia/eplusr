@@ -14,13 +14,71 @@ IDF_EXTERNAL_DEP_CLASSES <- c(
     "Table:Lookup"
 )
 
+IDF_EXTERNAL_DEP_FIELDS <- c(
+    "File Name",
+    "File Name",
+    "File Name",
+    "FMU File Name",
+    "FMU File Name",
+    "FMU File Name",
+    "FMU File Name",
+    "FMU File Name",
+    "External File Name",
+    "External File Name"
+)
+
+# idf_external_dep_class_ids {{{
+idf_external_dep_class_ids <- function(idd_env) {
+    cls_dt <- idd_env$class
+    cls_dt$class_id[cls_dt$class_name %chin% IDF_EXTERNAL_DEP_CLASSES]
+}
+# }}}
+
 # idf_has_external_dep_class {{{
 idf_has_external_dep_class <- function(idd_env, idf_env) {
     if (!nrow(idf_env$object)) return(FALSE)
-    cls_dt <- idd_env$class
-    dep_ids <- cls_dt$class_id[cls_dt$class_name %chin% IDF_EXTERNAL_DEP_CLASSES]
+    dep_ids <- idf_external_dep_class_ids(idd_env)
     if (!length(dep_ids)) return(FALSE)
-    any(idf_env$object$class_id %in% dep_ids)
+    length(idf_env$object$class_id %iin% dep_ids) > 0L
+}
+# }}}
+
+# idf_has_external_dep {{{
+# Fast zero-I/O check whether any external-dependency class object actually has
+# a non-NA external file path value (matches nrow(get_idf_external_deps()) > 0L).
+idf_has_external_dep <- function(idd_env, idf_env) {
+    if (!nrow(idf_env$object)) return(FALSE)
+    cls_dt <- idd_env$class
+    m_cls <- collapse::fmatch(IDF_EXTERNAL_DEP_CLASSES, cls_dt$class_name)
+    ok_cls <- !is.na(m_cls)
+    if (!any(ok_cls)) return(FALSE)
+
+    dep_cids <- cls_dt$class_id[m_cls[ok_cls]]
+    obj_cids <- idf_env$object$class_id
+    hit_obj <- obj_cids %iin% dep_cids
+    if (!length(hit_obj)) return(FALSE)
+
+    dep_fnames <- IDF_EXTERNAL_DEP_FIELDS[ok_cls]
+    present_cids <- collapse::funique(obj_cids[hit_obj])
+    m_p <- collapse::fmatch(present_cids, dep_cids)
+    frows <- match_idd_field_rows(idd_env, present_cids, dep_fnames[m_p], underscore = FALSE)
+    if (is.null(frows)) {
+        fld_dt <- idd_env$field
+        frows <- collapse::fmatch(
+            list(present_cids, dep_fnames[m_p]),
+            list(fld_dt$class_id, fld_dt$field_name),
+            overid = 2L
+        )
+    }
+    frows <- frows[!is.na(frows)]
+    if (!length(frows)) return(FALSE)
+
+    dep_fids <- idd_env$field$field_id[frows]
+    sub_val <- idf_value_slice(idf_env, idf_env$object$object_id[hit_obj], nomatch = 0L)
+    if (!nrow(sub_val)) return(FALSE)
+    hit_val <- sub_val$field_id %iin% dep_fids
+    if (!length(hit_val)) return(FALSE)
+    any(!is.na(sub_val$value_chr[hit_val]))
 }
 # }}}
 
@@ -50,11 +108,12 @@ prepare_idf_save_path <- function(path, overwrite = FALSE) {
 }
 # }}}
 
-# assemble_idf_blocks {{{
+# assemble_idf_blocks_with_slots {{{
 # Assemble pre-formatted per-object text blocks into a flat character vector
-# ready for write_lines(), preserving save_format ("sorted", "new_top", "new_bot")
-# and header/EOL rules byte-for-byte.
-assemble_idf_blocks <- function(
+# ready for write_lines() AND return obj_slot (mapping each input object index
+# to its exact slot in the output vector), preserving save_format ("sorted",
+# "new_top", "new_bot") and header/EOL rules byte-for-byte.
+assemble_idf_blocks_with_slots <- function(
     obj_blocks, obj_ids, obj_class_ids, dt_order,
     fmt_cache, idd_env,
     save_format = c("sorted", "new_top", "new_bot"),
@@ -73,12 +132,13 @@ assemble_idf_blocks <- function(
 
     m <- length(obj_blocks)
     if (!m) {
-        return(hdr_block %||% character())
+        return(list(blocks = hdr_block %||% character(), obj_slot = integer()))
     }
 
     p <- resolve_idf_object_order(obj_ids, obj_class_ids, dt_order = dt_order, save_format = save_format)
     blk_ord <- obj_blocks[p]
     cls_ord <- obj_class_ids[p]
+    n_top <- if (header) 1L else 0L
 
     if (save_format == "sorted") {
         is_new_cls <- c(TRUE, cls_ord[-1L] != cls_ord[-m])
@@ -90,7 +150,6 @@ assemble_idf_blocks <- function(
             chdrs[[1L]] <- paste0(fmt_cache$class_header[crows[[1L]]], eol)
         }
 
-        n_top <- if (header) 1L else 0L
         out <- character(n_top + m + n_cls)
         if (header) out[[1L]] <- hdr_block
 
@@ -101,11 +160,87 @@ assemble_idf_blocks <- function(
 
         out[hdr_pos] <- chdrs
         out[obj_pos] <- blk_ord
-        out
-    } else if (header) {
-        c(hdr_block, blk_ord)
+
+        obj_slot <- integer(m)
+        obj_slot[p] <- obj_pos
+        list(blocks = out, obj_slot = obj_slot)
     } else {
-        blk_ord
+        out <- if (header) c(hdr_block, blk_ord) else blk_ord
+        obj_slot <- integer(m)
+        obj_slot[p] <- n_top + seq_len(m)
+        list(blocks = out, obj_slot = obj_slot)
+    }
+}
+# }}}
+
+# assemble_idf_blocks {{{
+assemble_idf_blocks <- function(
+    obj_blocks, obj_ids, obj_class_ids, dt_order,
+    fmt_cache, idd_env,
+    save_format = c("sorted", "new_top", "new_bot"),
+    header = TRUE, view_in_ip = FALSE,
+    eol = if (.Platform$OS.type == "windows") "\r\n" else "\n"
+) {
+    assemble_idf_blocks_with_slots(
+        obj_blocks = obj_blocks, obj_ids = obj_ids, obj_class_ids = obj_class_ids,
+        dt_order = dt_order, fmt_cache = fmt_cache, idd_env = idd_env,
+        save_format = save_format, header = header, view_in_ip = view_in_ip, eol = eol
+    )$blocks
+}
+# }}}
+
+# idf_template_layout {{{
+idf_template_layout <- function(template, save_format, idd_env, fmt_cache = NULL) {
+    layouts <- template$layouts
+    if (is.environment(layouts)) {
+        lay <- get0(save_format, envir = layouts, inherits = FALSE)
+        if (!is.null(lay)) return(lay)
+    }
+    if (is.null(fmt_cache)) fmt_cache <- get_idd_format_cache(idd_env, in_ip = FALSE)
+    lay <- assemble_idf_blocks_with_slots(
+        template$obj_blocks, template$obj_ids, template$obj_class_ids,
+        template$seed_order, fmt_cache = fmt_cache, idd_env = idd_env,
+        save_format = save_format, header = template$header,
+        view_in_ip = FALSE, eol = template$eol
+    )
+    if (is.environment(layouts)) layouts[[save_format]] <- lay
+    lay
+}
+# }}}
+
+# splice_idf_template_blocks {{{
+# Splice reformatted dirty object blocks directly into pre-ordered template
+# slots in O(dirty) without re-sorting the full model.
+splice_idf_template_blocks <- function(layout, dirty_slots, dirty_blocks,
+                                       target_format, header = TRUE,
+                                       dirty_orders = NULL) {
+    if (!length(dirty_slots)) return(layout$blocks)
+
+    if (target_format == "sorted") {
+        out <- layout$blocks
+        out[dirty_slots] <- dirty_blocks
+        return(out)
+    }
+
+    if (length(dirty_slots) > 1L) {
+        o <- if (is.null(dirty_orders)) {
+            collapse::radixorder(dirty_slots)
+        } else if (target_format == "new_top") {
+            collapse::radixorder(-dirty_orders, dirty_slots)
+        } else {
+            collapse::radixorder(dirty_orders, dirty_slots)
+        }
+        dirty_blocks <- dirty_blocks[o]
+    }
+
+    if (target_format == "new_top") {
+        if (header) {
+            c(layout$blocks[[1L]], dirty_blocks, layout$blocks[-c(1L, dirty_slots)])
+        } else {
+            c(dirty_blocks, layout$blocks[-dirty_slots])
+        }
+    } else {
+        c(layout$blocks[-dirty_slots], dirty_blocks)
     }
 }
 # }}}
@@ -155,11 +290,30 @@ idf_format_template <- function(
     seed_ref_src_oids <- if (has_ref) ref_dt$src_object_id[!is.na(ref_dt$src_object_id)] else integer()
     seed_ref_oids <- if (has_ref) ref_dt$object_id[!is.na(ref_dt$src_object_id)] else integer()
 
-    default_blocks <- assemble_idf_blocks(
+    ext_class_ids <- idf_external_dep_class_ids(idd_env)
+    seed_has_ext_class <- length(ext_class_ids) > 0L &&
+        length(idf_env$object$class_id %iin% ext_class_ids) > 0L
+    if (seed_has_ext_class) {
+        base_dir <- if (!is.null(priv$m_path) && dir.exists(dirname(priv$m_path))) dirname(priv$m_path) else NULL
+        ext_deps <- get_idf_external_deps(idd_env, idf_env, base_dir)
+        seed_has_external <- nrow(ext_deps) > 0L
+        seed_ext_needs_resolve <- if (seed_has_external) {
+            any(!ext_deps$exist) || any(ext_deps$value_chr != ext_deps$path)
+        } else {
+            FALSE
+        }
+    } else {
+        seed_has_external <- FALSE
+        seed_ext_needs_resolve <- FALSE
+    }
+
+    init_layout <- assemble_idf_blocks_with_slots(
         blk$blocks, blk$object_id, blk$class_id, ord,
         fmt_cache = fmt_cache, idd_env = idd_env,
         save_format = target_format, header = header, view_in_ip = FALSE, eol = eol
     )
+    layouts <- new.env(hash = FALSE, parent = emptyenv())
+    layouts[[target_format]] <- init_layout
 
     list(
         lineage_id = unique_id(),
@@ -168,7 +322,10 @@ idf_format_template <- function(
         seed_path = priv$m_path,
         seed_view_in_ip = priv$m_log$view_in_ip,
         seed_save_format = priv$m_log$save_format,
-        seed_has_external = idf_has_external_dep_class(idd_env, idf_env),
+        ext_class_ids = ext_class_ids,
+        seed_has_ext_class = seed_has_ext_class,
+        seed_has_external = seed_has_external,
+        seed_ext_needs_resolve = seed_ext_needs_resolve,
         seed_order = ord,
         seed_order_all_zero = seed_order_all_zero,
         seed_max_rank = seed_max_rank,
@@ -178,7 +335,8 @@ idf_format_template <- function(
         obj_class_ids = blk$class_id,
         obj_blocks = blk$blocks,
         default_format = target_format,
-        default_blocks = default_blocks,
+        default_blocks = init_layout$blocks,
+        layouts = layouts,
         eol = eol,
         leading = leading,
         sep_at = sep_at,
@@ -226,16 +384,20 @@ save_idf_from_template <- function(
         match.arg(format, c("sorted", "new_top", "new_bot"))
     }
 
+    ext_ok <- if (isTRUE(copy_external)) {
+        !isTRUE(template$seed_has_external)
+    } else {
+        !isTRUE(template$seed_ext_needs_resolve)
+    }
+
     can_use_template <- !is.null(template) &&
         identical(priv$m_log$seed_lineage, template$lineage_id) &&
         identical(idf$version(), template$seed_version) &&
         !isTRUE(template$seed_view_in_ip) &&
         !isTRUE(priv$m_log$view_in_ip) &&
         !isTRUE(eplusr_option("view_in_ip")) &&
-        !isTRUE(copy_external) &&
-        !isTRUE(template$seed_has_external) &&
-        identical(priv$m_path, template$seed_path) &&
-        !idf_has_external_dep_class(idd_env, idf_env)
+        ext_ok &&
+        identical(priv$m_path, template$seed_path)
 
     # Branch 3: foreign Idf or global state change -> fast general idf$save()
     if (!can_use_template) {
@@ -245,18 +407,8 @@ save_idf_from_template <- function(
     # Branch 1: unchanged descendant (no-op / baseline case)
     if (identical(priv$m_log$uuid, template$seed_uuid)) {
         out_path <- prepare_idf_save_path(path, overwrite = overwrite)
-        if (identical(target_format, template$default_format)) {
-            blocks <- template$default_blocks
-        } else {
-            fmt_cache <- get_idd_format_cache(idd_env, in_ip = FALSE)
-            blocks <- assemble_idf_blocks(
-                template$obj_blocks, template$obj_ids, template$obj_class_ids,
-                priv$m_log$order, fmt_cache = fmt_cache, idd_env = idd_env,
-                save_format = target_format, header = template$header,
-                view_in_ip = FALSE, eol = template$eol
-            )
-        }
-        write_lines(blocks, out_path)
+        layout <- idf_template_layout(template, target_format, idd_env)
+        write_lines(layout$blocks, out_path)
         priv$log_saved()
         priv$m_path <- out_path
         return(invisible(out_path))
@@ -272,9 +424,6 @@ save_idf_from_template <- function(
     if (!isTRUE(template$seed_order_all_zero)) {
         return(idf$save(path = path, format = format, overwrite = overwrite, copy_external = copy_external))
     }
-
-    out_path <- prepare_idf_save_path(path, overwrite = overwrite)
-    fmt_cache <- get_idd_format_cache(idd_env, in_ip = FALSE)
 
     res_ids <- res_order$object_id
     m_seed <- collapse::fmatch(res_ids, template$obj_ids)
@@ -311,24 +460,33 @@ save_idf_from_template <- function(
         }
     }
 
-    m_res <- length(res_ids)
-    blocks <- character(m_res)
-    cls_ids <- integer(m_res)
-
-    clean_idx <- which(!is_dirty)
-    if (length(clean_idx)) {
-        seed_pos <- m_seed[clean_idx]
-        blocks[clean_idx] <- template$obj_blocks[seed_pos]
-        cls_ids[clean_idx] <- template$obj_class_ids[seed_pos]
-    }
-
     dirty_idx <- which(is_dirty)
+    sub_obj <- NULL
+    idf_cache <- NULL
     if (length(dirty_idx)) {
         dirty_ids <- res_ids[dirty_idx]
         idf_cache <- get_idf_cache(idf_env)
         obj_rows <- idf_object_rows(idf_env, dirty_ids, cache = idf_cache)
         if (anyNA(obj_rows)) obj_rows <- obj_rows[!is.na(obj_rows)]
         sub_obj <- collapse::ss(idf_env$object, obj_rows, check = FALSE)
+
+        # If any external-dependency object was added or modified, delegate to
+        # idf$save() so relative path resolution, broken-link warnings, and
+        # copy_external behave identically.
+        if (length(template$ext_class_ids) &&
+            length(sub_obj$class_id %iin% template$ext_class_ids)) {
+            return(idf$save(path = path, format = format, overwrite = overwrite, copy_external = copy_external))
+        }
+    }
+
+    out_path <- prepare_idf_save_path(path, overwrite = overwrite)
+    fmt_cache <- get_idd_format_cache(idd_env, in_ip = FALSE)
+
+    dirty_blk <- NULL
+    m_dirty <- integer()
+    ok_dirty <- logical()
+    if (length(dirty_idx)) {
+        dirty_ids <- res_ids[dirty_idx]
         sub_val <- idf_value_slice(idf_env, dirty_ids, nomatch = 0L, cache = idf_cache)
         dirty_blk <- format_idf_object_blocks(
             idd_env, sub_obj, sub_val,
@@ -337,27 +495,81 @@ save_idf_from_template <- function(
             in_ip = FALSE, eol = template$eol, fmt_cache = fmt_cache
         )
         m_dirty <- collapse::fmatch(dirty_ids, dirty_blk$object_id)
-        ok <- !is.na(m_dirty)
-        if (any(ok)) {
-            blocks[dirty_idx[ok]] <- dirty_blk$blocks[m_dirty[ok]]
-            cls_ids[dirty_idx[ok]] <- dirty_blk$class_id[m_dirty[ok]]
-        }
-        # Drop any degenerate 0-value objects to match format_idf_lines()
-        if (!all(ok)) {
-            keep <- rep.int(TRUE, m_res)
-            keep[dirty_idx[!ok]] <- FALSE
-            blocks <- blocks[keep]
-            cls_ids <- cls_ids[keep]
-            res_ids <- res_ids[keep]
-        }
+        ok_dirty <- !is.na(m_dirty)
     }
 
-    out_blocks <- assemble_idf_blocks(
-        blocks, res_ids, cls_ids, res_order,
-        fmt_cache = fmt_cache, idd_env = idd_env,
-        save_format = target_format, header = template$header,
-        view_in_ip = FALSE, eol = template$eol
-    )
+    # Fast O(dirty) pre-ordered slot splicing when object set and ranks are unchanged
+    same_order <- identical(res_ids, template$seed_order$object_id) &&
+        identical(res_order$object_rank, template$seed_order$object_rank) &&
+        length(res_ids) == length(template$obj_ids) &&
+        !anyNA(m_seed) &&
+        all(ok_dirty)
+
+    if (same_order && (!length(dirty_idx) ||
+        identical(dirty_blk$class_id[m_dirty], template$obj_class_ids[m_seed[dirty_idx]]))) {
+        layout <- idf_template_layout(template, target_format, idd_env, fmt_cache)
+        if (!length(dirty_idx)) {
+            out_blocks <- layout$blocks
+        } else if (target_format == "sorted") {
+            d_slot <- layout$obj_slot[m_seed[dirty_idx]]
+            out_blocks <- splice_idf_template_blocks(
+                layout, d_slot, dirty_blk$blocks[m_dirty],
+                target_format = "sorted", header = template$header
+            )
+        } else {
+            dirty_ids <- res_ids[dirty_idx]
+            m_ord <- collapse::fmatch(dirty_ids, res_order$order_ids)
+            d_ord <- ifelse(is.na(m_ord), 0L, res_order$order_val[m_ord])
+            if (all(d_ord > 0L)) {
+                d_slot <- layout$obj_slot[m_seed[dirty_idx]]
+                out_blocks <- splice_idf_template_blocks(
+                    layout, d_slot, dirty_blk$blocks[m_dirty],
+                    target_format = target_format, header = template$header,
+                    dirty_orders = d_ord
+                )
+            } else {
+                same_order <- FALSE
+            }
+        }
+    } else {
+        same_order <- FALSE
+    }
+
+    if (!same_order) {
+        m_res <- length(res_ids)
+        blocks <- character(m_res)
+        cls_ids <- integer(m_res)
+
+        clean_idx <- which(!is_dirty)
+        if (length(clean_idx)) {
+            seed_pos <- m_seed[clean_idx]
+            blocks[clean_idx] <- template$obj_blocks[seed_pos]
+            cls_ids[clean_idx] <- template$obj_class_ids[seed_pos]
+        }
+
+        if (length(dirty_idx)) {
+            if (any(ok_dirty)) {
+                blocks[dirty_idx[ok_dirty]] <- dirty_blk$blocks[m_dirty[ok_dirty]]
+                cls_ids[dirty_idx[ok_dirty]] <- dirty_blk$class_id[m_dirty[ok_dirty]]
+            }
+            # Drop any degenerate 0-value objects to match format_idf_lines()
+            if (!all(ok_dirty)) {
+                keep <- rep.int(TRUE, m_res)
+                keep[dirty_idx[!ok_dirty]] <- FALSE
+                blocks <- blocks[keep]
+                cls_ids <- cls_ids[keep]
+                res_ids <- res_ids[keep]
+            }
+        }
+
+        out_blocks <- assemble_idf_blocks(
+            blocks, res_ids, cls_ids, res_order,
+            fmt_cache = fmt_cache, idd_env = idd_env,
+            save_format = target_format, header = template$header,
+            view_in_ip = FALSE, eol = template$eol
+        )
+    }
+
     write_lines(out_blocks, out_path)
     priv$log_saved()
     priv$m_path <- out_path
@@ -373,7 +585,7 @@ save_idf_from_template <- function(
 # edits, duplicate keys, IP mode, external dependencies, and extensible expansion.
 plan_idf_direct_patch <- function(idd_env, idf_env, dt_patch, template, check_case = FALSE) {
     if (is.null(template) || isTRUE(template$seed_view_in_ip) ||
-        isTRUE(eplusr_option("view_in_ip")) || isTRUE(template$seed_has_external)) {
+        isTRUE(eplusr_option("view_in_ip")) || isTRUE(template$seed_ext_needs_resolve)) {
         return(list(eligible = FALSE))
     }
 
@@ -421,6 +633,10 @@ plan_idf_direct_patch <- function(idd_env, idf_env, dt_patch, template, check_ca
     }
     sub_obj <- collapse::ss(idf_env$object, obj_rows, check = FALSE)
     if (collapse::anyv(sub_obj$class_id, 1L)) {
+        return(list(eligible = FALSE))
+    }
+    if (length(template$ext_class_ids) &&
+        length(sub_obj$class_id %iin% template$ext_class_ids)) {
         return(list(eligible = FALSE))
     }
 
@@ -538,6 +754,11 @@ plan_idf_direct_patch <- function(idd_env, idf_env, dt_patch, template, check_ca
         }
     }
 
+    m_tpl <- collapse::fmatch(sub_obj$object_id, template$obj_ids)
+    if (anyNA(m_tpl)) {
+        return(list(eligible = FALSE))
+    }
+
     list(
         eligible = TRUE,
         empty = FALSE,
@@ -548,6 +769,7 @@ plan_idf_direct_patch <- function(idd_env, idf_env, dt_patch, template, check_ca
         sub_key = sub_key,
         pad_val = pad_val,
         m_row = if (isTRUE(check_case)) NULL else m_u,
+        m_tpl = m_tpl,
         fmt_cache = fmt_cache
     )
 }
@@ -607,18 +829,8 @@ save_idf_patch_from_template <- function(
 
     if (isTRUE(plan$empty) || !nrow(dt_patch)) {
         out_path <- prepare_idf_save_path(path, overwrite = overwrite)
-        if (identical(target_format, template$default_format)) {
-            write_lines(template$default_blocks, out_path)
-        } else {
-            fmt_cache <- get_idd_format_cache(idd_env, in_ip = FALSE)
-            out_blocks <- assemble_idf_blocks(
-                template$obj_blocks, template$obj_ids, template$obj_class_ids,
-                template$seed_order, fmt_cache = fmt_cache, idd_env = idd_env,
-                save_format = target_format, header = template$header,
-                view_in_ip = FALSE, eol = template$eol
-            )
-            write_lines(out_blocks, out_path)
-        }
+        layout <- idf_template_layout(template, target_format, idd_env)
+        write_lines(layout$blocks, out_path)
         return(invisible(out_path))
     }
 
@@ -646,19 +858,33 @@ save_idf_patch_from_template <- function(
         in_ip = FALSE, eol = template$eol, fmt_cache = fmt_cache
     )
 
-    obj_blocks <- template$obj_blocks
-    m_tpl <- collapse::fmatch(dirty_blk$object_id, template$obj_ids)
-    obj_blocks[m_tpl] <- dirty_blk$blocks
+    m_tpl <- if (!is.null(plan$m_tpl) && identical(dirty_blk$object_id, sub_obj$object_id)) {
+        plan$m_tpl
+    } else {
+        collapse::fmatch(dirty_blk$object_id, template$obj_ids)
+    }
 
-    # Bump object_order by +1L for truly patched objects only
-    patch_order <- idf_order_add(as_idf_order(template$seed_order), plan$dirty_ids)
+    if (target_format == "sorted" || isTRUE(template$seed_order_all_zero)) {
+        layout <- idf_template_layout(template, target_format, idd_env, fmt_cache)
+        d_slot <- layout$obj_slot[m_tpl]
+        out_blocks <- splice_idf_template_blocks(
+            layout, d_slot, dirty_blk$blocks,
+            target_format = target_format, header = template$header
+        )
+    } else {
+        obj_blocks <- template$obj_blocks
+        obj_blocks[m_tpl] <- dirty_blk$blocks
 
-    out_blocks <- assemble_idf_blocks(
-        obj_blocks, template$obj_ids, template$obj_class_ids, patch_order,
-        fmt_cache = fmt_cache, idd_env = idd_env,
-        save_format = target_format, header = template$header,
-        view_in_ip = FALSE, eol = template$eol
-    )
+        # Bump object_order by +1L for truly patched objects only
+        patch_order <- idf_order_add(as_idf_order(template$seed_order), plan$dirty_ids)
+
+        out_blocks <- assemble_idf_blocks(
+            obj_blocks, template$obj_ids, template$obj_class_ids, patch_order,
+            fmt_cache = fmt_cache, idd_env = idd_env,
+            save_format = target_format, header = template$header,
+            view_in_ip = FALSE, eol = template$eol
+        )
+    }
     write_lines(out_blocks, out_path)
     invisible(out_path)
 }

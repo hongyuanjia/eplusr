@@ -741,4 +741,90 @@ test_that("$param() direct-patches unmaterialized non-extensible optional fields
     expect_equal(p_ext$models()[[2L]]$object(surf_nm)$Vertex_5_Z_coordinate, 6)
 })
 
+test_that("JobModelStore persists has_external, backfills legacy reloaded stores, and unblocks Seed-Delta on Table:Lookup/Schedule:File", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    root <- tempfile("eplusr-store-has-ext-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    # 1. Model without external deps records has_external = FALSE
+    path_5z <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    p_no <- param_job(path_5z, NULL)
+    p_no$param("Supply Fan 1" = list(fan_total_efficiency = c(0.45, 0.55)))
+    st_no <- get_priv_env(p_no)$m_model_store
+    expect_identical(get_priv_env(st_no)$m_models$has_external, c(FALSE, FALSE, FALSE))
+
+    # param$models() preserves plain named list<Idf> return type
+    mods <- p_no$models()
+    expect_true(is.list(mods) && !is.object(mods))
+    expect_identical(names(mods), c("case_1", "case_2"))
+    expect_s3_class(mods[[1L]], "Idf")
+
+    # Legacy reloaded store (missing has_external column) backfills via fixed-string search and persists
+    m_raw <- get_priv_env(st_no)$m_models
+    set(m_raw, NULL, "has_external", NULL)
+    st_no$reload()
+    expect_true("has_external" %in% names(get_priv_env(st_no)$m_models))
+    expect_true(all(is.na(get_priv_env(st_no)$m_models$has_external)))
+
+    out_leg <- file.path(root, "legacy", c("c1.idf", "c2.idf"))
+    res_leg <- st_no$materialize_cases(out_leg, copy_external = TRUE)
+    expect_true(all(file.exists(res_leg$paths)))
+    expect_identical(get_priv_env(st_no)$m_models$has_external[2:3], c(FALSE, FALSE))
+
+    # 2. Seed with Table:Lookup (blank External File Name) records has_external = FALSE and direct-patches
+    path_tbl <- file.path(root, "tbl_seed.idf")
+    idf_tbl <- read_idf(path_5z)
+    idf_tbl$add(
+        Table_IndependentVariable = list(
+            name = "IV1", interpolation_method = "Linear", extrapolation_method = "Constant",
+            minimum_value = 0, maximum_value = 10, unit_type = "Dimensionless",
+            value_1 = 0, value_2 = 10
+        ),
+        Table_IndependentVariableList = list(name = "IVL1", independent_variable_1_name = "IV1"),
+        Table_Lookup = list(
+            name = "TL1", independent_variable_list_name = "IVL1",
+            normalization_method = "None", output_value_1 = 1, output_value_2 = 2
+        )
+    )
+    idf_tbl$save(path_tbl, overwrite = TRUE, copy_external = FALSE)
+
+    p_tbl <- param_job(path_tbl, NULL)
+    p_tbl$param("Supply Fan 1" = list(fan_total_efficiency = c(0.5, 0.7)))
+    st_tbl <- get_priv_env(p_tbl)$m_model_store
+    expect_identical(get_priv_env(st_tbl)$m_models$has_external, c(FALSE, FALSE, FALSE))
+    out_tbl <- file.path(root, "tbl_out", c("c1", "c2"), c("c1.idf", "c2.idf"))
+    res_tbl <- st_tbl$materialize_cases(out_tbl, copy_external = TRUE)
+    expect_equal(res_tbl$resources, list(NULL, NULL))
+    expect_equal(read_idf(out_tbl[[2L]])$object("Supply Fan 1")$Fan_Total_Efficiency, 0.7)
+
+    # 3. Seed with Schedule:File records has_external = TRUE, uses direct-patch, and copies CSV on copy_external = TRUE
+    csv_path <- file.path(root, "param_sched.csv")
+    writeLines(c("Header", rep("0.8", 24L)), csv_path)
+    path_sf <- file.path(root, "sf_seed.idf")
+    idf_sf <- read_idf(path_5z)
+    idf_sf$add(Schedule_File = list(
+        name = "ParamExtSched",
+        schedule_type_limits_name = "Fraction",
+        file_name = normalizePath(csv_path),
+        column_number = 1L,
+        rows_to_skip_at_top = 1L
+    ))
+    idf_sf$save(path_sf, overwrite = TRUE, copy_external = FALSE)
+
+    p_sf <- param_job(path_sf, NULL)
+    p_sf$param("Supply Fan 1" = list(fan_total_efficiency = c(0.52, 0.72)))
+    st_sf <- get_priv_env(p_sf)$m_model_store
+    expect_identical(get_priv_env(st_sf)$m_models$has_external, c(TRUE, TRUE, TRUE))
+    saved_sf <- p_sf$save(file.path(root, "sf_saved"), separate = TRUE, copy_external = TRUE)
+    for (k in 1:2) {
+        expect_true(file.exists(file.path(dirname(saved_sf$model[[k]]), basename(csv_path))))
+        m_k <- read_idf(saved_sf$model[[k]])
+        expect_equal(m_k$object("ParamExtSched")$File_Name, basename(csv_path))
+        expect_equal(m_k$object("Supply Fan 1")$Fan_Total_Efficiency, c(0.52, 0.72)[[k]])
+    }
+})
+
 # vim: set fdm=marker:
