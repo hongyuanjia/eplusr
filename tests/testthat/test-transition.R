@@ -3504,7 +3504,7 @@ test_that("multi-hop lazy reference materialization handles relation queries and
     has_local_idd <- function(ver) {
         is_avail_idd(ver) || is_avail_eplus(ver) || !is.null(find_idd_from_updater(ver))
     }
-    skip_if_not(all(vapply(c("8.5", "8.6", "8.8", "8.9", "9.0", "9.1", "9.2", "9.3", "9.4"), has_local_idd, logical(1L))))
+    skip_if_not(all(vapply(c("8.8", "8.9", "9.0", "9.1", "9.2", "9.3", "9.4"), has_local_idd, logical(1L))))
     eplusr_option(verbose_info = FALSE)
 
     # Part 1: 8.8 -> 9.1 crosses f890t900 which queries get_idf_relation() for WindowProperty:ShadingControl
@@ -3591,13 +3591,15 @@ test_that("multi-hop lazy reference materialization handles relation queries and
         res94_all[["9.4"]]$`Output:Meter`[[1]]$value()
     )
 
-    # Part 3: trans_postprocess deprecated variable deletion (8.5 -> 8.6)
-    idf85 <- temp_idf(
-        "8.5",
-        "Output:Variable" = list("*", "EMPD Surface Inside Face Humidity Ratio", "Hourly")
-    )
-    res86 <- with_silent(transition(idf85, "8.6"))
-    expect_identical(res86$object_num("Output:Variable"), 0L)
+    # Part 3: trans_postprocess deprecated variable deletion (8.5 -> 8.6 when available)
+    if (has_local_idd("8.5") && has_local_idd("8.6")) {
+        idf85 <- temp_idf(
+            "8.5",
+            "Output:Variable" = list("*", "EMPD Surface Inside Face Humidity Ratio", "Hourly")
+        )
+        res86 <- with_silent(transition(idf85, "8.6"))
+        expect_identical(res86$object_num("Output:Variable"), 0L)
+    }
 })
 
 test_that("batched HVACTemplate fan schedule additions and multi-rule trans_action_dt() match semantics", {
@@ -3685,6 +3687,9 @@ test_that("batched HVACTemplate fan schedule additions and multi-rule trans_acti
     expect_s3_class(trans_del_objects(out_ip, 999999L, defer_ref = TRUE), "Idf")
     expect_s3_class(trans_process(out_ip, data.table::data.table()), "Idf")
     expect_identical(nrow(trans_action(out_ip, "Schedule:Compact")), 0L)
+    expect_identical(nrow(trans_action(out_ip, "Schedule_Compact")), 0L)
+    expect_identical(nrow(trans_action(out_ip, c("Schedule:Compact", "Boiler:HotWater"))), 0L)
+    expect_null(trans_capture_comments(out_ip, data.table::data.table(id = 999999L)))
     expect_identical(
         length(trans_load_objects(
             out_ip,
@@ -3693,6 +3698,33 @@ test_that("batched HVACTemplate fan schedule additions and multi-rule trans_acti
         )),
         1L
     )
+    # trans_preprocess: underscore class deletion, extensible-field expansion, and min_fields growth with defer_ref = FALSE
+    idf_ext <- temp_idf(
+        "8.8",
+        "Material:NoMass" = list("Mat1", "Rough", 1.5),
+        "ZoneHVAC:EquipmentList" = list("EqList1"),
+        "AvailabilityManagerAssignmentList" = list(
+            "AvailList1",
+            "AvailabilityManager:Scheduled", "M1",
+            "AvailabilityManager:Scheduled", "M2",
+            "AvailabilityManager:Scheduled", "M3",
+            "AvailabilityManager:Scheduled", "M4",
+            "AvailabilityManager:Scheduled", "M5",
+            "AvailabilityManager:Scheduled", "M6",
+            "AvailabilityManager:Scheduled", "M7"
+        )
+    )
+    out_ext <- without_checking(trans_preprocess(idf_ext, "8.9", "Material_NoMass", in_place = FALSE, defer_ref = FALSE))
+    expect_identical(out_ext$object_num("Material:NoMass"), 0L)
+    expect_identical(length(out_ext$"AvailabilityManagerAssignmentList"$AvailList1$value()), 15L)
+    expect_gte(length(out_ext$"ZoneHVAC:EquipmentList"$EqList1$value()), 6L)
+
+    # Empty object table short-circuit in trans_present_classes() and trans_postprocess()
+    idf_noobj <- empty_idf("8.9")
+    env_noobj <- get_priv_env(idf_noobj)$idf_env()
+    env_noobj$object <- env_noobj$object[0L]
+    expect_identical(trans_present_classes(get_priv_env(idf_noobj)$idd_env(), env_noobj)$cnames, character(0L))
+    expect_s3_class(trans_postprocess(idf_noobj, "8.8", "8.9"), "Idf")
     # save = TRUE with dir = NULL saves alongside original file path
     dir_def <- tempfile("trans_defdir_")
     dir.create(dir_def, recursive = TRUE)
