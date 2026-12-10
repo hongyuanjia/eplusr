@@ -1978,6 +1978,26 @@ is_contiguous_int <- function(x) {
     (as.double(x[[n]]) - as.double(x[[1L]])) == (as.double(n) - 1.0)
 }
 # }}}
+# is_seq_one_to_n {{{
+is_seq_one_to_n <- function(x) {
+    n <- length(x)
+    is.integer(x) && n > 0L && !anyNA(x) &&
+        x[[1L]] == 1L && x[[n]] == n &&
+        !is.unsorted(x, strictly = TRUE)
+}
+# }}}
+# map_dense_int_key {{{
+map_dense_int_key <- function(keys, ref) {
+    if (!length(keys)) return(integer())
+    if (is_seq_one_to_n(ref) && is.integer(keys) && !anyNA(keys)) {
+        if (collapse::fmin(keys, na.rm = FALSE) >= 1L &&
+            collapse::fmax(keys, na.rm = FALSE) <= length(ref)) {
+            return(keys)
+        }
+    }
+    collapse::fmatch(keys, ref)
+}
+# }}}
 # query_report_data_con {{{
 query_report_data_con <- function(con, time_idx = NULL, dict_idx = NULL) {
     empty_res <- function() {
@@ -2364,9 +2384,7 @@ build_wide_sql_time <- function(time, dt_cache = NULL) {
         )
     }
 
-    ti <- wt$time_index
-    dense_time_idx <- !anyNA(ti) && ti[[1L]] == 1L && ti[[n_wt]] == n_wt &&
-        !collapse::any_duplicated(ti)
+    dense_time_idx <- is_seq_one_to_n(wt$time_index)
 
     list(
         time = wt,
@@ -2538,8 +2556,11 @@ finalize_report_data_wide <- function(data, dict, wide_bundle, all = FALSE) {
         di <- data$report_data_dictionary_index
         if (!is.integer(di)) di <- as.integer(di)
         d_idx_all <- dict$report_data_dictionary_index
-        dense_d <- !anyNA(d_idx_all) && d_idx_all[[1L]] == 1L && d_idx_all[[n_d_all]] == n_d_all &&
-            !collapse::any_duplicated(d_idx_all)
+        if (n_d_all > 1L && (anyNA(d_idx_all) || is.unsorted(d_idx_all))) {
+            dict <- collapse::ss(dict, collapse::radixorder(d_idx_all, na.last = FALSE), check = FALSE)
+            d_idx_all <- dict$report_data_dictionary_index
+        }
+        dense_d <- is_seq_one_to_n(d_idx_all)
         if (dense_d && !anyNA(di) &&
             collapse::fmin(di, na.rm = FALSE) >= 1L &&
             collapse::fmax(di, na.rm = FALSE) <= n_d_all) {
@@ -2674,23 +2695,8 @@ finalize_report_data <- function(data, time, dict, wide_bundle = NULL, all = FAL
         setorderv(data, c("report_data_dictionary_index", "time_index"))
     }
 
-    # Fast direct index lookup when time_index / dict_index are dense 1..N
-    map_int_key <- function(keys, ref) {
-        n_k <- length(keys)
-        n_r <- length(ref)
-        if (!n_k) return(integer())
-        if (n_r > 0L && !anyNA(ref) && ref[[1L]] == 1L && ref[[n_r]] == n_r &&
-            !collapse::any_duplicated(ref) && !anyNA(keys)) {
-            if (collapse::fmin(keys, na.rm = FALSE) >= 1L &&
-                collapse::fmax(keys, na.rm = FALSE) <= n_r) {
-                return(keys)
-            }
-        }
-        collapse::fmatch(keys, ref)
-    }
-
-    t_idx <- map_int_key(data$time_index, time$time_index)
-    d_idx <- map_int_key(data$report_data_dictionary_index, dict$report_data_dictionary_index)
+    t_idx <- map_dense_int_key(data$time_index, time$time_index)
+    d_idx <- map_dense_int_key(data$report_data_dictionary_index, dict$report_data_dictionary_index)
 
     out_cols <- c(
         lapply(cols_time, function(col) .subset2(time, col)[t_idx]),
@@ -2874,20 +2880,8 @@ read_report_data_batch_con <- function(con, batch, filters, all = FALSE, wide = 
                     "units")
             }
 
-            map_int_key <- function(keys, ref) {
-                n_r <- length(ref)
-                if (n_r > 0L && !anyNA(ref) && ref[[1L]] == 1L && ref[[n_r]] == n_r &&
-                    !collapse::any_duplicated(ref) && !anyNA(keys)) {
-                    if (collapse::fmin(keys, na.rm = FALSE) >= 1L &&
-                        collapse::fmax(keys, na.rm = FALSE) <= n_r) {
-                        return(keys)
-                    }
-                }
-                collapse::fmatch(keys, ref)
-            }
-
-            t_idx <- map_int_key(raw_rd$TimeIndex, time1$time_index)
-            d_idx <- map_int_key(raw_rd$ReportDataDictionaryIndex, dict1$report_data_dictionary_index)
+            t_idx <- map_dense_int_key(raw_rd$TimeIndex, time1$time_index)
+            d_idx <- map_dense_int_key(raw_rd$ReportDataDictionaryIndex, dict1$report_data_dictionary_index)
             uid <- raw_rd[["__eplusr_uid__"]]
 
             out_cols <- c(

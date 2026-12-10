@@ -1827,6 +1827,32 @@ test_that("finalize_report_data_wide uses direct dense integer-grid scatter and 
             "environment_period_index", "environment_name", "simulation_days",
             "datetime", "month", "day", "hour", "minute", "day_type", "Date/Time"
         ))
+
+        # Unsorted 1..n time_index and dict_index never trigger dense positional indexing
+        expect_true(is_seq_one_to_n(1:4))
+        expect_false(is_seq_one_to_n(c(1L, 3L, 2L, 4L)))
+        expect_false(is_seq_one_to_n(c(1L, 100L, 3L)))
+        expect_false(is_seq_one_to_n(c(1L, NA_integer_, 3L)))
+        expect_false(is_seq_one_to_n(integer()))
+        expect_false(is_seq_one_to_n(c(1, 2, 3)))
+
+        time_unsorted <- data.table::copy(tg$time)[c(1L, 3L, 2L, 4L)]
+        dict_unsorted <- data.table::copy(dict)[c(1L, 3L, 2L)]
+        wb_unsorted <- build_wide_sql_time(time_unsorted)
+        expect_false(wb_unsorted$dense_time_idx)
+
+        rd_uns <- data.table::data.table(
+            time_index = rep(1:4, times = 3L),
+            report_data_dictionary_index = rep(1:3, each = 4L),
+            value = c(10, 20, 30, 40, 110, 120, 130, 140, 210, 220, 230, 240)
+        )
+        long_uns <- finalize_report_data(data.table::copy(rd_uns), time = time_unsorted, dict = dict_unsorted, all = FALSE, wide = FALSE)
+        long_ref <- finalize_report_data(data.table::copy(rd_uns), time = tg$time, dict = dict, all = FALSE, wide = FALSE)
+        expect_equal(long_uns, long_ref)
+
+        wide_uns <- finalize_report_data_wide(data.table::copy(rd_uns), dict = dict_unsorted, wide_bundle = wb_unsorted, all = TRUE)
+        wide_ref <- finalize_report_data_wide(data.table::copy(rd_uns), dict = dict, wide_bundle = tg$wide_bundle, all = TRUE)
+        expect_equal(wide_uns, wide_ref)
     })
 })
 
