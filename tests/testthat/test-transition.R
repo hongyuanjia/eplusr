@@ -3659,9 +3659,12 @@ test_that("batched HVACTemplate fan schedule additions and multi-rule trans_acti
     expect_identical(trans_load_objects(out_ip, data.table::data.table(), defer_ref = TRUE), integer(0L))
     expect_s3_class(trans_del_objects(out_ip, integer(0L), defer_ref = TRUE), "Idf")
 
-    # Batched f800t810 HVACTemplate fan schedules (only when 8.0 & 8.1 IDDs are available)
-    if (is_avail_eplus("22.2")) {
-        use_eplus("22.2")
+    # Batched f800t810 HVACTemplate fan schedules (only when 8.0 & 8.1 IDDs are available locally)
+    has_local_idd <- function(ver) {
+        is_avail_idd(ver) || is_avail_eplus(ver) || !is.null(find_idd_from_updater(ver))
+    }
+    if (has_local_idd("8.0") && has_local_idd("8.1")) {
+        # Case A: existing "Any Number" ScheduleTypeLimits (need_stl == FALSE)
         idf80 <- temp_idf(
             "8.0",
             "ScheduleTypeLimits" = list("Any Number"),
@@ -3683,6 +3686,62 @@ test_that("batched HVACTemplate fan schedule additions and multi-rule trans_acti
         # References from Schedule:Constant -> ScheduleTypeLimits are valid
         rel81 <- res81$object_relation(res81$object_id("Schedule:Constant", simplify = TRUE), direction = "ref_to")
         expect_true(all(rel81$ref_to$src_class_name == "ScheduleTypeLimits"))
+
+        # Case B: missing "Any Number" ScheduleTypeLimits (need_stl == TRUE)
+        idf80_nostl <- temp_idf(
+            "8.0",
+            "HVACTemplate:Zone:PTAC" = list("PTAC1", ..13 = "Cycling"),
+            "HVACTemplate:System:Unitary" = list("Unit1", ..5 = "CONTINUOUS"),
+            .all = TRUE
+        )
+        res81_stl <- with_silent(transition(idf80_nostl, "8.1"))
+        expect_identical(res81_stl$object_num("ScheduleTypeLimits"), 1L)
+        expect_identical(res81_stl$ScheduleTypeLimits[[1L]]$name(), "Any Number")
+        expect_identical(res81_stl$object_num("Schedule:Constant"), 2L)
+        rel81_stl <- res81_stl$object_relation(res81_stl$object_id("Schedule:Constant", simplify = TRUE), direction = "ref_to")
+        expect_true(all(rel81_stl$ref_to$src_class_name == "ScheduleTypeLimits"))
+    }
+
+    # Regression checks for f910t920 ScheduleTypeLimits value_chr parity and f920t930 ADU field/order parity
+    if (has_local_idd("9.1") && has_local_idd("9.2") && has_local_idd("9.3")) {
+        idf91_eq <- temp_idf(
+            "9.1",
+            "ZoneHVAC:EquipmentList" = list(
+                "Equip1", "SequentialLoad",
+                "ZoneHVAC:IdealLoadsAirSystem", "Ideal1", 1, 1, 0.5, 0.5
+            ),
+            .all = TRUE
+        )
+        res92_eq <- with_silent(transition(idf91_eq, "9.2"))
+        stl_tbl <- res92_eq$to_table(class = "ScheduleTypeLimits", string_value = TRUE)
+        expect_identical(
+            stl_tbl$value,
+            c("ZoneEqList ScheduleTypeLimits", "0", "1", "Continuous")
+        )
+
+        idf92_adu <- temp_idf(
+            "9.2",
+            "AirConditioner:VariableRefrigerantFlow" = list("VRF", ..67 = "propanegas"),
+            "AirTerminal:SingleDuct:Uncontrolled" = list("ATDUC1", NULL, "Node1", "Autosize"),
+            "NodeList" = list("NL1", "Node1"),
+            .all = TRUE
+        )
+        res93_adu <- with_silent(transition(idf92_adu, "9.3"))
+        adu_val <- res93_adu$"ZoneHVAC:AirDistributionUnit"$"ATDUC1 ADU"$value()
+        expect_identical(length(adu_val), 4L)
+        expect_identical(
+            unlist(adu_val, use.names = FALSE),
+            c("ATDUC1 ADU", "Node1", "AirTerminal:SingleDuct:ConstantVolume:NoReheat", "ATDUC1")
+        )
+        # ADU must be loaded after AirTerminal:SingleDuct:ConstantVolume:NoReheat (and VRF), not before
+        expect_lt(
+            res93_adu$object_id("AirConditioner:VariableRefrigerantFlow", simplify = TRUE),
+            res93_adu$object_id("AirTerminal:SingleDuct:ConstantVolume:NoReheat", simplify = TRUE)
+        )
+        expect_lt(
+            res93_adu$object_id("AirTerminal:SingleDuct:ConstantVolume:NoReheat", simplify = TRUE),
+            res93_adu$object_id("ZoneHVAC:AirDistributionUnit", simplify = TRUE)
+        )
     }
 })
 # }}}

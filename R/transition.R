@@ -2984,7 +2984,7 @@ trans_funs$f910t920 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
                     id = 1L,
                     class = "ScheduleTypeLimits",
                     index = 1:4,
-                    value = c("ZoneEqList ScheduleTypeLimits", "0.0", "1.0", "Continuous")
+                    value = c("ZoneEqList ScheduleTypeLimits", "0", "1", "Continuous")
                 )
                 trans_load_objects(new_idf, dt_stl, default = TRUE, empty = FALSE, defer_ref = defer_ref)
             }
@@ -3102,7 +3102,6 @@ trans_funs$f920t930 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     dt1 <- fix_fuel_types(dt1, 67L)
     # }}}
     # 2: AirTerminal:SingleDuct:Uncontrolled {{{
-    dt2_adu <- data.table()
     dt2 <- trans_action(idf,
         c("AirTerminal:SingleDuct:ConstantVolume:NoReheat" = "AirTerminal:SingleDuct:Uncontrolled"),
         insert = list(3L, " ATInlet")
@@ -3137,6 +3136,7 @@ trans_funs$f920t930 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
         # after creating ADU, remove the 7th field, i.e. design specification
         # sizing object
         dt2 <- dt2[index < 7L]
+        dt2 <- rbindlist(list(dt2, dt2_adu))
 
         # all outlet nodes
         nodes <- dt2[collapse::whichv(dt2$index, 4L)]
@@ -3539,10 +3539,7 @@ trans_funs$f920t930 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     # }}}
 
     trans_commit_hop(idf, "9.3", target_cls, rbindlist(mget(paste0("dt", 1:38))),
-        in_place = in_place, defer_ref = defer_ref,
-        before_process = if (nrow(dt2_adu)) {
-            function(new_idf) trans_load_objects(new_idf, dt2_adu, default = FALSE, empty = TRUE, defer_ref = defer_ref)
-        }
+        in_place = in_place, defer_ref = defer_ref
     )
 }
 # }}}
@@ -5395,7 +5392,7 @@ trans_commit_hop <- function(idf, version, target_cls = NULL, dt = data.table(),
     new_idf <- trans_preprocess(idf, version, target_cls, in_place = in_place, defer_ref = defer_ref)
     if (is.function(before_process)) before_process(new_idf)
     if (nrow(dt)) {
-        trans_process(new_idf, old_idf = NULL, dt = dt,
+        trans_process(new_idf, dt = dt,
             defer_ref = defer_ref, old_comments = old_comments, old_ver = old_ver
         )
     }
@@ -5582,7 +5579,7 @@ trans_preprocess <- function(idf, version, class = NULL, in_place = FALSE, defer
 }
 # }}}
 # trans_process {{{
-trans_process <- function(new_idf, old_idf, dt, defer_ref = FALSE, old_comments = NULL, old_ver = NULL) {
+trans_process <- function(new_idf, dt, defer_ref = FALSE, old_comments = NULL, old_ver = NULL) {
     if (!nrow(dt)) return(new_idf)
 
     # remove redundant empty fields
@@ -5614,7 +5611,7 @@ trans_process <- function(new_idf, old_idf, dt, defer_ref = FALSE, old_comments 
     dt <- remove_empty_fields(idd_env, get_priv_env(new_idf)$idf_env(), dt)
     setnames(dt, c("object_id", "field_index", "value_chr"), c("id", "index", "value"))
 
-    trans_process_load(new_idf, old_idf, dt,
+    trans_process_load(new_idf, dt,
         defer_ref = defer_ref, old_comments = old_comments, old_ver = old_ver
     )
 }
@@ -6037,7 +6034,7 @@ trans_postprocess <- function(idf, from, to, defer_ref = FALSE) {
     }
     if (!nrow(dt)) return(idf)
 
-    trans_process_load(idf, old_idf = NULL, dt, empty = FALSE,
+    trans_process_load(idf, dt, empty = FALSE,
         defer_ref = defer_ref, old_comments = old_comments, old_ver = from
     )
 }
@@ -6226,14 +6223,9 @@ trans_fun_names <- function(vers) {
 }
 # }}}
 # trans_process_load {{{
-trans_process_load <- function(new_idf, old_idf, dt, empty = TRUE,
+trans_process_load <- function(new_idf, dt, empty = TRUE,
                                defer_ref = FALSE, old_comments = NULL, old_ver = NULL) {
     if (!nrow(dt)) return(new_idf)
-
-    if (is_idf(old_idf)) {
-        if (is.null(old_comments)) old_comments <- trans_capture_comments(old_idf, dt)
-        if (is.null(old_ver)) old_ver <- old_idf$version()
-    }
 
     # insert new objects
     added_ids <- trans_load_objects(new_idf, dt, default = FALSE, empty = empty, defer_ref = defer_ref)
