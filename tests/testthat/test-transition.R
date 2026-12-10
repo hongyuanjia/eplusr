@@ -3409,4 +3409,281 @@ test_that("trans_funs$f850t860() detaches CoW value table without mutating sourc
     expect_identical(idf_src$object("MainBranch")$Component_1_Object_Type, "Coil:Heating:Gas")
 })
 # }}}
+
+# In-place multi-hop, deferred references, snapshot isolation & batched transforms {{{
+test_that("transition() preserves caller immutability, keep_all snapshots, and final references", {
+    skip_on_cran()
+    skip_if_not(is_avail_eplus("9.6") && is_avail_eplus("26.2"))
+    eplusr_option(verbose_info = FALSE)
+
+    idf_path <- file.path(eplus_config("9.6")$dir, "ExampleFiles", "5ZoneAirCooled.idf")
+    skip_if_not(file.exists(idf_path))
+
+    idf_orig <- read_idf(idf_path)
+    orig_ver <- idf_orig$version()
+    orig_uuid <- get_priv_env(idf_orig)$uuid()
+    orig_path <- idf_orig$path()
+    orig_str <- idf_orig$to_string()
+    orig_n_obj <- nrow(get_priv_env(idf_orig)$idf_env()$object)
+    orig_n_ref <- nrow(get_priv_env(idf_orig)$idf_env()$reference)
+
+    # keep_all = FALSE with save = TRUE (verifies orig_path preserved across in-place hops)
+    dir_final <- tempfile("trans_final_")
+    on.exit(unlink(dir_final, recursive = TRUE), add = TRUE)
+    res_final <- with_silent(transition(idf_orig, "26.2", keep_all = FALSE, save = TRUE, dir = dir_final))
+
+    expect_s3_class(res_final, "Idf")
+    expect_equal(res_final$version()[, 1:2], numeric_version("26.2"))
+    expect_false(exists(".trans_ref_deferred", envir = get_priv_env(res_final)$idf_env(), inherits = FALSE))
+
+    # Caller's input IDF is completely untouched
+    expect_equal(idf_orig$version(), orig_ver)
+    expect_identical(get_priv_env(idf_orig)$uuid(), orig_uuid)
+    expect_identical(idf_orig$path(), orig_path)
+    expect_identical(idf_orig$to_string(), orig_str)
+    expect_identical(nrow(get_priv_env(idf_orig)$idf_env()$object), orig_n_obj)
+    expect_identical(nrow(get_priv_env(idf_orig)$idf_env()$reference), orig_n_ref)
+
+    # Saved file exists and in-memory references match fresh read_idf()
+    saved_final <- file.path(dir_final, "5ZoneAirCooledV2620.idf")
+    expect_true(file.exists(saved_final))
+    disk_final <- read_idf(saved_final)
+    expect_identical(
+        nrow(get_priv_env(res_final)$idf_env()$reference),
+        nrow(get_priv_env(disk_final)$idf_env()$reference)
+    )
+    norm_rel <- function(dt) {
+        d <- dt[, list(class_name, object_name, field_name, value_chr, src_class_name, src_object_name)]
+        data.table::setorderv(d, names(d))
+        d
+    }
+    rel_mem <- res_final$object_relation(res_final$object_id(simplify = TRUE), direction = "all")
+    rel_dsk <- disk_final$object_relation(disk_final$object_id(simplify = TRUE), direction = "all")
+    expect_identical(norm_rel(rel_mem$ref_to), norm_rel(rel_dsk$ref_to))
+    expect_identical(norm_rel(rel_mem$ref_by), norm_rel(rel_dsk$ref_by))
+
+    # keep_all = TRUE snapshot isolation, 2-digit version names, and complete references per hop
+    dir_all <- tempfile("trans_all_")
+    on.exit(unlink(dir_all, recursive = TRUE), add = TRUE)
+    res_all <- with_silent(transition(idf_orig, "26.2", keep_all = TRUE, save = TRUE, dir = dir_all))
+
+    expected_vers <- c("9.6", "22.1", "22.2", "23.1", "23.2", "24.1", "24.2", "25.1", "25.2", "26.1", "26.2")
+    expect_identical(names(res_all), expected_vers)
+
+    # Caller still untouched after keep_all = TRUE
+    expect_identical(idf_orig$to_string(), orig_str)
+
+    # Every intermediate snapshot has matching version, valid references, no deferred flag
+    for (v in expected_vers) {
+        snap <- res_all[[v]]
+        expect_s3_class(snap, "Idf")
+        expect_identical(as.character(snap$version()[, 1:2]), v)
+        snap_env <- get_priv_env(snap)$idf_env()
+        expect_false(exists(".trans_ref_deferred", envir = snap_env, inherits = FALSE))
+        expect_gt(nrow(snap_env$reference), 0L)
+    }
+
+    # Verify intermediate snapshot references match saved disk file (e.g., 23.2)
+    saved_232 <- file.path(dir_all, "5ZoneAirCooledV2320.idf")
+    expect_true(file.exists(saved_232))
+    disk_232 <- read_idf(saved_232)
+    expect_identical(
+        nrow(get_priv_env(res_all[["23.2"]])$idf_env()$reference),
+        nrow(get_priv_env(disk_232)$idf_env()$reference)
+    )
+
+    # Mutating final snapshot does not affect earlier snapshots
+    str_252_before <- res_all[["25.2"]]$to_string()
+    res_all[["26.2"]]$set(Building = list(name = "MutatedBuilding"))
+    expect_identical(res_all[["25.2"]]$to_string(), str_252_before)
+    expect_identical(idf_orig$to_string(), orig_str)
+})
+
+test_that("multi-hop lazy reference materialization handles relation queries and comments across hops", {
+    skip_on_cran()
+    skip_if_not(is_avail_eplus("8.8") && is_avail_eplus("9.1") && is_avail_eplus("9.4"))
+    eplusr_option(verbose_info = FALSE)
+
+    # Part 1: 8.8 -> 9.1 crosses f890t900 which queries get_idf_relation() for WindowProperty:ShadingControl
+    idf88 <- temp_idf(
+        "8.8",
+        "Zone" = list("Zone1"),
+        "BuildingSurface:Detailed" = list("Wall1", "Wall", "Const1", "Zone1", "Outdoors"),
+        "FenestrationSurface:Detailed" = list(
+            "Win1", "Window", "WinConst", "Wall1",
+            ..7 = "ShadCtrl1"
+        ),
+        "WindowProperty:ShadingControl" = list("ShadCtrl1", "InteriorShade"),
+        "Daylighting:Controls" = list("DayCtrl1", "Zone1"),
+        "RunPeriod" = list(NULL, 1, 1, 12, 31),
+        .all = TRUE
+    )
+    idf88$RunPeriod[[1]]$comment("Keep this RunPeriod comment across hops")
+    idf88$save(overwrite = TRUE)
+    orig88_str <- idf88$to_string()
+
+    expect_warning(res91 <- with_silent(transition(idf88, "9.1", keep_all = FALSE)), class = "eplusr_warning_trans_890_900")
+    expect_warning(res91_all <- with_silent(transition(idf88, "9.1", keep_all = TRUE)), class = "eplusr_warning_trans_890_900")
+
+    expect_identical(idf88$to_string(), orig88_str)
+    expect_identical(res91$WindowShadingControl$`ShadCtrl1-Zone1`$Zone_Name, "Zone1")
+    expect_identical(res91$WindowShadingControl$`ShadCtrl1-Zone1`$Daylighting_Control_Object_Name, "DayCtrl1")
+    expect_identical(res91$WindowShadingControl$`ShadCtrl1-Zone1`$Fenestration_Surface_1_Name, "Win1")
+    expect_identical(res91$RunPeriod[[1]]$comment(), "Keep this RunPeriod comment across hops")
+    expect_identical(
+        res91$WindowShadingControl$`ShadCtrl1-Zone1`$value(),
+        res91_all[["9.1"]]$WindowShadingControl$`ShadCtrl1-Zone1`$value()
+    )
+    expect_false(exists(".trans_ref_deferred", envir = get_priv_env(res91)$idf_env(), inherits = FALSE))
+
+    tf91 <- tempfile(fileext = ".idf")
+    on.exit(unlink(tf91), add = TRUE)
+    res91$save(tf91, overwrite = TRUE)
+    disk91 <- read_idf(tf91)
+    expect_identical(
+        nrow(get_priv_env(res91)$idf_env()$reference),
+        nrow(get_priv_env(disk91)$idf_env()$reference)
+    )
+
+    # Part 2: 9.1 -> 9.4 crosses f920t930 (object_relation for Duct) and f930t940 (Output:Diagnostics + meter resource)
+    idf91 <- temp_idf(
+        "9.1",
+        "AirTerminal:SingleDuct:Uncontrolled" = list("ATDUC1", NULL, "Node1", "Autosize"),
+        "NodeList" = list("NL1", "Node1"),
+        "AirflowNetwork:Distribution:Node" = list("ANDN1", "Node1"),
+        "AirflowNetwork:Distribution:Linkage" = list("ANDL1", ..3 = "ANDN1", ..4 = "ANDCD1"),
+        "AirflowNetwork:Distribution:Component:Duct" = list("ANDCD1"),
+        "Output:Diagnostics" = list("DisplayExtraWarnings"),
+        "Output:Diagnostics" = list("DisplayAllWarnings"),
+        "Output:Meter" = list("Gas:Facility", "Hourly"),
+        .all = TRUE
+    )
+    orig91_str <- idf91$to_string()
+
+    suppressWarnings(res94 <- with_silent(transition(idf91, "9.4", keep_all = FALSE)))
+    suppressWarnings(res94_all <- with_silent(transition(idf91, "9.4", keep_all = TRUE)))
+
+    expect_identical(idf91$to_string(), orig91_str)
+    # New duct & linkage created via lazy ref materialization in f920t930
+    expect_true("ANDL1 ATInlet Duct" %in% res94$object_name("AirflowNetwork:Distribution:Component:Duct", simplify = TRUE))
+    # Meter resource rewritten in f930t940 postprocess
+    expect_identical(res94$`Output:Meter`[[1]]$value(1L)[[1L]], "NaturalGas:Facility")
+    # Output:Diagnostics consolidated in 9.4 without mutating 9.3 snapshot in keep_all = TRUE
+    expect_identical(res94$object_num("Output:Diagnostics"), 1L)
+    expect_identical(res94_all[["9.3"]]$object_num("Output:Diagnostics"), 2L)
+    expect_null(res94_all[["9.3"]]$`Output:Diagnostics`[[1]]$comment())
+    expect_false(is.null(res94$`Output:Diagnostics`$comment()))
+    expect_identical(
+        res94$`Output:Meter`[[1]]$value(),
+        res94_all[["9.4"]]$`Output:Meter`[[1]]$value()
+    )
+})
+
+test_that("batched HVACTemplate fan schedule additions and multi-rule trans_action_dt() match semantics", {
+    skip_on_cran()
+    skip_if_not(is_avail_eplus("8.8") && is_avail_eplus("8.9"))
+    eplusr_option(verbose_info = FALSE)
+
+    # 1. Multi-rule trans_action_dt(): list accumulation + single bind + reset/delete fast path
+    dt_base <- data.table::data.table(
+        id = rep(1:2, each = 5L),
+        name = rep(c("Obj1", "Obj2"), each = 5L),
+        class = rep("TestClass", 10L),
+        index = rep(1:5, 2L),
+        field = rep(paste0("F", 1:5), 2L),
+        value = c("Obj1", "OldA", "Val3", "OldB", "Val5", "Obj2", "Keep", "Val3", "OldA", "Val5")
+    )
+
+    # Reset-only fast path (no add/insert/offset -> preserves order without rbindlist)
+    dt_rst <- trans_action_dt(
+        data.table::copy(dt_base),
+        reset = list(2L, "olda", "NewA"),
+        reset = list(2L, "olda", "NewA", 2L),
+        reset = list(5L, "Fixed5")
+    )
+    expect_identical(dt_rst[id == 1L & index == 2L, value], "NewA")
+    expect_identical(dt_rst[id == 2L & index == 4L, value], "NewA")
+    expect_identical(dt_rst[index == 5L, value], c("Fixed5", "Fixed5"))
+
+    # Delete-only fast path (both simple and stepped)
+    dt_del <- trans_action_dt(
+        data.table::copy(dt_base),
+        delete = list(5L),
+        delete = list(2L, 2L)
+    )
+    expect_identical(dt_del[id == 1L, index], c(1L, 3L))
+    expect_identical(dt_del[id == 2L, index], c(1L, 3L))
+
+    # Multi-rule combined: offset + multiple inserts + add
+    dt_multi <- trans_action_dt(
+        data.table::copy(dt_base),
+        insert = list(2L, "Ins2"),
+        insert = list(5L, "Ins5"),
+        add = list(8L:9L, c("Add8", "Add9"))
+    )
+    expect_identical(dt_multi[id == 1L, index], 1:9)
+    expect_identical(dt_multi[id == 1L, value], c("Obj1", "Ins2", "OldA", "Val3", "Ins5", "OldB", "Val5", "Add8", "Add9"))
+    expect_identical(dt_multi[id == 2L, value], c("Obj2", "Ins2", "Keep", "Val3", "Ins5", "OldA", "Val5", "Add8", "Add9"))
+
+    # 2. Direct internal helper contracts: in-place/deferred preprocess, guards, and comment preservation
+    idf_raw <- read_idf(system.file("extdata/1ZoneUncontrolled.idf", package = "eplusr"))
+    idf_ip <- idf_raw$clone(TRUE)
+    idf_ip$object("R13WALL")$comment("Wall comment")
+
+    # Deferred trans_preprocess mutates in place and sets .trans_ref_deferred
+    out_ip <- without_checking(trans_preprocess(idf_ip, "8.9", "Construction", in_place = TRUE, defer_ref = TRUE))
+    expect_identical(get_priv_env(out_ip)$idf_env(), get_priv_env(idf_ip)$idf_env())
+    expect_true(isTRUE(get0(".trans_ref_deferred", envir = get_priv_env(out_ip)$idf_env(), inherits = FALSE)))
+    expect_identical(nrow(get_priv_env(out_ip)$idf_env()$reference), 0L)
+
+    # trans_ensure_reference() materializes accurate references and clears flag
+    trans_ensure_reference(out_ip)
+    expect_false(exists(".trans_ref_deferred", envir = get_priv_env(out_ip)$idf_env(), inherits = FALSE))
+    out_ref <- without_checking(trans_preprocess(idf_raw, "8.9", "Construction", in_place = FALSE, defer_ref = FALSE))
+    expect_identical(
+        nrow(get_priv_env(out_ip)$idf_env()$reference),
+        nrow(get_priv_env(out_ref)$idf_env()$reference)
+    )
+
+    # Version protection guards in trans_del_objects / trans_load_objects
+    ver_id <- out_ip$object_id("Version", simplify = TRUE)
+    expect_error(trans_del_objects(out_ip, ver_id, defer_ref = TRUE), class = "eplusr_error_del_version")
+    expect_error(
+        trans_load_objects(
+            out_ip,
+            data.table::data.table(id = 1L, class = "Version", index = 1L, value = "8.9"),
+            defer_ref = TRUE
+        ),
+        class = "eplusr_error_add_version"
+    )
+    expect_identical(trans_load_objects(out_ip, data.table::data.table(), defer_ref = TRUE), integer(0L))
+    expect_s3_class(trans_del_objects(out_ip, integer(0L), defer_ref = TRUE), "Idf")
+
+    # Batched f800t810 HVACTemplate fan schedules (only when 8.0 & 8.1 IDDs are available)
+    if (is_avail_eplus("22.2")) {
+        use_eplus("22.2")
+        idf80 <- temp_idf(
+            "8.0",
+            "ScheduleTypeLimits" = list("Any Number"),
+            "HVACTemplate:Zone:PTAC" = list("PTAC1", ..13 = "Cycling"),
+            "HVACTemplate:Zone:PTAC" = list("PTAC2", ..13 = "Continuous"),
+            "HVACTemplate:Zone:PTAC" = list("PTAC3", ..13 = "CustomFanSch"),
+            "HVACTemplate:Zone:PTHP" = list(paste(rep("Z", 90L), collapse = ""), ..13 = "cycling"),
+            "HVACTemplate:System:Unitary" = list("Unit1", ..5 = "CONTINUOUS"),
+            .all = TRUE
+        )
+        res81 <- with_silent(transition(idf80, "8.1"))
+        # Existing "Any Number" ScheduleTypeLimits should not be duplicated
+        expect_identical(res81$object_num("ScheduleTypeLimits"), 1L)
+        # 4 Schedule:Constant objects batched and loaded in exact order
+        expect_identical(res81$object_num("Schedule:Constant"), 4L)
+        sch_tbl <- res81$to_table(class = "Schedule:Constant", wide = TRUE)
+        expect_identical(sch_tbl$`Hourly Value`, c("0", "1", "0", "1"))
+        expect_true(all(nchar(sch_tbl$Name) <= 100L))
+        # References from Schedule:Constant -> ScheduleTypeLimits are valid
+        rel81 <- res81$object_relation(res81$object_id("Schedule:Constant", simplify = TRUE), direction = "ref_to")
+        expect_true(all(rel81$ref_to$src_class_name == "ScheduleTypeLimits"))
+    }
+})
+# }}}
 # vim: set fdm=marker:

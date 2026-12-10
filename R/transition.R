@@ -91,7 +91,10 @@ transition <- function(idf, ver, keep_all = FALSE, save = FALSE, dir = NULL) {
         abort("Idf has been modified since read or last saved. Please save Idf using '$save()' before transition.")
     }
 
-    # clone original input
+    # capture original path before in-place transition clears m_path
+    orig_path <- idf$path()
+
+    # clone original input once so caller's Idf is never mutated
     idf <- idf$clone(TRUE)
 
     # perform transition
@@ -101,12 +104,12 @@ transition <- function(idf, ver, keep_all = FALSE, save = FALSE, dir = NULL) {
     if (!save) return(res)
 
     # check if original file exists
-    if (is.null(idf$path())) {
+    if (is.null(orig_path)) {
         abort("The Idf object is not created from local file. Please save Idf using '$save()' before transition.", "idf_not_local")
     }
 
     if (is.null(dir)) {
-        dir <- dirname(idf$path())
+        dir <- dirname(orig_path)
     } else if (!dir.exists(dir)) {
         dir.create(dir, recursive = TRUE)
     }
@@ -117,9 +120,9 @@ transition <- function(idf, ver, keep_all = FALSE, save = FALSE, dir = NULL) {
     }
 
     if (!keep_all) {
-        save_new(res, dir, path = idf$path())
+        save_new(res, dir, path = orig_path)
     } else {
-        lapply(res, save_new, dir = dir, path = idf$path())
+        lapply(res, save_new, dir = dir, path = orig_path)
     }
 
     res
@@ -141,25 +144,27 @@ trans_apply <- function(idf, ver, keep_all) {
                 " From  Ver: ", vers[i], "\n",
                 "Toward Ver: ", vers[i + 1L]
             )
-            idf <- without_checking(trans_funs[[funs[i]]](idf))
+            idf <- without_checking(trans_funs[[funs[i]]](idf, in_place = TRUE, defer_ref = TRUE))
             verbose_info("[", vers[i], " --> ", vers[i + 1L], "] SUCCEEDED.\n")
         }
+        trans_ensure_reference(idf)
         idf
     } else {
         res <- vector("list", length(funs) + 1L)
         res[[1L]] <- idf
 
-        for (i in seq_along(res)) {
-            if (i == length(res)) break
+        for (i in seq_along(funs)) {
             verbose_info(
                 " From  Ver: ", vers[i], "\n",
                 "Toward Ver: ", vers[i + 1L]
             )
-            res[[i + 1L]] <- without_checking(trans_funs[[funs[[i]]]](res[[i]]))
+            work <- res[[i]]$clone(deep = TRUE)
+            res[[i + 1L]] <- without_checking(trans_funs[[funs[[i]]]](work, in_place = TRUE, defer_ref = TRUE))
+            trans_ensure_reference(res[[i + 1L]])
             verbose_info("[", vers[i], " --> ", vers[i + 1L], "] SUCCEEDED.\n")
         }
-        nms <- paste0(stri_sub(funs, 6L, 6L), ".", stri_sub(funs, 7L, 7L))
-        setattr(res, "names", c(as.character(idf$version()[, 1L:2L]), nms))
+        nms <- vcapply(res, function(x) as.character(x$version()[, 1L:2L]))
+        setattr(res, "names", nms)
 
         res
     }
@@ -169,7 +174,7 @@ trans_apply <- function(idf, ver, keep_all) {
 trans_funs <- new.env(parent = emptyenv())
 # trans_720_800 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f720t800 <- function(idf) {
+trans_funs$f720t800 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "7.2")
 
     target_cls <- c(
@@ -207,7 +212,7 @@ trans_funs$f720t800 <- function(idf) {
         "Chiller:Absorption:Indirect"                              # 32
     )
 
-    new_idf <- trans_preprocess(idf, "8.0", target_cls)
+    dt9_spm <- data.table()
 
     # 1: ShadowCalculation {{{
     dt1 <- trans_action(idf, "ShadowCalculation", insert = list(1L, "AverageOverDaysInFrequency"))
@@ -315,7 +320,6 @@ trans_funs$f720t800 <- function(idf) {
         i2 <- collapse::whichv(dt9_spm$index, 2L)
         if (length(i2)) set(dt9_spm, i2, "value", "Temperature")
         dt9_spm[, index := seq_len(.N), by = "id"]
-        new_idf$load(dt9_spm, .unique = FALSE, .default = FALSE)
     }
     # }}}
     # 10: HeatExchanger:Plate {{{
@@ -432,14 +436,17 @@ trans_funs$f720t800 <- function(idf) {
     dt32 <- warning_reset(idf, "Chiller:Absorption:Indirect", 16L, "VariableFlow", "LeavingSetpointModulated")
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:32))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "8.0", target_cls, rbindlist(mget(paste0("dt", 1:32))),
+        in_place = in_place, defer_ref = defer_ref,
+        before_process = if (nrow(dt9_spm)) {
+            function(new_idf) trans_load_objects(new_idf, dt9_spm, default = FALSE, empty = FALSE, defer_ref = defer_ref)
+        }
+    )
 }
 # }}}
 # trans_800_810 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f800t810 <- function(idf) {
+trans_funs$f800t810 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "8.0")
 
     target_cls <- c(
@@ -459,8 +466,6 @@ trans_funs$f800t810 <- function(idf) {
         "HVACTemplate:System:Unitary",                       # 14
         "HVACTemplate:System:UnitaryHeatPump:AirToAir"       # 15
     )
-
-    new_idf <- trans_preprocess(idf, "8.1", target_cls)
 
     # 1: People {{{
     dt1 <- trans_action(idf, "People",
@@ -544,77 +549,103 @@ trans_funs$f800t810 <- function(idf) {
     )
     # }}}
 
-    # Add `Any Number` ScheduleTypeLimits {{{
+    # Batch ScheduleTypeLimits + Schedule:Constant additions for HVACTemplate:* {{{
+    add_list <- vector("list", 6L)
+    n_add <- 0L
+    next_add_id <- 0L
     if (any(idf$is_valid_class(c(
         "HVACTemplate:Zone:PTAC", "HVACTemplate:Zone:PTHP",
         "HVACTemplate:Zone:WaterToAirHeatPump", "HVACTemplate:System:Unitary",
         "HVACTemplate:System:UnitaryHeatPump:AirToAir"
     )))) {
         # check if there are any `Any Number` ScheduleTypeLimits objects
-        if (idf$is_valid_class("ScheduleTypeLimits")) {
+        need_stl <- if (idf$is_valid_class("ScheduleTypeLimits")) {
             nm_schtype <- idf$object_name(class = "ScheduleTypeLimits", simplify = TRUE)
-            if (!any(stri_trans_tolower(nm_schtype) == "any number")) {
-                new_idf$add(ScheduleTypeLimits = list("Any Number"))
-            }
+            !any(stri_trans_tolower(nm_schtype) == "any number")
         } else {
-            new_idf$add(ScheduleTypeLimits = list("Any Number"))
+            TRUE
+        }
+        if (need_stl) {
+            next_add_id <- next_add_id + 1L
+            n_add <- n_add + 1L
+            add_list[[n_add]] <- data.table(
+                id = next_add_id,
+                class = "ScheduleTypeLimits",
+                index = 1L,
+                value = "Any Number"
+            )
         }
     }
     # }}}
     # update_hvactemplate_fan {{{
-    update_hvactemplate_fan <- function(new_idf, idf, class, min_fields) {
+    update_hvactemplate_fan <- function(idf, class, min_fields) {
         dt <- trans_action(idf, class = class, min_fields = min_fields)
 
         if (!nrow(dt)) return(dt)
 
-        dt[, value := {
-            if (!is.na(value[min_fields])) {
-                if (stri_trans_tolower(value[min_fields]) == "cycling") {
-                    sch <- "CyclingFanSchedule"
-                    len <- 100L - nchar(paste0(class[[1L]], sch)) - 1L
-                    nm <- stri_sub(value[1L], to = len)
-                    if (is.na(nm)) nm <- ""
-                    value[min_fields] <- paste0(class[[1L]], nm, sch)
-                    new_idf$add(`Schedule:Constant` = list(value[[min_fields]], "Any Number", 0))
-                } else if (stri_trans_tolower(value[min_fields]) == "continuous") {
-                    sch <- "ContinuousFanSchedule"
-                    len <- 100L - nchar(paste0(class[[1L]], sch)) - 1L
-                    nm <- stri_sub(value[1L], to = len)
-                    if (is.na(nm)) nm <- ""
-                    value[min_fields] <- paste0(class[[1L]], nm, sch)
-                    new_idf$add(`Schedule:Constant` = list(value[[min_fields]], "Any Number", 1))
-                }
-            }
-            value
-        }, by = "id"]
+        i_tgt <- collapse::whichv(dt$index, as.integer(min_fields))
+        if (!length(i_tgt)) return(dt)
+
+        val_low <- stri_trans_tolower(dt$value[i_tgt])
+        is_cyc <- !is.na(val_low) & val_low == "cycling"
+        is_cnt <- !is.na(val_low) & val_low == "continuous"
+        hit <- which(is_cyc | is_cnt)
+        if (!length(hit)) return(dt)
+
+        i1 <- collapse::whichv(dt$index, 1L)
+        nm1 <- dt$value[i1[collapse::fmatch(dt$id[i_tgt[hit]], dt$id[i1])]]
+        is_cyc_hit <- is_cyc[hit]
+        sch_suffix <- ifelse(is_cyc_hit, "CyclingFanSchedule", "ContinuousFanSchedule")
+        len <- 100L - nchar(paste0(class, sch_suffix)) - 1L
+        nm <- stri_sub(nm1, to = len)
+        nm[is.na(nm)] <- ""
+        new_nm <- paste0(class, nm, sch_suffix)
+
+        set(dt, i_tgt[hit], "value", new_nm)
+
+        n_hit <- length(hit)
+        sch_val <- ifelse(is_cyc_hit, "0", "1")
+        n_add <<- n_add + 1L
+        add_list[[n_add]] <<- data.table(
+            id = rep(seq.int(next_add_id + 1L, length.out = n_hit), each = 3L),
+            class = rep("Schedule:Constant", n_hit * 3L),
+            index = rep(1:3, n_hit),
+            value = as.character(rbind(new_nm, "Any Number", sch_val))
+        )
+        next_add_id <<- next_add_id + n_hit
 
         dt
     }
     # }}}
     # 11: HVACTemplate:Zone:PTAC {{{
-    dt11 <- update_hvactemplate_fan(new_idf, idf, "HVACTemplate:Zone:PTAC", min_fields = 13L)
+    dt11 <- update_hvactemplate_fan(idf, "HVACTemplate:Zone:PTAC", min_fields = 13L)
     # }}}
     # 12: HVACTemplate:Zone:PTHP {{{
-    dt12 <- update_hvactemplate_fan(new_idf, idf, "HVACTemplate:Zone:PTHP", min_fields = 13L)
+    dt12 <- update_hvactemplate_fan(idf, "HVACTemplate:Zone:PTHP", min_fields = 13L)
     # }}}
     # 13: HVACTemplate:Zone:WaterToAirHeatPump {{{
-    dt13 <- update_hvactemplate_fan(new_idf, idf, "HVACTemplate:Zone:WaterToAirHeatPump", min_fields = 13L)
+    dt13 <- update_hvactemplate_fan(idf, "HVACTemplate:Zone:WaterToAirHeatPump", min_fields = 13L)
     # }}}
     # 14: HVACTemplate:System:Unitary {{{
-    dt14 <- update_hvactemplate_fan(new_idf, idf, "HVACTemplate:System:Unitary", min_fields = 5L)
+    dt14 <- update_hvactemplate_fan(idf, "HVACTemplate:System:Unitary", min_fields = 5L)
     # }}}
     # 15: HVACTemplate:System:UnitaryHeatPump:AirToAir {{{
-    dt15 <- update_hvactemplate_fan(new_idf, idf, "HVACTemplate:System:UnitaryHeatPump:AirToAir", min_fields = 7L)
+    dt15 <- update_hvactemplate_fan(idf, "HVACTemplate:System:UnitaryHeatPump:AirToAir", min_fields = 7L)
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:15))))
+    dt_add <- if (n_add) rbindlist(add_list[seq_len(n_add)], use.names = TRUE) else data.table()
 
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "8.1", target_cls, rbindlist(mget(paste0("dt", 1:15))),
+        in_place = in_place, defer_ref = defer_ref,
+        before_process = if (nrow(dt_add)) {
+            function(new_idf) trans_load_objects(new_idf, dt_add, default = TRUE, empty = FALSE, defer_ref = defer_ref)
+        }
+    )
 }
 # }}}
 # trans_810_820 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f810t820 <- function(idf) {
+trans_funs$f810t820 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "8.1")
 
     target_cls <- c(
@@ -635,8 +666,6 @@ trans_funs$f810t820 <- function(idf) {
         "ZoneHVAC:LowTemperatureRadiant:VariableFlow",   # 15
         "ZoneHVAC:LowTemperatureRadiant:Electric"        # 16
     )
-
-    new_idf <- trans_preprocess(idf, "8.2", target_cls)
 
     # 1: ZoneHVAC:UnitVentilator {{{
     dt1 <- trans_action(idf, "ZoneHVAC:UnitVentilator", min_fields = 16L,
@@ -755,14 +784,14 @@ trans_funs$f810t820 <- function(idf) {
     )
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:16))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "8.2", target_cls, rbindlist(mget(paste0("dt", 1:16))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_820_830 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f820t830 <- function(idf) {
+trans_funs$f820t830 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "8.2")
 
     target_cls <- c(
@@ -772,8 +801,6 @@ trans_funs$f820t830 <- function(idf) {
         "EvaporativeCooler:Indirect:ResearchSpecial", # 4
         "EvaporativeCooler:Direct:ResearchSpecial"    # 5
     )
-
-    new_idf <- trans_preprocess(idf, "8.3", target_cls)
 
     # 1: Chiller:Electric:ReformulatedEIR {{{
     dt1 <- trans_action(idf, "Chiller:Electric:ReformulatedEIR", min_fields = 10L,
@@ -813,14 +840,14 @@ trans_funs$f820t830 <- function(idf) {
     )
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:5))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "8.3", target_cls, rbindlist(mget(paste0("dt", 1:5))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_830_840 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f830t840 <- function(idf) {
+trans_funs$f830t840 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "8.3")
 
     target_cls <- c(
@@ -844,8 +871,6 @@ trans_funs$f830t840 <- function(idf) {
         "ZoneAirMassFlowConservation"               # 18
     )
 
-    new_idf <- trans_preprocess(idf, "8.4", target_cls)
-
     # 1: Coil:WaterHeating:AirToWaterHeatPump {{{
     dt1 <- trans_action(idf, class = c("Coil:WaterHeating:AirToWaterHeatPump:Pumped" = "Coil:WaterHeating:AirToWaterHeatPump"))
     # }}}
@@ -860,6 +885,7 @@ trans_funs$f830t840 <- function(idf) {
         add = list(37L:39L)
     )
     if (nrow(dt3)) {
+        trans_ensure_reference(idf)
         dt3[, value := {
             if (is.na(value[17L])) {
                 heater_num <- 0L
@@ -989,6 +1015,7 @@ trans_funs$f830t840 <- function(idf) {
     # 12: Pipe:Underground {{{
     dt12 <- trans_action(idf, "Pipe:Underground", all = TRUE)
     if (nrow(dt12)) {
+        trans_ensure_reference(idf)
         dt12_2 <- dt12[dt12$index %iin% c(1L:3L, 8L:11L)]
         set(dt12_2, NULL, "index", rowidv(dt12_2, "id"))
         set(dt12_2, NULL, "class", "Site:GroundTemperature:Undisturbed:KusudaAchenbach")
@@ -1088,21 +1115,19 @@ trans_funs$f830t840 <- function(idf) {
     }
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:18))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "8.4", target_cls, rbindlist(mget(paste0("dt", 1:18))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_840_850 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f840t850 <- function(idf) {
+trans_funs$f840t850 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "8.4")
 
     target_cls <- c(
         "EnergyManagementSystem:Actuator" # 1
     )
-
-    new_idf <- trans_preprocess(idf, "8.5", target_cls)
 
     # 1: EnergyManagementSystem:Actuator {{{
     dt <- trans_action(idf, "EnergyManagementSystem:Actuator",
@@ -1111,14 +1136,14 @@ trans_funs$f840t850 <- function(idf) {
     )
     # }}}
 
-    trans_process(new_idf, idf, dt)
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "8.5", target_cls, dt,
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_850_860 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f850t860 <- function(idf) {
+trans_funs$f850t860 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "8.5")
 
     target_cls <- c(
@@ -1154,8 +1179,6 @@ trans_funs$f850t860 <- function(idf) {
         set(idf_env$value, i_chg, "value_chr", "Coil:Heating:Fuel")
         idf_state_bump(idf_env)
     }
-
-    new_idf <- trans_preprocess(idf, "8.6", target_cls)
 
     # 1: Exterior:FuelEquipment {{{
     dt1 <- trans_action(idf, "Exterior:FuelEquipment",
@@ -1305,6 +1328,7 @@ trans_funs$f850t860 <- function(idf) {
         class = c("Daylighting:ReferencePoint" = "Daylighting:DELight:ReferencePoint")
     )
     if (nrow(dt15)) {
+        trans_ensure_reference(idf)
         dt15 <- dt15[index <= 5L]
         nm_zone <- vcapply(unique(dt15$id),
             function(id) {
@@ -1346,6 +1370,7 @@ trans_funs$f850t860 <- function(idf) {
         }, by = "id"]
 
         # extract reference point name, zone name, and illuminance setpoint
+        trans_ensure_reference(idf)
         dt16_2 <- lapply(unique(dt16_1$id),
             function(id) {
                 refp <- with_silent(idf$object(id)$ref_by_object(1L, class = "Daylighting:DELight:ReferencePoint"))
@@ -1409,6 +1434,7 @@ trans_funs$f850t860 <- function(idf) {
             psat
         }
         # }}}
+        trans_ensure_reference(idf)
         dt17 <- dt17[, by = "id",
             value := {
                 value[7L] <- value[2L]
@@ -1454,8 +1480,9 @@ trans_funs$f850t860 <- function(idf) {
     # 19: Output:Variable (DIRECTLY UPDATE) {{{
     # For Output:Variable that reference a specific Daylighting:Controls object
     # need update to the new reference point name
-    if (new_idf$is_valid_class("Output:Variable")) {
-        dt19 <- new_idf$to_table(class = "Output:Variable", wide = TRUE)
+    dt19 <- data.table()
+    if (idf$is_valid_class("Output:Variable")) {
+        dt19 <- idf$to_table(class = "Output:Variable", wide = TRUE)
         set(dt19, NULL, "key_value", stri_trans_tolower(stri_trim_both(dt19$`Key Value`)))
         set(dt19, NULL, "variable_name", stri_trans_tolower(stri_trim_both(dt19$`Variable Name`)))
 
@@ -1490,19 +1517,20 @@ trans_funs$f850t860 <- function(idf) {
         }
 
         dt19 <- rbindlist(list(dt19_1, dt19_2), fill = TRUE)
-
-        if (nrow(dt19)) new_idf$update(dt19, .default = FALSE)
     }
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:18))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "8.6", target_cls, rbindlist(mget(paste0("dt", 1:18))),
+        in_place = in_place, defer_ref = defer_ref,
+        before_process = if (nrow(dt19)) {
+            function(new_idf) new_idf$update(dt19, .default = FALSE)
+        }
+    )
 }
 # }}}
 # trans_860_870 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f860t870 <- function(idf) {
+trans_funs$f860t870 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "8.6")
 
     target_cls <- c(
@@ -1516,8 +1544,6 @@ trans_funs$f860t870 <- function(idf) {
         "WaterHeater:HeatPump:WrappedCondenser",     # 8
         "AirflowNetwork:Distribution:Component:Duct" # 9
     )
-
-    new_idf <- trans_preprocess(idf, "8.7", target_cls)
 
     # 1: Coil:Cooling:DX:MultiSpeed {{{
     dt1 <- trans_action(idf, "Coil:Cooling:DX:MultiSpeed",
@@ -1576,14 +1602,14 @@ trans_funs$f860t870 <- function(idf) {
     }
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:9))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "8.7", target_cls, rbindlist(mget(paste0("dt", 1:9))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_870_880 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f870t880 <- function(idf) {
+trans_funs$f870t880 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "8.7")
 
     target_cls <- c(
@@ -1607,8 +1633,6 @@ trans_funs$f870t880 <- function(idf) {
         "AvailabilityManager:NightCycle"                   # 16
     )
 
-    new_idf <- trans_preprocess(idf, "8.8", target_cls)
-
     # 1: Output:Surfaces:List {{{
     dt1 <- trans_action(idf, "Output:Surfaces:List",
         reset = list(1, "DecayCurvesfromZoneComponentLoads", "DecayCurvesFromComponentLoadsSummary")
@@ -1629,6 +1653,7 @@ trans_funs$f870t880 <- function(idf) {
         } else {
             # check if surface has a corresponding perimeter object
             # if not, give a warning and add one
+            trans_ensure_reference(idf)
             dt3 <- rbindlist(lapply(split_trans_by_id(dt3[dt3$id %iin% obj_id]),
                 function(dt) {
                     i <- dt$id[[1L]]
@@ -1674,6 +1699,7 @@ trans_funs$f870t880 <- function(idf) {
         } else {
             # check if surface has a corresponding perimeter object
             # if not, give a warning and add one
+            trans_ensure_reference(idf)
             dt4 <- rbindlist(lapply(split_trans_by_id(dt4[dt4$id %iin% obj_id]),
                 function(dt) {
                     i <- dt$id[[1L]]
@@ -1749,14 +1775,14 @@ trans_funs$f870t880 <- function(idf) {
     dt16 <- trans_action(idf, "AvailabilityManager:NightCycle", insert = list(6, "FixedRunTime"))
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:16))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "8.8", target_cls, rbindlist(mget(paste0("dt", 1:16))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_880_890 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f880t890 <- function(idf) {
+trans_funs$f880t890 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "8.8")
 
     target_cls <- c(
@@ -1769,8 +1795,6 @@ trans_funs$f880t890 <- function(idf) {
         "Schedule:Day:List",               # 7
         "Schedule:Compact"                 # 8
     )
-
-    new_idf <- trans_preprocess(idf, "8.9", target_cls)
 
     # 1: ZoneHVAC:EquipmentList {{{
     dt1 <- trans_action(idf, "ZoneHVAC:EquipmentList", insert = list(2, "SequentialLoad"))
@@ -1894,14 +1918,14 @@ trans_funs$f880t890 <- function(idf) {
     }
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:8))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "8.9", target_cls, rbindlist(mget(paste0("dt", 1:8))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_890_900 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f890t900 <- function(idf) {
+trans_funs$f890t900 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "8.9")
 
     target_cls <- c(
@@ -1917,8 +1941,6 @@ trans_funs$f890t900 <- function(idf) {
         "Window",                                               # 10
         "WindowProperty:ShadingControl"                         # 11
     )
-
-    new_idf <- trans_preprocess(idf, "9.0", target_cls)
 
     # 1: AirflowNetwork:Distribution:Component:OutdoorAirFlow {{{
     dt1 <- trans_action(idf,
@@ -2169,6 +2191,7 @@ trans_funs$f890t900 <- function(idf) {
     if (!idf$is_valid_class("WindowProperty:ShadingControl")) {
         dt11 <- data.table()
     } else {
+        trans_ensure_reference(idf)
         # get all old shading control objects
         shadctrl <- idf$objects_in_class("WindowProperty:ShadingControl")
 
@@ -2337,22 +2360,20 @@ trans_funs$f890t900 <- function(idf) {
     }
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:11))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "9.0", target_cls, rbindlist(mget(paste0("dt", 1:11))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_900_910 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f900t910 <- function(idf) {
+trans_funs$f900t910 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "9.0")
 
     target_cls <- c(
         "HybridModel:Zone",      # 1
         "ZoneHVAC:EquipmentList" # 2
     )
-
-    new_idf <- trans_preprocess(idf, "9.1", target_cls)
 
     # 1: HybridModel:Zone {{{
     dt1 <- trans_action(idf, "HybridModel:Zone", all = 9L,
@@ -2373,14 +2394,14 @@ trans_funs$f900t910 <- function(idf) {
     )
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:2))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "9.1", target_cls, rbindlist(mget(paste0("dt", 1:2))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_910_920 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f910t920 <- function(idf) {
+trans_funs$f910t920 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "9.1")
 
     target_cls <- c(
@@ -2394,7 +2415,7 @@ trans_funs$f910t920 <- function(idf) {
         "ZoneHVAC:EquipmentList"         # 8
     )
 
-    new_idf <- trans_preprocess(idf, "9.2", target_cls)
+    add_zone_eq_stl <- FALSE
 
     # 1: Foundation:Kiva {{{
     dt1 <- trans_action(idf, "Foundation:Kiva", insert = list(2L))
@@ -2948,21 +2969,32 @@ trans_funs$f910t920 <- function(idf) {
                 !idf$is_valid_name("ZoneEqList ScheduleTypeLimits")
             )
         ) {
-            new_idf$add(ScheduleTypeLimits = list("ZoneEqList ScheduleTypeLimits", 0.0, 1.0, "Continuous"))
+            add_zone_eq_stl <- TRUE
         }
 
         dt8 <- rbindlist(list(dt8, dt8_1, dt8_2), fill = TRUE)
     }
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:8))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "9.2", target_cls, rbindlist(mget(paste0("dt", 1:8))),
+        in_place = in_place, defer_ref = defer_ref,
+        before_process = if (add_zone_eq_stl) {
+            function(new_idf) {
+                dt_stl <- data.table(
+                    id = 1L,
+                    class = "ScheduleTypeLimits",
+                    index = 1:4,
+                    value = c("ZoneEqList ScheduleTypeLimits", "0.0", "1.0", "Continuous")
+                )
+                trans_load_objects(new_idf, dt_stl, default = TRUE, empty = FALSE, defer_ref = defer_ref)
+            }
+        }
+    )
 }
 # }}}
 # trans_920_930 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f920t930 <- function(idf) {
+trans_funs$f920t930 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "9.2")
 
     target_cls <- c(
@@ -3005,8 +3037,6 @@ trans_funs$f920t930 <- function(idf) {
         "WaterHeater:Stratified",                       # 37
         "ZoneHVAC:HybridUnitaryHVAC"                    # 38
     )
-
-    new_idf <- trans_preprocess(idf, "9.3", target_cls)
 
     # fix_fuel_types {{{
     fix_fuel_types <- function(dt, idx) {
@@ -3072,6 +3102,7 @@ trans_funs$f920t930 <- function(idf) {
     dt1 <- fix_fuel_types(dt1, 67L)
     # }}}
     # 2: AirTerminal:SingleDuct:Uncontrolled {{{
+    dt2_adu <- data.table()
     dt2 <- trans_action(idf,
         c("AirTerminal:SingleDuct:ConstantVolume:NoReheat" = "AirTerminal:SingleDuct:Uncontrolled"),
         insert = list(3L, " ATInlet")
@@ -3085,8 +3116,11 @@ trans_funs$f920t930 <- function(idf) {
         }]
 
         # create one air distribution unit for each terminal
-        dt2_adu <- new_idf$to_table(init = TRUE, all = TRUE,
-            class = rep("ZoneHVAC:AirDistributionUnit", length(unique(dt2$id)))
+        dt2_adu <- get_idf_table(
+            get_priv_env(use_idd("9.3", "auto"))$idd_env(),
+            get_priv_env(idf)$idf_env(),
+            class = rep("ZoneHVAC:AirDistributionUnit", length(unique(dt2$id))),
+            all = TRUE, init = TRUE
         )
         i1 <- collapse::whichv(dt2$index, 1L)
         nm <- dt2$value[i1]
@@ -3103,7 +3137,6 @@ trans_funs$f920t930 <- function(idf) {
         # after creating ADU, remove the 7th field, i.e. design specification
         # sizing object
         dt2 <- dt2[index < 7L]
-        dt2 <- rbindlist(list(dt2, dt2_adu))
 
         # all outlet nodes
         nodes <- dt2[collapse::whichv(dt2$index, 4L)]
@@ -3272,6 +3305,7 @@ trans_funs$f920t930 <- function(idf) {
             dt9_1 <- dt9[id %in% unique(id)[m]]
 
             # assume component is a duct
+            trans_ensure_reference(idf)
             rel <- idf$object_relation(unique(dt9_1$id), "ref_to",
                 class = "AirflowNetwork:Distribution:Component:Duct")$ref_to
 
@@ -3504,14 +3538,17 @@ trans_funs$f920t930 <- function(idf) {
     }
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:38))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "9.3", target_cls, rbindlist(mget(paste0("dt", 1:38))),
+        in_place = in_place, defer_ref = defer_ref,
+        before_process = if (nrow(dt2_adu)) {
+            function(new_idf) trans_load_objects(new_idf, dt2_adu, default = FALSE, empty = TRUE, defer_ref = defer_ref)
+        }
+    )
 }
 # }}}
 # trans_930_940 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f930t940 <- function(idf) {
+trans_funs$f930t940 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "9.3")
 
     target_cls <- c(
@@ -3527,8 +3564,6 @@ trans_funs$f930t940 <- function(idf) {
         "ZoneHVAC:LowTemperatureRadiant:ConstantFlow", # 8
         "ZoneHVAC:HybridUnitaryHVAC"                   # 9
     )
-
-    new_idf <- trans_preprocess(idf, "9.4", target_cls)
 
     # 1: Construction:InternalSource {{{
     dt1 <- trans_action(idf, "Construction:InternalSource", insert = list(6, "0.0"))
@@ -3624,14 +3659,14 @@ trans_funs$f930t940 <- function(idf) {
     }
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:9))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "9.4", target_cls, rbindlist(mget(paste0("dt", 1:9))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_940_950 {{{
 #' @importFrom checkmate assert_true
-trans_funs$f940t950 <- function(idf) {
+trans_funs$f940t950 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "9.4")
 
     target_cls <- c(
@@ -3648,7 +3683,6 @@ trans_funs$f940t950 <- function(idf) {
         "ZoneHVAC:Baseboard:RadiantConvective:Steam"   # 11
     )
 
-    new_idf <- trans_preprocess(idf, "9.5", target_cls)
     NUM_ADDED <- 0L
 
     # 1: Construction:AirBoundary {{{
@@ -3832,13 +3866,13 @@ trans_funs$f940t950 <- function(idf) {
     )
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:11))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "9.5", target_cls, rbindlist(mget(paste0("dt", 1:11))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_950_960 {{{
-trans_funs$f950t960 <- function(idf) {
+trans_funs$f950t960 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "9.5")
 
     target_cls <- c(
@@ -3864,8 +3898,6 @@ trans_funs$f950t960 <- function(idf) {
         "Wall:Underground",                                  # 20
         "Wall:Interzone"                                     # 21
     )
-
-    new_idf <- trans_preprocess(idf, "9.6", target_cls)
 
     # 1: AirflowNetwork:MultiZone:ReferenceCrackConditions {{{
     dt1 <- trans_action(idf, "AirflowNetwork:MultiZone:ReferenceCrackConditions",
@@ -3947,20 +3979,18 @@ trans_funs$f950t960 <- function(idf) {
     dt21 <- trans_action(idf, "Wall:Interzone", insert = list(4L))
     # }}}
 
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:21))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "9.6", target_cls, rbindlist(mget(paste0("dt", 1:21))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_960_2210 {{{
-trans_funs$f960t2210 <- function(idf) {
+trans_funs$f960t2210 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "9.6")
 
     target_cls <- c(
         "PythonPlugin:SearchPaths" # 1
     )
-
-    new_idf <- trans_preprocess(idf, "22.1", target_cls)
 
     # 1: PythonPlugin:SearchPaths {{{
     dt1 <- trans_action(idf, "PythonPlugin:SearchPaths",
@@ -3968,13 +3998,13 @@ trans_funs$f960t2210 <- function(idf) {
     )
     # }}}
 
-    trans_process(new_idf, idf, dt1)
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "22.1", target_cls, dt1,
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_2210_2220 {{{
-trans_funs$f2210t2220 <- function(idf) {
+trans_funs$f2210t2220 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "22.1")
 
     target_cls <- c(
@@ -3988,8 +4018,6 @@ trans_funs$f2210t2220 <- function(idf) {
         "Coil:Cooling:WaterToAirHeatPump:EquationFit", # 8
         "Coil:Heating:WaterToAirHeatPump:EquationFit"  # 9
     )
-
-    new_idf <- trans_preprocess(idf, "22.2", target_cls)
 
     # 1: Coil:Cooling:DX:CurveFit:Speed {{{
     dt1 <- trans_action(idf, "Coil:Cooling:DX:CurveFit:Speed", insert = list(9L))
@@ -4063,24 +4091,22 @@ trans_funs$f2210t2220 <- function(idf) {
         warn_temp("Coil:Heating:WaterToAirHeatPump:EquationFit", dt)
     }
     # }}}
-    trans_process(new_idf, idf, rbindlist(mget(paste0("dt", 1:9))))
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "22.2", target_cls, rbindlist(mget(paste0("dt", 1:9))),
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_2220_2310 {{{
-trans_funs$f2220t2310 <- function(idf) {
+trans_funs$f2220t2310 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "22.2")
 
-    new_idf <- trans_preprocess(idf, "23.1")
-
-    trans_process(new_idf, idf, data.table())
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "23.1",
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # trans_2310_2320 {{{
-trans_funs$f2310t2320 <- function(idf) {
+trans_funs$f2310t2320 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "23.1")
 
     target_cls <- c(
@@ -4121,8 +4147,6 @@ trans_funs$f2310t2320 <- function(idf) {
         "Coil:Heating:WaterToAirHeatPump:EquationFit",           # 35
         "Coil:Cooling:WaterToAirHeatPump:VariableSpeedEquationFit"# 36
     )
-
-    new_idf <- trans_preprocess(idf, "23.2", target_cls)
 
     value_at <- function(dt, field_index) {
         i <- collapse::whichv(dt$index, as.integer(field_index))
@@ -4557,13 +4581,13 @@ trans_funs$f2310t2320 <- function(idf) {
 
     dt <- rbindlist(c(mget(paste0("dt", 1:36)), list(dt_curve)), use.names = TRUE)
 
-    trans_process(new_idf, idf, dt)
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "23.2", target_cls, dt,
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # f2320t2410 {{{
-trans_funs$f2320t2410 <- function(idf) {
+trans_funs$f2320t2410 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "23.2")
 
     target_cls <- c(
@@ -4575,8 +4599,6 @@ trans_funs$f2320t2410 <- function(idf) {
         "ZoneHVAC:PackagedTerminalHeatPump",
         "ZoneHVAC:WaterToAirHeatPump"
     )
-
-    new_idf <- trans_preprocess(idf, "24.1", target_cls)
 
     value_at <- function(dt, field_index) {
         i <- collapse::whichv(dt$index, as.integer(field_index))
@@ -4722,12 +4744,15 @@ trans_funs$f2320t2410 <- function(idf) {
         if (!nrow(dt)) return(dt)
 
         class <- "HeatExchanger:AirToAir:SensibleAndLatent"
-        out <- list()
-        tables <- list()
+        objs <- split_trans_by_id(dt)
+        out <- vector("list", length(objs))
+        tables <- vector("list", length(objs) * 4L + 2L)
+        n_tbl <- 0L
         table_lookup_list <- "effectiveness_IndependentVariableList"
         table_variable <- "HxAirFlowRatio"
 
-        for (obj in split_trans_by_id(dt)) {
+        for (k in seq_along(objs)) {
+            obj <- objs[[k]]
             cur_args <- max(obj$index)
 
             effect_75 <- vapply(c(6L, 7L, 10L, 11L), function(field_index) {
@@ -4753,14 +4778,15 @@ trans_funs$f2320t2410 <- function(idf) {
             )
 
             table_index <- (20:23)[20:23 <= cur_args]
-            out[[length(out) + 1L]] <- remap_object(obj, old_index, new_index,
+            out[[k]] <- remap_object(obj, old_index, new_index,
                 blank_index = table_index,
                 blank_value = table_names[table_index - 19L],
                 max_index = cur_args
             )
 
             for (i in which(effect_diff)) {
-                tables[[length(tables) + 1L]] <- data.table(
+                n_tbl <- n_tbl + 1L
+                tables[[n_tbl]] <- data.table(
                     id = next_generated_id(),
                     name = table_names[[i]],
                     class = "Table:Lookup",
@@ -4784,8 +4810,9 @@ trans_funs$f2320t2410 <- function(idf) {
             }
         }
 
-        if (length(tables)) {
-            tables[[length(tables) + 1L]] <- data.table(
+        if (n_tbl) {
+            n_tbl <- n_tbl + 1L
+            tables[[n_tbl]] <- data.table(
                 id = next_generated_id(),
                 name = table_lookup_list,
                 class = "Table:IndependentVariableList",
@@ -4793,7 +4820,8 @@ trans_funs$f2320t2410 <- function(idf) {
                 field = NA_character_,
                 value = c(table_lookup_list, table_variable)
             )
-            tables[[length(tables) + 1L]] <- data.table(
+            n_tbl <- n_tbl + 1L
+            tables[[n_tbl]] <- data.table(
                 id = next_generated_id(),
                 name = table_variable,
                 class = "Table:IndependentVariable",
@@ -4816,7 +4844,7 @@ trans_funs$f2320t2410 <- function(idf) {
             )
         }
 
-        rbindlist(c(out, tables), use.names = TRUE)
+        rbindlist(if (n_tbl) c(out, tables[seq_len(n_tbl)]) else out, use.names = TRUE)
     }
 
     dt1 <- insert_field_dt(
@@ -4846,13 +4874,13 @@ trans_funs$f2320t2410 <- function(idf) {
 
     dt <- rbindlist(mget(paste0("dt", 1:7)), use.names = TRUE)
 
-    trans_process(new_idf, idf, dt)
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "24.1", target_cls, dt,
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # f2410t2420 {{{
-trans_funs$f2410t2420 <- function(idf) {
+trans_funs$f2410t2420 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "24.1")
 
     target_cls <- c(
@@ -4861,8 +4889,6 @@ trans_funs$f2410t2420 <- function(idf) {
         "OutputControl:Files",
         "ZoneHVAC:TerminalUnit:VariableRefrigerantFlow"
     )
-
-    new_idf <- trans_preprocess(idf, "24.2", target_cls)
 
     value_at <- function(dt, field_index) {
         i <- collapse::whichv(dt$index, as.integer(field_index))
@@ -4950,26 +4976,32 @@ trans_funs$f2410t2420 <- function(idf) {
         }
 
         fans <- fan_lookup()
-        out <- list()
-        fan_del_names <- character()
+        objs <- split_trans_by_id(dt)
+        out <- vector("list", length(objs) * 3L)
+        n_out <- 0L
+        fan_del_names <- character(length(objs))
+        n_del_fan <- 0L
 
-        for (obj in split_trans_by_id(dt)) {
+        for (obj in objs) {
             fan_type <- value_at(obj, 14L)
             fan_name <- trim_value(value_at(obj, 15L))
 
             if (!same_string(fan_type, "Fan:VariableVolume")) {
-                out[[length(out) + 1L]] <- obj
+                n_out <- n_out + 1L
+                out[[n_out]] <- obj
                 next
             }
 
             i14 <- collapse::whichv(obj$index, 14L)
             if (length(i14)) set(obj, i14, "value", "Fan:SystemModel")
-            out[[length(out) + 1L]] <- obj
+            n_out <- n_out + 1L
+            out[[n_out]] <- obj
 
             fan <- fans[[stri_trans_tolower(fan_name)]]
             if (is.null(fan)) next
 
-            fan_del_names <- c(fan_del_names, fan_name)
+            n_del_fan <- n_del_fan + 1L
+            fan_del_names[[n_del_fan]] <- fan_name
 
             fan_total_eff <- value_at(fan, 3L)
             pressure_rise <- value_at(fan, 4L)
@@ -4986,7 +5018,8 @@ trans_funs$f2410t2420 <- function(idf) {
 
             curve_name <- paste0(fan_name, "_curve")
 
-            out[[length(out) + 1L]] <- make_obj_dt(
+            n_out <- n_out + 1L
+            out[[n_out]] <- make_obj_dt(
                 next_generated_id(), fan_name, "Fan:SystemModel",
                 c(
                     fan_name,
@@ -5013,7 +5046,8 @@ trans_funs$f2410t2420 <- function(idf) {
                 )
             )
 
-            out[[length(out) + 1L]] <- make_obj_dt(
+            n_out <- n_out + 1L
+            out[[n_out]] <- make_obj_dt(
                 next_generated_id(), curve_name, "Curve:Quartic",
                 c(
                     curve_name,
@@ -5028,11 +5062,12 @@ trans_funs$f2410t2420 <- function(idf) {
             )
         }
 
-        res <- rbindlist(out, use.names = TRUE)
+        res <- rbindlist(out[seq_len(n_out)], use.names = TRUE)
         setorderv(res, c("id", "index"))
 
         fan_del_ids <- integer()
-        if (length(fan_del_names)) {
+        if (n_del_fan) {
+            fan_del_names <- fan_del_names[seq_len(n_del_fan)]
             old_fans <- trans_action(idf, "Fan:VariableVolume")
             if (nrow(old_fans)) {
                 old_fans[, value_lower := stri_trans_tolower(stri_trim_both(as.character(value)))]
@@ -5059,28 +5094,27 @@ trans_funs$f2410t2420 <- function(idf) {
     vrf <- vrf_terminal_unit(trans_action(idf, "ZoneHVAC:TerminalUnit:VariableRefrigerantFlow"))
     dt4 <- vrf$dt
 
-    if (length(vrf$fan_del_ids)) {
-        with_silent(new_idf$del(vrf$fan_del_ids, .force = TRUE))
-    }
-
     dt <- rbindlist(mget(paste0("dt", 1:4)), use.names = TRUE)
 
-    trans_process(new_idf, idf, dt)
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "24.2", target_cls, dt,
+        in_place = in_place, defer_ref = defer_ref,
+        before_process = if (length(vrf$fan_del_ids)) {
+            function(new_idf) trans_del_objects(new_idf, vrf$fan_del_ids, defer_ref = defer_ref)
+        }
+    )
 }
 # }}}
 # f2420t2510 {{{
-trans_funs$f2420t2510 <- function(idf) {
+trans_funs$f2420t2510 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "24.2")
 
-    new_idf <- trans_preprocess(idf, "25.1")
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "25.1",
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # f2510t2520 {{{
-trans_funs$f2510t2520 <- function(idf) {
+trans_funs$f2510t2520 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "25.1")
 
     coil <- c(
@@ -5102,8 +5136,6 @@ trans_funs$f2510t2520 <- function(idf) {
         "GroundHeatExchanger:System"
     )
 
-    new_idf <- trans_preprocess(idf, "25.2", target_cls)
-
     dt1 <- rbindlist(lapply(coil, function(cls) {
         trans_action(idf, cls, min_fields = 2L, insert = list(2L))
     }), use.names = TRUE)
@@ -5118,21 +5150,19 @@ trans_funs$f2510t2520 <- function(idf) {
 
     dt <- rbindlist(mget(paste0("dt", 1:3)), use.names = TRUE)
 
-    trans_process(new_idf, idf, dt)
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "25.2", target_cls, dt,
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 # f2520t2610 {{{
-trans_funs$f2520t2610 <- function(idf) {
+trans_funs$f2520t2610 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "25.2")
 
     target_cls <- c(
         "AirTerminal:SingleDuct:ParallelPIU:Reheat",
         "AirTerminal:SingleDuct:SeriesPIU:Reheat"
     )
-
-    new_idf <- trans_preprocess(idf, "26.1", target_cls)
 
     delete_shift <- function(dt, drop_index) {
         if (!nrow(dt)) return(dt)
@@ -5148,15 +5178,15 @@ trans_funs$f2520t2610 <- function(idf) {
 
     dt <- rbindlist(mget(paste0("dt", 1:2)), use.names = TRUE)
 
-    trans_process(new_idf, idf, dt)
-
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "26.1", target_cls, dt,
+        in_place = in_place, defer_ref = defer_ref
+    )
 }
 # }}}
 
 # f2610t2620 {{{
 # Apply all four class-specific rules from the official v26.2 updater.
-trans_funs$f2610t2620 <- function(idf) {
+trans_funs$f2610t2620 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     assert_true(idf$version()[, 1:2] == "26.1")
 
     target_cls <- c(
@@ -5165,7 +5195,6 @@ trans_funs$f2610t2620 <- function(idf) {
         "ChillerHeaterPerformance:Electric:EIR",
         "Space"
     )
-    new_idf <- trans_preprocess(idf, "26.2", target_cls)
 
     # The official updater leaves field 9 blank and shifts every speed name.
     dt1 <- trans_action(
@@ -5190,10 +5219,187 @@ trans_funs$f2610t2620 <- function(idf) {
     # Insert field 7 only for tagged spaces; do not pad untagged spaces to match.
     dt4 <- trans_action(idf, target_cls[[4L]], align = FALSE, insert = list(7L))
     dt <- rbindlist(list(dt1, dt2, dt3, dt4), use.names = TRUE)
-    trans_process(new_idf, idf, dt)
 
-    # Apply the shared output-variable and meter rename rules.
-    trans_postprocess(new_idf, idf$version(), new_idf$version())
+    trans_commit_hop(idf, "26.2", target_cls, dt,
+        in_place = in_place, defer_ref = defer_ref
+    )
+}
+# }}}
+# trans_ensure_reference {{{
+trans_ensure_reference <- function(idf) {
+    idf_env <- get_priv_env(idf)$idf_env()
+    if (!isTRUE(get0(".trans_ref_deferred", envir = idf_env, inherits = FALSE))) {
+        return(idf)
+    }
+    trans_rebuild_reference(idf)
+}
+# }}}
+# trans_rebuild_reference {{{
+trans_rebuild_reference <- function(idf) {
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+    idf_state_detach(idf_env, "reference")
+    idf_env$reference <- get_value_reference_map(
+        idd_env, idf_env$value, idf_env$value,
+        all = TRUE, src_object = idf_env$object
+    )
+    if (exists(".trans_ref_deferred", envir = idf_env, inherits = FALSE)) {
+        rm(".trans_ref_deferred", envir = idf_env)
+    }
+    idf_state_bump(idf_env, structural = FALSE, invalidate_cache = FALSE)
+    idf
+}
+# }}}
+# trans_capture_comments {{{
+trans_capture_comments <- function(idf, dt) {
+    if (!nrow(dt)) return(NULL)
+    old_obj <- get_priv_env(idf)$idf_env()$object
+    idx <- old_obj$object_id %iin% dt$id
+    if (!length(idx)) return(NULL)
+    cmts <- .subset2(old_obj, "comment")[idx]
+    if (is.null(unlist(cmts, use.names = FALSE))) return(NULL)
+    data.table(object_id = .subset2(old_obj, "object_id")[idx], comment = cmts)
+}
+# }}}
+# trans_del_objects {{{
+trans_del_objects <- function(idf, id_del, defer_ref = FALSE) {
+    if (!length(id_del)) return(idf)
+    if (!isTRUE(defer_ref)) {
+        with_silent(idf$del(id_del, .force = TRUE))
+        return(idf)
+    }
+
+    id_del <- collapse::funique(as.integer(id_del))
+    id_del <- id_del[collapse::whichNA(id_del, invert = TRUE)]
+    if (!length(id_del)) return(idf)
+
+    priv <- get_priv_env(idf)
+    idf_env <- priv$idf_env()
+    idf_cache <- get_idf_cache(idf_env)
+    drop_obj <- idf_object_rows(idf_env, id_del, order = "table", cache = idf_cache)
+    if (!length(drop_obj)) return(idf)
+
+    if (collapse::anyv(.subset2(idf_env$object, "class_id")[drop_obj], 1L)) {
+        abort("Deleting 'Version' object is prohibited.", "del_version")
+    }
+
+    del_oids <- .subset2(idf_env$object, "object_id")[drop_obj]
+    del_names <- .subset2(idf_env$object, "object_name_lower")[drop_obj]
+    obj_out <- collapse::ss(idf_env$object, seq_len(nrow(idf_env$object))[-drop_obj], check = FALSE)
+    drop_val <- idf_value_rows(idf_env, del_oids, order = "table", cache = idf_cache)
+    val_out <- if (length(drop_val)) {
+        collapse::ss(idf_env$value, seq_len(nrow(idf_env$value))[-drop_val], check = FALSE)
+    } else {
+        idf_env$value
+    }
+    ref_out <- if (nrow(idf_env$reference)) idf_env$reference[0L] else idf_env$reference
+
+    res <- list(
+        object = obj_out,
+        value = val_out,
+        reference = ref_out,
+        modified = del_oids
+    )
+    setattr(res, "state_meta", list(
+        structural = TRUE,
+        name_changed = TRUE,
+        cache_delta = list(
+            op = "delete",
+            drop_obj = drop_obj,
+            del_oids = del_oids,
+            del_names = del_names,
+            drop_val = drop_val,
+            drop_ref = integer(0L)
+        )
+    ))
+    priv$commit_idf_env(res, action = "del")
+    idf_env$.trans_ref_deferred <- TRUE
+    idf
+}
+# }}}
+# trans_load_objects {{{
+trans_load_objects <- function(idf, dt, default = FALSE, empty = TRUE, defer_ref = FALSE) {
+    if (!nrow(dt)) return(integer(0L))
+    priv <- get_priv_env(idf)
+    idf_env <- priv$idf_env()
+    if (!isTRUE(defer_ref)) {
+        n_before <- nrow(idf_env$object)
+        idf$load(dt, .unique = FALSE, .default = default, .empty = empty)
+        n_after <- nrow(idf_env$object)
+        return(if (n_after > n_before) .subset2(idf_env$object, "object_id")[seq.int(n_before + 1L, n_after)] else integer(0L))
+    }
+
+    idd_env <- priv$idd_env()
+    l <- expand_idf_dots_literal(idd_env, idf_env, dt, .default = default, .exact = FALSE)
+    dt_object <- l$object
+    dt_value <- l$value
+    if (!nrow(dt_object)) return(integer(0L))
+
+    if (collapse::anyv(dt_object$class_name, "Version")) {
+        invld <- collapse::whichv(dt_object$class_name, "Version")
+        abort(paste0("Adding 'Version' object is prohibited. Invalid input:\n",
+            paste0(sprintf(" #%s| Class 'Version'", lpad(dt_object$rleid[invld], "0")), collapse = "\n")),
+            "add_version")
+    }
+
+    cache <- get_idd_cache(idd_env)
+    dt_object <- assign_new_id(idf_env, dt_object, "object")
+    obj_pos <- if (identical(dt_object$rleid, seq_len(nrow(dt_object)))) {
+        dt_value$rleid
+    } else {
+        collapse::fmatch(dt_value$rleid, dt_object$rleid)
+    }
+    set(dt_value, NULL, "object_id", dt_object$object_id[obj_pos])
+    dt_value <- assign_new_id(idf_env, dt_value, "value")
+    dt_value <- standardize_idf_logical_choice(idd_env, dt_value)
+
+    is_nm <- if (has_names(dt_value, "is_name")) {
+        dt_value$is_name
+    } else {
+        idd_env$field$is_name[idd_field_id_rows(cache, idd_env$field, dt_value$field_id)]
+    }
+    w_nm <- collapse::whichv(is_nm, TRUE)
+    if (length(w_nm)) {
+        set(dt_object, obj_pos[w_nm], "object_name", dt_value$value_chr[w_nm])
+    }
+    set(dt_object, NULL, "object_name_lower", stri_trans_tolower(dt_object$object_name))
+    if (has_names(dt_value, "is_name")) set(dt_value, NULL, "is_name", NULL)
+    set(dt_value, NULL, "object_name", dt_object$object_name[obj_pos])
+
+    if (!empty) dt_value <- remove_empty_fields(idd_env, idf_env, dt_value)
+
+    ref_empty <- if (nrow(idf_env$reference)) idf_env$reference[0L] else idf_env$reference
+    res <- list(
+        object = append_dt(idf_env$object, dt_object),
+        value = append_dt(idf_env$value, dt_value),
+        reference = ref_empty,
+        modified = dt_object$object_id
+    )
+    setattr(res, "state_meta", list(
+        structural = TRUE,
+        name_changed = TRUE,
+        cache_delta = list(op = "append", ref_appended = FALSE)
+    ))
+    priv$commit_idf_env(res, action = "add")
+    idf_env$.trans_ref_deferred <- TRUE
+    dt_object$object_id
+}
+# }}}
+# trans_commit_hop {{{
+trans_commit_hop <- function(idf, version, target_cls = NULL, dt = data.table(),
+                             in_place = FALSE, defer_ref = FALSE,
+                             before_process = NULL) {
+    old_ver <- idf$version()
+    old_comments <- trans_capture_comments(idf, dt)
+    new_idf <- trans_preprocess(idf, version, target_cls, in_place = in_place, defer_ref = defer_ref)
+    if (is.function(before_process)) before_process(new_idf)
+    if (nrow(dt)) {
+        trans_process(new_idf, old_idf = NULL, dt = dt,
+            defer_ref = defer_ref, old_comments = old_comments, old_ver = old_ver
+        )
+    }
+    trans_postprocess(new_idf, old_ver, new_idf$version(), defer_ref = defer_ref)
 }
 # }}}
 # trans_preprocess {{{
@@ -5202,39 +5408,66 @@ trans_funs$f2610t2620 <- function(idf) {
 # 3. update IDD data
 # 4. update version
 # 5. assign new uuid
-trans_preprocess <- function(idf, version, class = NULL) {
-    # clone old IDF
-    new_idf <- idf$clone(deep = TRUE)
+trans_preprocess <- function(idf, version, class = NULL, in_place = FALSE, defer_ref = FALSE) {
+    # clone old IDF only when caller requires preserving input
+    new_idf <- if (isTRUE(in_place)) idf else idf$clone(deep = TRUE)
     # get new IDD
     new_idd <- use_idd(version, "auto")
 
+    priv <- get_priv_env(new_idf)
+    old_idd_env <- priv$idd_env()
+    old_cls_dt <- old_idd_env$class
+    new_cls_dt <- get_priv_env(new_idd)$idd_env()$class
+
     # delete deprecated classes
-    class_del <- setdiff(use_idd(idf$version())$class_name(), new_idd$class_name())
+    class_del <- setdiff(.subset2(old_cls_dt, "class_name"), .subset2(new_cls_dt, "class_name"))
 
     # get all classes to be deleted
     class <- unique(c(CLASS_DEL_COMMON, class_del, class))
 
-    # del all related class
-    class <- class[idf$is_valid_class(class)]
-
-    if (length(class)) {
-        with_silent(new_idf$del(new_idf$object_id(class, simplify = TRUE), .force = TRUE))
+    # del all related classes currently present in model
+    obj_dt <- priv$idf_env()$object
+    present_cids <- collapse::funique(.subset2(obj_dt, "class_id"))
+    if (length(present_cids) && length(class)) {
+        present_crows <- idd_class_id_rows(get_idd_cache(old_idd_env), old_cls_dt, present_cids)
+        present_cnames <- .subset2(old_cls_dt, "class_name")[present_crows]
+        if (any(stri_detect_fixed(class, "_"))) {
+            m_del <- collapse::fmatch(lower_name(class), lower_name(present_cnames))
+        } else {
+            m_del <- collapse::fmatch(stri_trans_tolower(class), stri_trans_tolower(present_cnames))
+        }
+        hit_pos <- collapse::funique(m_del[collapse::whichNA(m_del, invert = TRUE)])
+        if (length(hit_pos)) {
+            hit_cids <- present_cids[hit_pos]
+            id_del <- .subset2(obj_dt, "object_id")[.subset2(obj_dt, "class_id") %iin% hit_cids]
+            if (length(id_del)) {
+                trans_del_objects(new_idf, id_del, defer_ref = defer_ref)
+            }
+        }
     }
 
-    priv <- get_priv_env(new_idf)
-    idf_state_detach(priv$idf_env())
+    idf_env <- priv$idf_env()
+    val_cache <- get_idf_cache(idf_env)
+    val_fidx <- if (isTRUE(val_cache$val_sorted) && identical(val_cache$n_val, nrow(idf_env$value))) {
+        sequence(val_cache$val_sizes)
+    } else {
+        rowidv(idf_env$value, "object_id")
+    }
+    val_orows <- idf_object_rows(idf_env, .subset2(idf_env$value, "object_id"), cache = val_cache)
 
-    # use old class name in object and value table
-    old_idd_env <- priv$idd_env()
-    old_cls_dt <- old_idd_env$class
-    old_crows <- idd_class_id_rows(get_idd_cache(old_idd_env), old_cls_dt, .subset2(priv$idf_env()$object, "class_id"))
-    set(priv$idf_env()$object, NULL, "class_name", .subset2(old_cls_dt, "class_name")[old_crows])
+    if (isTRUE(defer_ref)) {
+        idf_state_detach(idf_env, c("object", "value"))
+        if (nrow(idf_env$reference)) {
+            idf_env$reference <- idf_env$reference[0L]
+        }
+        idf_env$.trans_ref_deferred <- TRUE
+    } else {
+        idf_state_detach(idf_env)
+    }
 
-    # add field index in value table
-    set(priv$idf_env()$value, NULL, "field_index", rowidv(priv$idf_env()$value, "object_id"))
-
-    # store old idd table for comparison on min fields requirements
-    old_class <- old_cls_dt
+    # map old class IDs to class names
+    old_crows <- idd_class_id_rows(get_idd_cache(old_idd_env), old_cls_dt, .subset2(idf_env$object, "class_id"))
+    old_cnames <- .subset2(old_cls_dt, "class_name")[old_crows]
 
     # update IDD
     priv$m_idd <- new_idd
@@ -5242,22 +5475,23 @@ trans_preprocess <- function(idf, version, class = NULL) {
     new_cls_dt <- new_idd_env$class
 
     # update class id in object table
-    m_new_cls <- collapse::fmatch(.subset2(priv$idf_env()$object, "class_name"), .subset2(new_cls_dt, "class_name"))
-    set(priv$idf_env()$object, NULL, "class_id", .subset2(new_cls_dt, "class_id")[m_new_cls])
+    m_new_cls <- collapse::fmatch(old_cnames, .subset2(new_cls_dt, "class_name"))
+    new_obj_cids <- .subset2(new_cls_dt, "class_id")[m_new_cls]
+    set(idf_env$object, NULL, "class_id", new_obj_cids)
 
     # update field id in value table via indexed IDD seam
-    val_orows <- idf_object_rows(priv$idf_env(), .subset2(priv$idf_env()$value, "object_id"))
-    val_cids <- .subset2(priv$idf_env()$object, "class_id")[val_orows]
-    val_frows <- idd_field_rows_by_pos(new_idd_env, val_cids, .subset2(priv$idf_env()$value, "field_index"))
-    set(priv$idf_env()$value, NULL, "field_id", .subset2(new_idd_env$field, "field_id")[val_frows])
+    val_cids <- new_obj_cids[val_orows]
+    val_frows <- idd_field_rows_by_pos(new_idd_env, val_cids, val_fidx)
+    val_fids <- .subset2(new_idd_env$field, "field_id")[val_frows]
+    set(idf_env$value, NULL, "field_id", val_fids)
 
     # check if there are newly added extensible groups
-    if (anyNA(priv$idf_env()$value$field_id)) {
-        set(priv$idf_env()$value, NULL, "class_name", .subset2(priv$idf_env()$object, "class_name")[val_orows])
+    if (anyNA(val_fids)) {
+        set(idf_env$value, NULL, "class_name", old_cnames[val_orows])
         # get id of object that has new extensible fields
-        id_obj <- priv$idf_env()$value[is.na(field_id), unique(object_id)]
+        id_obj <- idf_env$value[is.na(field_id), unique(object_id)]
         # get field number per object
-        dt_obj <- priv$idf_env()$value[priv$idf_env()$value$object_id %iin% id_obj, list(field_num = .N), by = c("class_name", "object_id")]
+        dt_obj <- idf_env$value[idf_env$value$object_id %iin% id_obj, list(field_num = .N), by = c("class_name", "object_id")]
 
         # merge with class table
         dt_cls <- new_cls_dt[dt_obj, on = "class_name"]
@@ -5267,27 +5501,31 @@ trans_preprocess <- function(idf, version, class = NULL) {
         add_idd_extensible_group(new_idd_env, dt_cls)
 
         # update field id in value table
-        val_frows <- idd_field_rows_by_pos(new_idd_env, val_cids, .subset2(priv$idf_env()$value, "field_index"))
-        set(priv$idf_env()$value, NULL, "field_id", .subset2(new_idd_env$field, "field_id")[val_frows])
-        set(priv$idf_env()$value, NULL, "class_name", NULL)
+        val_frows <- idd_field_rows_by_pos(new_idd_env, val_cids, val_fidx)
+        val_fids <- .subset2(new_idd_env$field, "field_id")[val_frows]
+        set(idf_env$value, NULL, "field_id", val_fids)
+        set(idf_env$value, NULL, "class_name", NULL)
     }
 
-    # should remove field_index column before calling append_dt
-    set(priv$idf_env()$value, NULL, "field_index", NULL)
-
     # if min-fields increased, should add new fields
-    set(priv$idf_env()$object, NULL, c("old_min_fields", "min_fields"), list(
-        .subset2(old_class, "min_fields")[old_crows],
-        .subset2(new_cls_dt, "min_fields")[m_new_cls]
-    ))
-    # get objects in classes whose min-fields requirements increased
-    obj <- priv$idf_env()$object[min_fields > old_min_fields]
-    if (nrow(obj)) {
-        # get current field num
-        set(obj, NULL, "field_num", idf_value_counts(priv$idf_env(), obj$object_id, nomatch = 0L))
+    old_mf <- .subset2(old_cls_dt, "min_fields")[old_crows]
+    new_mf <- .subset2(new_cls_dt, "min_fields")[m_new_cls]
+    i_mf <- collapse::whichv(new_mf > old_mf, TRUE)
+    if (length(i_mf)) {
+        cand_oids <- .subset2(idf_env$object, "object_id")[i_mf]
+        cand_cids <- new_obj_cids[i_mf]
+        cand_mf <- new_mf[i_mf]
+        cand_fnum <- idf_value_counts(idf_env, cand_oids, nomatch = 0L)
+        i_need <- collapse::whichv(cand_fnum < cand_mf, TRUE)
 
         # check if there is a need to insert new fields
-        if (nrow(obj <- obj[field_num < min_fields])) {
+        if (length(i_need)) {
+            obj <- data.table(
+                object_id = cand_oids[i_need],
+                class_id = cand_cids[i_need],
+                field_num = cand_fnum[i_need],
+                min_fields = cand_mf[i_need]
+            )
             obj <- obj[, list(
                 field_index = seq(field_num + 1L, min_fields, 1L),
                 class_id = class_id[[1L]]
@@ -5295,44 +5533,42 @@ trans_preprocess <- function(idf, version, class = NULL) {
 
             add_rleid(obj)
 
-            val <- get_idd_field(priv$idd_env(), obj$class_id, obj$field_index,
+            val <- get_idd_field(new_idd_env, obj$class_id, obj$field_index,
                 property = c("units", "ip_units", "default_chr", "default_num",
                     "required_field", "src_enum", "type_enum"
                 )
             )
             # assign default values
-            val <- assign_idf_value_default(priv$idd_env(), priv$idf_env(), val)
+            val <- assign_idf_value_default(new_idd_env, idf_env, val)
 
             # assign old object id
             val[obj, on = "rleid", object_id := i.object_id]
 
             # assign new value id
-            set(val, NULL, "value_id", new_id(priv$idf_env()$value, "value_id", nrow(val)))
+            set(val, NULL, "value_id", new_id(idf_env$value, "value_id", nrow(val)))
 
             # merge data
-            idd_env <- priv$idd_env()
-            idf_env <- priv$idf_env()
             idf_env$value <- append_dt(idf_env$value, val, "value_id")
 
-            # add necessary columns used for getting references
-            add_field_property(idd_env, idf_env$value, "src_enum")
-            add_joined_cols(idf_env$object, idf_env$value, "object_id", "class_id", unique_key = TRUE)
-            add_class_name(idd_env, idf_env$value)
-            ref <- get_value_reference_map(idd_env, idf_env$value, idf_env$value)
-            set(idf_env$value, NULL, c("src_enum", "class_id", "class_name"), NULL)
-            idf_env$reference <- ref
+            if (!isTRUE(defer_ref)) {
+                idf_env$reference <- get_value_reference_map(
+                    new_idd_env, idf_env$value, idf_env$value,
+                    all = TRUE, src_object = idf_env$object
+                )
+            }
         }
     }
 
-    set(priv$idf_env()$object, NULL, c("class_name", "old_min_fields", "min_fields"), NULL)
-
     # update version
     priv$m_version <- priv$m_idd$version()
-    priv$idf_env()$value[field_id == 1L, `:=`(
-        value_chr = as.character(priv$m_version[, 1:2]),
-        value_num = NA_real_
-    )]
-    idf_state_bump(priv$idf_env())
+    i_ver <- collapse::whichv(.subset2(idf_env$value, "field_id"), 1L)
+    if (length(i_ver)) {
+        set(idf_env$value, i_ver, c("value_chr", "value_num"), list(
+            as.character(priv$m_version[, 1:2]),
+            NA_real_
+        ))
+    }
+    idf_state_bump(idf_env)
 
     # remove path
     priv$m_path <- NULL
@@ -5346,8 +5582,8 @@ trans_preprocess <- function(idf, version, class = NULL) {
 }
 # }}}
 # trans_process {{{
-trans_process <- function(new_idf, old_idf, dt) {
-    if (!nrow(dt))  return(new_idf)
+trans_process <- function(new_idf, old_idf, dt, defer_ref = FALSE, old_comments = NULL, old_ver = NULL) {
+    if (!nrow(dt)) return(new_idf)
 
     # remove redundant empty fields
     idd_env <- get_priv_env(new_idf)$idd_env()
@@ -5375,20 +5611,27 @@ trans_process <- function(new_idf, old_idf, dt) {
     # add fake value id
     dt[, value_id := .I]
     setnames(dt, c("id", "index", "value"), c("object_id", "field_index", "value_chr"))
-    dt <- remove_empty_fields(get_priv_env(new_idf)$idd_env(), get_priv_env(new_idf)$idf_env(), dt)
+    dt <- remove_empty_fields(idd_env, get_priv_env(new_idf)$idf_env(), dt)
     setnames(dt, c("object_id", "field_index", "value_chr"), c("id", "index", "value"))
 
-    trans_process_load(new_idf, old_idf, dt)
+    trans_process_load(new_idf, old_idf, dt,
+        defer_ref = defer_ref, old_comments = old_comments, old_ver = old_ver
+    )
 }
 # }}}
 # trans_postprocess {{{
-trans_postprocess <- function(idf, from, to) {
+trans_postprocess <- function(idf, from, to, defer_ref = FALSE) {
     id_del <- NULL
+    cls_changed <- FALSE
+
     # reset_key {{{
     reset_key <- function(dt, field_index = 1L) {
         if (!nrow(dt)) return(dt)
         i <- intersect(collapse::whichv(dt$index, as.integer(field_index)), collapse::whichNA(dt$value))
-        if (length(i)) set(dt, i, "value", "*")
+        if (length(i)) {
+            set(dt, i, "value", "*")
+            cls_changed <<- TRUE
+        }
         dt
     }
     # }}}
@@ -5401,16 +5644,25 @@ trans_postprocess <- function(idf, from, to) {
             set(dt, NULL, "value_lower", stri_trans_tolower(dt$value))
         }
 
-        new <- NULL # eliminate check warning of no visible binding
-
-        # delete deprecatd variable first
-        id_obj <- dt[mapping[!is.na(old) & is.na(new)], on = c(value_lower = "old"), unique(id)]
-        id_del <<- c(id_del, id_obj[!is.na(id_obj)])
-        drop <- dt$id %iin% id_obj
-        if (length(drop)) dt <- dt[-drop]
-
-        # remove delete rules
-        mapping <- mapping[!is.na(new)]
+        # delete deprecated variable first
+        del_idx <- collapse::whichNA(.subset2(mapping, "new"))
+        if (length(del_idx)) {
+            del_old <- .subset2(mapping, "old")[del_idx]
+            del_old <- del_old[collapse::whichNA(del_old, invert = TRUE)]
+            if (length(del_old)) {
+                hit_del <- dt$value_lower %iin% del_old
+                if (length(hit_del)) {
+                    id_obj <- collapse::funique(dt$id[hit_del])
+                    id_del <<- c(id_del, id_obj[collapse::whichNA(id_obj, invert = TRUE)])
+                    drop <- dt$id %iin% id_obj
+                    if (length(drop)) {
+                        dt <- dt[-drop]
+                        cls_changed <<- TRUE
+                    }
+                }
+            }
+            mapping <- collapse::ss(mapping, seq_len(nrow(mapping))[-del_idx], check = FALSE)
+        }
 
         if (!nrow(dt) || !nrow(mapping)) return(set(dt, NULL, "value_lower", NULL))
 
@@ -5427,7 +5679,10 @@ trans_postprocess <- function(idf, from, to) {
             # use the first and then handle the other
             m <- collapse::fmatch(dt$value_lower[i_idx], mapping$old)
             ok <- collapse::whichNA(m, invert = TRUE)
-            if (length(ok)) set(dt, i_idx[ok], "value", mapping$new[m[ok]])
+            if (length(ok)) {
+                set(dt, i_idx[ok], "value", mapping$new[m[ok]])
+                cls_changed <<- TRUE
+            }
         }
 
         # special case from v7.2 to v8.0 {{{
@@ -5462,14 +5717,17 @@ trans_postprocess <- function(idf, from, to) {
                         dup[J(value_lower), on = "old", new]
                     }][!is.na(value)]
 
-                    # get other fields
-                    sec_1 <- dt[J(sec$id), on = "id"][!J(sec$index), on = "index"]
-                    # combine and change old id to negative
-                    sec <- rbindlist(list(sec, sec_1))[, id := -id]
-                    setorderv(sec, c("id", "index"))
+                    if (nrow(sec)) {
+                        # get other fields
+                        sec_1 <- dt[J(sec$id), on = "id"][!J(sec$index), on = "index"]
+                        # combine and change old id to negative
+                        sec <- rbindlist(list(sec, sec_1))[, id := -id]
+                        setorderv(sec, c("id", "index"))
 
-                    # combine them all
-                    dt <- rbindlist(list(dt, sec))
+                        # combine them all
+                        dt <- rbindlist(list(dt, sec))
+                        cls_changed <<- TRUE
+                    }
                 }
             }
             # }}}
@@ -5481,6 +5739,7 @@ trans_postprocess <- function(idf, from, to) {
                 ]
 
                 if (nrow(nodal)) {
+                    cls_changed <<- TRUE
                     key <- dt[J(nodal$index - 1L, nodal$id), on = c("index", "id")][,
                         value_lower := stri_trim_both(value_lower)
                     ][stri_isempty(value_lower), value_lower := NA_character_]
@@ -5562,28 +5821,49 @@ trans_postprocess <- function(idf, from, to) {
 
         # split by ":"
         set(meters, NULL, "value_lower", stri_split_fixed(meters$value_lower, ":", meters$num))
-        # since resouce type is never in the middle, only consider the first and
+        # since resource type is never in the middle, only consider the first and
         # last components
         set(meters, NULL, "value_lower_start", vcapply(meters$value_lower, .subset2, 1L))
         set(meters, NULL, "value_lower_end", apply2_chr(meters$value_lower, meters$num, .subset2))
 
-        meters[mapping, on = c("value_lower_start" = "old"), c("value", "value_lower_end") := {
-            list(paste0(i.new, stri_sub(value, stri_length(value_lower_start) + 1L)), NA_character_)
-        }]
-        meters[mapping, on = c("value_lower_end" = "old"), "value" := {
-            paste0(stri_sub(value, to = -stri_length(value_lower_start) - 1L), i.new)
-        }]
+        has_start <- any(meters$value_lower_start %chin% mapping$old)
+        has_end <- any(meters$value_lower_end %chin% mapping$old)
+        if (!has_start && !has_end) return(dt)
 
+        if (has_start) {
+            meters[mapping, on = c("value_lower_start" = "old"), c("value", "value_lower_end") := {
+                list(paste0(i.new, stri_sub(value, stri_length(value_lower_start) + 1L)), NA_character_)
+            }]
+        }
+        if (has_end) {
+            meters[mapping, on = c("value_lower_end" = "old"), "value" := {
+                paste0(stri_sub(value, to = -stri_length(value_lower_start) - 1L), i.new)
+            }]
+        }
+
+        cls_changed <<- TRUE
         dt[meters, on = c("id", "index"), value := i.value]
     }
     # }}}
+    # fast class presence set for current model
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+    present_cids <- collapse::funique(.subset2(idf_env$object, "class_id"))
+    if (!length(present_cids)) return(idf)
+    present_cnames <- .subset2(idd_env$class, "class_name")[
+        idd_class_id_rows(get_idd_cache(idd_env), idd_env$class, present_cids)
+    ]
+    has_cls <- function(cls) any(cls %chin% present_cnames)
+
     # special case from v9.3 to v9.4 {{{
     mtr_custom <- character()
     map <- data.table()
-    if (to == "9.4") {
+    is_to_94 <- to == "9.4"
+    if (is_to_94) {
         # extract names of Meter:Custom and Meter:CustomDecrement
         cls <- c("Meter:Custom", "Meter:CustomDecrement")
-        cls <- cls[idf$is_valid_class(cls)]
+        cls <- cls[cls %chin% present_cnames]
         if (length(cls)) {
             mtr_custom <- stri_trans_tolower(unique(idf$object_name(cls, simplify = TRUE)))
         }
@@ -5601,96 +5881,165 @@ trans_postprocess <- function(idf, from, to) {
         collapse::whichv(REPORTVAR_RULES$from, f),
         collapse::whichv(REPORTVAR_RULES$to, t)
     )]
-    if (nrow(rep_vars)) set(rep_vars, NULL, "old", stri_trans_tolower(rep_vars$old))
+    has_rules <- nrow(rep_vars) > 0L
+    if (has_rules) set(rep_vars, NULL, "old", stri_trans_tolower(rep_vars$old))
+
+    changed_dts <- vector("list", 13L)
+    n_chg <- 0L
+    record_dt <- function(dt) {
+        if (cls_changed && nrow(dt)) {
+            n_chg <<- n_chg + 1L
+            changed_dts[[n_chg]] <<- dt
+        }
+    }
 
     # 1: Output:Variable {{{
-    dt1 <- trans_action(idf, "Output:Variable")
-    dt1 <- reset_key(dt1, 1L)
-    dt1 <- update_var(dt1, rep_vars, 2L, idf = idf)
+    if (has_cls("Output:Variable")) {
+        cls_changed <- FALSE
+        dt1 <- trans_action(idf, "Output:Variable")
+        dt1 <- reset_key(dt1, 1L)
+        if (has_rules) dt1 <- update_var(dt1, rep_vars, 2L, idf = idf)
+        record_dt(dt1)
+    }
     # }}}
     # 2: Output:Meter:* {{{
-    dt2 <- rbindlist(lapply(
-        c("Output:Meter",
-          "Output:Meter:MeterFileOnly",
-          "Output:Meter:Cumulative",
-          "Output:Meter:Cumulative:MeterFileOnly"
-        ),
-        trans_action, idf = idf
-    ))
-    dt2 <- update_var(dt2, rep_vars, 1L, is_meter = TRUE, idf = idf)
-    dt2 <- reset_meter_resource(dt2, map, 1L, exclude = mtr_custom)
+    if (has_rules || is_to_94) {
+        mtr_cls <- c(
+            "Output:Meter",
+            "Output:Meter:MeterFileOnly",
+            "Output:Meter:Cumulative",
+            "Output:Meter:Cumulative:MeterFileOnly"
+        )
+        mtr_cls <- mtr_cls[mtr_cls %chin% present_cnames]
+        if (length(mtr_cls)) {
+            cls_changed <- FALSE
+            dt2 <- rbindlist(lapply(mtr_cls, trans_action, idf = idf))
+            if (has_rules) dt2 <- update_var(dt2, rep_vars, 1L, is_meter = TRUE, idf = idf)
+            if (is_to_94) dt2 <- reset_meter_resource(dt2, map, 1L, exclude = mtr_custom)
+            record_dt(dt2)
+        }
+    }
     # }}}
     # 3: Output:Table:TimeBins {{{
-    dt3 <- trans_action(idf, "Output:Table:TimeBins")
-    dt3 <- reset_key(dt3, 1L)
-    dt3 <- update_var(dt3, rep_vars, 2L, idf = idf)
-    dt3 <- reset_meter_resource(dt3, map, 2L, exclude = mtr_custom)
+    if (has_cls("Output:Table:TimeBins")) {
+        cls_changed <- FALSE
+        dt3 <- trans_action(idf, "Output:Table:TimeBins")
+        dt3 <- reset_key(dt3, 1L)
+        if (has_rules) dt3 <- update_var(dt3, rep_vars, 2L, idf = idf)
+        if (is_to_94) dt3 <- reset_meter_resource(dt3, map, 2L, exclude = mtr_custom)
+        record_dt(dt3)
+    }
     # }}}
     # 4: Output:Table:Monthly {{{
-    dt4 <- trans_action(idf, "Output:Table:Monthly", min_fields = 4L)
-    dt4 <- update_var(dt4, rep_vars, 3L, step = 2L, idf = idf)
-    dt4 <- reset_meter_resource(dt4, map, 3L, step = 2L, exclude = mtr_custom)
+    if ((has_rules || is_to_94) && has_cls("Output:Table:Monthly")) {
+        cls_changed <- FALSE
+        dt4 <- trans_action(idf, "Output:Table:Monthly", min_fields = 4L)
+        if (has_rules) dt4 <- update_var(dt4, rep_vars, 3L, step = 2L, idf = idf)
+        if (is_to_94) dt4 <- reset_meter_resource(dt4, map, 3L, step = 2L, exclude = mtr_custom)
+        record_dt(dt4)
+    }
     # }}}
     # 5: Output:Table:Annual {{{
     # Output:Table:Annual was first added in EnergyPlus v8.4
-    dt5 <- data.table()
-    if (from >= "8.4") {
+    if ((has_rules || is_to_94) && from >= "8.4" && has_cls("Output:Table:Annual")) {
+        cls_changed <- FALSE
         dt5 <- trans_action(idf, "Output:Table:Annual", min_fields = 6L)
-        dt5 <- update_var(dt5, rep_vars, 4L, step = 3L, idf = idf)
-        dt5 <- reset_meter_resource(dt5, map, 4L, step = 3L, exclude = mtr_custom)
+        if (has_rules) dt5 <- update_var(dt5, rep_vars, 4L, step = 3L, idf = idf)
+        if (is_to_94) dt5 <- reset_meter_resource(dt5, map, 4L, step = 3L, exclude = mtr_custom)
+        record_dt(dt5)
     }
     # }}}
     # 6: Meter:Custom {{{
-    dt6 <- trans_action(idf, "Meter:Custom")
-    dt6 <- update_var(dt6, rep_vars, 4L, step = 2L, is_meter = TRUE, idf = idf)
-    dt6 <- reset_meter_resource(dt6, map, 4L, step = 2L, exclude = mtr_custom)
+    if ((has_rules || is_to_94) && has_cls("Meter:Custom")) {
+        cls_changed <- FALSE
+        dt6 <- trans_action(idf, "Meter:Custom")
+        if (has_rules) dt6 <- update_var(dt6, rep_vars, 4L, step = 2L, is_meter = TRUE, idf = idf)
+        if (is_to_94) dt6 <- reset_meter_resource(dt6, map, 4L, step = 2L, exclude = mtr_custom)
+        record_dt(dt6)
+    }
     # }}}
     # 7: Meter:CustomDecrement {{{
-    dt7 <- trans_action(idf, "Meter:CustomDecrement")
-    dt7 <- update_var(dt7, rep_vars, 3L, 2L, is_meter = TRUE, idf = idf)
-    dt7 <- reset_meter_resource(dt7, map, 3L, step = 2L, exclude = mtr_custom)
+    if ((has_rules || is_to_94) && has_cls("Meter:CustomDecrement")) {
+        cls_changed <- FALSE
+        dt7 <- trans_action(idf, "Meter:CustomDecrement")
+        if (has_rules) dt7 <- update_var(dt7, rep_vars, 3L, 2L, is_meter = TRUE, idf = idf)
+        if (is_to_94) dt7 <- reset_meter_resource(dt7, map, 3L, step = 2L, exclude = mtr_custom)
+        record_dt(dt7)
+    }
     # }}}
     # 8: ExternalInterface:FunctionalMockupUnitImport:From:Variable & ExternalInterface:FunctionalMockupUnitExport:From:Variable {{{
-    dt8_1 <- trans_action(idf, "ExternalInterface:FunctionalMockupUnitImport:From:Variable")
-    dt8_2 <- trans_action(idf, "ExternalInterface:FunctionalMockupUnitExport:From:Variable")
-    dt8 <- rbindlist(list(dt8_1, dt8_2))
-    dt8 <- reset_key(dt8, 1L)
-    dt8 <- update_var(dt8, rep_vars, 2L, idf = idf)
+    fmu_cls <- c(
+        "ExternalInterface:FunctionalMockupUnitImport:From:Variable",
+        "ExternalInterface:FunctionalMockupUnitExport:From:Variable"
+    )
+    fmu_cls <- fmu_cls[fmu_cls %chin% present_cnames]
+    if (length(fmu_cls)) {
+        cls_changed <- FALSE
+        dt8 <- rbindlist(lapply(fmu_cls, trans_action, idf = idf))
+        dt8 <- reset_key(dt8, 1L)
+        if (has_rules) dt8 <- update_var(dt8, rep_vars, 2L, idf = idf)
+        record_dt(dt8)
+    }
     # }}}
     # 9: EnergyManagementSystem:Sensor {{{
-    dt9 <- trans_action(idf, "EnergyManagementSystem:Sensor")
-    dt9 <- update_var(dt9, rep_vars, 3L, idf = idf)
-    dt9 <- reset_meter_resource(dt9, map, 3L, exclude = mtr_custom)
+    if ((has_rules || is_to_94) && has_cls("EnergyManagementSystem:Sensor")) {
+        cls_changed <- FALSE
+        dt9 <- trans_action(idf, "EnergyManagementSystem:Sensor")
+        if (has_rules) dt9 <- update_var(dt9, rep_vars, 3L, idf = idf)
+        if (is_to_94) dt9 <- reset_meter_resource(dt9, map, 3L, exclude = mtr_custom)
+        record_dt(dt9)
+    }
     # }}}
     # 10: DemandManagerAssignmentList {{{
-    dt10 <- trans_action(idf, "DemandManagerAssignmentList")
-    dt10 <- update_var(dt10, rep_vars, 2L, is_meter = TRUE, idf = idf)
-    dt10 <- reset_meter_resource(dt10, map, 2L, exclude = mtr_custom)
+    if ((has_rules || is_to_94) && has_cls("DemandManagerAssignmentList")) {
+        cls_changed <- FALSE
+        dt10 <- trans_action(idf, "DemandManagerAssignmentList")
+        if (has_rules) dt10 <- update_var(dt10, rep_vars, 2L, is_meter = TRUE, idf = idf)
+        if (is_to_94) dt10 <- reset_meter_resource(dt10, map, 2L, exclude = mtr_custom)
+        record_dt(dt10)
+    }
     # }}}
     # 11: UtilityCost:Tariff {{{
-    dt11 <- trans_action(idf, "UtilityCost:Tariff")
-    dt11 <- update_var(dt11, rep_vars, 2L, is_meter = TRUE, idf = idf)
-    dt11 <- reset_meter_resource(dt11, map, 2L, exclude = mtr_custom)
+    if ((has_rules || is_to_94) && has_cls("UtilityCost:Tariff")) {
+        cls_changed <- FALSE
+        dt11 <- trans_action(idf, "UtilityCost:Tariff")
+        if (has_rules) dt11 <- update_var(dt11, rep_vars, 2L, is_meter = TRUE, idf = idf)
+        if (is_to_94) dt11 <- reset_meter_resource(dt11, map, 2L, exclude = mtr_custom)
+        record_dt(dt11)
+    }
     # }}}
     # 12: ElectricLoadCenter:Transformer {{{
-    dt12 <- trans_action(idf, "ElectricLoadCenter:Transformer")
-    dt12 <- update_var(dt12, rep_vars, 19L, step = 1L, is_meter = TRUE, idf = idf)
-    dt12 <- reset_meter_resource(dt12, map, 19L, step = 1L, exclude = mtr_custom)
+    if ((has_rules || is_to_94) && has_cls("ElectricLoadCenter:Transformer")) {
+        cls_changed <- FALSE
+        dt12 <- trans_action(idf, "ElectricLoadCenter:Transformer")
+        if (has_rules) dt12 <- update_var(dt12, rep_vars, 19L, step = 1L, is_meter = TRUE, idf = idf)
+        if (is_to_94) dt12 <- reset_meter_resource(dt12, map, 19L, step = 1L, exclude = mtr_custom)
+        record_dt(dt12)
+    }
     # }}}
     # 13: ElectricLoadCenter:Distribution {{{
-    dt13 <- trans_action(idf, "ElectricLoadCenter:Distribution")
-    dt13 <- update_var(dt13, rep_vars, c(6L, 12L), is_meter = TRUE, idf = idf)
-    dt13 <- reset_meter_resource(dt13, map, c(6L, 12L), exclude = mtr_custom)
+    if ((has_rules || is_to_94) && has_cls("ElectricLoadCenter:Distribution")) {
+        cls_changed <- FALSE
+        dt13 <- trans_action(idf, "ElectricLoadCenter:Distribution")
+        if (has_rules) dt13 <- update_var(dt13, rep_vars, c(6L, 12L), is_meter = TRUE, idf = idf)
+        if (is_to_94) dt13 <- reset_meter_resource(dt13, map, c(6L, 12L), exclude = mtr_custom)
+        record_dt(dt13)
+    }
     # }}}
 
-    dt <- rbindlist(mget(paste0("dt", 1:13)))
+    dt <- if (n_chg) rbindlist(changed_dts[seq_len(n_chg)]) else data.table()
+    if (!nrow(dt) && !length(id_del)) return(idf)
+
+    old_comments <- trans_capture_comments(idf, dt)
+    id_del <- unique(c(id_del, if (nrow(dt)) dt[id > 0L, id] else integer(0L)))
+    if (length(id_del)) {
+        trans_del_objects(idf, id_del, defer_ref = defer_ref)
+    }
     if (!nrow(dt)) return(idf)
 
-    if (length(id_del <- unique(c(id_del, dt[id > 0, id])))) {
-        trans_process_load(idf$clone()$del(id_del), idf, dt, empty = FALSE)
-    } else {
-        trans_process_load(idf$clone(), idf, dt, empty = FALSE)
-    }
+    trans_process_load(idf, old_idf = NULL, dt, empty = FALSE,
+        defer_ref = defer_ref, old_comments = old_comments, old_ver = from
+    )
 }
 # }}}
 
@@ -5704,15 +6053,29 @@ split_trans_by_id <- function(dt) {
 # trans_action {{{
 #' @importFrom checkmate assert_true test_names
 trans_action <- function(idf, class, min_fields = 1L, all = FALSE, align = TRUE, ...) {
-    assert_true(idf$is_valid_class(class, all = TRUE))
-    if (!idf$is_valid_class(class)) return(data.table())
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    cls_dt <- idd_env$class
+    cls_in <- unname(class)
+    m_cls <- collapse::fmatch(cls_in, .subset2(cls_dt, "class_name"))
+    if (anyNA(m_cls)) {
+        assert_true(idf$is_valid_class(class, all = TRUE))
+        if (!idf$is_valid_class(class)) return(data.table())
+    } else {
+        cids <- .subset2(cls_dt, "class_id")[m_cls]
+        obj_cids <- .subset2(priv$idf_env()$object, "class_id")
+        if (length(cids) == 1L) {
+            if (!collapse::anyv(obj_cids, cids)) return(data.table())
+        } else if (!length(obj_cids %iin% cids)) {
+            return(data.table())
+        }
+    }
 
     dt <- idf$to_table(class = class, align = align, all = all)
 
     # make sure min fields are returned
     if (!all && min_fields > max(dt$index)) {
         cur_max <- max(dt$index)
-        num_obj <- length(unique(dt$id))
         miss <- dt[J(rep(1L, min_fields - cur_max)), on = "index", allow.cartesian = TRUE][
             , index := seq(cur_max + 1L, min_fields), by = "id"]
         set(miss, NULL, c("field", "value"), NA_character_)
@@ -5729,13 +6092,15 @@ trans_action_dt <- function(dt, ...) {
     act <- list(...)
     if (!length(act)) return(dt)
 
-    new <- data.table()
+    new_list <- vector("list", length(act) + 1L)
+    n_new <- 1L
+    need_sort <- FALSE
 
     for (i in seq_along(act)) {
         action <- names(act)[[i]]
         content <- act[[i]]
 
-        new1 <- data.table()
+        new1 <- NULL
         if (action == "reset") {
             if (length(content) == 2L) {
                 i_idx <- dt$index %iin% as.integer(content[[1L]])
@@ -5758,6 +6123,7 @@ trans_action_dt <- function(dt, ...) {
             drop <- dt$index %iin% as.integer(setdiff(content[[2L]], content[[1L]]))
             if (length(drop)) dt <- dt[-drop]
             dt[J(content[[1L]]), on = "index", `:=`(index = content[[2L]]), by = "id"]
+            need_sort <- TRUE
         } else if (action == "add") {
             # if no new value is given, assign NA
             if (length(content) == 1L) content[[2L]] <- rep(NA_character_, length(content[[1L]]))
@@ -5769,7 +6135,7 @@ trans_action_dt <- function(dt, ...) {
         } else if (action == "insert") {
             # if no new value is given, assign NA
             if (length(content) == 1L) content[[2]] <- rep(NA_character_, length(content[[1L]]))
-            # if no step value is given, assgin zero
+            # if no step value is given, assign zero
             if (length(content) == 2L) content[[3L]] <- 0L
 
             # calculate new index of group rows to insert
@@ -5819,12 +6185,19 @@ trans_action_dt <- function(dt, ...) {
             }
         }
 
-        new <- rbindlist(list(new, new1), use.names = TRUE)
+        if (!is.null(new1) && nrow(new1)) {
+            n_new <- n_new + 1L
+            new_list[[n_new]] <- new1
+            need_sort <- TRUE
+        }
     }
 
-    new_dt <- rbindlist(list(dt, new), use.names = TRUE)
-    setorderv(new_dt, c("id", "index"))
-    new_dt
+    if (n_new > 1L) {
+        new_list[[1L]] <- dt
+        dt <- rbindlist(new_list[seq_len(n_new)], use.names = TRUE)
+    }
+    if (need_sort) setorderv(dt, c("id", "index"))
+    dt
 }
 # }}}
 # trans_upper_versions {{{
@@ -5853,50 +6226,42 @@ trans_fun_names <- function(vers) {
 }
 # }}}
 # trans_process_load {{{
-trans_process_load <- function(new_idf, old_idf, dt, empty = TRUE) {
+trans_process_load <- function(new_idf, old_idf, dt, empty = TRUE,
+                               defer_ref = FALSE, old_comments = NULL, old_ver = NULL) {
     if (!nrow(dt)) return(new_idf)
 
-    # get object table from old input
-    old_obj <- get_priv_env(old_idf)$idf_env()$object
-    old <- old_obj[old_obj$object_id %iin% dt$id]
-
-    # get object table before inserting new objects
-    new_before <- get_priv_env(new_idf)$idf_env()$object
+    if (is_idf(old_idf)) {
+        if (is.null(old_comments)) old_comments <- trans_capture_comments(old_idf, dt)
+        if (is.null(old_ver)) old_ver <- old_idf$version()
+    }
 
     # insert new objects
-    new_idf$load(dt, .unique = FALSE, .default = FALSE, .empty = empty)
+    added_ids <- trans_load_objects(new_idf, dt, default = FALSE, empty = empty, defer_ref = defer_ref)
 
-    if (is.null(unlist(old$comment, use.names = FALSE))) return(new_idf)
+    if (is.null(old_comments) || !nrow(old_comments) || !length(added_ids)) return(new_idf)
 
-    # update
+    # update comments on newly inserted objects
     input <- dt[, list(rleid = .GRP), by = list(object_id = id, class)]
-    input[old, on = "object_id", comment := i.comment]
+    input[old_comments, on = "object_id", comment := i.comment]
 
     new_idf_env <- get_priv_env(new_idf)$idf_env()
     idf_state_detach(new_idf_env, "object")
-    new_idf_env$object[
-        !new_before, on = "object_id", `:=`(comment = {
-            if (.N == nrow(input)) {
-                if (.N == 1L) {
-                    list(input$comment)
-                } else {
-                    input$comment
-                }
-            } else {
-                warn(
-                    paste0("Failed to preserve comments of objects involved during transition ",
-                        "from ", old_idf$version()[, 1:2], " to ", new_idf$version()[, 1:2], ". ",
-                        "Comments of objects below will be removed:\n",
-                        get_object_info(.SD, c("name", "id"), collapse = "\n")
-                    ),
-                    paste0("warning_trans_",
-                        gsub(".", "", as.character(old_idf$version()), fixed = TRUE), "_",
-                        gsub(".", "", as.character(new_idf$version()), fixed = TRUE))
-
-                )
-                list(comment)
-            }
-    })]
+    add_rows <- idf_object_rows(new_idf_env, added_ids, order = "table")
+    if (length(add_rows) == nrow(input)) {
+        set(new_idf_env$object, add_rows, "comment", input$comment)
+    } else {
+        ver_from <- if (!is.null(old_ver)) old_ver else new_idf$version()
+        warn(
+            paste0("Failed to preserve comments of objects involved during transition ",
+                "from ", ver_from[, 1:2], " to ", new_idf$version()[, 1:2], ". ",
+                "Comments of objects below will be removed:\n",
+                get_object_info(collapse::ss(new_idf_env$object, add_rows, check = FALSE), c("name", "id"), collapse = "\n")
+            ),
+            paste0("warning_trans_",
+                gsub(".", "", as.character(ver_from), fixed = TRUE), "_",
+                gsub(".", "", as.character(new_idf$version()), fixed = TRUE))
+        )
+    }
     idf_state_bump(new_idf_env)
 
     new_idf
