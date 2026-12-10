@@ -302,3 +302,144 @@ test_that("S7_on_build keeps base generics out of eplusr namespace for S3 dispat
     expect_true("print.IdfObjects" %in% base_s3)
     expect_true("print.IdfValidity" %in% base_s3)
 })
+
+test_that("IdfObjects mutable batch methods ($set, $rename, $dup, $del) and $value()", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+
+    mats <- idf$Material_NoMass
+    expect_equal(length(mats), 2L)
+
+    # 1. $value(): single indexed lookup matching IdfObject$value()
+    v_all <- mats$value()
+    expect_equal(v_all, lapply(mats, function(o) o$value()))
+    v_sub <- mats$value(c("Name", "Thermal_Resistance"))
+    expect_equal(v_sub, lapply(mats, function(o) o$value(c("Name", "Thermal_Resistance"))))
+    v_s1 <- mats$value("Thermal_Resistance", simplify = TRUE)
+    expect_identical(v_s1, c(R13LAYER = "2.290965", R31LAYER = "5.456"))
+    v_sm <- mats$value(c("Name", "Roughness"), simplify = TRUE)
+    expect_equal(v_sm, lapply(mats, function(o) o$value(c("Name", "Roughness"), simplify = TRUE)))
+    v_full <- mats$value(all = TRUE)
+    expect_equal(v_full, lapply(mats, function(o) o$value(all = TRUE)))
+
+    # 2. $set(): scalar broadcast, length-matched vector, updater formula/fn, .default, .comment, chaining
+    ret <- mats$set(Roughness = "Smooth", Thermal_Resistance = c(3.0, 6.0))
+    expect_identical(ret, mats)
+    expect_identical(mats$value("Roughness", simplify = TRUE), c(R13LAYER = "Smooth", R31LAYER = "Smooth"))
+    expect_equal(unname(unlist(lapply(mats$value("Thermal_Resistance"), `[[`, 1L))), c(3.0, 6.0))
+
+    # Formula updater and chaining
+    mats$set(Thermal_Resistance = ~ . * 2)$set(.comment = c("batch comment"))
+    expect_equal(unname(unlist(lapply(mats$value("Thermal_Resistance"), `[[`, 1L))), c(6.0, 12.0))
+    expect_identical(mats[[1L]]$comment(), "batch comment")
+    expect_identical(mats[[2L]]$comment(), "batch comment")
+
+    # Per-object .comment list and clearing with .default = TRUE
+    mats$set(.comment = list("c1", "c2"), Thermal_Absorptance = NULL, .default = TRUE)
+    expect_identical(mats[[1L]]$comment(), "c1")
+    expect_identical(mats[[2L]]$comment(), "c2")
+    expect_equal(mats[[1L]]$Thermal_Absorptance, 0.9)
+
+    # Length mismatch errors cleanly
+    expect_error(mats$set(Thermal_Resistance = c(1.0, 2.0, 3.0)), "length 1 or 2")
+
+    # 3. Multi-class slice: shared field works; missing field strictly errors
+    multi <- idf$objects(c("R13LAYER", "C5 - 4 IN HW CONCRETE"))
+    expect_equal(multi$class_name(), c("Material:NoMass", "Material"))
+    multi$set(Roughness = "VeryRough")
+    expect_identical(multi$value("Roughness", simplify = TRUE),
+        c(R13LAYER = "VeryRough", `C5 - 4 IN HW CONCRETE` = "VeryRough"))
+    expect_error(multi$set(Thickness = 0.1), class = "eplusr_error_invalid_field_name")
+    expect_error(multi$value("Thickness"), class = "eplusr_error_invalid_field_name")
+
+    # 4. $dup(): returns new IdfObjects collection; auto-named & explicit names
+    duped <- mats$dup()
+    expect_s3_class(duped, "IdfObjects")
+    expect_equal(length(duped), 2L)
+    expect_equal(duped$name(), c("R13LAYER 1", "R31LAYER 1"))
+
+    duped2 <- mats$dup(c("R13_COPY", "R31_COPY"))
+    expect_equal(duped2$name(), c("R13_COPY", "R31_COPY"))
+
+    # 5. $rename(): vector and function, returns self for chaining
+    ret_ren <- duped2$rename(c("R13_REN", "R31_REN"))
+    expect_identical(ret_ren, duped2)
+    expect_equal(duped2$name(), c("R13_REN", "R31_REN"))
+    duped2$rename(function(x) paste0(x, "_2"))
+    expect_equal(duped2$name(), c("R13_REN_2", "R31_REN_2"))
+
+    # O(1) single-name lookup reflects renamed & missing names accurately
+    expect_equal(duped2$R13_REN_2$id(), duped2$id()[[1L]])
+    expect_null(duped2$R13_REN)
+
+    # 6. $del(): deletes all objects in collection in one batch
+    n_before <- idf$object_num("Material:NoMass")
+    duped$del(.force = TRUE)
+    duped2$del(.force = TRUE)
+    expect_equal(idf$object_num("Material:NoMass"), n_before - 4L)
+    expect_error(duped$value(), class = "eplusr_error_invalid_object_id")
+
+    # 7. Empty collection edge cases
+    empty <- mats[integer()]
+    expect_identical(empty$set(Roughness = "Smooth"), empty)
+    expect_identical(empty$rename(character()), empty)
+    expect_equal(length(empty$dup()), 0L)
+    expect_identical(empty$del(), empty)
+    expect_identical(empty$value(), stats::setNames(list(), character()))
+    expect_identical(empty$value("Roughness", simplify = TRUE), stats::setNames(character(), character()))
+
+    # 8. Extensible fields beyond current IDD num_fields in $set() and $value()
+    idf_ext <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    surfs <- idf_ext$objects_in_class("BuildingSurface:Detailed")[1:2]
+    # Compute vertex indices guaranteed to exceed current IDD num_fields even in a warm session
+    cur_nf <- idf_ext$definition("BuildingSurface:Detailed")$num_fields()
+    next_v <- (cur_nf - 11L) %/% 3L + 1L
+    vx_nm <- paste0("vertex_", next_v, "_x_coordinate")
+    vy_nm <- paste0("vertex_", next_v, "_y_coordinate")
+    vz_idx <- 11L + next_v * 3L
+    args_ext <- stats::setNames(list(c(1.0, 2.0), c(3.0, 4.0), c(5.0, 6.0)),
+        c(vx_nm, vy_nm, paste0("..", vz_idx)))
+    without_checking(surfs$set(args_ext))
+    expect_equal(unname(unlist(lapply(surfs$value(vx_nm), `[[`, 1L))), c(1.0, 2.0))
+    expect_equal(unname(unlist(lapply(surfs$value(vy_nm), `[[`, 1L))), c(3.0, 4.0))
+    expect_equal(unname(unlist(lapply(surfs$value(vz_idx), `[[`, 1L))), c(5.0, 6.0))
+    # Unexpanded vertex beyond cur_nf via $value() (character and numeric index)
+    v_next_nm <- paste0("vertex_", next_v + 1L, "_x_coordinate")
+    v_next_idx <- 11L + (next_v + 1L) * 3L + 1L
+    v_chr <- surfs$value(v_next_nm)
+    expect_equal(length(v_chr), 2L)
+    expect_true(all(vapply(v_chr, function(x) is.na(x[[1L]]), logical(1L))))
+    v_num <- surfs$value(v_next_idx)
+    expect_equal(length(v_num), 2L)
+    expect_true(all(vapply(v_num, function(x) is.na(x[[1L]]), logical(1L))))
+
+    # 9. $value() and $set() edge cases: unit=TRUE, empty which, invalid which, list/integer/logical values, errors
+    expect_equal(mats$value(character()), stats::setNames(list(stats::setNames(list(), character()), stats::setNames(list(), character())), mats$name()))
+    expect_equal(mats$value(character(), simplify = TRUE), stats::setNames(list(character(), character()), mats$name()))
+    expect_error(mats$value(NA_character_), "missing values")
+    expect_error(mats$value(TRUE), "integer vector")
+    expect_error(mats$value(999L), class = "eplusr_error_invalid_field_index")
+    v_u <- mats$value("Thermal_Resistance", unit = TRUE)
+    expect_s3_class(v_u[[1L]][[1L]], "units")
+    # Single-list form, positional, integer, logical, per-object list with NULL & updater
+    mats$set(list(Roughness = c("Rough", "Smooth"), Thermal_Resistance = list(2.5, ~ . + 1)))
+    expect_equal(unname(unlist(lapply(mats$value("Thermal_Resistance"), `[[`, 1L))), c(2.5, 13.0))
+    sc <- idf$objects_in_class("SimulationControl")
+    sc$set(list(TRUE, FALSE))
+    expect_identical(sc$value(1:2, simplify = TRUE)[[1L]], c("Yes", "No"))
+    # Error paths: Version, NA value, NA in vector, invalid list element, invalid comment, duplicate field
+    expect_error(idf$objects_in_class("Version")$set(version_identifier = "9.0"), class = "eplusr_error_set_version")
+    expect_error(mats$set(Thermal_Resistance = NA_real_), "cannot be NA")
+    expect_error(mats$set(Thermal_Resistance = c(1.0, NA_real_)), "cannot contain NA")
+    expect_error(mats$set(Thermal_Resistance = list(1.0, c(2.0, 3.0))), "Invalid element")
+    expect_error(mats$set(Thermal_Resistance = new.env()), "Invalid value")
+    expect_error(mats$set(.comment = list("ok", 123)), "character vector without NAs")
+    expect_error(mats$set(.comment = 123), "character vector without NAs")
+    expect_error(mats$set(Roughness = "Rough", Roughness = "Smooth"), class = "eplusr_error_dots_dup_name")
+    expect_error(mats$set(..999 = 1), class = "eplusr_error_invalid_field_index")
+    expect_error(mats$set(list("a", "b", "c", "d", "e", "f", "g", "h", "i", "j")), class = "eplusr_error_invalid_field_index")
+    expect_error(mats$set(list(Roughness = "Rough", ..2 = "Smooth")), class = "eplusr_error_dots_dup_name")
+    # Empty $set() returns self unchanged
+    expect_identical(mats$set(), mats)
+})

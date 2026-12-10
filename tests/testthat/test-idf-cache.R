@@ -579,9 +579,9 @@ test_that("non-structural state bump preserves cache, isolates CoW clones, and c
         c(12L, 14L, NA_integer_, NA_integer_, NA_integer_)
     )
     expect_false(is.null(clone_env$.idf_cache$obj_name_env))
-    # Rename via $rename() clears obj_name_env so new name resolves and old name returns NA
+    # Rename via $rename() updates obj_name_env incrementally so new name resolves and old name returns NA
     idf_clone$rename(R13_RENAMED = "R13LAYER")
-    expect_null(clone_env$.idf_cache$obj_name_env)
+    expect_false(is.null(clone_env$.idf_cache$obj_name_env))
     expect_identical(
         idf_object_name_rows(clone_env, c("r13_renamed", "r13layer")),
         c(12L, NA_integer_)
@@ -623,6 +623,162 @@ test_that("non-structural state bump preserves cache, isolates CoW clones, and c
     expect_identical(idf_object_name_rows(rep_env, "c5 - 4 in hw concrete"), 14L)
     expect_error(idf_rep$Material <- "Zone, BadZone;")
     expect_identical(idf_object_name_rows(rep_env, "c5 - 4 in hw concrete"), 14L)
+})
+
+test_that("atomic state store: IdfScheduleCompact Seed-Delta log fix and non-structural cache preservation", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    sch0 <- schedule_compact(idf, "SeedSch", new = TRUE)
+    sch0$set(allday = list(..24 = 1.0), .check_range = FALSE)
+    sch_nm <- "SeedSch"
+
+    # 1. IdfScheduleCompact$set() updates m_log (uuid, order, unsaved) so Seed-Delta writes edited schedule
+    p_base <- tempfile(fileext = ".idf")
+    p_tpl <- tempfile(fileext = ".idf")
+    p_ref <- tempfile(fileext = ".idf")
+    on.exit(unlink(c(p_base, p_tpl, p_ref)), add = TRUE)
+    idf$save(p_base, overwrite = TRUE)
+
+    tpl <- idf_format_template(idf)
+    idf_mod <- idf$clone(deep = TRUE)
+    stamp_idf_lineage(idf_mod, tpl)
+    uuid_before <- get_priv_env(idf_mod)$uuid()
+    expect_false(idf_mod$is_unsaved())
+
+    sch <- schedule_compact(idf_mod, sch_nm)
+    sch$set(allday = list(..12 = 0.25, ..24 = 0.75), .check_range = FALSE)
+
+    expect_true(idf_mod$is_unsaved())
+    expect_false(identical(get_priv_env(idf_mod)$uuid(), uuid_before))
+
+    save_idf_from_template(idf_mod, tpl, p_tpl, overwrite = TRUE)
+    idf_mod$save(p_ref, overwrite = TRUE)
+    expect_identical(readLines(p_tpl), readLines(p_ref))
+    expect_true(any(grepl("0.25", readLines(p_tpl), fixed = TRUE)))
+
+    # 2. idfobj_comment(), set_geom_vertices(), idfgeom_coord_system() preserve .idf_cache
+    idf2 <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env2 <- get_priv_env(idf2)$idf_env()
+    data.table::setattr(env2$object, "index", NULL)
+    data.table::setattr(env2$value, "index", NULL)
+    data.table::setattr(env2$reference, "index", NULL)
+    c_before <- get_idf_cache(env2)
+    invisible(get_idf_obj_name_index(env2, cache = c_before))
+    val_starts_orig <- c_before$val_starts
+
+    idf2$object(14L)$comment("non-structural comment", append = NULL)
+    expect_identical(env2$.idf_cache, c_before)
+    expect_identical(env2$.idf_cache$val_starts, val_starts_orig)
+    expect_false(is.null(env2$.idf_cache$obj_name_env))
+
+    geom <- idf2$geometry()
+    geom$round_digits(3L)
+    expect_identical(env2$.idf_cache, c_before)
+    expect_identical(env2$.idf_cache$val_starts, val_starts_orig)
+    expect_null(attr(env2$value, "index", exact = TRUE))
+
+    # 3. Incremental cache maintenance across add -> dup -> rename -> del
+    idf3 <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env3 <- get_priv_env(idf3)$idf_env()
+    c3 <- get_idf_cache(env3)
+    invisible(get_idf_obj_name_index(env3, cache = c3))
+
+    added <- idf3$add(Schedule_Constant = list("IncSch1", "Fraction", 0.5))
+    expect_identical(env3$.idf_cache, c3)
+    expect_identical(idf_object_name_rows(env3, "incsch1"), nrow(env3$object))
+    expect_identical(idf_object_rows(env3, added[[1L]]$id()), nrow(env3$object))
+
+    duped <- idf3$dup(added[[1L]]$id())
+    dup_id <- duped[[1L]]$id()
+    expect_identical(env3$.idf_cache, c3)
+    expect_identical(idf_object_rows(env3, dup_id), nrow(env3$object))
+    expect_identical(idf_object_name_rows(env3, "incsch1 1"), nrow(env3$object))
+
+    idf3$rename(IncSch1_Ren = dup_id)
+    expect_identical(env3$.idf_cache, c3)
+    expect_identical(idf_object_name_rows(env3, c("incsch1_ren", "incsch1 1")), c(nrow(env3$object), NA_integer_))
+
+    idf3$del(dup_id, .force = TRUE)
+    expect_identical(env3$.idf_cache, c3)
+    expect_identical(idf_object_rows(env3, dup_id), NA_integer_)
+    expect_identical(idf_object_name_rows(env3, "incsch1_ren"), NA_integer_)
+    expect_identical(idf_object_rows(env3, added[[1L]]$id()), nrow(env3$object))
+
+    # 4. End-to-end ParametricJob$apply_measure() with IdfScheduleCompact writes edited schedule
+    f_seed_sch <- tempfile(fileext = ".idf")
+    dir_param_sch <- tempfile("param_sch_")
+    on.exit(unlink(c(f_seed_sch, dir_param_sch), recursive = TRUE), add = TRUE)
+    idf$save(f_seed_sch, overwrite = TRUE, copy_external = FALSE)
+    pj <- param_job(f_seed_sch, NULL)
+    mod_sch <- function(idf, val) {
+        sch <- schedule_compact(idf, sch_nm)
+        sch$set(allday = list(..12 = val, ..24 = 1.0), .check_range = FALSE)
+        idf
+    }
+    pj$apply_measure(mod_sch, val = c(0.15, 0.35))
+    saved_paths <- pj$save(dir = dir_param_sch, separate = TRUE)
+    lines_case1 <- readLines(saved_paths$model[[1L]])
+    lines_case2 <- readLines(saved_paths$model[[2L]])
+    expect_true(any(grepl("0.15", lines_case1, fixed = TRUE)))
+    expect_true(any(grepl("0.35", lines_case2, fixed = TRUE)))
+
+    # 5. CoW obj_name_env isolation when non-name mutation precedes rename/add on clone
+    idf_cow1 <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env_cow1 <- get_priv_env(idf_cow1)$idf_env()
+    invisible(get_idf_obj_name_index(env_cow1))
+    expect_identical(idf_object_name_rows(env_cow1, "r13layer"), 12L)
+
+    idf_cow2 <- idf_cow1$clone(deep = TRUE)
+    env_cow2 <- get_priv_env(idf_cow2)$idf_env()
+    # Non-name mutation clones cache with clone_names = FALSE, keeping obj_name_env shared
+    idf_cow2$object(14L)$comment("clone comment only", append = NULL)
+    expect_true(idf_state_get(env_cow2)$obj_name_shared)
+    # Subsequent rename and add on clone MUST clone obj_name_env rather than mutating parent's
+    idf_cow2$rename(R13_COW_RENAMED = "R13LAYER")
+    idf_cow2$add(Material_NoMass = list("COW_ONLY_MAT", "Rough", 1.25))
+    expect_identical(idf_object_name_rows(env_cow1, c("r13layer", "r13_cow_renamed", "cow_only_mat")),
+        c(12L, NA_integer_, NA_integer_))
+    expect_identical(idf_cow1$object("R13LAYER")$id(), 12L)
+    expect_false(idf_cow1$is_valid_name("R13_COW_RENAMED"))
+    expect_false(idf_cow1$is_valid_name("COW_ONLY_MAT"))
+    expect_identical(idf_cow2$object("R13_COW_RENAMED")$id(), 12L)
+    expect_true(idf_cow2$is_valid_name("COW_ONLY_MAT"))
+
+    # 6. with_idf_batch() rollback after comment + rename restores parent obj_name_env
+    idf_rb <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env_rb <- get_priv_env(idf_rb)$idf_env()
+    invisible(get_idf_obj_name_index(env_rb))
+    expect_error(
+        with_idf_batch(env_rb, get_priv_env(idf_rb)$m_log, {
+            idf_rb$object(14L)$comment("temp batch comment", append = NULL)
+            idf_rb$rename(R13_TEMP_RB = "R13LAYER")
+            stop("forced rollback")
+        }),
+        "forced rollback"
+    )
+    expect_identical(idf_object_name_rows(env_rb, c("r13layer", "r13_temp_rb")), c(12L, NA_integer_))
+    expect_identical(idf_rb$object("R13LAYER")$id(), 12L)
+    expect_false(idf_rb$is_valid_name("R13_TEMP_RB"))
+
+    # 7. Duplicate-name recount on delete and rename (n_rem > 1, n_rem == 1, n_rem == 0)
+    idf_dn <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env_dn <- get_priv_env(idf_dn)$idf_env()
+    invisible(get_idf_obj_name_index(env_dn))
+    a1 <- idf_dn$add(Zone = list("R13LAYER"))
+    a2 <- idf_dn$add(Schedule_Constant = list("R13LAYER", "Fraction", 0.5))
+    expect_identical(idf_object_name_rows(env_dn, "r13layer"), NA_integer_)
+    # Delete one duplicate (tail): still 2 remaining -> still ambiguous (-1L)
+    idf_dn$del(a2[[1L]]$id(), .force = TRUE)
+    expect_identical(idf_object_name_rows(env_dn, "r13layer"), NA_integer_)
+    # Rename second duplicate -> only original R13LAYER left -> unique row restored!
+    idf_dn$rename(ZONE_R13_UNIQ = a1[[1L]]$id())
+    expect_identical(idf_object_name_rows(env_dn, c("r13layer", "zone_r13_uniq")), c(12L, nrow(env_dn$object)))
+    # Non-tail delete clears obj_name_env safely and rebuilds on demand
+    idf_dn$del(14L, .force = TRUE)
+    expect_null(env_dn$.idf_cache$obj_name_env)
+    expect_identical(idf_object_name_rows(env_dn, "r13layer"), 12L)
 })
 # }}}
 

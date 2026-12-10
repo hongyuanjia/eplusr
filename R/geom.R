@@ -518,9 +518,18 @@ idfgeom_coord_system <- function(self, private, detailed = NULL, simple = NULL, 
         "choice"
     )
     idf_env <- get_priv_env(private$m_parent)$idf_env()
-    idf_state_detach(idf_env, "value")
-    idf_env$value[val, on = "value_id", value_chr := i.value_chr]
-    idf_state_bump(idf_env)
+    idf_state_detach(idf_env, "value", preserve_cache = TRUE)
+    m_v <- idf_value_id_rows(idf_env, val$value_id)
+    ok_v <- collapse::whichNA(m_v, invert = TRUE)
+    if (length(ok_v)) {
+        set(idf_env$value, m_v[ok_v], "value_chr", val$value_chr[ok_v])
+    }
+    idf_state_commit(
+        idf_env,
+        log = get_priv_env(private$m_parent)$m_log,
+        action = "modify", modified = ggr$id(),
+        structural = FALSE, name_changed = FALSE, dirty_oids = ggr$id()
+    )
 
     # update vertices of detailed geometries
     if (rules$coordinate_system != private$m_geoms$rules$coordinate_system) {
@@ -639,7 +648,22 @@ idfgeom_cal_property <- function(self, private, class = NULL, object = NULL, fun
     if (NROW(geoms$daylighting_point)) {
         geoms$vertices <- geoms$vertices[!J(geoms$daylighting_point$id), on = "id"]
     }
-    prop <- get_newall_vector(geoms$vertices)[, by = "id", list(property = fun(c(x, y, z)))]
+    nv <- get_newall_vector(geoms$vertices)
+    x <- .subset2(nv, "x")
+    y <- .subset2(nv, "y")
+    z <- .subset2(nv, "z")
+    if (identical(fun, get_area)) {
+        prop <- data.table(id = .subset2(nv, "id"), property = sqrt(x * x + y * y + z * z) / 2.0)
+    } else if (identical(fun, get_azimuth) || identical(fun, get_tilt)) {
+        mag <- sqrt(x * x + y * y + z * z)
+        axis_val <- if (identical(fun, get_azimuth)) y else z
+        d <- rad_to_deg(acos(axis_val / mag))
+        neg <- collapse::whichv(x < 0, TRUE)
+        if (length(neg)) d[neg] <- d[neg] + 180
+        prop <- data.table(id = .subset2(nv, "id"), property = d)
+    } else {
+        prop <- nv[, by = "id", list(property = fun(c(x, y, z)))]
+    }
 
     add_zone_space_name(geoms)
     cols <- c("id", "name", "class", "zone_name", "space_name", "surface_type")

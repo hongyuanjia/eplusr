@@ -235,7 +235,6 @@ Epw <- R6::R6Class(classname = "Epw",
             epw_file <- parse_epw_file(path, encoding = encoding)
 
             private$m_idf_env <- list2env(epw_file$header, parent = emptyenv())
-            idf_state_init(private$m_idf_env)
             private$m_idd <- get_epw_idd(attr(epw_file$header, "version_specs"))
             private$m_data <- epw_file$data
 
@@ -252,6 +251,7 @@ Epw <- R6::R6Class(classname = "Epw",
             private$m_log$unsaved <- FALSE
             private$m_log$uuid <- unique_id()
             private$m_log$order <- log_init_order(.subset2(private$m_idf_env$object, "object_id"))
+            idf_state_init(private$m_idf_env, log = private$m_log)
         },
         # }}}
 
@@ -1344,11 +1344,25 @@ Epw <- R6::R6Class(classname = "Epw",
         log_del_order = function(id) log_del_order(private$m_log, id),
 
         idd_env = function() get_priv_env(private$m_idd)$idd_env(),
-        idf_env = function() private$m_idf_env,
+        idf_env = function() {
+            st <- idf_state_get(private$m_idf_env)
+            if (!is.null(st) && is.null(st$log) && is.environment(private$m_log)) {
+                st$log <- private$m_log
+            }
+            private$m_idf_env
+        },
 
         update_idf_env = function(lst) {
             idf_state_commit(private$m_idf_env,
                 object = lst$object, value = lst$value, reference = lst$reference
+            )
+        },
+
+        commit_idf_env = function(lst, action = c("modify", "add", "del", "reorder", "none"),
+                                  order_ids = NULL) {
+            idf_commit_result(
+                private$m_idf_env, private$m_log, lst,
+                action = action, order_ids = order_ids
             )
         },
 

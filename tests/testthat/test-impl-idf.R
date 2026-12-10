@@ -3474,4 +3474,116 @@ test_that("batched drop_idf_fields() and internal with_idf_batch() preserve atom
 })
 # }}}
 
+# TICKET 06: INDEXED PUSHDOWN & DEDUP PARITY {{{
+test_that("Ticket 06: node relation short-circuit, regex pushdown, wide table typing, and tuple dedup parity", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5ZoneAirCooled.idf"))
+    idd_env <- get_priv_env(idf)$idd_env()
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # 1. get_idf_node_relation O(1) short-circuit for non-node classes & parity for HVAC nodes
+    mat_id <- idf$object_id("Material")[[1L]][1L]
+    nrel_non <- get_idf_node_relation(idd_env, idf_env, object_id = mat_id, name = TRUE)
+    expect_s3_class(nrel_non, "IdfRelationNode")
+    expect_identical(nrow(nrel_non), 0L)
+    nrel_keep <- get_idf_node_relation(idd_env, idf_env, object_id = mat_id, name = TRUE, keep_all = TRUE)
+    expect_s3_class(nrel_keep, "IdfRelationNode")
+    expect_true(nrow(nrel_keep) > 0L)
+    expect_true(all(is.na(nrel_keep$object_id)))
+    expect_error(get_idf_node_relation(idd_env, idf_env, object_id = mat_id, class = "NoSuchClass"))
+
+    # Node-bearing object still resolves full HVAC node graph
+    br_ids <- idf$object_id("Branch")[[1L]]
+    nrel_hvac <- get_idf_node_relation(idd_env, idf_env, object_id = br_ids[1L], depth = 1L, name = TRUE)
+    expect_s3_class(nrel_hvac, "IdfRelationNode")
+    expect_true(nrow(nrel_hvac) > 0L)
+    expect_true("node_class_ids" %chin% names(idd_env$.idd_cache))
+
+    # 2. expand_idf_regex pushdown with/without class, flags, and replacement
+    rx_all <- expand_idf_regex(idd_env, idf_env, "SPACE1-1", ignore.case = FALSE)
+    expect_true(nrow(rx_all$object) > 0L)
+    expect_true(all(rx_all$object$object_id %in% rx_all$value$object_id))
+    expect_true(all(grepl("SPACE1-1", rx_all$value$value_chr[rx_all$value$matched])))
+
+    rx_cls <- expand_idf_regex(idd_env, idf_env, "space1-1", class = c("Zone", "BuildingSurface:Detailed"), ignore.case = TRUE)
+    expect_true(all(rx_cls$object$class_name %chin% c("Zone", "BuildingSurface:Detailed")))
+    expect_identical(rx_cls$object$class_name[1L], "Zone")
+    expect_error(expand_idf_regex(idd_env, idf_env, "x", class = "NotAClass"))
+
+    rx_rep <- expand_idf_regex(idd_env, idf_env, "SPACE1-1", replacement = "ROOM1-1", class = "Zone")
+    expect_identical(nrow(rx_rep$object), 1L)
+    expect_true(length(attr(rx_rep$value, "dirty_idx")) >= 1L)
+    expect_true(any(rx_rep$value$value_chr == "ROOM1-1", na.rm = TRUE))
+
+    rx_empty <- expand_idf_regex(idd_env, idf_env, "NEVER_MATCHES_XYZ", replacement = "Y")
+    expect_identical(nrow(rx_empty$object), 0L)
+    expect_identical(nrow(rx_empty$value), 0L)
+    expect_identical(attr(rx_empty$value, "dirty_idx"), integer(0L))
+
+    # 3. get_idf_table(wide = TRUE, string_value = FALSE) direct column typing parity
+    tbl_mat <- get_idf_table(idd_env, idf_env, "Material", string_value = FALSE, wide = TRUE)
+    expect_type(tbl_mat$Name, "character")
+    expect_type(tbl_mat$Thickness, "double")
+    expect_identical(nrow(tbl_mat), idf$object_num("Material"))
+
+    tbl_mat_u <- get_idf_table(idd_env, idf_env, "Material", string_value = FALSE, unit = TRUE, wide = TRUE)
+    expect_s3_class(tbl_mat_u$Thickness, "units")
+    expect_type(tbl_mat_u$Name, "character")
+
+    # Mixed Autosize + numeric column coerces to character just like unlist()
+    idf_mix <- idf$clone(deep = TRUE)
+    sz_ids <- idf_mix$object_id("Sizing:Zone")[[1L]]
+    if (length(sz_ids) >= 2L) {
+        idf_mix$object(sz_ids[1L])$set("Zone Cooling Sizing Factor" = 1.15)
+        tbl_sz <- idf_mix$to_table(class = "Sizing:Zone", string_value = FALSE, wide = TRUE)
+        expect_s3_class(tbl_sz, "data.table")
+        expect_identical(nrow(tbl_sz), length(sz_ids))
+    }
+
+    # Integer truncation warning preserved on wide typed path
+    idf_tr <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    without_checking(idf_tr$Timestep$set(Number_of_Timesteps_per_Hour = 4.5))
+    expect_warning(
+        tbl_ts <- idf_tr$to_table(class = "Timestep", string_value = FALSE, wide = TRUE),
+        class = "eplusr_warning_warning_value_int_trunc"
+    )
+    expect_identical(tbl_ts[[4L]], 4L)
+    idf_tr$Timestep$set(Number_of_Timesteps_per_Hour = 4L)
+
+    # force = TRUE across heterogeneous classes
+    tbl_force <- idf_tr$to_table(class = c("Version", "Timestep"), string_value = FALSE, wide = TRUE, force = TRUE)
+    expect_identical(nrow(tbl_force), 2L)
+    expect_true("Version Identifier" %chin% names(tbl_force))
+    expect_true("Number of Timesteps per Hour" %chin% names(tbl_force))
+
+    # 4. remove_duplicated_objects canonical tuple hashing: case-insensitive, trailing/interior NAs, extensible
+    idf_dup <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    n_mat_before <- idf_dup$object_num("Material")
+    mat_tbl <- idf_dup$to_table(class = "Material")
+    # Duplicate existing material with different case + a genuinely new material
+    mat_case <- data.table::copy(mat_tbl)
+    mat_case[, value := tolower(value)]
+    mat_new <- data.table::copy(mat_tbl)
+    mat_new[, id := max(id) + 1L]
+    mat_new[index == 1L, value := "BRAND_NEW_MAT"]
+    # Also duplicate the new material inside the same input batch (different case)
+    mat_new_dup <- data.table::copy(mat_new)
+    mat_new_dup[, id := max(id) + 1L]
+    mat_new_dup[index == 1L, value := "brand_new_mat"]
+
+    loaded <- idf_dup$load(rbind(mat_case, mat_new, mat_new_dup), .unique = TRUE)
+    expect_identical(length(loaded), 1L)
+    expect_identical(idf_dup$object_num("Material"), n_mat_before + 1L)
+
+    # Trailing NA parity: same object with vs without trailing NA field is still detected as duplicate
+    n_surf_before <- idf_dup$object_num("BuildingSurface:Detailed")
+    surf1 <- idf_dup$to_table(which = idf_dup$object_id("BuildingSurface:Detailed")[[1L]][1L])
+    loaded_surf <- idf_dup$load(surf1, .unique = TRUE)
+    expect_identical(length(loaded_surf), 0L)
+    expect_identical(idf_dup$object_num("BuildingSurface:Detailed"), n_surf_before)
+})
+# }}}
+
 # vim: set fdm=marker:

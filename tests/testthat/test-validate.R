@@ -846,4 +846,135 @@ test_that("validate_objects() and validate_on_level() dirty_idx seam restricts f
 })
 # }}}
 
+# INCREMENTAL WHOLE-MODEL VALIDATION & CHOICE CACHE {{{
+test_that("incremental whole-model validate() matches fresh full validation bit-for-bit", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+    on.exit(eplusr_option(validate_level = "final"), add = TRUE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idf_env <- get_priv_env(idf)$idf_env()
+    idd_env <- get_priv_env(idf)$idd_env()
+
+    fresh_full <- function(model, level = "final") {
+        cl <- model$clone(deep = TRUE)
+        cl_env <- get_priv_env(cl)$idf_env()
+        if (exists(".idf_validate_cache", envir = cl_env, inherits = FALSE)) {
+            rm(".idf_validate_cache", envir = cl_env)
+        }
+        cl$validate(level)
+    }
+
+    assert_inc_parity <- function(model, level = "final") {
+        got <- model$validate(level)
+        exp <- fresh_full(model, level)
+        expect_equal(got, exp)
+        expect_identical(model$is_valid(level), count_check_error(exp) == 0L)
+    }
+
+    # Initial warm validation populates cache + IDD lowercase choice cache
+    assert_inc_parity(idf, "final")
+    expect_false(is.null(get_idd_cache(idd_env)$choice_lower))
+    expect_true(exists(".idf_validate_cache", envir = idf_env, inherits = FALSE))
+
+    # 1. Valid numeric edit -> incremental path, exact parity
+    mat <- idf$Material[[1L]]
+    mat$Thickness <- 0.25
+    assert_inc_parity(idf, "final")
+
+    # 2. Invalid range edit (with validate_level = "none")
+    without_checking(mat$Thickness <- -5)
+    assert_inc_parity(idf, "final")
+    assert_inc_parity(idf, "draft")
+
+    # 3. Invalid choice edit
+    without_checking(mat$Roughness <- "NotARoughness")
+    assert_inc_parity(idf, "final")
+
+    # 4. Invalid autosize and autocalculate
+    without_checking(mat$Conductivity <- "autosize")
+    assert_inc_parity(idf, "final")
+    without_checking(mat$Density <- "autocalculate")
+    assert_inc_parity(idf, "final")
+
+    # 5. Invalid numeric (string in numeric field) and invalid character (comma)
+    without_checking(mat$Specific_Heat <- "bad_number")
+    assert_inc_parity(idf, "final")
+    without_checking(idf$Building$Terrain <- "City,Invalid")
+    assert_inc_parity(idf, "final")
+
+    # 6. Invalid reference edit on Construction
+    con <- idf$Construction[[1L]]
+    without_checking(con$Outside_Layer <- "NON_EXISTENT_MAT")
+    assert_inc_parity(idf, "final")
+
+    # 7. Fix errors back to valid state and verify incremental splice clears them
+    without_checking({
+        mat$set(Roughness = "MediumRough", Thickness = 0.1, Conductivity = 1.7,
+            Density = 2240, Specific_Heat = 836.8)
+        idf$Building$Terrain <- "Suburbs"
+        con$Outside_Layer <- "R13LAYER"
+    })
+    assert_inc_parity(idf, "final")
+
+    # 8. Extensible group break on BuildingSurface:Detailed
+    srf <- idf$BuildingSurface_Detailed[[1L]]
+    without_checking(srf$set(Vertex_1_X_coordinate = NULL, .default = FALSE, .empty = TRUE))
+    assert_inc_parity(idf, "final")
+    without_checking(srf$set(Vertex_1_X_coordinate = 0))
+    assert_inc_parity(idf, "final")
+
+    # 9. Name change falls back to full validation cleanly
+    idf$rename(R13_RENAMED = "R13LAYER")
+    assert_inc_parity(idf, "final")
+
+    # 10. Structural add / dup / del fall back to full validation cleanly
+    added <- idf$add(Material_NoMass = list("ExtraMat", "Rough", 2.0))
+    assert_inc_parity(idf, "final")
+    duped <- idf$dup(added[[1L]]$id())
+    assert_inc_parity(idf, "final")
+    idf$del(duped[[1L]]$id(), .force = TRUE)
+    assert_inc_parity(idf, "final")
+
+    # 11. CoW clone isolation: editing clone does not corrupt parent's cached validity
+    idf_cl <- idf$clone(deep = TRUE)
+    expect_true(idf$is_valid("final"))
+    expect_true(idf_cl$is_valid("final"))
+    without_checking(idf_cl$Material[[1L]]$Thickness <- -1)
+    expect_false(idf_cl$is_valid("final"))
+    expect_true(idf$is_valid("final"))
+    assert_inc_parity(idf_cl, "final")
+    assert_inc_parity(idf, "final")
+
+    # 12. Comment-only edit hits zero-dirty-oid fast path; multiple errors splice & sort accurately
+    idf_cm <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    v_cm0 <- idf_cm$validate("final")
+    idf_cm$object(14L)$comment("comment only", append = NULL)
+    expect_identical(idf_cm$validate("final"), v_cm0)
+
+    # Multiple errors across two objects (comb splice + radixorder sorting + partial removal)
+    without_checking(idf_cm$Material_NoMass$R31LAYER$Thermal_Resistance <- -5)
+    assert_inc_parity(idf_cm, "final")
+    without_checking(idf_cm$Material_NoMass$R13LAYER$Thermal_Resistance <- -2)
+    assert_inc_parity(idf_cm, "final")
+    without_checking(idf_cm$Material_NoMass$R31LAYER$Thermal_Resistance <- 5.456)
+    assert_inc_parity(idf_cm, "final")
+
+    # Fallback when editing an already-duplicated unique object or already-conflicting named object
+    without_checking(idf_cm$add(Building = list("DupBldg")))
+    v_dup <- idf_cm$validate("final")
+    expect_gt(nrow(v_dup$duplicate_object), 0L)
+    bldg1 <- idf_cm$objects_in_class("Building")[[1L]]
+    without_checking(bldg1$Terrain <- "City")
+    assert_inc_parity(idf_cm, "final")
+
+    idf_cn <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    without_checking(idf_cn$add(Material_NoMass = list("R13LAYER", "Rough", 2.0)))
+    v_cn <- idf_cn$validate("final")
+    expect_gt(nrow(v_cn$conflict_name), 0L)
+    without_checking(idf_cn$Material_NoMass[[1L]]$Thermal_Resistance <- 3.0)
+    assert_inc_parity(idf_cn, "final")
+})
+# }}}
+
 # vim: set fdm=marker:

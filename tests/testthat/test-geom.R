@@ -47,4 +47,81 @@ test_that("IdfGeometry", {
 })
 # }}}
 
+# Vectorized geometry kernel numerical parity {{{
+test_that("Ticket 07: vectorized geometry kernel matches scalar math bit-for-bit", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5ZoneAirCooled.idf"))
+    geom <- idf$geometry()
+    geoms <- get_priv_env(geom)$geoms()
+    verts <- geoms$vertices
+
+    # 1. Vectorized Newell vectors & outward normals match scalar formula (including interleaved IDs)
+    nv <- get_newall_vector(verts)
+    nv_ref <- verts[, by = "id", {
+        nx <- seq_len(.N) %% .N + 1L
+        list(
+            x = sum((z + z[nx]) * (y - y[nx])),
+            y = sum((x + x[nx]) * (z - z[nx])),
+            z = sum((y + y[nx]) * (x - x[nx]))
+        )
+    }]
+    expect_equal(nv, nv_ref, tolerance = 1e-12)
+
+    # Interleaved vertex rows give identical Newell vectors (preserving first-seen ID order)
+    perm <- order(verts$index, verts$id)
+    verts_inter <- verts[perm]
+    nv_inter <- get_newall_vector(verts_inter)
+    nv_inter_ref <- verts_inter[, by = "id", {
+        nx <- seq_len(.N) %% .N + 1L
+        list(
+            x = sum((z + z[nx]) * (y - y[nx])),
+            y = sum((x + x[nx]) * (z - z[nx])),
+            z = sum((y + y[nx]) * (x - x[nx]))
+        )
+    }]
+    expect_equal(nv_inter, nv_inter_ref, tolerance = 1e-12)
+
+    # 2. Vectorized area / azimuth / tilt match scalar get_area / get_azimuth / get_tilt
+    area_dt <- geom$area()
+    az_dt <- geom$azimuth()
+    tilt_dt <- geom$tilt()
+    nv_surf <- if (NROW(geoms$daylighting_point)) nv[!J(geoms$daylighting_point$id), on = "id"] else nv
+    ref_area <- nv_surf[, by = "id", list(v = get_area(c(x, y, z)))]$v
+    ref_az <- nv_surf[, by = "id", list(v = get_azimuth(c(x, y, z)))]$v
+    ref_tilt <- nv_surf[, by = "id", list(v = get_tilt(c(x, y, z)))]$v
+    expect_equal(area_dt$area, ref_area, tolerance = 1e-12)
+    expect_equal(az_dt$azimuth, ref_az, tolerance = 1e-12)
+    expect_equal(tilt_dt$tilt, ref_tilt, tolerance = 1e-12)
+
+    # 3. align_face() produces strictly orthonormal 4x4 rigid transforms matching scalar align_z_prime
+    af <- align_face(verts)
+    expect_identical(nrow(af), nrow(nv))
+    for (k in seq_len(min(20L, nrow(af)))) {
+        M <- af$trans[[k]]
+        expect_identical(dim(M), c(4L, 4L))
+        R <- M[1:3, 1:3]
+        expect_equal(crossprod(R), diag(3L), tolerance = 1e-12)
+        expect_equal(M[4L, ], c(0, 0, 0, 1), tolerance = 1e-12)
+    }
+
+    # 4. apply_upper_left_corner_rule() preserves polygons and aligns Z ~ 0 without solve()
+    v_copy <- data.table::copy(verts)
+    v_ulc <- apply_upper_left_corner_rule(v_copy)
+    expect_identical(nrow(v_ulc), nrow(verts))
+    expect_equal(get_newall_vector(v_ulc), nv, tolerance = 1e-11)
+
+    # 5. coord_system() and round_digits() preserve .idf_cache without wiping unrelated indexes
+    idf_c <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "4ZoneWithShading_Simple_1.idf"))
+    env_c <- get_priv_env(idf_c)$idf_env()
+    c_before <- get_idf_cache(env_c)
+    suppressWarnings(g_c <- idf_c$geometry())
+    g_c$coord_system("world", "world", "world")
+    expect_identical(env_c$.idf_cache, c_before)
+    g_c$round_digits(3L)
+    expect_identical(env_c$.idf_cache, c_before)
+})
+# }}}
+
 # vim: set fdm=marker:

@@ -283,12 +283,7 @@ extract_geom_surface_detailed <- function(idf, geom_class = NULL, object = NULL)
     setnames(meta, c("object_id", "class_name"), c("id", "class"))
 
     # vertices
-    vertices <- dt[collapse::whichv(dt$extensible_group, 0L, invert = TRUE)]
-    vertices[, by = c("object_id", "extensible_group"),
-        extensible_group_index := seq_len(.N)]
-    vertices <- dcast.data.table(vertices, object_id + extensible_group ~ extensible_group_index,
-        value.var = "value_num")
-    setnames(vertices, c("id", "index", "x", "y", "z"))
+    vertices <- extract_detailed_vertices_3stride(dt)
 
     list(meta = meta, vertices = vertices)
 }
@@ -427,9 +422,34 @@ extract_geom_subsurface_detailed <- function(idf, geom_class = NULL, object = NU
     # vertices
     fldid_start <- get_first_vertex_field_index(idf$version())[["FenestrationSurface:Detailed"]]
     # NOTE: currently fenestrations only support triangles and quadrilaterals
-    vertices <- dt[J(fldid_start:(fldid_start + 11L)), on = "field_index"][, by = "object_id",
-        list(index = rep(1:4, each = 3L), field = rep(c("x", "y", "z"), 4L), value_num)]
-    vertices <- dcast.data.table(vertices, object_id + index ~ field, value.var = "value_num")
+    f_end <- fldid_start + 11L
+    v_fidx <- .subset2(dt, "field_index")
+    v_idx <- collapse::whichv(v_fidx >= fldid_start & v_fidx <= f_end, TRUE)
+    oids <- .subset2(dt, "object_id")[v_idx]
+    fidx <- v_fidx[v_idx]
+    vnum <- .subset2(dt, "value_num")[v_idx]
+    if (length(oids) && is.unsorted(oids)) {
+        ord <- collapse::radixorder(oids, fidx)
+        oids <- oids[ord]
+        fidx <- fidx[ord]
+        vnum <- vnum[ord]
+    }
+    n_v <- length(oids)
+    if (n_v && (n_v %% 3L == 0L)) {
+        i1 <- seq.int(1L, n_v, by = 3L)
+        vertices <- data.table(
+            id = oids[i1],
+            index = ((fidx[i1] - fldid_start) %/% 3L) + 1L,
+            x = vnum[i1],
+            y = vnum[i1 + 1L],
+            z = vnum[i1 + 2L]
+        )
+    } else {
+        vertices <- dt[J(fldid_start:f_end), on = "field_index"][, by = "object_id",
+            list(index = rep(1:4, each = 3L), field = rep(c("x", "y", "z"), 4L), value_num)]
+        vertices <- dcast.data.table(vertices, object_id + index ~ field, value.var = "value_num")
+        setnames(vertices, "object_id", "id")
+    }
 
     # A triangle has a fully blank fourth XYZ group, regardless of the value in
     # Number of Vertices. Keep partially populated groups for validation below.
@@ -440,7 +460,6 @@ extract_geom_subsurface_detailed <- function(idf, geom_class = NULL, object = NU
             "invalid_geom_vertices"
         )
     }
-    setnames(vertices, "object_id", "id")
 
     list(meta = meta, vertices = vertices)
 }
@@ -583,14 +602,55 @@ extract_geom_shading_detailed <- function(idf, geom_class = NULL, object = NULL)
     setnames(meta, c("id", "name", "class", "surface_type", "base_surface_name"))
 
     # vertices
-    vertices <- dt[collapse::whichv(dt$extensible_group, 0L, invert = TRUE)]
+    vertices <- extract_detailed_vertices_3stride(dt)
+
+    list(meta = meta, vertices = vertices)
+}
+# }}}
+
+# extract_detailed_vertices_3stride {{{
+extract_detailed_vertices_3stride <- function(dt) {
+    v_idx <- collapse::whichv(.subset2(dt, "extensible_group"), 0L, invert = TRUE)
+    n <- length(v_idx)
+    if (!n) {
+        return(data.table(id = integer(), index = integer(), x = double(), y = double(), z = double()))
+    }
+
+    oids <- .subset2(dt, "object_id")[v_idx]
+    egrp <- .subset2(dt, "extensible_group")[v_idx]
+    fidx <- .subset2(dt, "field_index")[v_idx]
+    vnum <- .subset2(dt, "value_num")[v_idx]
+
+    if (is.unsorted(oids)) {
+        ord <- collapse::radixorder(oids, egrp, fidx)
+        oids <- oids[ord]
+        egrp <- egrp[ord]
+        fidx <- fidx[ord]
+        vnum <- vnum[ord]
+    }
+
+    if (n %% 3L == 0L) {
+        i1 <- seq.int(1L, n, by = 3L)
+        i2 <- i1 + 1L
+        i3 <- i1 + 2L
+        if (all(oids[i1] == oids[i3] & egrp[i1] == egrp[i3])) {
+            return(data.table(
+                id = oids[i1],
+                index = egrp[i1],
+                x = vnum[i1],
+                y = vnum[i2],
+                z = vnum[i3]
+            ))
+        }
+    }
+
+    vertices <- dt[v_idx]
     vertices[, by = c("object_id", "extensible_group"),
         extensible_group_index := seq_len(.N)]
     vertices <- dcast.data.table(vertices, object_id + extensible_group ~ extensible_group_index,
         value.var = "value_num")
     setnames(vertices, c("id", "index", "x", "y", "z"))
-
-    list(meta = meta, vertices = vertices)
+    vertices
 }
 # }}}
 
@@ -1006,20 +1066,12 @@ convert_geom <- function(idf, geoms = NULL, type = c("surface", "subsurface", "s
 
     set <- set_idf_object(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), object_set, value_set, replace = TRUE)
 
-    # log
-    get_priv_env(idf)$log_add_order(set$modified)
-    get_priv_env(idf)$log_unsaved()
-    get_priv_env(idf)$log_new_uuid()
-    get_priv_env(idf)$update_idf_env(set)
+    get_priv_env(idf)$commit_idf_env(set, action = "modify")
 
     if (nrow(object_add)) {
         add <- add_idf_object(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), object_add, value_add)
 
-        # log
-        get_priv_env(idf)$log_new_order(add$modified)
-        get_priv_env(idf)$log_unsaved()
-        get_priv_env(idf)$log_new_uuid()
-        get_priv_env(idf)$update_idf_env(add)
+        get_priv_env(idf)$commit_idf_env(add, action = "add")
     }
 
     # update actual object id for newly add objects in the mapping
@@ -1592,18 +1644,36 @@ set_geom_vertices <- function(idf, geom, digits = NULL) {
     setorderv(vert, c("id", "index"))
     vert[, field_index := first_vertex - 1L + seq_len(.N), by = "id"]
 
-    idf_env <- get_priv_env(idf)$idf_env()
-    idf_state_detach(idf_env, "value")
-    add_field_property(get_priv_env(idf)$idd_env(), idf_env$value, "field_index")
-    idf_env$value[vert, on = c("object_id" = "id", "field_index"),
-        `:=`(value_chr = as.character(i.value), value_num = i.value)]
-    set(idf_env$value, NULL, "field_index", NULL)
-    idf_state_bump(idf_env)
-
-    # log
-    get_priv_env(idf)$log_new_order(unique(vert$id))
-    get_priv_env(idf)$log_unsaved()
-    get_priv_env(idf)$log_new_uuid()
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+    idf_cache <- get_idf_cache(idf_env)
+    idd_cache <- get_idd_cache(idd_env)
+    u_ids <- collapse::funique(vert$id)
+    v_rows <- idf_value_rows(idf_env, u_ids, order = "table", cache = idf_cache)
+    if (length(v_rows)) {
+        fld_dt <- idd_env$field
+        v_oids <- .subset2(idf_env$value, "object_id")[v_rows]
+        v_fids <- .subset2(idf_env$value, "field_id")[v_rows]
+        v_fidx <- .subset2(fld_dt, "field_index")[idd_field_id_rows(idd_cache, fld_dt, v_fids)]
+        m <- collapse::fmatch(
+            list(.subset2(vert, "id"), .subset2(vert, "field_index")),
+            list(v_oids, v_fidx),
+            overid = 2L
+        )
+        ok <- collapse::whichNA(m, invert = TRUE)
+        if (length(ok)) {
+            idf_state_detach(idf_env, "value", preserve_cache = TRUE)
+            vals <- .subset2(vert, "value")[ok]
+            set(idf_env$value, v_rows[m[ok]], c("value_chr", "value_num"),
+                list(as.character(vals), vals))
+        }
+    }
+    idf_state_commit(
+        idf_env,
+        log = priv$m_log, action = "add", modified = u_ids,
+        structural = FALSE, name_changed = FALSE, dirty_oids = u_ids
+    )
 
     idf
 }
@@ -1686,39 +1756,63 @@ reverse_idf_detailed_vertices <- function(idf, geom_class = NULL) {
 
 # apply_upper_left_corner_rule {{{
 apply_upper_left_corner_rule <- function(vertices) {
-    trans <- align_face(vertices)
+    n <- nrow(vertices)
+    if (!n) return(vertices)
 
-    vertices[trans, on = "id", by = .EACHI,
-        c("x", "y", "z") := {
-            if (.N < 3L) {
-                list(x, y, z)
-            } else {
-                trans_inv <- solve(i.trans[[1L]])
-                align_vert <- apply(matrix(c(x, y, z, rep(1.0, .N)), ncol = 4L), 1, function(x) trans_inv %*% x)[1:3,]
+    comp <- align_face_components(vertices)
+    g <- comp$g
+    gid <- g$group.id
+    sizes <- g$group.sizes
 
-                if (any(align_vert[3L, ] >= 0.001)) abort("invalid align transformation")
+    # Rigid-body inverse M^{-1} * v = R^T * v - min_v (zero per-surface solve())
+    ax <- comp$inv_x - comp$min_x[gid]
+    ay <- comp$inv_y - comp$min_y[gid]
+    az <- comp$inv_z - comp$min_z[gid]
 
-                max_y <- -Inf
-                min_x <- Inf
-                ulc_index <- 1L
-                for (i in seq_len(.N)) {
-                    if (max_y < align_vert[2, i] || (max_y < align_vert[2, i] + 1E-5 && min_x > align_vert[1, i])) {
-                        ulc_index <- i
-                        max_y <- align_vert[2, i]
-                        min_x <- align_vert[1, i]
-                    }
-                }
+    has_poly <- sizes >= 3L
+    if (!any(has_poly)) return(vertices)
 
-                if (ulc_index == 1L) {
-                    list(x, y, z)
-                } else {
-                    i <- c(ulc_index:.N, 1:(ulc_index - 1L))
-                    list(x[i], y[i], z[i])
-                }
+    poly_mask <- has_poly[gid]
+    if (any(az[poly_mask] >= 0.001)) abort("invalid align transformation")
+
+    x <- .subset2(vertices, "x")
+    y <- .subset2(vertices, "y")
+    z <- .subset2(vertices, "z")
+    x_out <- x
+    y_out <- y
+    z_out <- z
+
+    n_grp <- g$N.groups
+    ids <- .subset2(vertices, "id")
+    is_contig <- (n_grp == 1L) || (sum(ids[-1L] != ids[-n]) == n_grp - 1L)
+
+    starts <- if (is_contig) g$group.starts else NULL
+    grp_rows <- if (is_contig) NULL else collapse::gsplit(seq_len(n), g)
+    for (k in collapse::whichv(has_poly, TRUE)) {
+        rows_k <- if (is_contig) seq.int(starts[k], starts[k] + sizes[k] - 1L) else grp_rows[[k]]
+        m <- length(rows_k)
+        max_y <- -Inf
+        min_x <- Inf
+        ulc_index <- 1L
+        for (i in seq_len(m)) {
+            idx <- rows_k[i]
+            ayi <- ay[idx]
+            axi <- ax[idx]
+            if (max_y < ayi || (max_y < ayi + 1E-5 && min_x > axi)) {
+                ulc_index <- i
+                max_y <- ayi
+                min_x <- axi
             }
         }
-    ]
+        if (ulc_index != 1L) {
+            rot <- rows_k[c(seq.int(ulc_index, m), seq_len(ulc_index - 1L))]
+            x_out[rows_k] <- x[rot]
+            y_out[rows_k] <- y[rot]
+            z_out[rows_k] <- z[rot]
+        }
+    }
 
+    set(vertices, NULL, c("x", "y", "z"), list(x_out, y_out, z_out))
     vertices
 }
 # }}}
@@ -1749,58 +1843,164 @@ get_vertices_from_specs <- function(azimuth, tilt, length, height, x0, y0, z0) {
 }
 # }}}
 
+# align_face_components {{{
+align_face_components <- function(vertices) {
+    g <- collapse::GRP(.subset2(vertices, "id"), sort = FALSE)
+    norm <- get_outward_normal(vertices)
+    m <- nrow(norm)
+
+    nx <- .subset2(norm, "x")
+    ny <- .subset2(norm, "y")
+    nz <- .subset2(norm, "z")
+    mag <- sqrt(nx * nx + ny * ny + nz * nz)
+    zp_x <- nx / mag
+    zp_y <- ny / mag
+    zp_z <- nz / mag
+
+    xp_x <- rep.int(NA_real_, m)
+    xp_y <- rep.int(NA_real_, m)
+    xp_z <- rep.int(NA_real_, m)
+    yp_x <- rep.int(NA_real_, m)
+    yp_y <- rep.int(NA_real_, m)
+    yp_z <- rep.int(NA_real_, m)
+
+    bad <- is.na(zp_z) | is.nan(zp_z)
+    not_vert <- collapse::whichv(!bad & abs(zp_z) < 0.99, TRUE)
+    if (length(not_vert)) {
+        zx <- zp_x[not_vert]; zy <- zp_y[not_vert]; zz <- zp_z[not_vert]
+        y0x <- -zz * zx
+        y0y <- -zz * zy
+        y0z <- 1.0 - zz * zz
+        ym <- sqrt(y0x * y0x + y0y * y0y + y0z * y0z)
+        ypx <- y0x / ym; ypy <- y0y / ym; ypz <- y0z / ym
+        yp_x[not_vert] <- ypx; yp_y[not_vert] <- ypy; yp_z[not_vert] <- ypz
+        # xp = yp x zp
+        xp_x[not_vert] <- ypy * zz - ypz * zy
+        xp_y[not_vert] <- ypz * zx - ypx * zz
+        xp_z[not_vert] <- ypx * zy - ypy * zx
+    }
+
+    is_vert <- collapse::whichv(!bad & abs(zp_z) >= 0.99, TRUE)
+    if (length(is_vert)) {
+        zx <- zp_x[is_vert]; zy <- zp_y[is_vert]; zz <- zp_z[is_vert]
+        x0x <- -1.0 + zx * zx
+        x0y <- zx * zy
+        x0z <- zx * zz
+        xm <- sqrt(x0x * x0x + x0y * x0y + x0z * x0z)
+        xpx <- x0x / xm; xpy <- x0y / xm; xpz <- x0z / xm
+        xp_x[is_vert] <- xpx; xp_y[is_vert] <- xpy; xp_z[is_vert] <- xpz
+        # yp = zp x xp
+        yp_x[is_vert] <- zy * xpz - zz * xpy
+        yp_y[is_vert] <- zz * xpx - zx * xpz
+        yp_z[is_vert] <- zx * xpy - zy * xpx
+    }
+
+    # Orthogonal transpose R^T * v (exact inverse of rotation matrix [R 0; 0 1])
+    gid <- g$group.id
+    vx <- .subset2(vertices, "x")
+    vy <- .subset2(vertices, "y")
+    vz <- .subset2(vertices, "z")
+    inv_x <- vx * xp_x[gid] + vy * xp_y[gid] + vz * xp_z[gid]
+    inv_y <- vx * yp_x[gid] + vy * yp_y[gid] + vz * yp_z[gid]
+    inv_z <- vx * zp_x[gid] + vy * zp_y[gid] + vz * zp_z[gid]
+
+    mins <- collapse::fmin(
+        list(x = inv_x, y = inv_y, z = inv_z),
+        g = g, use.g.names = FALSE, na.rm = FALSE
+    )
+
+    min_x <- mins$x
+    min_y <- mins$y
+    min_z <- mins$z
+
+    tx <- min_x * xp_x + min_y * yp_x + min_z * zp_x
+    ty <- min_x * xp_y + min_y * yp_y + min_z * zp_y
+    tz <- min_x * xp_z + min_y * yp_z + min_z * zp_z
+
+    list(
+        g = g,
+        id = .subset2(norm, "id"),
+        bad = bad,
+        xp_x = xp_x, xp_y = xp_y, xp_z = xp_z,
+        yp_x = yp_x, yp_y = yp_y, yp_z = yp_z,
+        zp_x = zp_x, zp_y = zp_y, zp_z = zp_z,
+        tx = tx, ty = ty, tz = tz,
+        inv_x = inv_x, inv_y = inv_y, inv_z = inv_z,
+        min_x = min_x, min_y = min_y, min_z = min_z
+    )
+}
+# }}}
+
 # align_face {{{
 align_face <- function(vertices) {
-    norm <- get_outward_normal(vertices)
-    # get z' with outward normal
-    norm[, by = "id", trans := list(list(align_z_prime(x, y, z)))]
+    if (!nrow(vertices)) {
+        return(data.table(id = integer(), trans = list()))
+    }
+    comp <- align_face_components(vertices)
+    m <- length(comp$id)
+    bad <- comp$bad
+    xp_x <- comp$xp_x; xp_y <- comp$xp_y; xp_z <- comp$xp_z
+    yp_x <- comp$yp_x; yp_y <- comp$yp_y; yp_z <- comp$yp_z
+    zp_x <- comp$zp_x; zp_y <- comp$zp_y; zp_z <- comp$zp_z
+    tx <- comp$tx; ty <- comp$ty; tz <- comp$tz
 
-    dt_trans <- setDT(data.table::transpose(norm$trans))
-    dt_inv_trans <- setDT(data.table::transpose(lapply(norm$trans, solve.default)))
-    set(dt_trans, NULL, "id", norm$id)
-    set(dt_inv_trans, NULL, "id", norm$id)
+    na_mat <- matrix(NA_real_, nrow = 4L, ncol = 4L)
+    trans_list <- vector("list", m)
+    for (k in seq_len(m)) {
+        if (bad[k]) {
+            trans_list[[k]] <- na_mat
+        } else {
+            trans_list[[k]] <- matrix(
+                c(xp_x[k], xp_y[k], xp_z[k], 0.0,
+                  yp_x[k], yp_y[k], yp_z[k], 0.0,
+                  zp_x[k], zp_y[k], zp_z[k], 0.0,
+                  tx[k],   ty[k],   tz[k],   1.0),
+                nrow = 4L, ncol = 4L
+            )
+        }
+    }
 
-    add_joined_cols(dt_inv_trans, vertices, "id", sprintf("V%i", 1:16))
-    vertices[, `:=`(
-        inv_x = x * V1 + y * V5 + z * V9  + V13,
-        inv_y = x * V2 + y * V6 + z * V10 + V14,
-        inv_z = x * V3 + y * V7 + z * V11 + V15
-    )]
-    vert <- vertices[, by = "id", list(inv_x = min(inv_x), inv_y = min(inv_y), inv_z = min(inv_z))]
-    # clean
-    set(vertices, NULL, setdiff(names(vertices), c("id", "index", "x", "y", "z")), NULL)
-
-    add_joined_cols(dt_trans, vert, "id", sprintf("V%i", 1:16))
-
-    # 4 X 4 matrix multiplication
-    vert[, `:=`(
-        V13 = inv_x * V1 + inv_y * V5 + inv_z * V9  + V13,
-        V14 = inv_x * V2 + inv_y * V6 + inv_z * V10 + V14,
-        V15 = inv_x * V3 + inv_y * V7 + inv_z * V11 + V15,
-        V16 = inv_x * V4 + inv_y * V8 + inv_z * V12 + V16
-    )]
-
-    vert[, by = "id", list(
-        trans = list(matrix(
-            c(V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16),
-            ncol = 4L
-        ))
-    )]
+    data.table(id = comp$id, trans = trans_list)
 }
 # }}}
 
 # get_newall_vector {{{
 get_newall_vector <- function(vertices) {
     # Reference: https://www.khronos.org/opengl/wiki/Calculating_a_Surface_Normal#Newell.27s_Method
-    vertices[, by = "id", {
-        nx <- seq_len(.N) %% .N + 1L
-        # calculate the distance from the origin to the first point on each polygon
-        list(
-            x = sum((z + z[nx]) * (y - y[nx])),
-            y = sum((x + x[nx]) * (z - z[nx])),
-            z = sum((y + y[nx]) * (x - x[nx]))
-        )
-    }]
+    n <- nrow(vertices)
+    if (!n) {
+        return(data.table(id = integer(), x = double(), y = double(), z = double()))
+    }
+
+    ids <- .subset2(vertices, "id")
+    x <- .subset2(vertices, "x")
+    y <- .subset2(vertices, "y")
+    z <- .subset2(vertices, "z")
+
+    g <- collapse::GRP(ids, sort = FALSE)
+    n_grp <- g$N.groups
+    is_contig <- (n_grp == 1L) || (sum(ids[-1L] != ids[-n]) == n_grp - 1L)
+
+    if (!is_contig) {
+        ord <- collapse::radixorder(g$group.id)
+        ids <- ids[ord]
+        x <- x[ord]
+        y <- y[ord]
+        z <- z[ord]
+        g <- collapse::GRP(ids, sort = FALSE)
+    }
+
+    starts <- g$group.starts
+    ends <- starts + g$group.sizes - 1L
+    nx <- seq.int(2L, n + 1L)
+    nx[ends] <- starts
+
+    dx <- (z + z[nx]) * (y - y[nx])
+    dy <- (x + x[nx]) * (z - z[nx])
+    dz <- (y + y[nx]) * (x - x[nx])
+
+    res <- collapse::fsum(list(x = dx, y = dy, z = dz), g = g, use.g.names = FALSE, na.rm = FALSE)
+    data.table(id = grp_group_values(g), x = res$x, y = res$y, z = res$z)
 }
 # }}}
 
@@ -1808,9 +2008,15 @@ get_newall_vector <- function(vertices) {
 get_outward_normal <- function(vertices) {
     # calculate normal vector of surfaces using Newell Method
     # Reference: https://www.khronos.org/opengl/wiki/Calculating_a_Surface_Normal#Newell.27s_Method
-    vertices <- get_newall_vector(vertices)
-    vertices[, by = "id", c("x", "y", "z") := as.list(normalize(c(x, y, z)))]
-    vertices
+    res <- get_newall_vector(vertices)
+    if (nrow(res)) {
+        x <- .subset2(res, "x")
+        y <- .subset2(res, "y")
+        z <- .subset2(res, "z")
+        mag <- sqrt(x * x + y * y + z * z)
+        set(res, NULL, c("x", "y", "z"), list(x / mag, y / mag, z / mag))
+    }
+    res
 }
 # }}}
 
@@ -1867,7 +2073,6 @@ rad_to_deg <- function(x) x / pi * 180
 
 # get_angle {{{
 get_angle <- function(v1, v2) {
-    normalize(v1) %*% normalize(v2)
     d <- rad_to_deg(acos(normalize(v1) %*% normalize(v2)))[1]
     if (v1[[1]] < 0) d <- d + 180
     d

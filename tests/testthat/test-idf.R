@@ -977,6 +977,11 @@ test_that("$search_value()", {
         vapply(idf$search_value("WALL"), function (x) x$id(), integer(1)),
         c(`WALL-1` = 2L, `WALL-1PF` = 3L)
     )
+    # Valid IDD class absent from IDF must still abort with invalid_class_name
+    expect_error(
+        idf$search_value("WALL", class = "Shading:Site:Detailed"),
+        class = "eplusr_error_invalid_class_name"
+    )
 })
 # }}}
 
@@ -1863,6 +1868,129 @@ test_that("CoW $clone(deep = TRUE) shares tables and isolates bidirectional muta
     models <- param$models()
     expect_equal(models[[1L]]$object("R13LAYER")$Thermal_Resistance, 2.0)
     expect_equal(models[[2L]]$object("R13LAYER")$Thermal_Resistance, 4.0)
+})
+
+test_that("get_idf_table(wide = TRUE, string_value = FALSE) preserves distinct objects and types", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    # 1. Multiple objects sharing rleid (dt_order = NULL) across same or different classes never collapse into 1 row
+    idd_env <- get_priv_env(idf)$idd_env()
+    idf_env <- get_priv_env(idf)$idf_env()
+    w_cls_typed <- get_idf_table(idd_env, idf_env, class = "Material:NoMass", wide = TRUE, string_value = FALSE)
+    w_cls_str <- get_idf_table(idd_env, idf_env, class = "Material:NoMass", wide = TRUE, string_value = TRUE)
+    expect_equal(nrow(w_cls_typed), 2L)
+    expect_equal(w_cls_typed$id, w_cls_str$id)
+
+    w_multi_typed <- idf$to_table(class = c("Material:NoMass", "Zone"), force = TRUE, wide = TRUE, string_value = FALSE)
+    w_multi_str <- idf$to_table(class = c("Material:NoMass", "Zone"), force = TRUE, wide = TRUE, string_value = TRUE)
+    expect_equal(nrow(w_multi_typed), nrow(w_multi_str))
+    expect_equal(w_multi_typed$id, w_multi_str$id)
+    expect_equal(w_multi_typed$class, w_multi_str$class)
+
+    # 2. SI and IP unit wide conversion + init = TRUE wide
+    w_si <- idf$to_table(class = "Material:NoMass", wide = TRUE, string_value = FALSE, unit = TRUE)
+    expect_s3_class(w_si[["Thermal Resistance"]], "units")
+    w_ip <- with_option(list(view_in_ip = TRUE),
+        idf$to_table(class = "Material:NoMass", wide = TRUE, string_value = FALSE, unit = TRUE)
+    )
+    expect_s3_class(w_ip[["Thermal Resistance"]], "units")
+    w_init <- idf$to_table(class = c("Material:NoMass", "Material:NoMass"), init = TRUE, wide = TRUE, string_value = FALSE)
+    expect_equal(nrow(w_init), 2L)
+
+    # 3. Mixed numeric + autosize column (with and without unit = TRUE) and integer truncation warning
+    idf_mix <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idf_mix$Zone[[1L]]$Ceiling_Height <- 3.0
+    idf_mix$add(Zone = list("Z2", 0, 0, 0, 0, 1, 1, "autocalculate"))
+    w_mix <- idf_mix$to_table(class = "Zone", wide = TRUE, string_value = FALSE)
+    expect_equal(nrow(w_mix), 2L)
+    expect_identical(w_mix[["Ceiling Height"]], c("3", "autocalculate"))
+    w_mix_u <- idf_mix$to_table(class = "Zone", wide = TRUE, string_value = FALSE, unit = TRUE)
+    expect_s3_class(w_mix_u[["Ceiling Height"]], "units")
+    without_checking(idf_mix$Timestep$set(number_of_timesteps_per_hour = 4.5))
+    expect_warning(
+        idf_mix$to_table(class = "Timestep", wide = TRUE, string_value = FALSE),
+        class = "eplusr_warning_warning_value_int_trunc"
+    )
+})
+
+test_that("idf$set() fast multi-object/broadcast paths and idf$update() data.frame fast path parity", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    id_r13 <- idf$object("R13LAYER")$id()
+    id_r31 <- idf$object("R31LAYER")$id()
+    id_sc <- idf$SimulationControl$id()
+
+    # 1. Multi-object idf$set() with named, ..N, positional, .comment, logical, integer, NULL, formula updater, and .()
+    do.call(idf$set, stats::setNames(
+        list(
+            list(.comment = "cmt_r13", Roughness = "Smooth", ..3 = ~ . * 2, Thermal_Absorptance = NULL),
+            list(.comment = "cmt_r31", "R31LAYER", "Rough", 6L)
+        ),
+        c("R13LAYER", paste0("..", id_r31))
+    ))
+    expect_identical(idf$object(id_r13)$comment(), "cmt_r13")
+    expect_identical(idf$object(id_r13)$Roughness, "Smooth")
+    expect_equal(idf$object(id_r13)$Thermal_Resistance, 2.290965 * 2, tolerance = 1e-5)
+    expect_identical(idf$object(id_r31)$comment(), "cmt_r31")
+    expect_equal(idf$object(id_r31)$Thermal_Resistance, 6)
+
+    # Logical scalar in multi-object idf$set() and class broadcast with .()
+    do.call(idf$set, stats::setNames(
+        list(list(do_zone_sizing_calculation = TRUE), list(Thermal_Resistance = 3.25)),
+        c(paste0("..", id_sc), "R13LAYER")
+    ))
+    expect_identical(idf$SimulationControl$Do_Zone_Sizing_Calculation, "Yes")
+    expect_equal(idf$object(id_r13)$Thermal_Resistance, 3.25)
+    idf$set(Material_NoMass := .(Roughness = "VeryRough"))
+    expect_identical(idf$Material_NoMass$value("Roughness", simplify = TRUE),
+        c(R13LAYER = "VeryRough", R31LAYER = "VeryRough"))
+
+    # 2. idf$update() with multiple data.frames, list value column (NULL, logical, numeric, blank), and error paths
+    dt1 <- data.table::data.table(
+        id = c(id_r13, id_r31),
+        class = c("Material:NoMass", "Material:NoMass"),
+        index = c(3L, 4L),
+        value = c("4.5", " ")
+    )
+    dt2 <- data.table::data.table(
+        id = c(id_sc, id_sc),
+        class = c("SimulationControl", "SimulationControl"),
+        index = c(1L, 2L),
+        value = list(FALSE, NULL)
+    )
+    idf$update(dt1, dt2)
+    expect_equal(idf$object(id_r13)$Thermal_Resistance, 4.5)
+    expect_identical(idf$SimulationControl$Do_Zone_Sizing_Calculation, "No")
+
+    # idf$update() error checks on patch_idf_update_df()
+    expect_error(
+        idf$update(data.table::data.table(id = c(id_r13, id_r13), class = "Material:NoMass", index = c(3L, 3L), value = c("1", "2"))),
+        class = "eplusr_error_dots_format"
+    )
+    expect_error(
+        idf$update(data.table::data.table(id = id_r13, class = "NoSuchClass", index = 3L, value = "1")),
+        class = "eplusr_error_dots_format"
+    )
+    expect_error(
+        idf$update(data.table::data.table(id = 99999L, class = "Material:NoMass", index = 3L, value = "1")),
+        class = "eplusr_error_dots_format"
+    )
+    expect_error(
+        idf$update(data.table::data.table(id = id_r13, class = "Material", index = 3L, value = "1")),
+        class = "eplusr_error_dots_format"
+    )
+    expect_error(
+        idf$update(data.table::data.table(id = id_r13, class = "Material:NoMass", index = 0L, value = "1")),
+        class = "eplusr_error_dots_format"
+    )
+    expect_error(
+        idf$update(data.table::data.table(id = id_r13, class = "Material:NoMass", index = 99L, value = "1")),
+        class = "eplusr_error_dots_format"
+    )
 })
 # }}}
 

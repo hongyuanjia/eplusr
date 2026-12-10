@@ -47,6 +47,11 @@ Hongyuan Jia
     \item \href{#method-IdfObjects-object}{\code{IdfObjects$object()}}
     \item \href{#method-IdfObjects-objects}{\code{IdfObjects$objects()}}
     \item \href{#method-IdfObjects-slice}{\code{IdfObjects$slice()}}
+    \item \href{#method-IdfObjects-value}{\code{IdfObjects$value()}}
+    \item \href{#method-IdfObjects-set}{\code{IdfObjects$set()}}
+    \item \href{#method-IdfObjects-dup}{\code{IdfObjects$dup()}}
+    \item \href{#method-IdfObjects-rename}{\code{IdfObjects$rename()}}
+    \item \href{#method-IdfObjects-del}{\code{IdfObjects$del()}}
     \item \href{#method-IdfObjects-validate}{\code{IdfObjects$validate()}}
     \item \href{#method-IdfObjects-is_valid}{\code{IdfObjects$is_valid()}}
     \item \href{#method-IdfObjects-to_table}{\code{IdfObjects$to_table()}}
@@ -286,6 +291,176 @@ names used to subset before materializing. Default: \code{NULL}.}
   }
   \subsection{Returns}{
     An \code{IdfObjects} object.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-IdfObjects-value"></a>}}
+\if{latex}{\out{\hypertarget{method-IdfObjects-value}{}}}
+\subsection{\code{IdfObjects$value()}}{
+  Get field values for all objects in the collection.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObjects$value(which = NULL, all = FALSE, simplify = FALSE, unit = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indexes or a character vector
+of field names. If \code{NULL}, all existing fields of each object
+are returned. Default: \code{NULL}.}
+      \item{\code{all}}{If \code{TRUE}, values of all possible fields in each object's
+class are returned. Default: \code{FALSE}.}
+      \item{\code{simplify}}{If \code{TRUE}, field values are returned as character
+vectors. When \code{which} specifies a single field and \code{all} is
+\code{FALSE}, a named character vector with one entry per object is
+returned; otherwise a named list of character vectors is
+returned. Default: \code{FALSE}.}
+      \item{\code{unit}}{If \code{TRUE}, numeric field values are assigned with units
+using \code{\link[units:set_units]{units::set_units()}} if applicable. Default: \code{FALSE}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$value()} reads field values for all objects in the collection in a
+single indexed lookup without materializing individual \link{IdfObject}
+instances.
+  }
+  \subsection{Returns}{
+    A named list (keyed by object name) of named field-value
+lists, or a named character vector / list of character vectors when
+\code{simplify} is \code{TRUE}.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-IdfObjects-set"></a>}}
+\if{latex}{\out{\hypertarget{method-IdfObjects-set}{}}}
+\subsection{\code{IdfObjects$set()}}{
+  Modify field values for all objects in the collection in one batch.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObjects$set(..., .default = TRUE, .empty = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{...}}{Field value specifications in \code{field = value} format or a
+single list.}
+      \item{\code{.default}}{If \code{TRUE}, default values are used for cleared/blank
+fields if applicable. Default: \code{TRUE}.}
+      \item{\code{.empty}}{If \code{TRUE}, trailing empty fields are kept. Default:
+\code{FALSE}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$set()} modifies all objects in the collection in a single validated
+commit. Each field value can be:
+\itemize{
+\item A scalar value (broadcast to all objects in the collection).
+\item An atomic vector or list with length equal to \code{length(self)} (one
+value per object in collection order).
+\item \code{NULL} to clear the field (or reset it to default when \code{.default}
+is \code{TRUE}).
+\item A one-sided formula or updater function (e.g., \code{~ . * 0.5} or
+\code{function(x) x * 0.5}) evaluated against each object's current
+field value.
+\item \code{.comment} as \code{NULL}, a character vector broadcast to all objects,
+or a list of length \code{length(self)} for per-object comments.
+}
+
+For collections spanning multiple classes, every specified field must
+exist in all classes represented in the collection; otherwise an
+error is raised.
+  }
+  \subsection{Returns}{
+    The modified \code{IdfObjects} object itself (for chaining).
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-IdfObjects-dup"></a>}}
+\if{latex}{\out{\hypertarget{method-IdfObjects-dup}{}}}
+\subsection{\code{IdfObjects$dup()}}{
+  Duplicate all objects in the collection.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObjects$dup(name = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{Optional character vector of new names with length equal
+to \code{length(self)} (\code{NA_character_} entries are auto-named). If
+\code{NULL}, names are automatically generated. Default: \code{NULL}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A new \code{IdfObjects} collection containing the duplicated
+objects.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-IdfObjects-rename"></a>}}
+\if{latex}{\out{\hypertarget{method-IdfObjects-rename}{}}}
+\subsection{\code{IdfObjects$rename()}}{
+  Rename all objects in the collection.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObjects$rename(name)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{A character vector of new names with length equal to
+\code{length(self)}, or a function taking current object names and
+returning a character vector of new names.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The \code{IdfObjects} object itself (for chaining).
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-IdfObjects-del"></a>}}
+\if{latex}{\out{\hypertarget{method-IdfObjects-del}{}}}
+\subsection{\code{IdfObjects$del()}}{
+  Delete all objects in the collection from the parent \link{Idf}.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfObjects$del(
+  .ref_by = FALSE,
+  .ref_to = FALSE,
+  .recursive = FALSE,
+  .force = FALSE
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{.ref_by}}{If \code{TRUE}, objects referring to the deleted objects
+are also deleted. Default: \code{FALSE}.}
+      \item{\code{.ref_to}}{If \code{TRUE}, objects referred to by the deleted objects
+are also deleted if not referenced elsewhere. Default: \code{FALSE}.}
+      \item{\code{.recursive}}{If \code{TRUE}, \code{.ref_by} and \code{.ref_to} are applied
+recursively. Default: \code{FALSE}.}
+      \item{\code{.force}}{If \code{TRUE}, delete even if referenced by other objects
+or required/unique. Default: \code{FALSE}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The \code{IdfObjects} object itself, invisibly.
   }
 }
 
