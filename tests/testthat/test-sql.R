@@ -1327,4 +1327,111 @@ test_that("decode_tabular_string_col and wide_tabular_data handle NA indices, NA
     expect_false("case" %in% names(w_dir))
 })
 
+test_that("SQL tabular/report-dict/time helpers cover empty, sparse, >64, non-ASCII, and fallback edge cases", {
+    skip_on_cran()
+
+    # 1. Empty Strings table and empty TabularData table
+    f_empty <- tempfile(fileext = ".sql")
+    on.exit(unlink(f_empty), add = TRUE)
+    con <- open_duckdb_sqlite_session()
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    duckdb::sql_exec(paste0("ATTACH ", duckdb::dbQuoteLiteral(con, f_empty), " AS em (TYPE sqlite)"), conn = con)
+    duckdb::sql_exec("CREATE TABLE em.Strings (StringIndex INTEGER, Value VARCHAR)", conn = con)
+    duckdb::sql_exec(
+        "CREATE TABLE em.TabularData (TabularDataIndex INTEGER, ReportNameIndex INTEGER, ReportForStringIndex INTEGER, TableNameIndex INTEGER, ColumnNameIndex INTEGER, RowNameIndex INTEGER, UnitsIndex INTEGER, Value VARCHAR)",
+        conn = con
+    )
+    duckdb::sql_exec("DETACH em", conn = con)
+    expect_equal(nrow(get_sql_tabular_data(f_empty, case = "e")), 0L)
+
+    # Non-empty Strings with empty TabularData + unsorted contiguous StringIndex (dense = TRUE)
+    f_nodata <- tempfile(fileext = ".sql")
+    on.exit(unlink(f_nodata), add = TRUE)
+    duckdb::sql_exec(paste0("ATTACH ", duckdb::dbQuoteLiteral(con, f_nodata), " AS nd (TYPE sqlite)"), conn = con)
+    duckdb::sql_exec("CREATE TABLE nd.Strings (StringIndex INTEGER, Value VARCHAR)", conn = con)
+    duckdb::sql_exec("INSERT INTO nd.Strings VALUES (2, 'B'), (1, 'A')", conn = con)
+    duckdb::sql_exec(
+        "CREATE TABLE nd.TabularData (TabularDataIndex INTEGER, ReportNameIndex INTEGER, ReportForStringIndex INTEGER, TableNameIndex INTEGER, ColumnNameIndex INTEGER, RowNameIndex INTEGER, UnitsIndex INTEGER, Value VARCHAR)",
+        conn = con
+    )
+    duckdb::sql_exec("DETACH nd", conn = con)
+    expect_equal(nrow(get_sql_tabular_data(f_nodata, case = "nd")), 0L)
+
+    # 2. decode_tabular_string_col() empty input & sparse has_lut (all-valid and partial-invalid)
+    expect_equal(decode_tabular_string_col(integer(), list(lut = NULL)), list(val = character(), valid = NULL))
+    sparse_dict <- list(
+        n = 2L, idx = c(1L, 3L), val = c("A", "C"),
+        dense = FALSE, lut = c("A", NA_character_, "C"),
+        has_lut = c(TRUE, FALSE, TRUE), max_idx = 3L
+    )
+    dec_ok <- decode_tabular_string_col(c(1L, 3L), sparse_dict)
+    expect_identical(dec_ok$val, c("A", "C"))
+    expect_null(dec_ok$valid)
+    dec_part <- decode_tabular_string_col(c(1L, 2L, 3L), sparse_dict)
+    expect_identical(dec_part$valid, c(TRUE, FALSE, TRUE))
+    expect_false(duckdb_build_int_filter(con, "td", "Col", NA_integer_, "__r", "j")$ok)
+
+    # 3. format_tabular_data_wide(): all-empty rows -> list(); >256 unit rows deduplicated; has_cid fast & dcast fallback
+    dt_all_drop <- data.table::data.table(
+        report_name = "R", report_for = "F", table_name = "T",
+        column_name = "C", units = "", row_name = c("", "-"), value = c("", "-")
+    )
+    expect_equal(format_tabular_data_wide(dt_all_drop), list())
+
+    n_big <- 270L
+    dt_big_units <- data.table::data.table(
+        .eplusr_case_id = rep(1L, n_big),
+        index = rep(1L, n_big),
+        case = rep("c1", n_big),
+        report_name = "R", report_for = "F", table_name = "T",
+        column_name = rep(c("ColA", "ColB"), each = n_big / 2L),
+        units = rep(c("kWh", "W"), each = n_big / 2L),
+        row_name = rep(sprintf("Row_%03d", seq_len(n_big / 2L)), times = 2L),
+        value = as.character(seq_len(n_big))
+    )
+    w_big <- format_tabular_data_wide(dt_big_units, string_value = FALSE)
+    expect_equal(nrow(w_big[[1L]]), n_big / 2L)
+    expect_true(all(c("index", "case", "ColA [kWh]", "ColB [W]") %in% names(w_big[[1L]])))
+
+    # has_cid = TRUE with reserved column name exercises dcast fallback with case_index/case_name
+    dt_cid_fb <- data.table::data.table(
+        .eplusr_case_id = c(1L, 1L, 2L, 2L),
+        report_name = "R", report_for = "F", table_name = "T",
+        column_name = c("row_index", "Val", "row_index", "Val"),
+        row_name = c("A", "A", "A", "A"),
+        row_index = c(1L, 1L, 1L, 1L),
+        value = c("x1", "10", "x2", "20"),
+        is_num = c(FALSE, TRUE, FALSE, TRUE)
+    )
+    w_cid_fb <- wide_tabular_data(
+        dt_cid_fb, string_value = FALSE,
+        case_index = c(1L, 2L), case_name = c("c1", "c2")
+    )
+    expect_equal(w_cid_fb$case, c("c1", "c2"))
+    expect_equal(w_cid_fb$Val, c(10, 20))
+
+    # 4. query_report_data_dict_con(): empty filters in all 3 modes, non-ASCII fallback, and >64 SEMI JOIN
+    f_rd <- make_test_eplus_sql(values = c(1, 2, 3, 4))
+    on.exit(unlink(f_rd), add = TRUE)
+    expect_equal(nrow(get_sql_report_data(f_rd, key_value = character(), all = TRUE, wide = FALSE)), 0L)
+    expect_equal(nrow(get_sql_report_data(f_rd, key_value = character(), wide = TRUE)), 0L)
+    expect_equal(nrow(get_sql_report_data(f_rd, name = character(), all = FALSE, wide = FALSE)), 0L)
+    expect_equal(nrow(get_sql_report_data(f_rd, name = "温度")), 0L)
+    big_names <- c("Electricity:Facility", sprintf("Var_%03d", seq_len(70L)))
+    expect_equal(nrow(get_sql_report_data(f_rd, name = big_names)), 4L)
+
+    # 5. add_csv_time() NA fallbacks and Daily/Monthly/RunPeriod branches
+    dt_tm <- data.table::data.table(
+        interval_type = c(0L, 1L, 2L, 2L, 3L, 4L),
+        month = c(NA_integer_, 1L, 2L, NA_integer_, 3L, 1L),
+        day = c(1L, 2L, 3L, 4L, 1L, 1L),
+        hour = c(1L, 2L, 0L, 0L, 0L, 0L),
+        minute = c(0L, 0L, 0L, 0L, 0L, 0L),
+        simulation_days = c(1L, 1L, 1L, 1L, 1L, 365L)
+    )
+    out_tm <- add_csv_time(dt_tm)
+    expect_equal(out_tm[["Date/Time"]][c(2L, 3L, 5L, 6L)], c("01/02  02:00:00", "02/03", "March", "simdays=365"))
+    expect_equal(nrow(add_csv_time(dt_tm[0L])), 0L)
+})
+
 # vim: set fdm=marker:
