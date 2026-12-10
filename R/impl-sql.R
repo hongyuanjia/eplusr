@@ -288,6 +288,39 @@ read_sql_table_batch_con <- function(con, batch, table) {
     aliases <- batch$uniq_aliases
     m <- length(aliases)
     q_tbl <- duckdb::dbQuoteIdentifier(con, table)
+
+    # Guard against silent DuckDB UNION ALL type widening when attached SQLite
+    # files have matching column names/counts but differing column types
+    if (m > 1L) {
+        in_list <- paste(sprintf("'%s'", aliases), collapse = ",")
+        q_tbl_lit <- duckdb::dbQuoteLiteral(con, table)
+        sch <- duckdb::sql_query(
+            paste0(
+                "SELECT database_name, column_name, data_type FROM duckdb_columns() ",
+                "WHERE database_name IN (", in_list, ") AND table_name = ", q_tbl_lit, " ",
+                "ORDER BY database_name, column_index"
+            ),
+            conn = con
+        )
+        if (!nrow(sch) || length(collapse::funique(sch$database_name)) < m) {
+            return(lapply(aliases, function(a) read_sql_table_con(con, table, db_alias = a)))
+        }
+        g_s <- collapse::GRP(sch$database_name, sort = FALSE, return.groups = FALSE)
+        idx_s <- collapse::gsplit(NULL, g_s)
+        c1 <- sch$column_name[idx_s[[1L]]]
+        t1 <- sch$data_type[idx_s[[1L]]]
+        same_schema <- TRUE
+        for (k in seq.int(2L, length(idx_s))) {
+            if (!identical(sch$column_name[idx_s[[k]]], c1) || !identical(sch$data_type[idx_s[[k]]], t1)) {
+                same_schema <- FALSE
+                break
+            }
+        }
+        if (!same_schema) {
+            return(lapply(aliases, function(a) read_sql_table_con(con, table, db_alias = a)))
+        }
+    }
+
     branches <- sprintf("SELECT %d AS __eplusr_uid__, * FROM %s.%s", seq_len(m), aliases, q_tbl)
     sql_q <- paste(branches, collapse = " UNION ALL ")
 
@@ -545,7 +578,7 @@ duckdb_build_int_filter <- function(con, tbl_alias, col, vals, reg_name, join_al
 }
 # }}}
 # decode_tabular_rows {{{
-decode_tabular_rows <- function(raw, str_dict, row_idx = NULL) {
+decode_tabular_rows <- function(raw, str_dict, row_idx = NULL, case_id = NULL) {
     if (is.null(row_idx)) {
         if (!nrow(raw)) return(empty_tabular_data_dt())
         c_rn <- decode_tabular_string_col(raw$ReportNameIndex, str_dict)
@@ -567,15 +600,28 @@ decode_tabular_rows <- function(raw, str_dict, row_idx = NULL) {
     }
     if (!is.character(val)) val <- as.character(val)
 
-    dt <- data.table(
-        report_name = c_rn$val,
-        report_for = c_rf$val,
-        table_name = c_tn$val,
-        column_name = c_cn$val,
-        row_name = c_rw$val,
-        units = c_un$val,
-        value = val
-    )
+    dt <- if (is.null(case_id)) {
+        data.table(
+            report_name = c_rn$val,
+            report_for = c_rf$val,
+            table_name = c_tn$val,
+            column_name = c_cn$val,
+            row_name = c_rw$val,
+            units = c_un$val,
+            value = val
+        )
+    } else {
+        data.table(
+            .eplusr_case_id = case_id,
+            report_name = c_rn$val,
+            report_for = c_rf$val,
+            table_name = c_tn$val,
+            column_name = c_cn$val,
+            row_name = c_rw$val,
+            units = c_un$val,
+            value = val
+        )
+    }
 
     valids <- list(c_rn$valid, c_rf$valid, c_tn$valid, c_cn$valid, c_rw$valid, c_un$valid)
     valids <- valids[!vapply(valids, is.null, logical(1L))]
@@ -767,34 +813,10 @@ read_tabular_data_batch_con <- function(con, batch, filters = NULL, case_ids = N
             }
         }
         if (!is.null(ord)) uid <- uid[ord]
-
-        c_rn <- decode_tabular_string_col(if (is.null(ord)) raw_td$ReportNameIndex else raw_td$ReportNameIndex[ord], sd1)
-        c_rf <- decode_tabular_string_col(if (is.null(ord)) raw_td$ReportForStringIndex else raw_td$ReportForStringIndex[ord], sd1)
-        c_tn <- decode_tabular_string_col(if (is.null(ord)) raw_td$TableNameIndex else raw_td$TableNameIndex[ord], sd1)
-        c_cn <- decode_tabular_string_col(if (is.null(ord)) raw_td$ColumnNameIndex else raw_td$ColumnNameIndex[ord], sd1)
-        c_rw <- decode_tabular_string_col(if (is.null(ord)) raw_td$RowNameIndex else raw_td$RowNameIndex[ord], sd1)
-        c_un <- decode_tabular_string_col(if (is.null(ord)) raw_td$UnitsIndex else raw_td$UnitsIndex[ord], sd1)
-        val <- if (is.null(ord)) raw_td$Value else raw_td$Value[ord]
-        if (!is.character(val)) val <- as.character(val)
-
-        dt <- data.table(
-            .eplusr_case_id = if (is.null(case_ids)) uid else case_ids[uid],
-            report_name = c_rn$val,
-            report_for = c_rf$val,
-            table_name = c_tn$val,
-            column_name = c_cn$val,
-            row_name = c_rw$val,
-            units = c_un$val,
-            value = val
-        )
-
-        valids <- list(c_rn$valid, c_rf$valid, c_tn$valid, c_cn$valid, c_rw$valid, c_un$valid)
-        valids <- valids[!vapply(valids, is.null, logical(1L))]
-        if (length(valids)) {
-            keep <- Reduce(`&`, valids)
-            dt <- collapse::ss(dt, collapse::whichv(keep, TRUE), check = FALSE)
-        }
-        return(dt)
+        return(decode_tabular_rows(
+            raw_td, sd1, row_idx = ord,
+            case_id = if (is.null(case_ids)) uid else case_ids[uid]
+        ))
     }
 
     uniq_res <- replicate(m, empty_tabular_data_dt(), simplify = FALSE)
@@ -851,7 +873,6 @@ sql_batch_list_table <- function(sqls) {
     }
 
     batches <- sql_plan_attach_batches(sqls)
-    batch_threads <- min(threads, 8L)
     with_duckdb_sqlite_session(function(con) {
         for (b in batches) {
             res[b] <- with_duckdb_sqlite_batch(con, sqls[b], function(con, batch) {
@@ -860,7 +881,7 @@ sql_batch_list_table <- function(sqls) {
             })
         }
         res
-    }, threads = batch_threads)
+    }, threads = threads)
 }
 # }}}
 # sql_batch_read_table {{{
@@ -881,7 +902,6 @@ sql_batch_read_table <- function(sqls, table) {
     }
 
     batches <- sql_plan_attach_batches(sqls)
-    batch_threads <- min(threads, 8L)
     with_duckdb_sqlite_session(function(con) {
         for (b in batches) {
             res[b] <- with_duckdb_sqlite_batch(con, sqls[b], function(con, batch) {
@@ -902,7 +922,7 @@ sql_batch_read_table <- function(sqls, table) {
             })
         }
         res
-    }, threads = batch_threads)
+    }, threads = threads)
 }
 # }}}
 # sql_batch_report_data_dict {{{
@@ -971,7 +991,6 @@ sql_batch_report_data <- function(sqls, index = NULL, case = NULL, key_value = N
         res <- rbindlist(res_list, idcol = ".eplusr_case_id", fill = TRUE)
     } else {
         batches <- sql_plan_attach_batches(sqls)
-        batch_threads <- min(threads, 8L)
         batch_res <- with_duckdb_sqlite_session(function(con) {
             out <- vector("list", length(batches))
             for (bi in seq_along(batches)) {
@@ -989,7 +1008,7 @@ sql_batch_report_data <- function(sqls, index = NULL, case = NULL, key_value = N
                 })
             }
             out
-        }, threads = batch_threads, preserve_insertion_order = FALSE)
+        }, threads = threads, preserve_insertion_order = FALSE)
 
         res <- if (length(batch_res) == 1L) {
             batch_res[[1L]]
@@ -1061,7 +1080,6 @@ sql_batch_tabular_data <- function(sqls, index = NULL, case = NULL,
         dt <- rbindlist(res_list, idcol = ".eplusr_case_id", fill = FALSE)
     } else {
         batches <- sql_plan_attach_batches(sqls)
-        batch_threads <- min(threads, 8L)
         batch_res <- with_duckdb_sqlite_session(function(con) {
             out <- vector("list", length(batches))
             for (bi in seq_along(batches)) {
@@ -1071,7 +1089,7 @@ sql_batch_tabular_data <- function(sqls, index = NULL, case = NULL,
                 })
             }
             out
-        }, threads = batch_threads, preserve_insertion_order = TRUE)
+        }, threads = threads, preserve_insertion_order = TRUE)
 
         dt <- if (length(batch_res) == 1L) {
             batch_res[[1L]]
@@ -1987,15 +2005,18 @@ is_seq_one_to_n <- function(x) {
 }
 # }}}
 # map_dense_int_key {{{
-map_dense_int_key <- function(keys, ref) {
+map_dense_int_key <- function(keys, ref, dense = NULL) {
     if (!length(keys)) return(integer())
-    if (is_seq_one_to_n(ref) && is.integer(keys) && !anyNA(keys)) {
+    is_d <- if (is.null(dense)) is_seq_one_to_n(ref) else isTRUE(dense)
+    if (is_d && is.integer(keys) && !anyNA(keys)) {
         if (collapse::fmin(keys, na.rm = FALSE) >= 1L &&
             collapse::fmax(keys, na.rm = FALSE) <= length(ref)) {
             return(keys)
         }
     }
-    collapse::fmatch(keys, ref)
+    pos <- collapse::fmatch(keys, ref, nomatch = NA_integer_)
+    if (anyNA(keys)) pos[is.na(keys)] <- NA_integer_
+    pos
 }
 # }}}
 # query_report_data_con {{{
@@ -2541,14 +2562,7 @@ finalize_report_data_wide <- function(data, dict, wide_bundle, all = FALSE) {
     if (can_grid) {
         ti <- data$time_index
         if (!is.integer(ti)) ti <- as.integer(ti)
-        if (wide_bundle$dense_time_idx && !anyNA(ti) &&
-            collapse::fmin(ti, na.rm = FALSE) >= 1L &&
-            collapse::fmax(ti, na.rm = FALSE) <= n_wt) {
-            wt_idx <- ti
-        } else {
-            wt_idx <- collapse::fmatch(ti, wide_time$time_index, nomatch = NA_integer_)
-            if (anyNA(ti)) wt_idx[is.na(ti)] <- NA_integer_
-        }
+        wt_idx <- map_dense_int_key(ti, wide_time$time_index, dense = wide_bundle$dense_time_idx)
         if (anyNA(wt_idx)) can_grid <- FALSE
     }
 
@@ -2560,15 +2574,7 @@ finalize_report_data_wide <- function(data, dict, wide_bundle, all = FALSE) {
             dict <- collapse::ss(dict, collapse::radixorder(d_idx_all, na.last = FALSE), check = FALSE)
             d_idx_all <- dict$report_data_dictionary_index
         }
-        dense_d <- is_seq_one_to_n(d_idx_all)
-        if (dense_d && !anyNA(di) &&
-            collapse::fmin(di, na.rm = FALSE) >= 1L &&
-            collapse::fmax(di, na.rm = FALSE) <= n_d_all) {
-            d_pos <- di
-        } else {
-            d_pos <- collapse::fmatch(di, d_idx_all, nomatch = NA_integer_)
-            if (anyNA(di)) d_pos[is.na(di)] <- NA_integer_
-        }
+        d_pos <- map_dense_int_key(di, d_idx_all)
         if (anyNA(d_pos)) can_grid <- FALSE
     }
 

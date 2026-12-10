@@ -1856,4 +1856,81 @@ test_that("finalize_report_data_wide uses direct dense integer-grid scatter and 
     })
 })
 
+test_that("PR #681 review regressions: uncapped num_parallel threads, heterogeneous SQLite column types, and split-free multi-table wide tabular", {
+    skip_on_cran()
+
+    # 1. num_parallel = 12L passes SET threads = 12 without capping at 8
+    files4 <- vapply(1:4, function(i) make_test_eplus_sql(values = c(i, i + 1, i + 2, i + 3)), character(1L))
+    on.exit(unlink(files4), add = TRUE)
+
+    exec_calls <- character()
+    orig_exec <- duckdb::sql_exec
+    with_option(
+        list(num_parallel = 12L),
+        with_mocked_bindings(
+            sql_batch_report_data(files4, index = 1:4, case = paste0("c", 1:4)),
+            sql_exec = function(sql, conn) {
+                exec_calls <<- c(exec_calls, as.character(sql))
+                orig_exec(sql, conn = conn)
+            },
+            .package = "duckdb"
+        )
+    )
+    expect_true("SET threads = 12" %in% exec_calls)
+
+    # 2. Heterogeneous column types (INTEGER vs VARCHAR on same column name) preserve per-file types
+    make_typed_sql <- function(val_type, val_sql) {
+        f <- tempfile(fileext = ".sql")
+        con <- open_duckdb_sqlite_session()
+        on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+        duckdb::sql_exec(paste0("ATTACH ", duckdb::dbQuoteLiteral(con, f), " AS w (TYPE sqlite)"), conn = con)
+        on.exit(tryCatch(duckdb::sql_exec("DETACH w", conn = con), error = function(e) NULL), add = TRUE)
+        duckdb::sql_exec(sprintf("CREATE TABLE w.CustomTbl (Id INTEGER, Val %s)", val_type), conn = con)
+        duckdb::sql_exec(sprintf("INSERT INTO w.CustomTbl VALUES (1, %s)", val_sql), conn = con)
+        f
+    }
+    ft1 <- make_typed_sql("INTEGER", "10")
+    ft2 <- make_typed_sql("INTEGER", "20")
+    ft3 <- make_typed_sql("INTEGER", "30")
+    ft4 <- make_typed_sql("VARCHAR", "'alpha'")
+    on.exit(unlink(c(ft1, ft2, ft3, ft4)), add = TRUE)
+
+    typed_files <- c(ft1, ft2, ft3, ft4)
+    res_t1 <- with_option(list(num_parallel = 1L), sql_batch_read_table(typed_files, "CustomTbl"))
+    res_t2 <- with_option(list(num_parallel = 4L), sql_batch_read_table(typed_files, "CustomTbl"))
+    expect_equal(res_t2, res_t1)
+    expect_true(is.numeric(res_t2[[1L]]$val))
+    expect_true(is.numeric(res_t2[[2L]]$val))
+    expect_true(is.numeric(res_t2[[3L]]$val))
+    expect_type(res_t2[[4L]]$val, "character")
+    expect_equal(res_t2[[4L]]$val, "alpha")
+
+    # 3. format_tabular_data_wide() avoids split() for multi-table inputs (!has_cid + dcast fallback via idx)
+    dt_multi <- data.table::data.table(
+        report_name = c("R1", "R1", "R2", "R2"),
+        report_for = c("F1", "F1", "F1", "F1"),
+        table_name = c("T_Fast", "T_Fast", "T_Reserved", "T_Reserved"),
+        column_name = c("Val", "Note", "row_index", "Val"),
+        units = c("GJ", "", "", "W"),
+        row_name = c("Row1", "Row1", "RowA", "RowA"),
+        value = c("12.5", "ok", "lbl", "55.0")
+    )
+    split_calls <- 0L
+    orig_split <- base::split
+    w_multi <- with_mocked_bindings(
+        format_tabular_data_wide(data.table::copy(dt_multi), string_value = FALSE),
+        split = function(...) {
+            split_calls <<- split_calls + 1L
+            orig_split(...)
+        },
+        .package = "base"
+    )
+    expect_equal(split_calls, 0L)
+    expect_equal(names(w_multi), c("R1.F1.T_Fast", "R2.F1.T_Reserved"))
+    expect_equal(w_multi[["R1.F1.T_Fast"]][["Val [GJ]"]], 12.5)
+    expect_equal(w_multi[["R1.F1.T_Fast"]]$Note, "ok")
+    expect_equal(w_multi[["R2.F1.T_Reserved"]]$row_index, "lbl")
+    expect_equal(w_multi[["R2.F1.T_Reserved"]][["Val [W]"]], 55.0)
+})
+
 # vim: set fdm=marker:
