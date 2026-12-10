@@ -995,7 +995,7 @@ get_recursive_relation <- function(all_ref, init_ref, init_dep, max_dep,
     # log depth
     dep <- init_dep
 
-    ref <- init_ref
+    layers <- list(init_ref)
     cur_ref <- init_ref
     while (dep < max_dep && nrow(cur_ref)) {
         # skip if specified classes/objects are matched
@@ -1006,8 +1006,9 @@ get_recursive_relation <- function(all_ref, init_ref, init_dep, max_dep,
 
                 # should also remove all unmatched in the init match
                 if (dep == 0L) {
-                    exclu <- ref[J(unique(skip)), on = col_rev][!J(include), on = col_ref]
-                    ref <- ref[!exclu, on = c(col_rev, col_ref)]
+                    ref0 <- layers[[1L]]
+                    exclu <- ref0[J(unique(skip)), on = col_rev][!J(include), on = col_ref]
+                    layers[[1L]] <- ref0[!exclu, on = c(col_rev, col_ref)]
                 }
             }
         }
@@ -1041,9 +1042,7 @@ get_recursive_relation <- function(all_ref, init_ref, init_dep, max_dep,
         # get classes that do not going any deeper
         # those classes should be removed
         if (!is.null(include)) {
-            del <- c(del,
-                list(setattr(setdiff(cur_ref[[col_ref]], c(include, new_ref[[col_rev]])), "dep", dep))
-            )
+            del[[length(del) + 1L]] <- setattr(setdiff(cur_ref[[col_ref]], c(include, new_ref[[col_rev]])), "dep", dep)
         }
 
         cur_ref <- new_ref
@@ -1051,9 +1050,12 @@ get_recursive_relation <- function(all_ref, init_ref, init_dep, max_dep,
         # add depth
         dep <- dep + 1L
         # set depth value
-        set(cur_ref, NULL, "dep", dep)
-        # merge into the main results
-        ref <- rbindlist(list(ref, cur_ref))
+        if (nrow(cur_ref)) {
+            set(cur_ref, NULL, "dep", dep)
+            layers[[length(layers) + 1L]] <- cur_ref
+        } else {
+            set(cur_ref, NULL, "dep", integer(0L))
+        }
 
         # remove self reference
         cur_ref <- cur_ref[!J(parent), on = col_ref]
@@ -1061,34 +1063,72 @@ get_recursive_relation <- function(all_ref, init_ref, init_dep, max_dep,
 
     # should search backwards to only include paths related to specified
     # classes/objects
-    if (!is.null(include) && nrow(ref)) ref <- del_recursive_relation(ref, del, include, col_ref, col_rev)
+    if (!is.null(include) && (length(layers) > 1L || nrow(layers[[1L]]))) {
+        return(del_recursive_relation(layers, del, include, col_ref, col_rev))
+    }
 
-    ref
+    if (length(layers) == 1L) layers[[1L]] else rbindlist(layers)
 }
 # }}}
 # del_recursive_relation {{{
 del_recursive_relation <- function(ref, target, keep, col_ref, col_rev) {
-    # split ref by depth
-    ref <- split(ref, by = "dep")
-
-    # get class/object indices needed to be removed in former level
-    not_found <- unique(ref[[length(ref)]][!J(keep), on = col_ref, .SD, .SDcols = col_rev][[1L]])
-    # only keep specified classes for current level
-    ref[[length(ref)]] <- ref[[length(ref)]][J(keep), on = col_ref, nomatch = 0L]
-    # NOTE: should include classes that contain valid ref
-    not_found <- setdiff(not_found, ref[[length(ref)]][[col_rev]])
-
-    for (i in rev(seq_along(ref[-length(ref)]))) {
-        # include specified classes to be removed
-        not_found <- c(not_found, target[[i]])
-        # get class/object indices needed to be removed in former level
-        next_not_found <- unique(ref[[i]][J(not_found), on = col_ref, .SD, .SDcols = col_rev][[1L]])
-        # remove at current level
-        if (length(not_found)) ref[[i]] <- ref[[i]][!J(not_found), on = col_ref]
-        not_found <- next_not_found
+    # accept either a pre-split list of depth layers or a data.table
+    if (inherits(ref, "data.table")) {
+        if (!nrow(ref)) return(ref)
+        ref <- split(ref, by = "dep")
+    } else {
+        keep_l <- vapply(ref, nrow, integer(1L)) > 0L
+        if (!all(keep_l)) {
+            if (!any(keep_l)) return(ref[[1L]])
+            ref <- ref[keep_l]
+        }
     }
 
-    rbindlist(ref)
+    n_dep <- length(ref)
+    last_ref <- ref[[n_dep]]
+    last_col_ref <- .subset2(last_ref, col_ref)
+    last_col_rev <- .subset2(last_ref, col_rev)
+
+    # get class/object indices needed to be removed in former level
+    in_keep <- if (length(keep)) last_col_ref %iin% keep else integer(0L)
+    not_found <- if (length(in_keep) < nrow(last_ref)) {
+        miss_i <- if (length(in_keep)) seq_len(nrow(last_ref))[-in_keep] else seq_len(nrow(last_ref))
+        collapse::funique(last_col_rev[miss_i])
+    } else {
+        integer(0L)
+    }
+
+    # only keep specified classes/objects for current level (preserving J(keep) order)
+    ref[[n_dep]] <- idf_table_slice_by(last_ref, col_ref, as.integer(keep), drop_nomatch = TRUE)
+    # NOTE: should include classes/objects that contain valid ref
+    if (length(not_found) && nrow(ref[[n_dep]])) {
+        not_found <- setdiff(not_found, .subset2(ref[[n_dep]], col_rev))
+    }
+
+    if (n_dep > 1L) {
+        for (i in seq.int(n_dep - 1L, 1L, by = -1L)) {
+            # include specified classes/objects to be removed
+            if (length(target) >= i && length(target[[i]])) {
+                not_found <- c(not_found, target[[i]])
+            }
+            if (length(not_found)) {
+                ri <- ref[[i]]
+                hit <- .subset2(ri, col_ref) %iin% not_found
+                if (length(hit)) {
+                    next_not_found <- collapse::funique(.subset2(ri, col_rev)[hit])
+                    keep_i <- if (length(hit) < nrow(ri)) seq_len(nrow(ri))[-hit] else integer(0L)
+                    ref[[i]] <- collapse::ss(ri, keep_i, check = FALSE)
+                } else {
+                    next_not_found <- integer(0L)
+                }
+            } else {
+                next_not_found <- integer(0L)
+            }
+            not_found <- next_not_found
+        }
+    }
+
+    if (n_dep == 1L) ref[[1L]] else rbindlist(ref)
 }
 # }}}
 # combine_input_and_relation {{{

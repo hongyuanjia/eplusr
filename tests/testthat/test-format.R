@@ -543,4 +543,134 @@ test_that("Formatting", {
     # }}}
 })
 
+test_that("format_idf_values_fast, format_idf_lines, and format_idf_object_blocks parity and edge cases", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    # 1. format_idf_values_fast(): <= 64 and > 64 numeric values, canonical & non-canonical,
+    #    direct value_num mutation, blank value_chr, UTF-8 multibyte width, ASCII tab, sep_at/field modes
+    ref_fmt_values <- function(value_chr, value_num, is_end, field_label,
+                               leading = 4L, sep_at = 29L, field = TRUE) {
+        n <- length(value_chr)
+        if (!n) return(character())
+        val <- value_chr
+        if (!is.null(value_num)) {
+            is_num <- !is.na(value_num)
+            if (any(is_num)) val[is_num] <- as.character(value_num[is_num])
+        }
+        val[is.na(val)] <- ""
+        sep_chr <- rep.int(",", n)
+        if (length(is_end)) sep_chr[is_end] <- ";"
+        lead_str <- if (leading > 0L) strrep(" ", leading) else ""
+        if (!(field && sep_at >= 0L)) return(stringi::stri_join(lead_str, val, sep_chr))
+        if (sep_at <= 0L) return(stringi::stri_join(lead_str, val, sep_chr, field_label))
+        pad_len <- sep_at - (leading + nchar(val, "width") + 1L)
+        pad_len[pad_len < 0L] <- 2L
+        spaces <- strrep(" ", seq.int(0L, max(pad_len)))
+        stringi::stri_join(lead_str, val, sep_chr, spaces[pad_len + 1L], field_label)
+    }
+
+    # Empty input
+    expect_identical(format_idf_values_fast(character(), numeric(), integer(), character()), character())
+
+    # Small vector (<= 64 numeric): non-canonical strings, NA value_chr with numeric, direct mutation, ASCII tab
+    vc_small <- c("Mat1", "0.0500", NA_character_, "stale_val", "a\tb", NA_character_, "1.5")
+    vn_small <- c(NA_real_, 0.05, 12.5, 99.25, NA_real_, NA_real_, 1.5)
+    lbl_small <- paste0("!- F", seq_along(vc_small))
+    expect_identical(
+        format_idf_values_fast(vc_small, vn_small, is_end = 7L, field_label = lbl_small),
+        ref_fmt_values(vc_small, vn_small, is_end = 7L, field_label = lbl_small)
+    )
+    expect_identical(
+        format_idf_values_fast(vc_small, vn_small, is_end = 7L, field_label = lbl_small, field = FALSE),
+        ref_fmt_values(vc_small, vn_small, is_end = 7L, field_label = lbl_small, field = FALSE)
+    )
+    expect_identical(
+        format_idf_values_fast(vc_small, vn_small, is_end = 7L, field_label = lbl_small, sep_at = 0L),
+        ref_fmt_values(vc_small, vn_small, is_end = 7L, field_label = lbl_small, sep_at = 0L)
+    )
+    expect_identical(
+        format_idf_values_fast(vc_small, NULL, is_end = 7L, field_label = lbl_small, leading = 0L),
+        ref_fmt_values(vc_small, NULL, is_end = 7L, field_label = lbl_small, leading = 0L)
+    )
+
+    # Large vector (> 64 numeric): exercises GRP deduplication path (both all-canonical and mutated)
+    vn_big <- c(seq_len(80L) / 4, NA_real_, 0, 1e-5, 1e6)
+    vc_big_canon <- ifelse(is.na(vn_big), "Alpha", as.character(vn_big))
+    lbl_big <- paste0("!- F", seq_along(vn_big))
+    expect_identical(
+        format_idf_values_fast(vc_big_canon, vn_big, is_end = length(vn_big), field_label = lbl_big),
+        ref_fmt_values(vc_big_canon, vn_big, is_end = length(vn_big), field_label = lbl_big)
+    )
+    vc_big_mut <- vc_big_canon
+    vc_big_mut[c(1L, 5L, 82L)] <- c("0.2500", NA_character_, "0.0")
+    vn_big_mut <- vn_big
+    vn_big_mut[10L] <- 777.125
+    expect_identical(
+        format_idf_values_fast(vc_big_mut, vn_big_mut, is_end = length(vn_big), field_label = lbl_big),
+        ref_fmt_values(vc_big_mut, vn_big_mut, is_end = length(vn_big), field_label = lbl_big)
+    )
+
+    # Multibyte UTF-8 values (wide CJK + accented chars) fall back to display width
+    vc_utf8 <- c("Zone_\u4e2d\u6587", "Caf\u00e9", "0.5", "VeryLongASCIIValueExceedingColumn29Limit")
+    vn_utf8 <- c(NA_real_, NA_real_, 0.5, NA_real_)
+    lbl_utf8 <- paste0("!- F", seq_along(vc_utf8))
+    expect_identical(
+        format_idf_values_fast(vc_utf8, vn_utf8, is_end = 4L, field_label = lbl_utf8),
+        ref_fmt_values(vc_utf8, vn_utf8, is_end = 4L, field_label = lbl_utf8)
+    )
+
+    # 2. End-to-end cold to_string() / format_idf_lines() / format_idf_object_blocks() parity
+    #    on pure-ASCII, UTF-8 comments/values, direct internal value_num mutation, and ordered/unsorted dt_value
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idf$object("R13LAYER")$comment("UTF-8 comment: \u4e2d\u6587 / caf\u00e9", append = NULL)
+    idf$set(R13LAYER = list(Name = "R13_\u6d4b\u8bd5"))
+    env <- get_priv_env(idf)$idf_env()
+    idd_env <- get_priv_env(idf)$idd_env()
+
+    # Direct internal value_num mutation without touching value_chr
+    num_row <- which(!is.na(env$value$value_num))[[1L]]
+    env$value[num_row, value_num := 123.456]
+
+    ref_combine <- function(fmt, format, header) {
+        if (format == "sorted") {
+            combine_fmt <- function(lst) {
+                head <- if (is.null(lst[[1L]])) "" else c("", lst[[1L]], "")
+                c(head, unlist(lapply(lst[-1L], function(x) c(unlist(x, use.names = FALSE), "")), use.names = FALSE))
+            }
+        } else {
+            combine_fmt <- function(lst) c(unlist(lst, use.names = FALSE), "")
+        }
+        body <- unlist(lapply(fmt$format$fmt, combine_fmt), use.names = FALSE)
+        if (header) c(fmt$header, "", body) else if (format == "sorted") body[-1L] else body
+    }
+
+    priv <- get_priv_env(idf)
+    for (fmt_mode in c("sorted", "new_top", "new_bot")) {
+        s_flat <- idf$to_string(format = fmt_mode)
+        s_leg_obj <- get_idf_string(idd_env, env, priv$m_log$order, format = fmt_mode, flat = FALSE)
+        s_legacy <- ref_combine(s_leg_obj, fmt_mode, TRUE)
+        expect_identical(s_flat, s_legacy)
+        expect_true(any(grepl("123.456", s_flat, fixed = TRUE)))
+    }
+
+    # Already-ordered vs reversed dt_value produces identical format_idf_lines() and format_idf_object_blocks()
+    val_ord <- data.table::copy(env$value)
+    val_rev <- val_ord[rev(seq_len(nrow(val_ord)))]
+    expect_identical(
+        format_idf_lines(idd_env, env$object, val_ord, save_format = "new_top"),
+        format_idf_lines(idd_env, env$object, val_rev, save_format = "new_top")
+    )
+    blk_ord <- format_idf_object_blocks(idd_env, env$object, val_ord)
+    blk_rev <- format_idf_object_blocks(idd_env, env$object, val_rev)
+    m_blk <- match(blk_ord$object_id, blk_rev$object_id)
+    expect_identical(blk_ord$blocks, blk_rev$blocks[m_blk])
+
+    # Non-template save() byte-for-byte parity
+    f_save <- tempfile(fileext = ".idf")
+    on.exit(unlink(f_save), add = TRUE)
+    idf$save(f_save, format = "sorted", overwrite = TRUE, copy_external = FALSE)
+    expect_identical(readLines(f_save, encoding = "UTF-8"), idf$to_string(format = "sorted"))
+})
+
 # vim: set fdm=marker:

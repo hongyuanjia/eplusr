@@ -208,9 +208,50 @@ idf_state_apply_log <- function(log, action, modified = NULL) {
     invisible(log)
 }
 # }}}
+# idf_ref_index_append_sorted {{{
+idf_ref_index_append_sorted <- function(r_idx, add_ids, n_ref_old, n_ref_new, cur_ref) {
+    if (!is.integer(add_ids) || anyNA(add_ids) || is.unsorted(add_ids) ||
+        (r_idx$n_grp > 0L && add_ids[[1L]] <= r_idx$grp_ids[[r_idx$n_grp]])) {
+        return(NULL)
+    }
+    g_r <- collapse::GRP(add_ids, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+    ng <- grp_group_values(g_r)
+    ns <- n_ref_old + g_r$group.starts
+    nz <- g_r$group.sizes
+    ne <- ns + nz - 1L
+    n_og <- r_idx$n_grp
+    n_ng <- n_og + g_r$N.groups
+    r_idx$n_ref <- n_ref_new
+    r_idx$ref_addr <- cur_ref
+    r_idx$starts <- c(r_idx$starts, ns)
+    r_idx$ends <- c(r_idx$ends, ne)
+    r_idx$sizes <- c(r_idx$sizes, nz)
+    r_idx$grp_ids <- c(r_idx$grp_ids, ng)
+    r_idx$n_grp <- n_ng
+    if (!is.null(r_idx$id_to_grp)) {
+        max_r <- ng[[length(ng)]]
+        dense_cap <- max(65536, 4 * n_ng)
+        if (ng[[1L]] >= 1L && max_r <= dense_cap) {
+            rmap <- r_idx$id_to_grp
+            if (max_r > length(rmap)) {
+                new_len <- min(as.integer(dense_cap), max(max_r, length(rmap) * 2L))
+                rmap <- c(rmap, rep.int(NA_integer_, new_len - length(rmap)))
+            }
+            rmap[ng] <- seq.int(n_og + 1L, n_ng)
+            r_idx$id_to_grp <- rmap
+            if (max_r > r_idx$max_id) r_idx$max_id <- max_r
+        } else {
+            r_idx$id_to_grp <- NULL
+            r_idx$max_id <- 0L
+        }
+    }
+    r_idx
+}
+# }}}
 # idf_cache_apply_delta {{{
 idf_cache_apply_delta <- function(idf_env, st, cache_delta, cur_obj, cur_val, cur_ref,
-                                  obj_changed, val_changed, ref_changed, update_gen = TRUE) {
+                                  obj_changed, val_changed, ref_changed, update_gen = TRUE,
+                                  prev_ref = NULL) {
     cache <- get0(".idf_cache", envir = idf_env, inherits = FALSE)
     if (is.null(cache) || !isTRUE(cache$managed)) return(FALSE)
 
@@ -380,52 +421,55 @@ idf_cache_apply_delta <- function(idf_env, st, cache_delta, cur_obj, cur_val, cu
         if (ref_changed) {
             r_oid <- cache$ref_by_oid
             if (isTRUE(cache_delta$ref_appended) && !is.null(r_oid) && isTRUE(r_oid$is_sorted) &&
-                isTRUE(r_oid$managed) && nrow(ref) > r_oid$n_ref) {
+                isTRUE(r_oid$managed) && is.null(r_oid$extra_rows) &&
+                (is.null(prev_ref) || identical(r_oid$ref_addr, prev_ref)) &&
+                nrow(ref) > r_oid$n_ref) {
                 n_ref_old <- r_oid$n_ref
                 n_ref_new <- nrow(ref)
-                add_rrows <- seq.int(n_ref_old + 1L, n_ref_new)
-                add_roids <- .subset2(ref, "object_id")[add_rrows]
-                if (is.integer(add_roids) && !anyNA(add_roids) && !is.unsorted(add_roids) &&
-                    (r_oid$n_grp == 0L || add_roids[[1L]] > r_oid$grp_ids[[r_oid$n_grp]])) {
-                    g_r <- collapse::GRP(add_roids, sort = FALSE, return.groups = TRUE, return.order = FALSE)
-                    ng <- grp_group_values(g_r)
-                    ns <- n_ref_old + g_r$group.starts
-                    nz <- g_r$group.sizes
-                    ne <- ns + nz - 1L
-                    n_og <- r_oid$n_grp
-                    n_ng <- n_og + g_r$N.groups
-                    r_oid$n_ref <- n_ref_new
-                    r_oid$ref_addr <- cur_ref
-                    r_oid$starts <- c(r_oid$starts, ns)
-                    r_oid$ends <- c(r_oid$ends, ne)
-                    r_oid$sizes <- c(r_oid$sizes, nz)
-                    r_oid$grp_ids <- c(r_oid$grp_ids, ng)
-                    r_oid$n_grp <- n_ng
-                    if (!is.null(r_oid$id_to_grp)) {
-                        max_r <- ng[[length(ng)]]
-                        dense_cap <- max(65536, 4 * n_ng)
-                        if (ng[[1L]] >= 1L && max_r <= dense_cap) {
-                            rmap <- r_oid$id_to_grp
-                            if (max_r > length(rmap)) {
-                                new_len <- min(as.integer(dense_cap), max(max_r, length(rmap) * 2L))
-                                rmap <- c(rmap, rep.int(NA_integer_, new_len - length(rmap)))
-                            }
-                            rmap[ng] <- seq.int(n_og + 1L, n_ng)
-                            r_oid$id_to_grp <- rmap
-                            if (max_r > r_oid$max_id) r_oid$max_id <- max_r
-                        } else {
-                            r_oid$id_to_grp <- NULL
-                            r_oid$max_id <- 0L
-                        }
-                    }
-                    cache$ref_by_oid <- r_oid
-                } else {
-                    cache$ref_by_oid <- NULL
-                }
+                add_roids <- .subset2(ref, "object_id")[seq.int(n_ref_old + 1L, n_ref_new)]
+                cache$ref_by_oid <- idf_ref_index_append_sorted(r_oid, add_roids, n_ref_old, n_ref_new, cur_ref)
             } else {
                 cache$ref_by_oid <- NULL
             }
-            cache$ref_by_src_oid <- NULL
+
+            # Conservative incremental maintenance of ref_by_src_oid on pure reference appends
+            # (CoW-safe: cache was already cloned via idf_cache_clone_for_write and r_src is a value list)
+            r_src <- cache$ref_by_src_oid
+            if (isTRUE(cache_delta$ref_appended) && !is.null(r_src) && isTRUE(r_src$managed) &&
+                (is.null(prev_ref) || identical(r_src$ref_addr, prev_ref)) &&
+                nrow(ref) > r_src$n_ref) {
+                n_ref_old <- r_src$n_ref
+                n_ref_new <- nrow(ref)
+                add_rrows <- seq.int(n_ref_old + 1L, n_ref_new)
+                add_sids <- .subset2(ref, "src_object_id")[add_rrows]
+                if (is.integer(add_sids)) {
+                    r_sorted <- if (isTRUE(r_src$is_sorted) && is.null(r_src$extra_rows)) {
+                        idf_ref_index_append_sorted(r_src, add_sids, n_ref_old, n_ref_new, cur_ref)
+                    } else {
+                        NULL
+                    }
+                    if (!is.null(r_sorted)) {
+                        cache$ref_by_src_oid <- r_sorted
+                    } else {
+                        new_extra_ids <- if (is.null(r_src$extra_ids)) add_sids else c(r_src$extra_ids, add_sids)
+                        new_extra_rows <- if (is.null(r_src$extra_rows)) add_rrows else c(r_src$extra_rows, add_rrows)
+                        max_extra <- max(256L, as.integer(n_ref_new %/% 16L))
+                        if (length(new_extra_rows) <= max_extra) {
+                            r_src$n_ref <- n_ref_new
+                            r_src$ref_addr <- cur_ref
+                            r_src$extra_ids <- new_extra_ids
+                            r_src$extra_rows <- new_extra_rows
+                            cache$ref_by_src_oid <- r_src
+                        } else {
+                            cache$ref_by_src_oid <- NULL
+                        }
+                    }
+                } else {
+                    cache$ref_by_src_oid <- NULL
+                }
+            } else {
+                cache$ref_by_src_oid <- NULL
+            }
         }
 
         cache$n_obj <- n_obj_new
@@ -627,12 +671,13 @@ idf_cache_apply_delta <- function(idf_env, st, cache_delta, cur_obj, cur_val, cu
 # idf_state_sync_cache {{{
 idf_state_sync_cache <- function(idf_env, st, structural = TRUE, invalidate_cache = TRUE,
                                  update_gen = TRUE, clear_obj_name = FALSE, cache_delta = NULL) {
+    prev_ref <- st$ref_addr
     cur_obj <- idf_table_address(idf_env$object)
     cur_val <- idf_table_address(idf_env$value)
     cur_ref <- idf_table_address(idf_env$reference)
     obj_changed <- !identical(cur_obj, st$obj_addr)
     val_changed <- !identical(cur_val, st$val_addr)
-    ref_changed <- !identical(cur_ref, st$ref_addr)
+    ref_changed <- !identical(cur_ref, prev_ref)
     if (obj_changed) {
         st$obj_addr <- cur_obj
         st$shared_obj <- FALSE
@@ -649,7 +694,8 @@ idf_state_sync_cache <- function(idf_env, st, structural = TRUE, invalidate_cach
     if (!is.null(cache_delta)) {
         ok <- idf_cache_apply_delta(
             idf_env, st, cache_delta, cur_obj, cur_val, cur_ref,
-            obj_changed, val_changed, ref_changed, update_gen = update_gen
+            obj_changed, val_changed, ref_changed, update_gen = update_gen,
+            prev_ref = prev_ref
         )
         if (ok) return(invisible(idf_env))
     }
@@ -1349,7 +1395,9 @@ build_idf_ref_index <- function(ref, by, managed = FALSE) {
             n_grp = 0L,
             id_to_grp = NULL,
             max_id = 0L,
-            na_gi = 0L
+            na_gi = 0L,
+            extra_ids = NULL,
+            extra_rows = NULL
         ))
     }
 
@@ -1424,7 +1472,9 @@ build_idf_ref_index <- function(ref, by, managed = FALSE) {
         n_grp = n_grp,
         id_to_grp = id_to_grp,
         max_id = max_id,
-        na_gi = na_gi
+        na_gi = na_gi,
+        extra_ids = NULL,
+        extra_rows = NULL
     )
 }
 # }}}
@@ -1474,6 +1524,76 @@ idf_ref_grp_idx <- function(idx, ids_int) {
     gi
 }
 # }}}
+# idf_ref_group_rows {{{
+idf_ref_group_rows <- function(idx, gi) {
+    if (is.na(gi)) return(integer(0L))
+    pos <- seq.int(idx$starts[[gi]], idx$ends[[gi]])
+    if (idx$is_sorted) pos else idx$rows[pos]
+}
+# }}}
+# idf_ref_has_id {{{
+idf_ref_has_id <- function(idx, ids_int) {
+    n <- length(ids_int)
+    if (!n) return(logical(0L))
+    has <- !is.na(idf_ref_grp_idx(idx, ids_int))
+    ex_ids <- idx$extra_ids
+    if (!is.null(ex_ids) && length(ex_ids) && !all(has)) {
+        miss <- which(!has)
+        m_ids <- ids_int[miss]
+        in_ex <- !is.na(collapse::fmatch(m_ids, ex_ids))
+        if (anyNA(ex_ids) && anyNA(m_ids)) in_ex[is.na(m_ids)] <- TRUE
+        has[miss[in_ex]] <- TRUE
+    }
+    has
+}
+# }}}
+# idf_ref_extra_hits {{{
+idf_ref_extra_hits <- function(idx, ids_int) {
+    ex_ids <- idx$extra_ids
+    if (is.null(ex_ids) || !length(ex_ids)) return(integer(0L))
+    ex_ids %iin% ids_int
+}
+# }}}
+# idf_ref_input_merge_extra {{{
+idf_ref_input_merge_extra <- function(idx, ids_int, gi, ex_hit) {
+    n <- length(ids_int)
+    h_ids <- idx$extra_ids[ex_hit]
+    h_rows <- idx$extra_rows[ex_hit]
+
+    # Split extra rows by extra id (separating NA explicitly for deterministic matching)
+    na_mask_h <- is.na(h_ids)
+    ex_na_rows <- if (any(na_mask_h)) h_rows[na_mask_h] else integer(0L)
+    ok_h <- if (any(na_mask_h)) !na_mask_h else NULL
+    h_ids_ok <- if (!is.null(ok_h)) h_ids[ok_h] else h_ids
+    h_rows_ok <- if (!is.null(ok_h)) h_rows[ok_h] else h_rows
+
+    if (length(h_ids_ok)) {
+        g_ex <- collapse::GRP(h_ids_ok, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+        ex_grps <- collapse::gsplit(h_rows_ok, g_ex)
+        m_ex <- collapse::fmatch(ids_int, grp_group_values(g_ex))
+    } else {
+        ex_grps <- list()
+        m_ex <- rep.int(NA_integer_, n)
+    }
+
+    out_l <- vector("list", n)
+    sz <- integer(n)
+
+    for (k in seq_len(n)) {
+        b_k <- idf_ref_group_rows(idx, gi[[k]])
+        e_k <- if (is.na(ids_int[[k]])) {
+            ex_na_rows
+        } else {
+            mk <- m_ex[[k]]
+            if (is.na(mk)) integer(0L) else ex_grps[[mk]]
+        }
+        comb <- if (length(b_k) && length(e_k)) c(b_k, e_k) else if (length(b_k)) b_k else e_k
+        sz[[k]] <- length(comb)
+        out_l[[k]] <- comb
+    }
+    list(rows = unlist(out_l, use.names = FALSE), sizes = sz)
+}
+# }}}
 # idf_ref_rows {{{
 idf_ref_rows <- function(idf_env, ids, by = c("object_id", "src_object_id"),
                          order = c("input", "table"), cache = NULL) {
@@ -1487,27 +1607,42 @@ idf_ref_rows <- function(idf_env, ids, by = c("object_id", "src_object_id"),
 
     ids_int <- idf_coerce_ids(ids)
     idx <- get_idf_ref_index(idf_env, by = by, cache = cache)
+    ex_hit <- if (!is.null(idx$extra_rows)) idf_ref_extra_hits(idx, ids_int) else integer(0L)
 
     if (n == 1L) {
         gi <- idf_ref_grp_idx(idx, ids_int)
-        if (is.na(gi)) return(integer(0L))
-        pos <- seq.int(idx$starts[[gi]], idx$ends[[gi]])
-        return(if (idx$is_sorted) pos else idx$rows[pos])
+        base_r <- idf_ref_group_rows(idx, gi)
+        if (!length(ex_hit)) return(base_r)
+        return(c(base_r, idx$extra_rows[ex_hit]))
     }
 
     gi <- idf_ref_grp_idx(idx, ids_int)
-    if (anyNA(gi)) gi <- gi[!is.na(gi)]
-    if (!length(gi)) return(integer(0L))
 
     if (identical(order, "table")) {
-        if (length(gi) > 1L) gi <- collapse::funique(gi)
-        if (idx$is_sorted && length(gi) > 1L) gi <- sort.int(gi)
-        pos <- sequence(idx$sizes[gi], from = idx$starts[gi])
-        if (idx$is_sorted) return(pos)
-        rows <- idx$rows[pos]
-        if (length(rows) > 1L) rows <- sort.int(rows)
-        return(rows)
+        gi_ok <- if (anyNA(gi)) gi[!is.na(gi)] else gi
+        base_r <- if (length(gi_ok)) {
+            if (length(gi_ok) > 1L) gi_ok <- collapse::funique(gi_ok)
+            if (idx$is_sorted && length(gi_ok) > 1L) gi_ok <- sort.int(gi_ok)
+            pos <- sequence(idx$sizes[gi_ok], from = idx$starts[gi_ok])
+            if (idx$is_sorted) {
+                pos
+            } else {
+                r <- idx$rows[pos]
+                if (length(r) > 1L) sort.int(r) else r
+            }
+        } else {
+            integer(0L)
+        }
+        if (!length(ex_hit)) return(base_r)
+        return(c(base_r, idx$extra_rows[ex_hit]))
     }
+
+    if (length(ex_hit)) {
+        return(idf_ref_input_merge_extra(idx, ids_int, gi, ex_hit)$rows)
+    }
+
+    if (anyNA(gi)) gi <- gi[!is.na(gi)]
+    if (!length(gi)) return(integer(0L))
 
     pos <- sequence(idx$sizes[gi], from = idx$starts[gi])
     if (idx$is_sorted) pos else idx$rows[pos]
@@ -1787,6 +1922,7 @@ idf_ref_slice <- function(idf_env, ids, by = c("object_id", "src_object_id", "va
 
     idx <- get_idf_ref_index(idf_env, by = by, cache = cache)
     gi <- idf_ref_grp_idx(idx, ids_int)
+    ex_hit <- if (!is.null(idx$extra_rows)) idf_ref_extra_hits(idx, ids_int) else integer(0L)
 
     if (identical(order, "table")) {
         na_mask <- is.na(gi)
@@ -1804,19 +1940,44 @@ idf_ref_slice <- function(idf_env, ids, by = c("object_id", "src_object_id", "va
         } else {
             integer(0L)
         }
-        miss <- if (any(na_mask)) collapse::funique(ids_int[na_mask]) else integer(0L)
+        if (length(ex_hit)) {
+            hit_rows <- c(hit_rows, idx$extra_rows[ex_hit])
+            if (any(na_mask)) {
+                ex_matched_ids <- idx$extra_ids[ex_hit]
+                still_miss <- is.na(collapse::fmatch(ids_int[na_mask], ex_matched_ids))
+                if (anyNA(ex_matched_ids)) still_miss[is.na(ids_int[na_mask])] <- FALSE
+                miss <- collapse::funique(ids_int[na_mask][still_miss])
+            } else {
+                miss <- integer(0L)
+            }
+        } else {
+            miss <- if (any(na_mask)) collapse::funique(ids_int[na_mask]) else integer(0L)
+        }
         return(idf_slice_table_order_na(ref, by, hit_rows, miss))
     }
 
     if (n == 1L) {
-        if (is.na(gi)) {
+        base_r <- idf_ref_group_rows(idx, gi)
+        rows <- if (length(ex_hit)) c(base_r, idx$extra_rows[ex_hit]) else base_r
+        if (!length(rows)) {
             out <- collapse::ss(ref, NA_integer_, check = TRUE)
             set(out, 1L, by, ids_int[[1L]])
             return(out)
         }
-        pos <- seq.int(idx$starts[[gi]], idx$ends[[gi]])
-        rows <- if (idx$is_sorted) pos else idx$rows[pos]
         return(collapse::ss(ref, rows, check = FALSE))
+    }
+
+    if (length(ex_hit)) {
+        merged <- idf_ref_input_merge_extra(idx, ids_int, gi, ex_hit)
+        sz <- merged$sizes
+        has_m <- sz > 0L
+        match_flag <- rep.int(NA_integer_, n)
+        if (any(has_m)) match_flag[has_m] <- 1L
+        return(idf_slice_rows_na_pad(
+            ref, by, ids_int, match_flag,
+            if (any(has_m)) sz[has_m] else integer(0L),
+            merged$rows
+        ))
     }
 
     ok <- !is.na(gi)

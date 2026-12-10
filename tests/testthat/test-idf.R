@@ -1992,6 +1992,241 @@ test_that("idf$set() fast multi-object/broadcast paths and idf$update() data.fra
         class = "eplusr_error_dots_format"
     )
 })
+
+test_that("$duplicated() shared canonical tuple hashing parity and edge cases", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    # Helper matching legacy dcast() behavior for strict parity verification
+    legacy_duplicated_idf_object <- function(idd_env, idf_env, dt_object) {
+        out <- data.table::copy(dt_object)
+        if (!nrow(out)) {
+            data.table::set(out, NULL, "unique_object_id", integer(0L))
+            return(out)
+        }
+        dt_value <- data.table::copy(idf_env$value)[data.table::J(out$object_id), on = "object_id"]
+        add_field_property(idd_env, dt_value, c("field_index", "src_enum"))
+        add_joined_cols(out, dt_value, "object_id", "class_id")
+        data.table::set(dt_value, NULL, "value_chr_lower", tolower(dt_value$value_chr))
+        data.table::set(dt_value, NULL, "is_resource", FALSE)
+        cls_rsrc <- dt_value[field_index == 1L & src_enum > IDDFIELD_SOURCE$none, unique(class_id)]
+        if (length(cls_rsrc)) dt_value[data.table::J(cls_rsrc), on = "class_id", is_resource := TRUE]
+        dup <- data.table::rbindlist(lapply(
+            split(dt_value[, .SD, .SDcols = c("class_id", "object_id", "field_index", "value_chr_lower", "is_resource")], by = "class_id"),
+            function(d) {
+                dd <- data.table::dcast(d, class_id + object_id ~ field_index, value.var = "value_chr_lower")
+                dd[, list(class_id = class_id[[1L]], object_id = object_id[[1L]], object_id_dup = list(object_id[-1L])),
+                    by = c(setdiff(names(dd), c("class_id", "object_id", "1"[d$is_resource[[1L]]])))][
+                  , list(class_id, object_id, object_id_dup)]
+            }
+        ))[, lapply(.SD, unlist), by = c("class_id", "object_id")]
+        data.table::set(out, NULL, "unique_object_id", NA_integer_)
+        out[dup, on = c("object_id" = "object_id_dup"), unique_object_id := i.object_id]
+        out
+    }
+
+    # 1. Exact parity on 5Zone_Transformer.idf + zero secondary index mutation
+    idf_5z <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf"))
+    idd_5z <- get_priv_env(idf_5z)$idd_env()
+    env_5z <- get_priv_env(idf_5z)$idf_env()
+    data.table::setattr(env_5z$value, "index", NULL)
+    obj_5z <- get_idf_object(idd_5z, env_5z)
+    got_5z <- duplicated_idf_object(idd_5z, env_5z, data.table::copy(obj_5z))
+    exp_5z <- legacy_duplicated_idf_object(idd_5z, env_5z, obj_5z)
+    expect_identical(got_5z, exp_5z)
+    expect_null(attr(env_5z$value, "index", exact = TRUE))
+
+    # 2. Edge cases: case-insensitivity, numeric equivalence (via R numeric canonicalization),
+    #    trailing defaults/NAs, 3+ duplicates in one group, resource vs non-resource, empty/single object
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    # Add two resource duplicates of R13LAYER with different case, numeric 2.290965 vs 2.2909650, and trailing NA vs omitted
+    m1 <- idf$add(Material_NoMass = list(
+        Name = "R13_CASE_DUP", Roughness = "rough", Thermal_Resistance = 2.290965,
+        Thermal_Absorptance = 0.9, Solar_Absorptance = 0.75, Visible_Absorptance = 0.75
+    ))
+    m2 <- idf$add(Material_NoMass = list(
+        Name = "R13_TRAIL_NA", Roughness = "ROUGH", Thermal_Resistance = 2.2909650,
+        Thermal_Absorptance = 0.90, Solar_Absorptance = 0.750, Visible_Absorptance = 0.75
+    ), .all = TRUE)
+    id_orig <- idf$object("R13LAYER")$id()
+    dup_mat <- idf$duplicated(class = "Material:NoMass")
+    expect_identical(
+        dup_mat[id %in% c(id_orig, m1[[1L]]$id(), m2[[1L]]$id()), duplicate],
+        c(NA_integer_, id_orig, id_orig)
+    )
+
+    # Non-resource class: differing field 1 is NOT a duplicate; identical case-insensitive fields ARE duplicates
+    ov1 <- idf$add(Output_Variable = list("*", "Custom Unique Output Variable", "Hourly"))
+    ov2 <- idf$add(Output_Variable = list("*", "custom unique output variable", "hourly"))
+    ov3 <- idf$add(Output_Variable = list("ZONE ONE", "Custom Unique Output Variable", "Hourly"))
+    dup_ov <- idf$duplicated(class = "Output:Variable")
+    expect_identical(dup_ov[id == ov2[[1L]]$id(), duplicate], ov1[[1L]]$id())
+    expect_true(is.na(dup_ov[id == ov3[[1L]]$id(), duplicate]))
+
+    # Empty and single-object dt_object edge cases + duplicate object_id in dt_object
+    idd_e <- get_priv_env(idf)$idd_env()
+    idf_e <- get_priv_env(idf)$idf_env()
+    emp_obj <- get_idf_object(idd_e, idf_e)[0L]
+    expect_identical(duplicated_idf_object(idd_e, idf_e, emp_obj)$unique_object_id, integer(0L))
+    one_obj <- get_idf_object(idd_e, idf_e)[1L]
+    expect_identical(duplicated_idf_object(idd_e, idf_e, one_obj)$unique_object_id, NA_integer_)
+    dup_in <- get_idf_object(idd_e, idf_e, object = c(id_orig, m1[[1L]]$id(), m1[[1L]]$id()))
+    expect_identical(duplicated_idf_object(idd_e, idf_e, dup_in)$unique_object_id, c(NA_integer_, id_orig, id_orig))
+
+    # Empty-value synthetic objects in same class (all NA values -> match on empty signature)
+    syn_env <- list(
+        object = data.table::data.table(object_id = c(1L, 2L), class_id = c(2L, 2L)),
+        value = idf_e$value[0L],
+        reference = idf_e$reference[0L]
+    )
+    syn_res <- duplicated_idf_object(idd_e, syn_env, data.table::copy(syn_env$object))
+    expect_identical(syn_res$unique_object_id, c(NA_integer_, 1L))
+
+    # Full parity on HospitalLowEnergy.idf when available
+    hosp <- path_eplus_example(LATEST_EPLUS_VER, "HospitalLowEnergy.idf")
+    if (file.exists(hosp)) {
+        idf_h <- read_idf(hosp)
+        idd_h <- get_priv_env(idf_h)$idd_env()
+        env_h <- get_priv_env(idf_h)$idf_env()
+        obj_h <- get_idf_object(idd_h, env_h)
+        expect_identical(
+            duplicated_idf_object(idd_h, env_h, data.table::copy(obj_h)),
+            legacy_duplicated_idf_object(idd_h, env_h, obj_h)
+        )
+    }
+})
+
+test_that("unified idf_set_fast() handles multi-broadcast, mixed, extensible, comment-only, and comment semantics", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    idd_env <- get_priv_env(idf)$idd_env()
+    idf_env <- get_priv_env(idf)$idf_env()
+    id_r13 <- idf$object("R13LAYER")$id()
+    id_r31 <- idf$object("R31LAYER")$id()
+    id_sc <- idf$SimulationControl$id()
+
+    # 1. Multiple Class := list(...) broadcasts run directly through idf_set_fast() (non-NULL)
+    expr_multi_cls <- quote(alist(
+        Material_NoMass := list(Roughness = c("Smooth", "Rough"), Thermal_Resistance = ~ . * c(1.5, 0.5)),
+        SimulationControl := .(do_zone_sizing_calculation = TRUE)
+    ))
+    fast_mc <- idf_set_fast(idd_env, idf_env, eval(expr_multi_cls))
+    expect_false(is.null(fast_mc))
+    r13_before <- idf$object(id_r13)$Thermal_Resistance
+    r31_before <- idf$object(id_r31)$Thermal_Resistance
+    idf$set(
+        Material_NoMass := list(Roughness = c("Smooth", "Rough"), Thermal_Resistance = ~ . * c(1.5, 0.5)),
+        SimulationControl := .(do_zone_sizing_calculation = TRUE)
+    )
+    expect_identical(idf$object(id_r13)$Roughness, "Smooth")
+    expect_identical(idf$object(id_r31)$Roughness, "Rough")
+    expect_equal(idf$object(id_r13)$Thermal_Resistance, r13_before * 1.5, tolerance = 1e-6)
+    expect_equal(idf$object(id_r31)$Thermal_Resistance, r31_before * 0.5, tolerance = 1e-6)
+    expect_identical(idf$SimulationControl$Do_Zone_Sizing_Calculation, "Yes")
+
+    # 2. Mixed Class := list(...) + named object + comment-only edit in a single idf$set() fast call
+    bldg_id <- idf$Building$id()
+    bldg_key <- paste0("..", bldg_id)
+    expr_mixed <- c(
+        as.list(quote(alist(Material_NoMass := list(.comment = c("mat line 1", "mat line 2"))))[-1L]),
+        stats::setNames(list(quote(list(.comment = "bldg cmt", North_Axis = 15))), bldg_key)
+    )
+    expect_false(is.null(idf_set_fast(idd_env, get_priv_env(idf)$idf_env(), expr_mixed)))
+    do.call(idf$set, c(
+        list(quote(Material_NoMass := list(.comment = c("mat line 1", "mat line 2")))),
+        stats::setNames(list(list(.comment = "bldg cmt", North_Axis = 15)), bldg_key)
+    ))
+    expect_identical(idf$object(id_r13)$comment(), c("mat line 1", "mat line 2"))
+    expect_identical(idf$object(id_r31)$comment(), c("mat line 1", "mat line 2"))
+    expect_identical(idf$Building$comment(), "bldg cmt")
+    expect_equal(idf$Building$North_Axis, 15)
+
+    # Single comment-only edit and comment-clearing semantics of Idf$set() vs IdfObjects$set()
+    expect_false(is.null(idf_set_fast(idd_env, get_priv_env(idf)$idf_env(), quote(alist(R13LAYER = list(.comment = "only cmt")))[-1L])))
+    idf$set(R13LAYER = list(.comment = "only cmt"))
+    expect_identical(idf$object(id_r13)$comment(), "only cmt")
+    expect_identical(idf$object(id_r13)$Roughness, "Smooth")
+    # Omitting .comment in Idf$set() clears existing comment (clear_comment = TRUE)
+    idf$set(R13LAYER = list(Roughness = "MediumSmooth"))
+    expect_null(idf$object(id_r13)$comment())
+    # Multi-object Idf$set() where one has .comment and one omits it: omitted one is cleared
+    idf$set(R13LAYER = list(.comment = "keep_me"), R31LAYER = list(.comment = "clear_me"))
+    idf$set(R13LAYER = list(.comment = "still_here"), R31LAYER = list(Roughness = "Smooth"))
+    expect_identical(idf$object(id_r13)$comment(), "still_here")
+    expect_null(idf$object(id_r31)$comment())
+    # IdfObjects$set() preserves existing comments when .comment is omitted (clear_comment = FALSE)
+    mats <- idf$objects_in_class("Material:NoMass")
+    mats$set(.comment = "preserved_cmt")
+    mats$set(Roughness = "Rough")
+    expect_identical(idf$object(id_r13)$comment(), "preserved_cmt")
+    expect_identical(idf$object(id_r31)$comment(), "preserved_cmt")
+
+    # Comment-only / empty Idf$set(..., .default = TRUE) fills existing blank fields with IDD defaults
+    idf_def <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    m_def1 <- idf_def$add(Material_NoMass = list("DEF_MAT_1", "Rough", 1.5, NULL, 0.7), .default = FALSE)[[1L]]
+    m_def2 <- idf_def$add(Material_NoMass = list("DEF_MAT_2", "Rough", 1.5, NULL, 0.7), .default = FALSE)[[1L]]
+    expect_true(is.na(m_def1$value(4L)[[1L]]))
+    expect_true(is.na(m_def2$value(4L)[[1L]]))
+    # With .default = FALSE, comment-only keeps blank field NA
+    idf_def$set(DEF_MAT_1 = list(.comment = "no default"), .default = FALSE)
+    expect_identical(idf_def$object(m_def1$id())$comment(), "no default")
+    expect_true(is.na(idf_def$object(m_def1$id())$value(4L)[[1L]]))
+    # With .default = TRUE, single comment-only edit fills blank Thermal Absorptance with IDD default (0.9)
+    idf_def$set(DEF_MAT_1 = list(.comment = "with default"), .default = TRUE)
+    expect_identical(idf_def$object(m_def1$id())$comment(), "with default")
+    expect_equal(idf_def$object(m_def1$id())$value(4L)[[1L]], 0.9)
+    # Multi-object Idf$set(): comment-only entry fills blanks while non-empty entry keeps untouched blanks NA
+    m_def3 <- idf_def$add(Material_NoMass = list("DEF_MAT_3", "Rough", 1.5, NULL, 0.7), .default = FALSE)[[1L]]
+    idf_def$set(
+        DEF_MAT_2 = list(.comment = "multi cmt only"),
+        DEF_MAT_3 = list(Roughness = "Smooth"),
+        .default = TRUE
+    )
+    expect_identical(idf_def$object(m_def2$id())$comment(), "multi cmt only")
+    expect_equal(idf_def$object(m_def2$id())$value(4L)[[1L]], 0.9)
+    expect_identical(idf_def$object(m_def3$id())$Roughness, "Smooth")
+    expect_true(is.na(idf_def$object(m_def3$id())$value(4L)[[1L]]))
+    # Empty list() in Idf$set(..., .default = TRUE) clears comment and fills blanks
+    idf_def$set(DEF_MAT_3 = list(.comment = "to clear"), .default = FALSE)
+    idf_def$set(DEF_MAT_3 = list(), .default = TRUE)
+    expect_null(idf_def$object(m_def3$id())$comment())
+    expect_equal(idf_def$object(m_def3$id())$value(4L)[[1L]], 0.9)
+
+    # 3. Extensible fields beyond current num_fields run through idf_set_fast() without fallback
+    surf_id <- idf$object_id("BuildingSurface:Detailed")[[1L]][[1L]]
+    surf_nm <- idf$object(surf_id)$name()
+    cur_nf <- idd_env$class[class_name == "BuildingSurface:Detailed", num_fields]
+    next_v <- ((cur_nf - 10L) %/% 3L) + 2L
+    vx_nm <- paste0("vertex_", next_v, "_x_coordinate")
+    vz_idx <- 10L + next_v * 3L
+    args_ext_fast <- stats::setNames(
+        list(stats::setNames(list(1.25, 3.75), c(vx_nm, paste0("..", vz_idx)))),
+        surf_nm
+    )
+    dots_ext <- as.pairlist(lapply(args_ext_fast, function(x) x))
+    fast_ext <- idf_set_fast(idd_env, get_priv_env(idf)$idf_env(), as.list(dots_ext), level = "none")
+    expect_false(is.null(fast_ext))
+    without_checking(
+        do.call(idf$set, stats::setNames(
+            list(stats::setNames(list(1.25, 3.75), c(vx_nm, paste0("..", vz_idx)))),
+            surf_nm
+        ))
+    )
+    expect_equal(idf$object(surf_id)$value(vx_nm)[[1L]], 1.25)
+    expect_equal(idf$object(surf_id)[[vz_idx]], 3.75)
+
+    # 4. Fallback & error paths preserve exact legacy errors
+    expect_null(idf_set_fast(idd_env, get_priv_env(idf)$idf_env(), list()))
+    expect_error(idf$set(Material_NoMass := list(Roughness = c("Rough", "Smooth", "VeryRough"))), class = "eplusr_error_dots_pair_length")
+    expect_error(idf$set(Material_NoMass := list(Roughness = "Rough"), R13LAYER = list(Roughness = "Smooth")), class = "eplusr_error_dots_dup_name")
+    expect_error(idf$set(R13LAYER = list(.comment = list("nested"))))
+    expect_silent(idf$set(R13LAYER = list(.comment = character(0))))
+    expect_error(idf$set(R13LAYER = list(not_a_real_field = 1)), class = "eplusr_error_invalid_field_name")
+    expect_error(idf$set(Material_NoMass := list(Thermal_Resistance = c(1.0, NA_real_))), "missing values")
+    expect_error(idf$set(ZoneInfiltration_DesignFlowRate := list(Name = "x")), class = "eplusr_error")
+})
 # }}}
 
 # vim: set fdm=marker:

@@ -3584,6 +3584,187 @@ test_that("Ticket 06: node relation short-circuit, regex pushdown, wide table ty
     expect_identical(length(loaded_surf), 0L)
     expect_identical(idf_dup$object_num("BuildingSurface:Detailed"), n_surf_before)
 })
+
+test_that("linear-time recursive relations and del_recursive_relation parity across all directions and depths", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf"))
+    idd_env <- get_priv_env(idf)$idd_env()
+    idf_env <- get_priv_env(idf)$idf_env()
+    data.table::setattr(idf_env$reference, "index", NULL)
+
+    # 1. All directions (ref_to, ref_by, node) across depths 0, 1, 2, NULL with include filters and match_all
+    br_id <- idf$object_id("Branch")[[1L]][[1L]]
+    sch_id <- idf$object_id("Schedule:Compact")[[1L]][[1L]]
+    for (d in list(0L, 1L, 2L, NULL)) {
+        r_to <- get_idf_relation(idd_env, idf_env, object_id = br_id, direction = "ref_to", depth = d)
+        expect_s3_class(r_to, "data.table")
+        if (nrow(r_to)) expect_false(is.unsorted(r_to$dep))
+        r_by <- get_idf_relation(idd_env, idf_env, object_id = sch_id, direction = "ref_by", depth = d)
+        expect_s3_class(r_by, "data.table")
+        if (nrow(r_by)) expect_false(is.unsorted(r_by$dep))
+    }
+
+    # Filtered recursive traversal (exercises del_recursive_relation on pre-split layers)
+    r_filt_f <- get_idf_relation(idd_env, idf_env, object_id = br_id, direction = "ref_to",
+        depth = NULL, class = "Schedule:Compact", match_all = FALSE)
+    r_filt_t <- get_idf_relation(idd_env, idf_env, object_id = br_id, direction = "ref_to",
+        depth = NULL, class = "Schedule:Compact", match_all = TRUE)
+    expect_true(nrow(r_filt_f) > 0L)
+    expect_identical(nrow(r_filt_t), 0L)
+    # Match-all parity at finite depth = 1 where Schedule:Compact is reached directly
+    r_d1_f <- get_idf_relation(idd_env, idf_env, object_id = br_id, direction = "ref_to",
+        depth = 1L, class = "Schedule:Compact", match_all = FALSE)
+    r_d1_t <- get_idf_relation(idd_env, idf_env, object_id = br_id, direction = "ref_to",
+        depth = 1L, class = "Schedule:Compact", match_all = TRUE)
+    expect_identical(r_d1_f, r_d1_t)
+
+    # Node relation recursive traversal across finite depths (0, 1, 2) and infinite (NULL) + class filter
+    fan_id <- idf$object_id("Fan:VariableVolume")[[1L]][[1L]]
+    rn_d0 <- get_idf_node_relation(idd_env, idf_env, object_id = fan_id, depth = 0L)
+    rn_d1 <- get_idf_node_relation(idd_env, idf_env, object_id = fan_id, depth = 1L)
+    rn_d2 <- get_idf_node_relation(idd_env, idf_env, object_id = fan_id, depth = 2L)
+    rn_all <- get_idf_node_relation(idd_env, idf_env, object_id = fan_id, depth = NULL)
+    expect_s3_class(rn_all, "data.table")
+    expect_true(nrow(rn_d0) > 0L)
+    expect_identical(rn_d1, rn_d0)
+    expect_true(all(rn_d1$dep == 0L))
+    expect_true(all(rn_d2$dep <= 1L))
+    expect_identical(rn_d2[dep == 0L], rn_d1)
+    expect_identical(rn_all[dep <= 1L], rn_d2)
+    expect_false(is.unsorted(rn_all$dep))
+    coil_ids <- idf$object_id("Coil:Cooling:Water", simplify = TRUE)
+    rn_filt <- get_idf_node_relation(idd_env, idf_env, object_id = fan_id,
+        depth = NULL, class = "Coil:Cooling:Water")
+    expect_s3_class(rn_filt, "data.table")
+    expect_true(nrow(rn_filt) > 0L)
+    expect_true(any(rn_filt$object_id %in% coil_ids))
+
+    # direction = "all" parity across depths 0, 1, 2, NULL via Idf$object_relation()
+    for (d in list(0L, 1L, 2L, NULL)) {
+        r_all <- idf$object_relation(fan_id, direction = "all", depth = d)
+        expect_identical(names(r_all), c("ref_to", "ref_by", "node"))
+        expect_identical(r_all$ref_to, idf$object_relation(fan_id, direction = "ref_to", depth = d)$ref_to)
+        expect_identical(r_all$ref_by, idf$object_relation(fan_id, direction = "ref_by", depth = d)$ref_by)
+        expect_identical(r_all$node, idf$object_relation(fan_id, direction = "node", depth = d)$node)
+    }
+
+    # IDD recursive relation with include filter (exercises R/impl-idd.R layers + del_recursive_relation)
+    idd_rel <- get_idd_relation(idd_env, class_id = idd_env$class[class_name == "Branch", class_id],
+        direction = "ref_to", depth = 2L, class = "Schedule:Compact")
+    expect_s3_class(idd_rel, "data.table")
+
+    # 2. Synthetic multi-depth chain (depth 0 -> 1 -> 2 -> 3) verifying exact backward pruning & ordering
+    syn_ref <- data.table::data.table(
+        object_id =     c(1L, 1L, 2L, 3L, 4L, 5L),
+        value_id =      c(1L, 2L, 3L, 4L, 5L, 6L),
+        src_object_id = c(2L, 3L, 4L, 5L, 6L, 7L),
+        src_value_id =  c(10L, 11L, 12L, 13L, 14L, 15L),
+        src_enum =      rep(IDDFIELD_SOURCE$field, 6L)
+    )
+    syn_env <- list(
+        object = data.table::data.table(object_id = 1:7, class_id = rep(1L, 7L)),
+        value = data.table::data.table(value_id = 1:15, object_id = c(1L, 1L, 2L, 3L, 4L, 5L, 1L, 1L, 1L, 2L, 3L, 4L, 5L, 6L, 7L),
+            field_id = rep(1L, 15L), value_chr = rep("x", 15L), value_num = rep(NA_real_, 15L)),
+        reference = syn_ref
+    )
+    # Path 1->2->4->6 reaches target 6; dead-end branch 1->3->5->7 must be pruned completely
+    init0 <- syn_ref[object_id == 1L][, dep := 0L]
+    res_chain <- idf_recursive_relation(syn_env, init0, 0L, Inf, "src_object_id", "object_id", include = 6L)
+    expect_identical(res_chain$object_id, c(1L, 2L, 4L))
+    expect_identical(res_chain$src_object_id, c(2L, 4L, 6L))
+    expect_identical(res_chain$dep, c(0L, 1L, 2L))
+
+    # Direct del_recursive_relation() with data.table input (including empty) and list with empty layer
+    dt_full <- data.table::rbindlist(list(
+        syn_ref[object_id == 1L][, dep := 0L],
+        syn_ref[object_id %in% c(2L, 3L)][, dep := 1L],
+        syn_ref[object_id %in% c(4L, 5L)][, dep := 2L]
+    ))
+    expect_identical(
+        del_recursive_relation(dt_full, list(integer(0L), integer(0L)), 6L, "src_object_id", "object_id"),
+        res_chain
+    )
+    expect_identical(nrow(del_recursive_relation(dt_full[0L], list(), 6L, "src_object_id", "object_id")), 0L)
+    expect_identical(
+        del_recursive_relation(list(dt_full[dep == 0L], dt_full[0L], dt_full[dep == 1L], dt_full[dep == 2L]),
+            list(integer(0L), integer(0L)), 6L, "src_object_id", "object_id"),
+        res_chain
+    )
+    expect_identical(nrow(del_recursive_relation(list(dt_full[0L]), list(), 6L, "src_object_id", "object_id")), 0L)
+    expect_null(attr(idf_env$reference, "index", exact = TRUE))
+})
+
+test_that("get_idf_table() direct string-wide scatter, in-place long drop, and cached group_ext='group' parity", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf"))
+    idd_env <- get_priv_env(idf)$idd_env()
+    idf_env <- get_priv_env(idf)$idf_env()
+
+    # 1. string_value = TRUE, wide = TRUE direct GRP scatter parity against dcast()
+    for (cls in c("Material", "BuildingSurface:Detailed", "Schedule:Compact")) {
+        got_w <- get_idf_table(idd_env, idf_env, class = cls, string_value = TRUE, wide = TRUE)
+        long_w <- get_idf_table(idd_env, idf_env, class = cls, string_value = TRUE, wide = FALSE)
+        long_w[, rleid := data.table::rleid(id)]
+        exp_w <- data.table::setcolorder(
+            data.table::dcast(long_w, rleid + id + name + class ~ field, value.var = "value"),
+            c("id", "name", "class", unique(long_w$field))
+        )
+        data.table::set(exp_w, NULL, "rleid", NULL)
+        expect_identical(got_w, exp_w)
+    }
+
+    # force = TRUE heterogeneous classes with string_value = TRUE, wide = TRUE
+    got_f <- get_idf_table(idd_env, idf_env, class = c("Version", "Timestep", "Material"),
+        string_value = TRUE, wide = TRUE, force = TRUE)
+    expect_identical(nrow(got_f), 1L + 1L + idf$object_num("Material"))
+    expect_true(all(c("id", "name", "class", "Version Identifier", "Number of Timesteps per Hour", "Thickness") %chin% names(got_f)))
+    expect_true(all(vapply(got_f[, -c(1:3)], is.character, logical(1L))))
+
+    # Empty result for string_value = TRUE, wide = TRUE (no matching objects)
+    idf_emp <- empty_idf(LATEST_EPLUS_VER)
+    got_emp_w <- get_idf_table(get_priv_env(idf_emp)$idd_env(), get_priv_env(idf_emp)$idf_env(),
+        class = "Version", string_value = TRUE, wide = TRUE)
+    expect_identical(nrow(got_emp_w), 1L)
+
+    # 2. wide = FALSE (string_value = TRUE and FALSE) exact schema and column order (in-place rleid drop)
+    t_str_l <- get_idf_table(idd_env, idf_env, class = "Material", string_value = TRUE, wide = FALSE)
+    expect_identical(names(t_str_l), c("id", "name", "class", "index", "field", "value"))
+    expect_type(t_str_l$value, "character")
+    t_val_l <- get_idf_table(idd_env, idf_env, class = "Material", string_value = FALSE, wide = FALSE)
+    expect_identical(names(t_val_l), c("id", "name", "class", "index", "field", "value"))
+    expect_type(t_val_l$value, "list")
+
+    # 3. group_ext = "group" cached abbreviate() parity across string_value TRUE/FALSE and wide TRUE/FALSE
+    ref_group_ext_fields <- function(idd_env, idf_env, cls) {
+        v <- get_idf_value(idd_env, idf_env, class = cls, property = "extensible_group", complete = TRUE)
+        v_ext <- v[extensible_group > 0L]
+        if (!nrow(v_ext)) return(character(0L))
+        v_ext[, list(field = paste(abbreviate(field_name, 10L), collapse = "|")),
+            by = c("rleid", "object_id", "extensible_group")]$field
+    }
+
+    for (sv in c(TRUE, FALSE)) {
+        for (wd in c(FALSE, TRUE)) {
+            got_ge <- get_idf_table(idd_env, idf_env, class = "BuildingSurface:Detailed",
+                string_value = sv, wide = wd, group_ext = "group")
+            expect_s3_class(got_ge, "data.table")
+            if (!wd) {
+                expect_identical(names(got_ge), c("id", "name", "class", "index", "field", "value"))
+                ext_got <- got_ge[grepl("|", field, fixed = TRUE), field]
+                expect_identical(ext_got, ref_group_ext_fields(idd_env, idf_env, "BuildingSurface:Detailed"))
+            }
+        }
+    }
+
+    # Class with zero extensible fields under group_ext = "group"
+    got_no_ext <- get_idf_table(idd_env, idf_env, class = "Material", string_value = TRUE, wide = FALSE, group_ext = "group")
+    expect_identical(names(got_no_ext), c("id", "name", "class", "index", "field", "value"))
+    expect_identical(nrow(got_no_ext), nrow(t_str_l))
+})
 # }}}
 
 # vim: set fdm=marker:

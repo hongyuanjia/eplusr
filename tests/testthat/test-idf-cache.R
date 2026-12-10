@@ -780,6 +780,171 @@ test_that("atomic state store: IdfScheduleCompact Seed-Delta log fix and non-str
     expect_null(env_dn$.idf_cache$obj_name_env)
     expect_identical(idf_object_name_rows(env_dn, "r13layer"), 12L)
 })
+
+test_that("conservative ref_by_src_oid maintenance, extra-tail lookups, CoW isolation, and batch rollback", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    check_src_ref_parity <- function(env, probe_ids) {
+        ref_copy <- data.table::copy(env$reference)
+        for (ord in c("input", "table")) {
+            for (nm in list(0L, NA)) {
+                got <- idf_ref_slice(env, probe_ids, by = "src_object_id", nomatch = nm, order = ord)
+                if (identical(ord, "input")) {
+                    dt_nom <- if (identical(nm, 0L)) 0L else NA
+                    exp <- ref_copy[data.table::J(probe_ids), on = "src_object_id", nomatch = dt_nom, allow.cartesian = TRUE]
+                    data.table::setcolorder(exp, names(ref_copy))
+                    expect_equal(got, exp, ignore_attr = TRUE)
+                } else {
+                    hit <- which(ref_copy$src_object_id %in% probe_ids)
+                    exp_hit <- ref_copy[hit]
+                    if (identical(nm, 0L)) {
+                        expect_equal(got, exp_hit, ignore_attr = TRUE)
+                    } else {
+                        u_p <- unique(probe_ids)
+                        miss <- u_p[!(u_p %in% ref_copy$src_object_id)]
+                        expect_identical(nrow(got), nrow(exp_hit) + length(miss))
+                        if (nrow(exp_hit)) expect_equal(got[seq_len(nrow(exp_hit))], exp_hit, ignore_attr = TRUE)
+                    }
+                }
+            }
+        }
+        # Single-ID lookups via idf_ref_rows and idf_ref_slice
+        for (pid in unique(probe_ids)) {
+            got_r <- idf_ref_rows(env, pid, by = "src_object_id")
+            exp_r <- if (is.na(pid)) which(is.na(ref_copy$src_object_id)) else which(ref_copy$src_object_id == pid)
+            expect_identical(got_r, exp_r)
+        }
+        expect_null(attr(env$reference, "index", exact = TRUE))
+    }
+
+    # 1. Preservation on non-reference mutations + conservative append update (extra tail)
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env <- get_priv_env(idf)$idf_env()
+    data.table::setattr(env$reference, "index", NULL)
+
+    # Warm ref_by_src_oid
+    idx0 <- get_idf_ref_index(env, by = "src_object_id")
+    expect_false(is.null(env$.idf_cache$ref_by_src_oid))
+    n_ref0 <- nrow(env$reference)
+    id_r13 <- idf$object("R13LAYER")$id()
+    id_r31 <- idf$object("R31LAYER")$id()
+
+    # Non-reference mutations preserve ref_by_src_oid untouched
+    idf$object(id_r13)$set(Thermal_Resistance = 2.5)
+    expect_false(is.null(env$.idf_cache$ref_by_src_oid))
+    expect_identical(env$.idf_cache$ref_by_src_oid$n_ref, n_ref0)
+    expect_null(env$.idf_cache$ref_by_src_oid$extra_rows)
+
+    # Adding an object with 0 outgoing references preserves ref_by_src_oid untouched
+    m_new <- idf$add(Material_NoMass = list("NO_REF_MAT", "Rough", 1.5))
+    id_mnew <- m_new[[1L]]$id()
+    expect_false(is.null(env$.idf_cache$ref_by_src_oid))
+    expect_identical(env$.idf_cache$ref_by_src_oid$n_ref, n_ref0)
+
+    # Pure reference append (Construction referencing existing R13LAYER and new NO_REF_MAT)
+    c1 <- idf$add(Construction = list("NEW_CONST_1", "R13LAYER", "NO_REF_MAT"))
+    expect_false(is.null(env$.idf_cache$ref_by_src_oid))
+    expect_identical(env$.idf_cache$ref_by_src_oid$n_ref, nrow(env$reference))
+    expect_true(length(env$.idf_cache$ref_by_src_oid$extra_rows) == 2L)
+
+    # Second pure append (dup Construction) accumulates onto extra tail
+    c2 <- idf$dup(c1[[1L]]$id())
+    expect_false(is.null(env$.idf_cache$ref_by_src_oid))
+    expect_identical(env$.idf_cache$ref_by_src_oid$n_ref, nrow(env$reference))
+    expect_true(length(env$.idf_cache$ref_by_src_oid$extra_rows) == 4L)
+
+    # Verify full lookup parity (base+extra, extra-only, base-only, missing, duplicate, NA)
+    check_src_ref_parity(env, c(id_r13, id_mnew, id_r31, 99999L, id_r13, NA_integer_))
+    expect_identical(idf_ref_rows(env, id_mnew, by = "src_object_id"), which(env$reference$src_object_id == id_mnew))
+    expect_identical(idf_ref_rows(env, c(id_mnew, id_r13, 99999L), by = "src_object_id", order = "table"),
+        which(env$reference$src_object_id %in% c(id_mnew, id_r13)))
+
+    # Pure append containing an unresolved (NA src_object_id) reference in extra_ids/extra_rows
+    # must match NA once without duplicating rows in either input or table order
+    without_checking(idf$add(Construction = list("NEW_CONST_UNRES", "NO_SUCH_MAT_XYZ")))
+    expect_false(is.null(env$.idf_cache$ref_by_src_oid))
+    expect_true(anyNA(env$.idf_cache$ref_by_src_oid$extra_ids))
+    expect_identical(idf_ref_rows(env, NA_integer_, by = "src_object_id"),
+        which(is.na(env$reference$src_object_id)))
+    expect_identical(idf_ref_rows(env, c(id_r13, NA_integer_), by = "src_object_id", order = "table"),
+        which(env$reference$src_object_id %in% c(id_r13, NA_integer_)))
+    check_src_ref_parity(env, c(id_r13, NA_integer_, id_mnew, 99999L, NA_integer_))
+
+    # 2. Sorted append fast path (starting from empty reference table)
+    idf_emp <- empty_idf(LATEST_EPLUS_VER)
+    env_emp <- get_priv_env(idf_emp)$idf_env()
+    invisible(get_idf_ref_index(env_emp, by = "src_object_id"))
+    expect_true(env_emp$.idf_cache$ref_by_src_oid$is_sorted)
+    idf_emp$add(Material_NoMass = list("M1", "Rough", 1.0))
+    idf_emp$add(Construction = list("C1", "M1"))
+    expect_false(is.null(env_emp$.idf_cache$ref_by_src_oid))
+    expect_true(env_emp$.idf_cache$ref_by_src_oid$is_sorted)
+    expect_null(env_emp$.idf_cache$ref_by_src_oid$extra_rows)
+    check_src_ref_parity(env_emp, c(idf_emp$object("M1")$id(), 999L))
+
+    # 3. CoW isolation across clones when parent has warm ref_by_src_oid
+    idf_p <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env_p <- get_priv_env(idf_p)$idf_env()
+    invisible(get_idf_ref_index(env_p, by = "src_object_id"))
+    p_rows_before <- idf_ref_rows(env_p, id_r13, by = "src_object_id")
+    p_nref_before <- nrow(env_p$reference)
+
+    idf_c <- idf_p$clone(deep = TRUE)
+    env_c <- get_priv_env(idf_c)$idf_env()
+    idf_c$add(Construction = list("CLONE_CONST", "R13LAYER"))
+    # Clone updated its own cache copy; parent's cache & results are completely unaffected
+    expect_identical(env_p$.idf_cache$ref_by_src_oid$n_ref, p_nref_before)
+    expect_null(env_p$.idf_cache$ref_by_src_oid$extra_rows)
+    expect_identical(idf_ref_rows(env_p, id_r13, by = "src_object_id"), p_rows_before)
+    expect_identical(length(idf_ref_rows(env_c, id_r13, by = "src_object_id")), length(p_rows_before) + 1L)
+    check_src_ref_parity(env_c, c(id_r13, id_r31, 99999L))
+
+    # 4. with_idf_batch() rollback restores ref_by_src_oid cleanly
+    expect_error(
+        with_idf_batch(env_p, get_priv_env(idf_p)$m_log, {
+            idf_p$add(Construction = list("BATCH_CONST", "R13LAYER"))
+            expect_identical(length(idf_ref_rows(env_p, id_r13, by = "src_object_id")), length(p_rows_before) + 1L)
+            stop("rollback ref_by_src_oid")
+        }),
+        "rollback ref_by_src_oid"
+    )
+    expect_identical(env_p$.idf_cache$ref_by_src_oid$n_ref, p_nref_before)
+    expect_null(env_p$.idf_cache$ref_by_src_oid$extra_rows)
+    expect_identical(idf_ref_rows(env_p, id_r13, by = "src_object_id"), p_rows_before)
+
+    # 5. Complex reference edit & delete safely invalidate and rebuild on demand
+    idf_c$set(CLONE_CONST = list(Outside_Layer = "R31LAYER"))
+    expect_null(env_c$.idf_cache$ref_by_src_oid)
+    check_src_ref_parity(env_c, c(id_r13, id_r31))
+    expect_false(is.null(env_c$.idf_cache$ref_by_src_oid))
+
+    idf_c$del("CLONE_CONST", .force = TRUE)
+    expect_null(env_c$.idf_cache$ref_by_src_oid)
+    check_src_ref_parity(env_c, c(id_r13, id_r31))
+
+    # 6. Regression: del_idf_object(.ref_by = TRUE, .force = FALSE) MUST detect incoming refs in ref_by_src_oid$extra_ids
+    idf_del <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"))
+    env_del <- get_priv_env(idf_del)$idf_env()
+    m_tgt <- idf_del$add(Material_NoMass = list("DEL_TGT_MAT", "Rough", 1.5))[[1L]]
+    c_mid <- idf_del$add(Construction = list("DEL_MID_CONST", "DEL_TGT_MAT"))[[1L]]
+    # Warm ref_by_src_oid BEFORE S_TOP is added so c_mid is absent from base grp_ids
+    invisible(get_idf_ref_index(env_del, by = "src_object_id"))
+    expect_true(is.na(idf_ref_grp_idx(env_del$.idf_cache$ref_by_src_oid, c_mid$id())))
+    # Pure reference append: BuildingSurface:Detailed referencing DEL_MID_CONST goes into extra_ids
+    idf_del$add(BuildingSurface_Detailed = list(
+        "DEL_TOP_SURF", "Wall", "DEL_MID_CONST", "ZONE ONE", NULL, "Outdoors",
+        NULL, "SunExposed", "WindExposed", 0.5, 4,
+        0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0
+    ))
+    expect_false(is.null(env_del$.idf_cache$ref_by_src_oid$extra_ids))
+    expect_true(c_mid$id() %in% env_del$.idf_cache$ref_by_src_oid$extra_ids)
+    # Deleting m_tgt with .ref_by = TRUE, .force = FALSE MUST skip c_mid (since DEL_TOP_SURF refers to it)
+    idf_del$del(m_tgt$id(), .ref_by = TRUE, .force = FALSE)
+    expect_false(idf_del$is_valid_id(m_tgt$id()))
+    expect_true(idf_del$is_valid_id(c_mid$id()))
+    expect_true(idf_del$is_valid_name("DEL_TOP_SURF"))
+})
 # }}}
 
 # vim: set fdm=marker:
