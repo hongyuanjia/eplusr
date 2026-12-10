@@ -872,6 +872,28 @@ idf_state_commit <- function(idf_env, object = NULL, value = NULL, reference = N
     invisible(idf_env)
 }
 # }}}
+# idf_commit_result {{{
+idf_commit_result <- function(idf_env, log = NULL, lst,
+                              action = c("modify", "add", "del", "reorder", "none"),
+                              order_ids = NULL) {
+    action <- match.arg(action)
+    mod_ids <- if (!is.null(order_ids)) order_ids else lst$modified
+    meta <- attr(lst, "state_meta", exact = TRUE)
+    structural <- if (!is.null(meta) && !is.null(meta$structural)) meta$structural else TRUE
+    name_changed <- if (!is.null(meta) && !is.null(meta$name_changed)) meta$name_changed else structural
+    dirty_oids <- if (!is.null(meta)) meta$dirty_oids else NULL
+    cache_delta <- if (!is.null(meta)) meta$cache_delta else NULL
+    clear_obj_name <- if (!is.null(meta)) isTRUE(meta$clear_obj_name) else FALSE
+    idf_state_commit(
+        idf_env,
+        object = lst$object, value = lst$value, reference = lst$reference,
+        log = log, action = action, modified = mod_ids,
+        structural = structural, name_changed = name_changed,
+        dirty_oids = dirty_oids, cache_delta = cache_delta,
+        clear_obj_name = clear_obj_name
+    )
+}
+# }}}
 # with_idf_batch {{{
 with_idf_batch <- function(idf_env, log = NULL, expr) {
     st <- idf_state_get(idf_env)
