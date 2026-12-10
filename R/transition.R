@@ -5403,6 +5403,15 @@ trans_commit_hop <- function(idf, version, target_cls = NULL, dt = data.table(),
     trans_postprocess(new_idf, old_ver, new_idf$version(), defer_ref = defer_ref)
 }
 # }}}
+# trans_present_classes {{{
+trans_present_classes <- function(idd_env, idf_env) {
+    cids <- collapse::funique(.subset2(idf_env$object, "class_id"))
+    if (!length(cids)) return(list(cids = integer(0L), cnames = character(0L)))
+    cls_dt <- idd_env$class
+    crows <- idd_class_id_rows(get_idd_cache(idd_env), cls_dt, cids)
+    list(cids = cids, cnames = .subset2(cls_dt, "class_name")[crows])
+}
+# }}}
 # trans_preprocess {{{
 # 1. delete objects in deprecated class
 # 2. delete all old objects
@@ -5428,18 +5437,16 @@ trans_preprocess <- function(idf, version, class = NULL, in_place = FALSE, defer
 
     # del all related classes currently present in model
     obj_dt <- priv$idf_env()$object
-    present_cids <- collapse::funique(.subset2(obj_dt, "class_id"))
-    if (length(present_cids) && length(class)) {
-        present_crows <- idd_class_id_rows(get_idd_cache(old_idd_env), old_cls_dt, present_cids)
-        present_cnames <- .subset2(old_cls_dt, "class_name")[present_crows]
-        if (any(stri_detect_fixed(class, "_"))) {
-            m_del <- collapse::fmatch(lower_name(class), lower_name(present_cnames))
+    present <- trans_present_classes(old_idd_env, priv$idf_env())
+    if (length(present$cids) && length(class)) {
+        m_del <- if (any(stri_detect_fixed(class, "_"))) {
+            collapse::fmatch(lower_name(class), lower_name(present$cnames))
         } else {
-            m_del <- collapse::fmatch(stri_trans_tolower(class), stri_trans_tolower(present_cnames))
+            collapse::fmatch(stri_trans_tolower(class), stri_trans_tolower(present$cnames))
         }
         hit_pos <- collapse::funique(m_del[collapse::whichNA(m_del, invert = TRUE)])
         if (length(hit_pos)) {
-            hit_cids <- present_cids[hit_pos]
+            hit_cids <- present$cids[hit_pos]
             id_del <- .subset2(obj_dt, "object_id")[.subset2(obj_dt, "class_id") %iin% hit_cids]
             if (length(id_del)) {
                 trans_del_objects(new_idf, id_del, defer_ref = defer_ref)
@@ -5848,14 +5855,8 @@ trans_postprocess <- function(idf, from, to, defer_ref = FALSE) {
     # }}}
     # fast class presence set for current model
     priv <- get_priv_env(idf)
-    idd_env <- priv$idd_env()
-    idf_env <- priv$idf_env()
-    present_cids <- collapse::funique(.subset2(idf_env$object, "class_id"))
-    if (!length(present_cids)) return(idf)
-    present_cnames <- .subset2(idd_env$class, "class_name")[
-        idd_class_id_rows(get_idd_cache(idd_env), idd_env$class, present_cids)
-    ]
-    has_cls <- function(cls) any(cls %chin% present_cnames)
+    present_cnames <- trans_present_classes(priv$idd_env(), priv$idf_env())$cnames
+    if (!length(present_cnames)) return(idf)
 
     # special case from v9.3 to v9.4 {{{
     mtr_custom <- character()
@@ -5885,148 +5886,46 @@ trans_postprocess <- function(idf, from, to, defer_ref = FALSE) {
     has_rules <- nrow(rep_vars) > 0L
     if (has_rules) set(rep_vars, NULL, "old", stri_trans_tolower(rep_vars$old))
 
-    changed_dts <- vector("list", 13L)
-    n_chg <- 0L
-    record_dt <- function(dt) {
-        if (cls_changed && nrow(dt)) {
-            n_chg <<- n_chg + 1L
-            changed_dts[[n_chg]] <<- dt
-        }
-    }
-
-    # 1: Output:Variable {{{
-    if (has_cls("Output:Variable")) {
-        cls_changed <- FALSE
-        dt1 <- trans_action(idf, "Output:Variable")
-        dt1 <- reset_key(dt1, 1L)
-        if (has_rules) dt1 <- update_var(dt1, rep_vars, 2L, idf = idf)
-        record_dt(dt1)
-    }
-    # }}}
-    # 2: Output:Meter:* {{{
-    if (has_rules || is_to_94) {
-        mtr_cls <- c(
-            "Output:Meter",
-            "Output:Meter:MeterFileOnly",
-            "Output:Meter:Cumulative",
-            "Output:Meter:Cumulative:MeterFileOnly"
-        )
-        mtr_cls <- mtr_cls[mtr_cls %chin% present_cnames]
-        if (length(mtr_cls)) {
-            cls_changed <- FALSE
-            dt2 <- rbindlist(lapply(mtr_cls, trans_action, idf = idf))
-            if (has_rules) dt2 <- update_var(dt2, rep_vars, 1L, is_meter = TRUE, idf = idf)
-            if (is_to_94) dt2 <- reset_meter_resource(dt2, map, 1L, exclude = mtr_custom)
-            record_dt(dt2)
-        }
-    }
-    # }}}
-    # 3: Output:Table:TimeBins {{{
-    if (has_cls("Output:Table:TimeBins")) {
-        cls_changed <- FALSE
-        dt3 <- trans_action(idf, "Output:Table:TimeBins")
-        dt3 <- reset_key(dt3, 1L)
-        if (has_rules) dt3 <- update_var(dt3, rep_vars, 2L, idf = idf)
-        if (is_to_94) dt3 <- reset_meter_resource(dt3, map, 2L, exclude = mtr_custom)
-        record_dt(dt3)
-    }
-    # }}}
-    # 4: Output:Table:Monthly {{{
-    if ((has_rules || is_to_94) && has_cls("Output:Table:Monthly")) {
-        cls_changed <- FALSE
-        dt4 <- trans_action(idf, "Output:Table:Monthly", min_fields = 4L)
-        if (has_rules) dt4 <- update_var(dt4, rep_vars, 3L, step = 2L, idf = idf)
-        if (is_to_94) dt4 <- reset_meter_resource(dt4, map, 3L, step = 2L, exclude = mtr_custom)
-        record_dt(dt4)
-    }
-    # }}}
-    # 5: Output:Table:Annual {{{
-    # Output:Table:Annual was first added in EnergyPlus v8.4
-    if ((has_rules || is_to_94) && from >= "8.4" && has_cls("Output:Table:Annual")) {
-        cls_changed <- FALSE
-        dt5 <- trans_action(idf, "Output:Table:Annual", min_fields = 6L)
-        if (has_rules) dt5 <- update_var(dt5, rep_vars, 4L, step = 3L, idf = idf)
-        if (is_to_94) dt5 <- reset_meter_resource(dt5, map, 4L, step = 3L, exclude = mtr_custom)
-        record_dt(dt5)
-    }
-    # }}}
-    # 6: Meter:Custom {{{
-    if ((has_rules || is_to_94) && has_cls("Meter:Custom")) {
-        cls_changed <- FALSE
-        dt6 <- trans_action(idf, "Meter:Custom")
-        if (has_rules) dt6 <- update_var(dt6, rep_vars, 4L, step = 2L, is_meter = TRUE, idf = idf)
-        if (is_to_94) dt6 <- reset_meter_resource(dt6, map, 4L, step = 2L, exclude = mtr_custom)
-        record_dt(dt6)
-    }
-    # }}}
-    # 7: Meter:CustomDecrement {{{
-    if ((has_rules || is_to_94) && has_cls("Meter:CustomDecrement")) {
-        cls_changed <- FALSE
-        dt7 <- trans_action(idf, "Meter:CustomDecrement")
-        if (has_rules) dt7 <- update_var(dt7, rep_vars, 3L, 2L, is_meter = TRUE, idf = idf)
-        if (is_to_94) dt7 <- reset_meter_resource(dt7, map, 3L, step = 2L, exclude = mtr_custom)
-        record_dt(dt7)
-    }
-    # }}}
-    # 8: ExternalInterface:FunctionalMockupUnitImport:From:Variable & ExternalInterface:FunctionalMockupUnitExport:From:Variable {{{
-    fmu_cls <- c(
-        "ExternalInterface:FunctionalMockupUnitImport:From:Variable",
-        "ExternalInterface:FunctionalMockupUnitExport:From:Variable"
+    post_specs <- list(
+        list(cls = "Output:Variable", key = 1L, fld = 2L, step = NULL, is_meter = FALSE, meter_res = FALSE, min_f = 1L, min_ver = NULL),
+        list(cls = c("Output:Meter", "Output:Meter:MeterFileOnly", "Output:Meter:Cumulative", "Output:Meter:Cumulative:MeterFileOnly"),
+             key = NULL, fld = 1L, step = NULL, is_meter = TRUE, meter_res = TRUE, min_f = 1L, min_ver = NULL),
+        list(cls = "Output:Table:TimeBins", key = 1L, fld = 2L, step = NULL, is_meter = FALSE, meter_res = TRUE, min_f = 1L, min_ver = NULL),
+        list(cls = "Output:Table:Monthly", key = NULL, fld = 3L, step = 2L, is_meter = FALSE, meter_res = TRUE, min_f = 4L, min_ver = NULL),
+        list(cls = "Output:Table:Annual", key = NULL, fld = 4L, step = 3L, is_meter = FALSE, meter_res = TRUE, min_f = 6L, min_ver = "8.4"),
+        list(cls = "Meter:Custom", key = NULL, fld = 4L, step = 2L, is_meter = TRUE, meter_res = TRUE, min_f = 1L, min_ver = NULL),
+        list(cls = "Meter:CustomDecrement", key = NULL, fld = 3L, step = 2L, is_meter = TRUE, meter_res = TRUE, min_f = 1L, min_ver = NULL),
+        list(cls = c("ExternalInterface:FunctionalMockupUnitImport:From:Variable", "ExternalInterface:FunctionalMockupUnitExport:From:Variable"),
+             key = 1L, fld = 2L, step = NULL, is_meter = FALSE, meter_res = FALSE, min_f = 1L, min_ver = NULL),
+        list(cls = "EnergyManagementSystem:Sensor", key = NULL, fld = 3L, step = NULL, is_meter = FALSE, meter_res = TRUE, min_f = 1L, min_ver = NULL),
+        list(cls = "DemandManagerAssignmentList", key = NULL, fld = 2L, step = NULL, is_meter = TRUE, meter_res = TRUE, min_f = 1L, min_ver = NULL),
+        list(cls = "UtilityCost:Tariff", key = NULL, fld = 2L, step = NULL, is_meter = TRUE, meter_res = TRUE, min_f = 1L, min_ver = NULL),
+        list(cls = "ElectricLoadCenter:Transformer", key = NULL, fld = 19L, step = 1L, is_meter = TRUE, meter_res = TRUE, min_f = 1L, min_ver = NULL),
+        list(cls = "ElectricLoadCenter:Distribution", key = NULL, fld = c(6L, 12L), step = NULL, is_meter = TRUE, meter_res = TRUE, min_f = 1L, min_ver = NULL)
     )
-    fmu_cls <- fmu_cls[fmu_cls %chin% present_cnames]
-    if (length(fmu_cls)) {
+
+    changed_dts <- vector("list", length(post_specs))
+    n_chg <- 0L
+    for (sp in post_specs) {
+        if (is.null(sp$key) && !has_rules && !(sp$meter_res && is_to_94)) next
+        if (!is.null(sp$min_ver) && from < sp$min_ver) next
+        hit_cls <- sp$cls[sp$cls %chin% present_cnames]
+        if (!length(hit_cls)) next
+
         cls_changed <- FALSE
-        dt8 <- rbindlist(lapply(fmu_cls, trans_action, idf = idf))
-        dt8 <- reset_key(dt8, 1L)
-        if (has_rules) dt8 <- update_var(dt8, rep_vars, 2L, idf = idf)
-        record_dt(dt8)
+        dt_sp <- if (length(hit_cls) == 1L) {
+            trans_action(idf, hit_cls, min_fields = sp$min_f)
+        } else {
+            rbindlist(lapply(hit_cls, trans_action, idf = idf, min_fields = sp$min_f))
+        }
+        if (!is.null(sp$key)) dt_sp <- reset_key(dt_sp, sp$key)
+        if (has_rules) dt_sp <- update_var(dt_sp, rep_vars, sp$fld, step = sp$step, is_meter = sp$is_meter, idf = idf)
+        if (sp$meter_res && is_to_94) dt_sp <- reset_meter_resource(dt_sp, map, sp$fld, step = sp$step, exclude = mtr_custom)
+        if (cls_changed && nrow(dt_sp)) {
+            n_chg <- n_chg + 1L
+            changed_dts[[n_chg]] <- dt_sp
+        }
     }
-    # }}}
-    # 9: EnergyManagementSystem:Sensor {{{
-    if ((has_rules || is_to_94) && has_cls("EnergyManagementSystem:Sensor")) {
-        cls_changed <- FALSE
-        dt9 <- trans_action(idf, "EnergyManagementSystem:Sensor")
-        if (has_rules) dt9 <- update_var(dt9, rep_vars, 3L, idf = idf)
-        if (is_to_94) dt9 <- reset_meter_resource(dt9, map, 3L, exclude = mtr_custom)
-        record_dt(dt9)
-    }
-    # }}}
-    # 10: DemandManagerAssignmentList {{{
-    if ((has_rules || is_to_94) && has_cls("DemandManagerAssignmentList")) {
-        cls_changed <- FALSE
-        dt10 <- trans_action(idf, "DemandManagerAssignmentList")
-        if (has_rules) dt10 <- update_var(dt10, rep_vars, 2L, is_meter = TRUE, idf = idf)
-        if (is_to_94) dt10 <- reset_meter_resource(dt10, map, 2L, exclude = mtr_custom)
-        record_dt(dt10)
-    }
-    # }}}
-    # 11: UtilityCost:Tariff {{{
-    if ((has_rules || is_to_94) && has_cls("UtilityCost:Tariff")) {
-        cls_changed <- FALSE
-        dt11 <- trans_action(idf, "UtilityCost:Tariff")
-        if (has_rules) dt11 <- update_var(dt11, rep_vars, 2L, is_meter = TRUE, idf = idf)
-        if (is_to_94) dt11 <- reset_meter_resource(dt11, map, 2L, exclude = mtr_custom)
-        record_dt(dt11)
-    }
-    # }}}
-    # 12: ElectricLoadCenter:Transformer {{{
-    if ((has_rules || is_to_94) && has_cls("ElectricLoadCenter:Transformer")) {
-        cls_changed <- FALSE
-        dt12 <- trans_action(idf, "ElectricLoadCenter:Transformer")
-        if (has_rules) dt12 <- update_var(dt12, rep_vars, 19L, step = 1L, is_meter = TRUE, idf = idf)
-        if (is_to_94) dt12 <- reset_meter_resource(dt12, map, 19L, step = 1L, exclude = mtr_custom)
-        record_dt(dt12)
-    }
-    # }}}
-    # 13: ElectricLoadCenter:Distribution {{{
-    if ((has_rules || is_to_94) && has_cls("ElectricLoadCenter:Distribution")) {
-        cls_changed <- FALSE
-        dt13 <- trans_action(idf, "ElectricLoadCenter:Distribution")
-        if (has_rules) dt13 <- update_var(dt13, rep_vars, c(6L, 12L), is_meter = TRUE, idf = idf)
-        if (is_to_94) dt13 <- reset_meter_resource(dt13, map, c(6L, 12L), exclude = mtr_custom)
-        record_dt(dt13)
-    }
-    # }}}
 
     dt <- if (n_chg) rbindlist(changed_dts[seq_len(n_chg)]) else data.table()
     if (!nrow(dt) && !length(id_del)) return(idf)

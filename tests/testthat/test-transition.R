@@ -3501,7 +3501,10 @@ test_that("transition() preserves caller immutability, keep_all snapshots, and f
 
 test_that("multi-hop lazy reference materialization handles relation queries and comments across hops", {
     skip_on_cran()
-    skip_if_not(is_avail_eplus("8.8") && is_avail_eplus("9.1") && is_avail_eplus("9.4"))
+    has_local_idd <- function(ver) {
+        is_avail_idd(ver) || is_avail_eplus(ver) || !is.null(find_idd_from_updater(ver))
+    }
+    skip_if_not(all(vapply(c("8.5", "8.6", "8.8", "8.9", "9.0", "9.1", "9.2", "9.3", "9.4"), has_local_idd, logical(1L))))
     eplusr_option(verbose_info = FALSE)
 
     # Part 1: 8.8 -> 9.1 crosses f890t900 which queries get_idf_relation() for WindowProperty:ShadingControl
@@ -3555,7 +3558,11 @@ test_that("multi-hop lazy reference materialization handles relation queries and
         "AirflowNetwork:Distribution:Component:Duct" = list("ANDCD1"),
         "Output:Diagnostics" = list("DisplayExtraWarnings"),
         "Output:Diagnostics" = list("DisplayAllWarnings"),
+        "Output:Variable" = list(NULL, "Site Outdoor Air Drybulb Temperature", "Hourly"),
         "Output:Meter" = list("Gas:Facility", "Hourly"),
+        "Output:Meter" = list("Heating:Gas", "Hourly"),
+        "Output:Meter" = list("Water:Facility", "Hourly"),
+        "Output:Meter:Cumulative" = list("Electric:Facility", "Hourly"),
         .all = TRUE
     )
     orig91_str <- idf91$to_string()
@@ -3566,8 +3573,14 @@ test_that("multi-hop lazy reference materialization handles relation queries and
     expect_identical(idf91$to_string(), orig91_str)
     # New duct & linkage created via lazy ref materialization in f920t930
     expect_true("ANDL1 ATInlet Duct" %in% res94$object_name("AirflowNetwork:Distribution:Component:Duct", simplify = TRUE))
-    # Meter resource rewritten in f930t940 postprocess
-    expect_identical(res94$`Output:Meter`[[1]]$value(1L)[[1L]], "NaturalGas:Facility")
+    # Blank Output:Variable key reset to "*" in trans_postprocess
+    expect_identical(res94$`Output:Variable`[[1L]]$value(1L)[[1L]], "*")
+    # Meter resources rewritten (both start and end components) while untouched Water:Facility preserved
+    expect_identical(
+        vapply(res94$`Output:Meter`, function(o) o$value(1L)[[1L]], character(1L), USE.NAMES = FALSE),
+        c("NaturalGas:Facility", "Heating:NaturalGas", "Water:Facility")
+    )
+    expect_identical(res94$`Output:Meter:Cumulative`[[1L]]$value(1L)[[1L]], "Electricity:Facility")
     # Output:Diagnostics consolidated in 9.4 without mutating 9.3 snapshot in keep_all = TRUE
     expect_identical(res94$object_num("Output:Diagnostics"), 1L)
     expect_identical(res94_all[["9.3"]]$object_num("Output:Diagnostics"), 2L)
@@ -3577,11 +3590,22 @@ test_that("multi-hop lazy reference materialization handles relation queries and
         res94$`Output:Meter`[[1]]$value(),
         res94_all[["9.4"]]$`Output:Meter`[[1]]$value()
     )
+
+    # Part 3: trans_postprocess deprecated variable deletion (8.5 -> 8.6)
+    idf85 <- temp_idf(
+        "8.5",
+        "Output:Variable" = list("*", "EMPD Surface Inside Face Humidity Ratio", "Hourly")
+    )
+    res86 <- with_silent(transition(idf85, "8.6"))
+    expect_identical(res86$object_num("Output:Variable"), 0L)
 })
 
 test_that("batched HVACTemplate fan schedule additions and multi-rule trans_action_dt() match semantics", {
     skip_on_cran()
-    skip_if_not(is_avail_eplus("8.8") && is_avail_eplus("8.9"))
+    has_local_idd <- function(ver) {
+        is_avail_idd(ver) || is_avail_eplus(ver) || !is.null(find_idd_from_updater(ver))
+    }
+    skip_if_not(has_local_idd("8.8") && has_local_idd("8.9"))
     eplusr_option(verbose_info = FALSE)
 
     # 1. Multi-rule trans_action_dt(): list accumulation + single bind + reset/delete fast path
@@ -3645,7 +3669,7 @@ test_that("batched HVACTemplate fan schedule additions and multi-rule trans_acti
         nrow(get_priv_env(out_ref)$idf_env()$reference)
     )
 
-    # Version protection guards in trans_del_objects / trans_load_objects
+    # Version protection guards and edge paths in trans_del_objects / trans_load_objects / trans_action / trans_process
     ver_id <- out_ip$object_id("Version", simplify = TRUE)
     expect_error(trans_del_objects(out_ip, ver_id, defer_ref = TRUE), class = "eplusr_error_del_version")
     expect_error(
@@ -3658,11 +3682,28 @@ test_that("batched HVACTemplate fan schedule additions and multi-rule trans_acti
     )
     expect_identical(trans_load_objects(out_ip, data.table::data.table(), defer_ref = TRUE), integer(0L))
     expect_s3_class(trans_del_objects(out_ip, integer(0L), defer_ref = TRUE), "Idf")
+    expect_s3_class(trans_del_objects(out_ip, 999999L, defer_ref = TRUE), "Idf")
+    expect_s3_class(trans_process(out_ip, data.table::data.table()), "Idf")
+    expect_identical(nrow(trans_action(out_ip, "Schedule:Compact")), 0L)
+    expect_identical(
+        length(trans_load_objects(
+            out_ip,
+            data.table::data.table(id = 1L, class = "ScheduleTypeLimits", index = 1L, value = "NonDeferSTL"),
+            defer_ref = FALSE
+        )),
+        1L
+    )
+    # save = TRUE with dir = NULL saves alongside original file path
+    dir_def <- tempfile("trans_defdir_")
+    dir.create(dir_def, recursive = TRUE)
+    on.exit(unlink(dir_def, recursive = TRUE), add = TRUE)
+    f_def <- file.path(dir_def, "saved_in.idf")
+    idf_raw$save(f_def, overwrite = TRUE)
+    idf_saved <- read_idf(f_def)
+    with_silent(transition(idf_saved, "8.9", save = TRUE, dir = NULL))
+    expect_true(file.exists(file.path(dir_def, "saved_inV890.idf")))
 
     # Batched f800t810 HVACTemplate fan schedules (only when 8.0 & 8.1 IDDs are available locally)
-    has_local_idd <- function(ver) {
-        is_avail_idd(ver) || is_avail_eplus(ver) || !is.null(find_idd_from_updater(ver))
-    }
     if (has_local_idd("8.0") && has_local_idd("8.1")) {
         # Case A: existing "Any Number" ScheduleTypeLimits (need_stl == FALSE)
         idf80 <- temp_idf(
