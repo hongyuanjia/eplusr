@@ -6,6 +6,8 @@
 \alias{eplusr-package}
 \title{eplusr: A Toolkit for Using EnergyPlus in R}
 \description{
+\if{html}{\figure{logo.svg}{options: style='float: right' alt='logo' width='120'}}
+
 A rich toolkit of using the whole building simulation program 'EnergyPlus'(\url{https://energyplus.net}), which enables programmatic navigation, modification of 'EnergyPlus' models and makes it less painful to do parametric simulations and analysis.
 }
 \details{

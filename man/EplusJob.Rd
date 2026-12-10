@@ -47,7 +47,7 @@ automatically created if it does not exists.
 \examples{
 
 ## ------------------------------------------------
-## Method `EplusJob$new`
+## Method `EplusJob$new()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -67,7 +67,7 @@ if (is_avail_eplus("8.8")) {
 }
 
 ## ------------------------------------------------
-## Method `EplusJob$version`
+## Method `EplusJob$version()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -76,7 +76,7 @@ job$version()
 
 
 ## ------------------------------------------------
-## Method `EplusJob$path`
+## Method `EplusJob$path()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -87,7 +87,7 @@ job$path("epw")
 
 
 ## ------------------------------------------------
-## Method `EplusJob$run`
+## Method `EplusJob$run()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -117,7 +117,7 @@ job$run(epw, dir = tempdir(), readvars = FALSE)
 
 
 ## ------------------------------------------------
-## Method `EplusJob$kill`
+## Method `EplusJob$kill()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -126,7 +126,7 @@ job$kill()
 
 
 ## ------------------------------------------------
-## Method `EplusJob$status`
+## Method `EplusJob$status()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -135,7 +135,7 @@ job$status()
 
 
 ## ------------------------------------------------
-## Method `EplusJob$errors`
+## Method `EplusJob$errors()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -147,7 +147,7 @@ job$errors(info = TRUE)
 
 
 ## ------------------------------------------------
-## Method `EplusJob$output_dir`
+## Method `EplusJob$output_dir()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -159,7 +159,7 @@ job$output_dir()
 
 
 ## ------------------------------------------------
-## Method `EplusJob$list_files`
+## Method `EplusJob$list_files()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -176,7 +176,7 @@ job$locate_output(full = TRUE)
 
 
 ## ------------------------------------------------
-## Method `EplusJob$locate_output`
+## Method `EplusJob$locate_output()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -189,7 +189,7 @@ job$locate_output(".expidf", strict = TRUE)
 
 
 ## ------------------------------------------------
-## Method `EplusJob$read_rdd`
+## Method `EplusJob$read_rdd()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -198,7 +198,7 @@ job$read_rdd()
 
 
 ## ------------------------------------------------
-## Method `EplusJob$read_mdd`
+## Method `EplusJob$read_mdd()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -207,7 +207,7 @@ job$read_mdd()
 
 
 ## ------------------------------------------------
-## Method `EplusJob$list_table`
+## Method `EplusJob$list_table()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -216,7 +216,7 @@ job$list_table()
 
 
 ## ------------------------------------------------
-## Method `EplusJob$read_table`
+## Method `EplusJob$read_table()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -226,7 +226,7 @@ job$read_table("Zones")
 
 
 ## ------------------------------------------------
-## Method `EplusJob$report_data_dict`
+## Method `EplusJob$report_data_dict()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -235,7 +235,7 @@ job$report_data_dict()
 
 
 ## ------------------------------------------------
-## Method `EplusJob$report_data`
+## Method `EplusJob$report_data()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -277,7 +277,7 @@ job$report_data(dict[1], all = TRUE)[environment_period_index == 3L]
 
 
 ## ------------------------------------------------
-## Method `EplusJob$tabular_data`
+## Method `EplusJob$tabular_data()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -304,7 +304,7 @@ str(job$tabular_data(
 
 
 ## ------------------------------------------------
-## Method `EplusJob$print`
+## Method `EplusJob$print()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -322,52 +322,51 @@ Hongyuan Jia
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-EplusJob-new}{\code{EplusJob$new()}}
-\item \href{#method-EplusJob-version}{\code{EplusJob$version()}}
-\item \href{#method-EplusJob-path}{\code{EplusJob$path()}}
-\item \href{#method-EplusJob-run}{\code{EplusJob$run()}}
-\item \href{#method-EplusJob-kill}{\code{EplusJob$kill()}}
-\item \href{#method-EplusJob-status}{\code{EplusJob$status()}}
-\item \href{#method-EplusJob-errors}{\code{EplusJob$errors()}}
-\item \href{#method-EplusJob-output_dir}{\code{EplusJob$output_dir()}}
-\item \href{#method-EplusJob-list_files}{\code{EplusJob$list_files()}}
-\item \href{#method-EplusJob-locate_output}{\code{EplusJob$locate_output()}}
-\item \href{#method-EplusJob-read_rdd}{\code{EplusJob$read_rdd()}}
-\item \href{#method-EplusJob-read_mdd}{\code{EplusJob$read_mdd()}}
-\item \href{#method-EplusJob-list_table}{\code{EplusJob$list_table()}}
-\item \href{#method-EplusJob-read_table}{\code{EplusJob$read_table()}}
-\item \href{#method-EplusJob-report_data_dict}{\code{EplusJob$report_data_dict()}}
-\item \href{#method-EplusJob-report_data}{\code{EplusJob$report_data()}}
-\item \href{#method-EplusJob-tabular_data}{\code{EplusJob$tabular_data()}}
-\item \href{#method-EplusJob-print}{\code{EplusJob$print()}}
-}
+  \itemize{
+    \item \href{#method-EplusJob-initialize}{\code{EplusJob$new()}}
+    \item \href{#method-EplusJob-version}{\code{EplusJob$version()}}
+    \item \href{#method-EplusJob-path}{\code{EplusJob$path()}}
+    \item \href{#method-EplusJob-run}{\code{EplusJob$run()}}
+    \item \href{#method-EplusJob-kill}{\code{EplusJob$kill()}}
+    \item \href{#method-EplusJob-status}{\code{EplusJob$status()}}
+    \item \href{#method-EplusJob-errors}{\code{EplusJob$errors()}}
+    \item \href{#method-EplusJob-output_dir}{\code{EplusJob$output_dir()}}
+    \item \href{#method-EplusJob-list_files}{\code{EplusJob$list_files()}}
+    \item \href{#method-EplusJob-locate_output}{\code{EplusJob$locate_output()}}
+    \item \href{#method-EplusJob-read_rdd}{\code{EplusJob$read_rdd()}}
+    \item \href{#method-EplusJob-read_mdd}{\code{EplusJob$read_mdd()}}
+    \item \href{#method-EplusJob-list_table}{\code{EplusJob$list_table()}}
+    \item \href{#method-EplusJob-read_table}{\code{EplusJob$read_table()}}
+    \item \href{#method-EplusJob-report_data_dict}{\code{EplusJob$report_data_dict()}}
+    \item \href{#method-EplusJob-report_data}{\code{EplusJob$report_data()}}
+    \item \href{#method-EplusJob-tabular_data}{\code{EplusJob$tabular_data()}}
+    \item \href{#method-EplusJob-print}{\code{EplusJob$print()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-EplusJob-new"></a>}}
-\if{latex}{\out{\hypertarget{method-EplusJob-new}{}}}
-\subsection{Method \code{new()}}{
-Create an \code{EplusJob} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$new(idf, epw)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{idf}}{Path to an local EnergyPlus IDF file or an \link{Idf} object.}
-
-\item{\code{epw}}{Path to an local EnergyPlus EPW file or an \link{Epw} object.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-An \code{EplusJob} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-if (is_avail_eplus("8.8")) {
+\if{html}{\out{<a id="method-EplusJob-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-EplusJob-initialize}{}}}
+\subsection{\code{EplusJob$new()}}{
+  Create an \code{EplusJob} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$new(idf, epw)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{idf}}{Path to an local EnergyPlus IDF file or an \link{Idf} object.}
+      \item{\code{epw}}{Path to an local EnergyPlus EPW file or an \link{Epw} object.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    An \code{EplusJob} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{if (is_avail_eplus("8.8")) {
     name_idf <- "1ZoneUncontrolled.idf"
     name_epw <-  "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
 
@@ -381,141 +380,140 @@ if (is_avail_eplus("8.8")) {
     job <- eplus_job(read_idf(path_idf), read_epw(path_epw))
 }
 }
+    \if{html}{\out{</div>}}
+  }
 }
-\if{html}{\out{</div>}}
 
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-version"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-version}{}}}
-\subsection{Method \code{version()}}{
-Get the version of IDF in current job
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$version()}\if{html}{\out{</div>}}
+\subsection{\code{EplusJob$version()}}{
+  Get the version of IDF in current job
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$version()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$version()} returns the version of IDF that current \code{EplusJob} uses.
+  }
+  \subsection{Returns}{
+    A \code{\link[base:numeric_version]{base::numeric_version()}} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{job$version()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Details}{
-\verb{$version()} returns the version of IDF that current \code{EplusJob} uses.
-}
-
-\subsection{Returns}{
-A \code{\link[base:numeric_version]{base::numeric_version()}} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-job$version()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-path"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-path}{}}}
-\subsection{Method \code{path()}}{
-Get the paths of file that current \code{EpwSql} uses
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$path(type = c("all", "idf", "epw"))}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{type}}{If \code{"all"}, both the \link{Idf} path and \link{Epw} path are
+\subsection{\code{EplusJob$path()}}{
+  Get the paths of file that current \code{EpwSql} uses
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$path(type = c("all", "idf", "epw"))}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{type}}{If \code{"all"}, both the \link{Idf} path and \link{Epw} path are
 returned. If \code{"idf"}, only IDF path is returned. If \code{"epw"},
 only EPW path is returned. If \code{epw} is \code{NULL}, \code{NA} is
 returned for EPW path. Default: \code{"all"}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$path()} returns the path of IDF or EPW of current job.
-}
-
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-job$path()
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$path()} returns the path of IDF or EPW of current job.
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{job$path()
 job$path("idf")
 job$path("epw")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-run"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-run}{}}}
-\subsection{Method \code{run()}}{
-Run simulation
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$run(
+\subsection{\code{EplusJob$run()}}{
+  Run simulation
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$run(
   epw,
   dir = NULL,
   wait = TRUE,
   force = FALSE,
   echo = wait,
   copy_external = FALSE,
-  readvars = TRUE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{epw}}{A path to an \code{.epw} file or an \link{Epw} object. \code{epw} can
+  readvars = TRUE,
+  backend = "cli"
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{epw}}{A path to an \code{.epw} file or an \link{Epw} object. \code{epw} can
 also be \code{NULL} which will force design-day-only simulation.
 Note this needs EnergyPlus v8.3 and later, and at least one
 \code{Sizing:DesignDay} object exists in the \code{Idf}. If not given,
 the \code{epw} input used when creating this \code{EplusJob} object will
 be used.}
-
-\item{\code{dir}}{The directory to save the simulation results. If \code{NULL},
+      \item{\code{dir}}{The directory to save the simulation results. If \code{NULL},
 the input \code{idf} folder will be used. Default: \code{NULL}.}
-
-\item{\code{wait}}{If \code{TRUE}, R will hang on and wait for the simulation to
+      \item{\code{wait}}{If \code{TRUE}, R will hang on and wait for the simulation to
 complete. EnergyPlus standard output (stdout) and error
 (stderr) is printed to R console. If \code{FALSE}, simulation will
 be run in a background process.  Default: \code{TRUE}.}
-
-\item{\code{force}}{Only applicable when the last job runs with \code{wait}
+      \item{\code{force}}{Only applicable when the last job runs with \code{wait}
 equals to \code{FALSE} and is still running. If \code{TRUE}, current
 running job is forced to stop and a new one will start.
 Default: \code{FALSE}.}
-
-\item{\code{echo}}{Only applicable when \code{wait} is \code{TRUE}. Whether to show
+      \item{\code{echo}}{Only applicable when \code{wait} is \code{TRUE}. Whether to show
 standard output and error from EnergyPlus. Default: same as
 \code{wait}.}
-
-\item{\code{copy_external}}{If \code{TRUE}, the external files that current \code{Idf}
+      \item{\code{copy_external}}{If \code{TRUE}, the external files that current \code{Idf}
 object depends on will also be copied into the simulation
 output directory. The values of file paths in the Idf will be
 changed automatically. This ensures that the output directory
 will have all files needed for the model to run. Default is
 \code{FALSE}.}
-
-\item{\code{readvars}}{If \code{TRUE}, the \code{ReadVarESO} post-processor will run
+      \item{\code{readvars}}{If \code{TRUE}, the \code{ReadVarESO} post-processor will run
 to generate CSV files from the ESO output. Since those CSV
 files are never used when extracting simulation data in eplusr,
 setting it to \code{FALSE} can speed up the simulation if there are
 hundreds of output variables or meters. Default: \code{TRUE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$run()} runs the simulation using input IDF and EPW file. If \code{wait}
+      \item{\code{backend}}{Simulation engine: \code{"cli"} (default), experimental \code{"api"},
+or an initialization \verb{function(api, state)} which selects the API engine.
+The API backend supports stock EnergyPlus 9.4 through 26.2 and creates a fresh R process
+for each engine run. Preprocessing and result collection use the same pipeline.
+A function is executed once in the engine worker
+before simulation. Register requests and callbacks using the supplied managed
+objects. Capture serializable lexical configuration in a self-contained closure;
+Live API objects and native pointers cannot be transferred. The return value is ignored.
+Controller failures and worker interrupts yield failed
+results with condition metadata; an explicit stop yields a stopped result.
+Inspect API identity and stop metadata with \verb{$status()} (the \code{job_status}
+table for group jobs). Job orchestration may use additional R processes.
+Foreground caller conditions update the job status before being rethrown.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$run()} runs the simulation using input IDF and EPW file. If \code{wait}
 is \code{FALSE}, the job is run in the background. You can get updated job
 status by just
 \href{../../eplusr/html/EplusJob.html#method-print}{printing}
@@ -524,15 +522,13 @@ the \code{EplusJob} object.
 Parameter \code{epw} can be used to reset the EPW file to use for
 simulation. If not given, the \code{epw} input used when creating
 this \code{EplusJob} object will be used.
-}
-
-\subsection{Returns}{
-The \code{EplusJob} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# only run design day
+  }
+  \subsection{Returns}{
+    The \code{EplusJob} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# only run design day
 job$run(NULL)
 
 # specify output directory
@@ -555,53 +551,47 @@ job$run(copy_external = TRUE)
 # run simulation without generating CSV files from ESO output
 job$run(epw, dir = tempdir(), readvars = FALSE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-kill"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-kill}{}}}
-\subsection{Method \code{kill()}}{
-Kill current running job
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$kill()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$kill()} kills the background EnergyPlus process if possible. It
+\subsection{\code{EplusJob$kill()}}{
+  Kill current running job
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$kill()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$kill()} kills the background EnergyPlus process if possible. It
 only works when simulation runs in non-waiting mode.
+  }
+  \subsection{Returns}{
+    A single logical value of \code{TRUE} or \code{FALSE}, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{job$kill()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single logical value of \code{TRUE} or \code{FALSE}, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-job$kill()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-status"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-status}{}}}
-\subsection{Method \code{status()}}{
-Get the job status
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$status()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$status()} returns a named list of values that indicates the status of the
+\subsection{\code{EplusJob$status()}}{
+  Get the job status
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$status()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$status()} returns a named list of values that indicates the status of the
 job:
 \itemize{
 \item \code{run_before}: \code{TRUE} if the job has been run before. \code{FALSE} otherwise.
@@ -614,125 +604,113 @@ otherwise. \code{NA} if the job has not been run yet.
 \item \code{changed_after}: \code{TRUE} if the IDF file has been changed since last
 simulation. \code{FALSE} otherwise. \code{NA} if the job has not been run yet.
 }
+  }
+  \subsection{Returns}{
+    A named list of 5 elements. Finished API runs also include \code{backend}
+and \code{api}, with the engine identity, phase, stop reason and error metadata.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{job$status()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A named list of 5 elements.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-job$status()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-errors"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-errors}{}}}
-\subsection{Method \code{errors()}}{
-Read simulation errors
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$errors(info = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{info}}{If \code{FALSE}, only warnings and errors are printed.
+\subsection{\code{EplusJob$errors()}}{
+  Read simulation errors
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$errors(info = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{info}}{If \code{FALSE}, only warnings and errors are printed.
 Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-$errors() returns an \link[=read_err]{ErrFile} object which contains all
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    $errors() returns an \link[=read_err]{ErrFile} object which contains all
 contents of the simulation error file (\code{.err}). If \code{info} is \code{FALSE},
 only warnings and errors are printed.
-}
-
-\subsection{Returns}{
-An \link[=read_err]{ErrFile} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-job$errors()
+  }
+  \subsection{Returns}{
+    An \link[=read_err]{ErrFile} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{job$errors()
 
 # show all information
 job$errors(info = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-output_dir"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-output_dir}{}}}
-\subsection{Method \code{output_dir()}}{
-Get simulation output directory
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$output_dir(open = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{open}}{If \code{TRUE}, the output directory will be opened.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$output_dir()} returns the output directory of simulation results.
-}
-
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-job$output_dir()
+\subsection{\code{EplusJob$output_dir()}}{
+  Get simulation output directory
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$output_dir(open = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{open}}{If \code{TRUE}, the output directory will be opened.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$output_dir()} returns the output directory of simulation results.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{job$output_dir()
 
 # Below will open output directory
 # job$output_dir(open = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-list_files"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-list_files}{}}}
-\subsection{Method \code{list_files()}}{
-List all output files in current simulation
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$list_files(simplify = FALSE, full = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{simplify}}{If \code{TRUE}, a character vector of EnergyPlus input
+\subsection{\code{EplusJob$list_files()}}{
+  List all output files in current simulation
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$list_files(simplify = FALSE, full = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{simplify}}{If \code{TRUE}, a character vector of EnergyPlus input
 and output file names in the output directory is given. If \code{FALSE}, a
 full named list of all possible input and output types is given. \code{NA}
 is returned if no input or output files are found for that type.
 Default: \code{FALSE}.}
-
-\item{\code{full}}{If \code{TRUE}, the full file paths in the output directory
+      \item{\code{full}}{If \code{TRUE}, the full file paths in the output directory
 are returned. Otherwise, only the file names are returned. Default:
 \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$list_files()} returns all input and output files for current
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$list_files()} returns all input and output files for current
 EnergyPlus simulation.
 
 Description of all possible outputs from EnergyPlus can be found in
@@ -799,15 +777,13 @@ returned list.\tabular{lll}{
    56 \tab \code{zsz} \tab EnergyPlus system sizing outputs in CSV, TAB or TXT format \cr
    57 \tab \code{resource} \tab External file resources used for the simulation, e.g. \code{Schedule:File} \cr
 }
-}
-
-\subsection{Returns}{
-If \code{FALSE}, a character vector. Otherwise, a named list.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# list all files in the output directory
+  }
+  \subsection{Returns}{
+    If \code{FALSE}, a character vector. Otherwise, a named list.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# list all files in the output directory
 job$list_files(simplify = TRUE)
 
 # get a full list of all possible inputs and outputs even though they
@@ -817,200 +793,176 @@ job$list_files()
 # return the full paths instead of just file names
 job$locate_output(full = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-locate_output"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-locate_output}{}}}
-\subsection{Method \code{locate_output()}}{
-Get path of output file
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$locate_output(suffix = ".err", strict = TRUE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{suffix}}{A string that indicates the file extension of
+\subsection{\code{EplusJob$locate_output()}}{
+  Get path of output file
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$locate_output(suffix = ".err", strict = TRUE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{suffix}}{A string that indicates the file extension of
 simulation output. Default: \code{".err"}.}
-
-\item{\code{strict}}{If \code{TRUE}, it will check if the simulation was
+      \item{\code{strict}}{If \code{TRUE}, it will check if the simulation was
 terminated, is still running or the file exists or not.
 Default: \code{TRUE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$locate_output()} returns the path of a single output file specified
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$locate_output()} returns the path of a single output file specified
 by file suffix.
-}
-
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get the file path of the error file
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get the file path of the error file
 job$locate_output(".err", strict = FALSE)
 
 # can use to detect if certain output file exists
 job$locate_output(".expidf", strict = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-read_rdd"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-read_rdd}{}}}
-\subsection{Method \code{read_rdd()}}{
-Read Report Data Dictionary (RDD) file
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$read_rdd()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$read_rdd()} return the core data of Report Data Dictionary (RDD)
+\subsection{\code{EplusJob$read_rdd()}}{
+  Read Report Data Dictionary (RDD) file
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$read_rdd()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$read_rdd()} return the core data of Report Data Dictionary (RDD)
 file. For details, please see \code{\link[=read_rdd]{read_rdd()}}.
+  }
+  \subsection{Returns}{
+    An \link[=read_rdd]{RddFile} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{job$read_rdd()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-An \link[=read_rdd]{RddFile} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-job$read_rdd()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-read_mdd"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-read_mdd}{}}}
-\subsection{Method \code{read_mdd()}}{
-Read Report Data Dictionary (RDD) file
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$read_mdd()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$read_mdd()} return the core data of Meter Data Dictionary (MDD)
+\subsection{\code{EplusJob$read_mdd()}}{
+  Read Report Data Dictionary (RDD) file
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$read_mdd()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$read_mdd()} return the core data of Meter Data Dictionary (MDD)
 file. For details, please see \code{\link[=read_mdd]{read_mdd()}}.
+  }
+  \subsection{Returns}{
+    An \link[=read_mdd]{MddFile} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{job$read_mdd()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-An \link[=read_mdd]{MddFile} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-job$read_mdd()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-list_table"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-list_table}{}}}
-\subsection{Method \code{list_table()}}{
-List all table names in EnergyPlus SQL output
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$list_table()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$list_table()} returns all available table and view names in the
+\subsection{\code{EplusJob$list_table()}}{
+  List all table names in EnergyPlus SQL output
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$list_table()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$list_table()} returns all available table and view names in the
 EnergyPlus SQLite file.
+  }
+  \subsection{Returns}{
+    A character vector
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{job$list_table()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A character vector
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-job$list_table()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-read_table"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-read_table}{}}}
-\subsection{Method \code{read_table()}}{
-Read a single table from EnergyPlus SQL output
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$read_table(name)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{name}}{A single string specifying the name of table to read.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$read_table()} takes a valid table \code{name} of those from
+\subsection{\code{EplusJob$read_table()}}{
+  Read a single table from EnergyPlus SQL output
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$read_table(name)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{A single string specifying the name of table to read.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$read_table()} takes a valid table \code{name} of those from
 \href{../../eplusr/html/EplusJob.html#method-list_table}{\code{$list_table()}}
 and returns that table data in a \code{\link[data.table:data.table]{data.table::data.table()}} format.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# read a specific table
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# read a specific table
 job$read_table("Zones")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-report_data_dict"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-report_data_dict}{}}}
-\subsection{Method \code{report_data_dict()}}{
-Read report data dictionary from EnergyPlus SQL output
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$report_data_dict()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$report_data_dict()} returns a \code{\link[data.table:data.table]{data.table::data.table()}} which
+\subsection{\code{EplusJob$report_data_dict()}}{
+  Read report data dictionary from EnergyPlus SQL output
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$report_data_dict()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$report_data_dict()} returns a \code{\link[data.table:data.table]{data.table::data.table()}} which
 contains all information about report data.
 
 For details on the meaning of each columns, please see "2.20.2.1
 ReportDataDictionary Table" in EnergyPlus "Output Details and
 Examples" documentation.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}} of 10 columns:
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}} of 10 columns:
 \itemize{
 \item \code{report_data_dictionary_index}: The integer used to link the
 dictionary data to the variable data. Mainly useful when joining
@@ -1026,26 +978,23 @@ different tables
 frequency.
 \item \code{units}: The data units
 }
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{job$report_data_dict()
 }
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-job$report_data_dict()
-}
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-report_data"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-report_data}{}}}
-\subsection{Method \code{report_data()}}{
-Read report data
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$report_data(
+\subsection{\code{EplusJob$report_data()}}{
+  Read report data
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$report_data(
   key_value = NULL,
   name = NULL,
   year = NULL,
@@ -1062,13 +1011,13 @@ Read report data
   simulation_days = NULL,
   day_type = NULL,
   environment_name = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{key_value}}{A character vector to identify key values of the
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{key_value}}{A character vector to identify key values of the
 data. If \code{NULL}, all keys of that variable will be returned.
 \code{key_value} can also be data.frame that contains \code{key_value}
 and \code{name} columns. In this case, \code{name} argument in
@@ -1076,65 +1025,53 @@ and \code{name} columns. In this case, \code{name} argument in
 current simulation output can be obtained using
 \href{../../eplusr/html/EplusSql.html#method-report_data_dict}{\code{$report_data_dict()}}.
 Default: \code{NULL}.}
-
-\item{\code{name}}{A character vector to identify names of the data. If
+      \item{\code{name}}{A character vector to identify names of the data. If
 \code{NULL}, all names of that variable will be returned. If
 \code{key_value} is a data.frame, \code{name} is ignored. All available
 \code{name} for current simulation output can be obtained using
 \href{../../eplusr/html/EplusSql.html#method-report_data_dict}{\code{$report_data_dict()}}.
 Default: \code{NULL}.}
-
-\item{\code{year}}{Year of the date time in column \code{datetime}. If \code{NULL}, it
+      \item{\code{year}}{Year of the date time in column \code{datetime}. If \code{NULL}, it
 will calculate a year value that meets the start day of week
 restriction for each environment. Default: \code{NULL}.}
-
-\item{\code{tz}}{Time zone of date time in column \code{datetime}. Default:
+      \item{\code{tz}}{Time zone of date time in column \code{datetime}. Default:
 \code{"UTC"}.}
-
-\item{\code{case}}{If not \code{NULL}, a character column will be added indicates
+      \item{\code{case}}{If not \code{NULL}, a character column will be added indicates
 the case of this simulation. If \code{"auto"}, the name of the IDF
 file without extension is used.}
-
-\item{\code{all}}{If \code{TRUE}, extra columns are also included in the returned
+      \item{\code{all}}{If \code{TRUE}, extra columns are also included in the returned
 \code{\link[data.table:data.table]{data.table::data.table()}}.}
-
-\item{\code{wide}}{If \code{TRUE}, the output is formatted in the same way as
+      \item{\code{wide}}{If \code{TRUE}, the output is formatted in the same way as
 standard EnergyPlus csv output file.}
-
-\item{\code{period}}{A Date or POSIXt vector used to specify which time
+      \item{\code{period}}{A Date or POSIXt vector used to specify which time
 period to return. The year value does not matter and only
 month, day, hour and minute value will be used when
 subsetting. If \code{NULL}, all time period of data is returned.
 Default: \code{NULL}.}
-
-\item{\code{month, day, hour, minute}}{Each is an integer vector for month,
+      \item{\code{month, day, hour, minute}}{Each is an integer vector for month,
 day, hour, minute subsetting of \code{datetime} column when
 querying on the SQL database. If \code{NULL}, no subsetting is
 performed on those components. All possible \code{month}, \code{day},
 \code{hour} and \code{minute} can be obtained using
 \href{../../eplusr/html/EplusSql.html#method-read_table}{\code{$read_table("Time")}}.
 Default: \code{NULL}.}
-
-\item{\code{interval}}{An integer vector used to specify which interval
+      \item{\code{interval}}{An integer vector used to specify which interval
 length of report to extract. If \code{NULL}, all interval will be
 used. Default: \code{NULL}.}
-
-\item{\code{simulation_days}}{An integer vector to specify which simulation
+      \item{\code{simulation_days}}{An integer vector to specify which simulation
 day data to extract. Note that this number resets after warmup
 and at the beginning of an environment period. All possible
 \code{simulation_days} can be obtained using
 \href{../../eplusr/html/EplusSql.html#method-read_table}{\code{$read_table("Time")}}.
 If \code{NULL}, all simulation days will be used. Default: \code{NULL}.}
-
-\item{\code{day_type}}{A character vector to specify which day type of data
+      \item{\code{day_type}}{A character vector to specify which day type of data
 to extract. All possible day types are: \code{Sunday}, \code{Monday},
 \code{Tuesday}, \code{Wednesday}, \code{Thursday}, \code{Friday}, \code{Saturday},
 \code{Holiday}, \code{SummerDesignDay}, \code{WinterDesignDay}, \code{CustomDay1},
 and \code{CustomDay2}. All possible values for current simulation
 output can be obtained using
 \href{../../eplusr/html/EplusSql.html#method-read_table}{\code{$read_table("Time")}}.}
-
-\item{\code{environment_name}}{A character vector to specify which
+      \item{\code{environment_name}}{A character vector to specify which
 environment data to extract. If \code{NULL}, all environment data
 are returned. Default: \code{NULL}. All possible
 \code{environment_name} for current simulation output can be
@@ -1142,11 +1079,11 @@ obtained using:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{$read_table("EnvironmentPeriods")
 }\if{html}{\out{</div>}}}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$report_data()} extracts the report data in a
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$report_data()} extracts the report data in a
 \code{\link[data.table:data.table]{data.table::data.table()}} using key values, variable names and other
 specifications.
 
@@ -1222,15 +1159,13 @@ and date time components are also returned, including:
 
 For convenience, input character arguments matching in
 \verb{$report_data()} are \strong{case-insensitive}.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# read all report data
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# read all report data
 job$report_data()
 
 # specify output variables using report data dictionary
@@ -1265,20 +1200,18 @@ job$report_data(dict[1], environment_name = "San Francisco Intl Ap CA USA TMY3 W
 # can also be done using 'environment_period_index' column
 job$report_data(dict[1], all = TRUE)[environment_period_index == 3L]
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-tabular_data"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-tabular_data}{}}}
-\subsection{Method \code{tabular_data()}}{
-Read tabular data
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$tabular_data(
+\subsection{\code{EplusJob$tabular_data()}}{
+  Read tabular data
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$tabular_data(
   report_name = NULL,
   report_for = NULL,
   table_name = NULL,
@@ -1286,22 +1219,20 @@ Read tabular data
   row_name = NULL,
   wide = FALSE,
   string_value = !wide
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{report_name, report_for, table_name, column_name, row_name}}{Each is
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{report_name, report_for, table_name, column_name, row_name}}{Each is
 a character vector for subsetting when querying the SQL
 database.  For the meaning of each argument, please see the
 description above.}
-
-\item{\code{wide}}{If \code{TRUE}, each table will be converted into the similar
+      \item{\code{wide}}{If \code{TRUE}, each table will be converted into the similar
 format as it is shown in EnergyPlus HTML output file. Default:
 \code{FALSE}.}
-
-\item{\code{string_value}}{Only applicable when \code{wide} is \code{TRUE}. If
+      \item{\code{string_value}}{Only applicable when \code{wide} is \code{TRUE}. If
 \code{string_value} is \code{FALSE}, instead of keeping all values as
 characters, values in possible numeric columns are converted
 into numbers. Default: the opposite of \code{wide}. Possible
@@ -1310,11 +1241,11 @@ numeric columns indicate column that:
 \item columns that have associated units
 \item columns that contents numbers
 }}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$tabular_data()} extracts the tabular data in a
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$tabular_data()} extracts the tabular data in a
 \code{\link[data.table:data.table]{data.table::data.table()}} using report, table, column and row name
 specifications. The returned \code{\link[data.table:data.table]{data.table::data.table()}} has
 9 columns:
@@ -1332,18 +1263,16 @@ specifications. The returned \code{\link[data.table:data.table]{data.table::data
 
 For convenience, input character arguments matching in
 \verb{$tabular_data()} are \strong{case-insensitive}.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}} with 8 columns (when \code{wide} is
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}} with 8 columns (when \code{wide} is
 \code{FALSE}) or a named list of \code{\link[data.table:data.table]{data.table::data.table()}}s where the
 names are the combination of \code{report_name}, \code{report_for} and
 \code{table_name}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# read all tabular data
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# read all tabular data
 job$tabular_data()
 
 # explicitly specify data you want
@@ -1363,45 +1292,38 @@ str(job$tabular_data(
     wide = TRUE, string_value = FALSE
 ))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusJob-print"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusJob-print}{}}}
-\subsection{Method \code{print()}}{
-Print \code{EplusSql} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusJob$print()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$print()} shows the core information of this \code{EplusJob} object,
+\subsection{\code{EplusJob$print()}}{
+  Print \code{EplusSql} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusJob$print()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$print()} shows the core information of this \code{EplusJob} object,
 including the path of model and weather, the version and path of
 EnergyPlus used to run simulations, and the simulation job status.
 
 \verb{$print()} is quite useful to get the simulation status, especially
 when \code{wait} is \code{FALSE} in \verb{$run()}. The job status will be updated
 and printed whenever \verb{$print()} is called.
+  }
+  \subsection{Returns}{
+    The \code{EplusSql} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{job$print()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-The \code{EplusSql} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-job$print()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 }

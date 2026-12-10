@@ -473,7 +473,7 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                                 job_model_store_copy_ext_files(mw$to_copy, new_dir)
                             }
                             file_copy(mw$written_path, dest_path)
-                            resources[[i]] <- job_model_store_copied_resources(new_dir, mw$to_copy)
+                            resources[i] <- list(job_model_store_copied_resources(new_dir, mw$to_copy))
                             next
                         }
 
@@ -504,7 +504,7 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                                         lines, ext_info$starts, ext_info$ends, entry$new_blocks
                                     )
                                     write_lines(patched, dest_path)
-                                    resources[[i]] <- job_model_store_copied_resources(new_dir, entry$to_copy)
+                                    resources[i] <- list(job_model_store_copied_resources(new_dir, entry$to_copy))
                                     if (is.null(model_written[[mid_key]])) {
                                         model_written[[mid_key]] <- list(
                                             written_path = dest_path,
@@ -522,7 +522,8 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                         val <- get_idf_external_deps(priv_idf$idd_env(), priv_idf$idf_env(), dirname(prep_path))
                         idf$save(dest_path, overwrite = TRUE, copy_external = TRUE)
                         deps <- idf$external_deps()
-                        resources[[i]] <- if (length(deps)) deps else NULL
+                        # Keep one resource entry per case; assigning NULL with [[ would delete it.
+                        resources[i] <- list(if (length(deps)) deps else NULL)
 
                         if (!is.null(bkey)) {
                             if (!nrow(val)) {
