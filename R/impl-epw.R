@@ -1493,7 +1493,7 @@ parse_epw_data <- function(idd_env, path, encoding = "unknown") {
     # NAs would result.
     col_classes <- split(seq_along(type), unname(type))
     epw_data <- suppressWarnings(fread(
-        path, sep = ",", skip = num_header, encoding = encoding,
+        path, sep = ",", skip = num_header, header = FALSE, encoding = encoding,
         colClasses = col_classes
     ))
     if (ncol(epw_data) != cls$min_fields) {

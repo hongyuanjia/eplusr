@@ -560,8 +560,14 @@ test_that("single-pass EPW parsing, type check, weather code dedup, and range ac
     expect_error(parse_epw_data(idd_env, paste0(strrep("\n", 8L), paste(1:36, collapse = ","))),
         class = "eplusr_error_parse_epw_data_column")
 
-    # Deduplicated present_weather_codes cleaning: quotes, wrong length, non-digits, single-unique dirty
+    # Single-pass fread(header = FALSE) must not swallow a 1-row character body as headers
     hd8 <- paste(paste0("H", 1:8), collapse = "\n")
+    expect_error(
+        parse_epw_data(idd_env, paste(hd8, paste(rep("abc", 35L), collapse = ","), sep = "\n")),
+        class = "eplusr_error_parse_epw_data_type"
+    )
+
+    # Deduplicated present_weather_codes cleaning: quotes, wrong length, non-digits, single-unique dirty
     mk_row <- function(pwc) {
         vals <- c("2020", "1", "1", "1", "0", "?9?9", "20.0", "10.0", "50", "101325",
             "0", "0", "300", "0", "0", "0", "0", "0", "0", "0",
