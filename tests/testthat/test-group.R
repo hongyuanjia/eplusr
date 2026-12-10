@@ -537,6 +537,104 @@ test_that("epgroup_resolve_outputs() and epgroup_list_files() resolve in one pas
     expect_equal(nrow(lf_dup), 3L)
 })
 
+test_that("epgroup_read_rdd() and epgroup_read_mdd() deduplicate identical files by content hash", {
+    tmp_dir <- tempfile("group_rdd_dedup_")
+    dir.create(tmp_dir, recursive = TRUE)
+    tmp_dir <- normalizePath(tmp_dir, mustWork = TRUE)
+    on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
+
+    dirs <- file.path(tmp_dir, paste0("case_", 1:4))
+    for (d in dirs) dir.create(d)
+    models <- normalizePath(file.path(dirs, paste0("case_", 1:4, ".idf")), mustWork = FALSE)
+
+    rdd_a <- c(
+        "! Program Version,EnergyPlus, Version 24.2.0-94a887817b, YMD=2025.01.01 12:00",
+        "! Output:Variable Objects (applicable to this run)",
+        "Output:Variable,*,Site Outdoor Air Drybulb Temperature,hourly; !- Zone Average [C]",
+        "Output:Variable,*,Zone Mean Air Temperature,hourly; !- Zone Average [C]"
+    )
+    rdd_b <- c(
+        "! Program Version,EnergyPlus, Version 24.2.0-94a887817b, YMD=2025.01.01 12:00",
+        "! Output:Variable Objects (applicable to this run)",
+        "Output:Variable,*,Site Wind Speed,hourly; !- Zone Average [m/s]"
+    )
+    mdd_a <- c(
+        "! Program Version,EnergyPlus, Version 24.2.0-94a887817b, YMD=2025.01.01 12:00",
+        "! Output:Meter Objects (applicable to this run)",
+        "Output:Meter,Electricity:Facility,hourly; !- [J]"
+    )
+    mdd_b <- c(
+        "! Program Version,EnergyPlus, Version 24.2.0-94a887817b, YMD=2025.01.01 12:00",
+        "! Output:Meter Objects (applicable to this run)",
+        "Output:Meter,NaturalGas:Facility,hourly; !- [J]",
+        "Output:Meter,DistrictHeating:Facility,hourly; !- [J]"
+    )
+
+    for (k in c(1L, 2L, 4L)) {
+        writeLines(rdd_a, file.path(dirs[[k]], paste0("case_", k, ".rdd")))
+        writeLines(mdd_a, file.path(dirs[[k]], paste0("case_", k, ".mdd")))
+    }
+    writeLines(rdd_b, file.path(dirs[[3L]], "case_3.rdd"))
+    writeLines(mdd_b, file.path(dirs[[3L]], "case_3.mdd"))
+
+    now <- Sys.time()
+    jobs_dt <- data.table(
+        index = 1:4,
+        status = rep("completed", 4L),
+        model = models,
+        weather = rep(NA_character_, 4L),
+        energyplus_exe = rep("energyplus", 4L),
+        exit_status = rep(0L, 4L),
+        start_time = rep(now, 4L),
+        end_time = rep(now, 4L),
+        output_dir = normalizePath(dirs, mustWork = FALSE),
+        stdout = vector("list", 4L),
+        stderr = vector("list", 4L),
+        result = vector("list", 4L)
+    )
+    priv <- new.env(parent = emptyenv())
+    priv$m_model_store <- list(
+        case_names = function() paste0("Case_", 1:4),
+        case_count = function() 4L,
+        cases_valid = function() TRUE
+    )
+    priv$m_epws_path <- NULL
+    priv$m_log <- new.env(parent = emptyenv())
+    priv$m_log$killed <- NULL
+    priv$m_log$end_time <- now
+    priv$m_job <- list(jobs = jobs_dt, options = list())
+
+    # 4 cases (3 identical + 1 distinct) -> parse_rdd_file called only TWICE
+    n_parse <- 0L
+    orig_parse <- parse_rdd_file
+    rdd_res <- with_mocked_bindings(
+        epgroup_read_rdd(NULL, priv, which = c(4L, 3L, 1L, 2L)),
+        parse_rdd_file = function(...) {
+            n_parse <<- n_parse + 1L
+            orig_parse(...)
+        }
+    )
+    expect_equal(n_parse, 2L)
+    expect_identical(class(rdd_res), c("data.table", "data.frame"))
+    expect_equal(names(rdd_res), c("index", "case", "reported_time_step", "report_type", "variable", "units"))
+    expect_equal(rdd_res$index, c(4L, 4L, 3L, 1L, 1L, 2L, 2L))
+    expect_equal(rdd_res$case, c("Case_4", "Case_4", "Case_3", "Case_1", "Case_1", "Case_2", "Case_2"))
+    expect_equal(rdd_res[index == 3L, variable], "Site Wind Speed")
+
+    n_parse <- 0L
+    mdd_res <- with_mocked_bindings(
+        epgroup_read_mdd(NULL, priv, which = c(2L, 3L, 1L, 4L)),
+        parse_rdd_file = function(...) {
+            n_parse <<- n_parse + 1L
+            orig_parse(...)
+        }
+    )
+    expect_equal(n_parse, 2L)
+    expect_equal(mdd_res$index, c(2L, 3L, 3L, 1L, 4L))
+    expect_equal(mdd_res$case, c("Case_2", "Case_3", "Case_3", "Case_1", "Case_4"))
+    expect_equal(mdd_res[index == 3L, variable], c("NaturalGas:Facility", "DistrictHeating:Facility"))
+})
+
 test_that("Multi-case ParametricJob output methods preserve exact schemas and which ordering", {
     skip_on_cran()
     skip_if_not_integration()

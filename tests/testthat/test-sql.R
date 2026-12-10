@@ -918,4 +918,523 @@ test_that("SQL batch edge cases: NA integer filter, NA row_name fill, detach ret
     expect_identical(formals(sql_batch_report_data)$tz, "UTC")
 })
 
+test_that("TabularData uses adaptive integer-index decoding and integer predicate pushdown", {
+    skip_on_cran()
+
+    # Build a SQLite fixture with >70 distinct row names to exercise =, BETWEEN, IN, and SEMI JOIN pushdown
+    n_rows <- 80L
+    tab_rows <- data.frame(
+        report_name = rep(c("ABUPS", "InitSummary"), each = n_rows / 2L),
+        report_for = rep("Entire Facility", n_rows),
+        table_name = rep(c("TblA", "TblB", "TblC", "TblD"), each = n_rows / 4L),
+        column_name = rep(c("Energy", "SciVal", "SpaceUnit", "Label"), times = n_rows / 4L),
+        row_name = sprintf("Row_%03d", seq_len(n_rows)),
+        units = rep(c("GJ", "", " ", ""), times = n_rows / 4L),
+        value = rep(c("12.5", "1.25e-3", "  -4.2E+2", "alpha"), times = n_rows / 4L),
+        stringsAsFactors = FALSE
+    )
+    f1 <- make_test_eplus_sql(tabular_rows = tab_rows)
+    f2 <- make_test_eplus_sql(tabular_rows = tab_rows)
+    on.exit(unlink(c(f1, f2)), add = TRUE)
+
+    capture_td <- function(expr) {
+        queries <- character()
+        registered <- character()
+        unregistered <- character()
+        orig_query <- duckdb::sql_query
+        orig_reg <- duckdb::duckdb_register
+        orig_unreg <- duckdb::duckdb_unregister
+
+        res <- with_mocked_bindings(
+            force(expr),
+            sql_query = function(sql, conn) {
+                queries <<- c(queries, as.character(sql))
+                orig_query(sql, conn = conn)
+            },
+            duckdb_register = function(conn, name, df, ...) {
+                registered <<- c(registered, name)
+                orig_reg(conn, name, df, ...)
+            },
+            duckdb_unregister = function(conn, name, ...) {
+                unregistered <<- c(unregistered, name)
+                orig_unreg(conn, name, ...)
+            },
+            .package = "duckdb"
+        )
+        list(res = res, queries = queries, registered = registered, unregistered = unregistered)
+    }
+
+    # Unfiltered: reads Strings once + scans TabularData integers without any INNER JOIN Strings
+    c_all <- capture_td(get_sql_tabular_data(f1, case = "c1"))
+    expect_false(any(grepl("INNER JOIN Strings", c_all$queries, fixed = TRUE)))
+    expect_equal(sum(grepl("FROM Strings\\b", c_all$queries)), 1L)
+    expect_equal(sum(grepl("FROM TabularData\\b", c_all$queries)), 1L)
+    expect_equal(nrow(c_all$res), n_rows)
+
+    # Single string match -> integer equality (=)
+    c_eq <- capture_td(get_sql_tabular_data(f1, table_name = "tbla", case = "c1"))
+    td_q_eq <- c_eq$queries[grepl("FROM TabularData\\b", c_eq$queries)]
+    expect_length(td_q_eq, 1L)
+    expect_match(td_q_eq, "td\\.TableNameIndex = [0-9]+")
+    expect_length(c_eq$registered, 0L)
+    expect_equal(nrow(c_eq$res), 20L)
+
+    # Contiguous integer range -> BETWEEN
+    c_btw <- capture_td(get_sql_tabular_data(f1, table_name = c("TblA", "TblB"), case = "c1"))
+    td_q_btw <- c_btw$queries[grepl("FROM TabularData\\b", c_btw$queries)]
+    expect_length(td_q_btw, 1L)
+    expect_match(td_q_btw, "td\\.TableNameIndex BETWEEN [0-9]+ AND [0-9]+")
+    expect_equal(nrow(c_btw$res), 40L)
+
+    # Small non-contiguous integer set -> IN (...)
+    c_in <- capture_td(get_sql_tabular_data(f1, table_name = c("TblA", "TblD"), case = "c1"))
+    td_q_in <- c_in$queries[grepl("FROM TabularData\\b", c_in$queries)]
+    expect_length(td_q_in, 1L)
+    expect_match(td_q_in, "td\\.TableNameIndex IN \\([0-9]+,[0-9]+\\)")
+    expect_equal(nrow(c_in$res), 40L)
+
+    # Large non-contiguous integer set (>64) -> registered SEMI JOIN + BETWEEN, unregistered cleanly
+    big_rows <- sprintf("Row_%03d", setdiff(seq_len(n_rows), c(5L, 25L, 55L)))
+    c_semi <- capture_td(get_sql_tabular_data(f1, row_name = big_rows, case = "c1"))
+    td_q_semi <- c_semi$queries[grepl("FROM TabularData\\b", c_semi$queries)]
+    expect_length(td_q_semi, 1L)
+    expect_match(td_q_semi, "SEMI JOIN temp\\.main\\.__eplusr_td_row_name")
+    expect_equal(c_semi$registered, "__eplusr_td_row_name")
+    expect_equal(c_semi$unregistered, "__eplusr_td_row_name")
+    expect_equal(nrow(c_semi$res), length(big_rows))
+
+    # Empty filter match short-circuits without scanning TabularData
+    c_miss <- capture_td(get_sql_tabular_data(f1, table_name = "DoesNotExist", case = "c1"))
+    expect_false(any(grepl("FROM TabularData\\b", c_miss$queries)))
+    expect_equal(nrow(c_miss$res), 0L)
+    expect_equal(names(c_miss$res), c(
+        "case", "report_name", "report_for", "table_name",
+        "column_name", "row_name", "units", "value"
+    ))
+
+    # Zero-length character filter also short-circuits cleanly for single and batch (long & wide)
+    c_zero <- capture_td(sql_batch_tabular_data(c(f1, f2), index = 1:2, case = c("a", "b"), table_name = character(0L)))
+    expect_false(any(grepl("FROM TabularData\\b", c_zero$queries)))
+    expect_equal(nrow(c_zero$res), 0L)
+    expect_equal(names(c_zero$res), c(
+        "index", "case", "report_name", "report_for", "table_name",
+        "column_name", "row_name", "units", "value"
+    ))
+    expect_equal(
+        sql_batch_tabular_data(c(f1, f2), index = 1:2, case = c("a", "b"), table_name = character(0L), wide = TRUE),
+        list()
+    )
+    expect_equal(
+        nrow(sql_batch_tabular_data(f1, index = 1L, case = "a", table_name = "DoesNotExist", wide = FALSE)),
+        0L
+    )
+
+    # Sparse / unsorted StringIndex & missing StringIndex preserve INNER JOIN semantics
+    f_sparse <- tempfile(fileext = ".sql")
+    on.exit(unlink(f_sparse), add = TRUE)
+    con <- open_duckdb_sqlite_session()
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    duckdb::sql_exec(paste0("ATTACH ", duckdb::dbQuoteLiteral(con, f_sparse), " AS sp (TYPE sqlite)"), conn = con)
+    duckdb::sql_exec("CREATE TABLE sp.Strings (StringIndex INTEGER, Value VARCHAR)", conn = con)
+    duckdb::sql_exec("INSERT INTO sp.Strings VALUES (100, 'R1'), (50, 'F1'), (200, 'T1'), (10, 'Col1'), (300, 'Row1'), (5, 'GJ')", conn = con)
+    duckdb::sql_exec(
+        "CREATE TABLE sp.TabularData (TabularDataIndex INTEGER, ReportNameIndex INTEGER, ReportForStringIndex INTEGER, TableNameIndex INTEGER, ColumnNameIndex INTEGER, RowNameIndex INTEGER, UnitsIndex INTEGER, Value VARCHAR)",
+        conn = con
+    )
+    duckdb::sql_exec(
+        "INSERT INTO sp.TabularData VALUES (1, 100, 50, 200, 10, 300, 5, '99.5'), (2, 100, 50, 200, 9999, 300, 5, 'dropped')",
+        conn = con
+    )
+    duckdb::sql_exec("DETACH sp", conn = con)
+
+    sp_res <- get_sql_tabular_data(f_sparse, case = "sp")
+    expect_equal(nrow(sp_res), 1L)
+    expect_equal(sp_res$column_name, "Col1")
+    expect_equal(sp_res$value, "99.5")
+})
+
+test_that("format_tabular_data_wide deduplicates regex inference and handles scientific notation, units, empty rows, and reserved names", {
+    skip_on_cran()
+
+    # Multi-case table with scientific notation, space-unit, missing-unit, empty/dash rows, and repeated labels
+    base_tab <- data.frame(
+        report_name = rep("ABUPS", 12L),
+        report_for = rep("Entire Facility", 12L),
+        table_name = rep("EdgeTbl", 12L),
+        column_name = rep(c("SciCol", "SpaceCol", "TextCol", "UnitCol"), each = 3L),
+        row_name = rep(c("R1", "", "-"), times = 4L),
+        units = rep(c("", " ", "", "kWh"), each = 3L),
+        value = c(
+            "-", "  -3.5e-2", "-",
+            "1.2E+3", "42.", "-",
+            "ZoneA", "ZoneB", "-",
+            "10.5", "20.5", "-"
+        ),
+        stringsAsFactors = FALSE
+    )
+    f1 <- make_test_eplus_sql(tabular_rows = base_tab)
+    on.exit(unlink(f1), add = TRUE)
+
+    # Count regex calls across 10 cases -> must stay bounded by unique column values, not 10x rows
+    regex_elems <- 0L
+    orig_regex <- stringi::stri_detect_regex
+    w10 <- with_mocked_bindings(
+        sql_batch_tabular_data(
+            rep(f1, 10L),
+            index = seq_len(10L),
+            case = sprintf("c%02d", seq_len(10L)),
+            wide = TRUE,
+            string_value = FALSE
+        ),
+        stri_detect_regex = function(str, pattern, ...) {
+            regex_elems <<- regex_elems + length(str)
+            orig_regex(str, pattern, ...)
+        },
+        .package = "stringi"
+    )
+    # 10 cases * 9 unitless/space-unit rows = 90 rows; deduplicated regex checks far fewer
+    expect_lt(regex_elems, 15L)
+
+    tbl <- w10[["ABUPS.Entire Facility.EdgeTbl"]]
+    expect_equal(nrow(tbl), 20L) # dash-dash rows dropped (2 rows per case * 10)
+    expect_equal(names(tbl), c(
+        "index", "case", "report_name", "report_for", "table_name", "row_name",
+        "SciCol", "SpaceCol [ ]", "TextCol", "UnitCol [kWh]"
+    ))
+    expect_type(tbl$SciCol, "double")
+    expect_type(tbl[["SpaceCol [ ]"]], "double")
+    expect_type(tbl$TextCol, "character")
+    expect_type(tbl[["UnitCol [kWh]"]], "double")
+    expect_equal(tbl$SciCol[1:2], c(NA_real_, -0.035))
+    expect_equal(tbl[["SpaceCol [ ]"]][1:2], c(1200, 42))
+    expect_equal(tbl$row_name[1:2], c("R1", "R1"))
+
+    # Single-case vs batch parity (wide = TRUE, string_value = FALSE and TRUE)
+    w1 <- get_sql_tabular_data(f1, index = 1L, case = "c01", wide = TRUE, string_value = FALSE)
+    expect_equal(tbl[index == 1L], w1[[1L]], ignore_attr = "sorted")
+    wb1 <- sql_batch_tabular_data(f1, index = 1L, case = "c01", wide = TRUE, string_value = FALSE)
+    expect_null(attr(wb1[[1L]], "sorted", exact = TRUE))
+    expect_equal(tbl[index == 1L], wb1[[1L]])
+
+    w1_str <- get_sql_tabular_data(f1, index = 1L, case = "c01", wide = TRUE, string_value = TRUE)
+    expect_type(w1_str[[1L]]$SciCol, "character")
+
+    # Reserved column name ("row_index") triggers dcast fallback cleanly without overwriting ID column
+    dt_res <- data.table::data.table(
+        case = c("c1", "c1"),
+        report_name = "R", report_for = "F", table_name = "T",
+        column_name = c("row_index", "Val"),
+        row_name = c("A", "A"),
+        units = c("", "GJ"),
+        value = c("lbl", "5.5")
+    )
+    w_res <- format_tabular_data_wide(dt_res, string_value = FALSE)
+    expect_equal(nrow(w_res[[1L]]), 1L)
+    expect_equal(w_res[[1L]]$row_index, "lbl")
+    expect_equal(w_res[[1L]][["Val [GJ]"]], 5.5)
+})
+
+test_that("ReportDataDictionary pushdown, cached wide Date/Time reuse, and invalid-date parity", {
+    skip_on_cran()
+
+    # Fixture with meter having NULL KeyValue (like real EnergyPlus SQLite) and leap-day Feb 29
+    make_custom_sql <- function(env_name = "RUN PERIOD 1", month = c(1L, 1L, 1L, 1L),
+                                day = c(1L, 1L, 1L, 1L), hour = 1:4, values = c(1, 2, 3, 4)) {
+        f <- make_test_eplus_sql(
+            env_name = env_name, month = month, day = day, hour = hour,
+            minute = rep(0L, length(hour)), day_type = rep("Sunday", length(hour)),
+            values = values
+        )
+        # Set meter 1 KeyValue to SQL NULL to test IS NOT DISTINCT FROM parity
+        con <- duckdb::dbConnect(suppressMessages(duckdb::duckdb()), dbdir = ":memory:")
+        on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+        duckdb::sql_exec("LOAD sqlite", conn = con)
+        duckdb::sql_exec(paste0("ATTACH ", duckdb::dbQuoteLiteral(con, f), " AS w (TYPE sqlite)"), conn = con)
+        on.exit(tryCatch(duckdb::sql_exec("DETACH w", conn = con), error = function(e) NULL), add = TRUE)
+        duckdb::sql_exec("UPDATE w.ReportDataDictionary SET KeyValue = NULL WHERE ReportDataDictionaryIndex = 1", conn = con)
+        f
+    }
+
+    f1 <- make_custom_sql(values = c(1, 2, 3, 4))
+    f2 <- make_custom_sql(values = c(10, 20, 30, 40))
+    f3 <- make_custom_sql(env_name = "RUN PERIOD ALT", values = c(100, 200, 300, 400))
+    f_leap1 <- make_custom_sql(month = c(2L, 2L), day = c(28L, 29L), hour = c(1L, 1L), values = c(5, 6))
+    f_leap2 <- make_custom_sql(month = c(2L, 2L), day = c(28L, 29L), hour = c(1L, 1L), values = c(7, 8))
+    on.exit(unlink(c(f1, f2, f3, f_leap1, f_leap2)), add = TRUE)
+
+    # 1. Dict pushdown: lower(d.Name) IN (...) pushed to DuckDB; no full-dict lowercasing in R
+    queries <- character()
+    orig_query <- duckdb::sql_query
+    rd_name <- with_mocked_bindings(
+        sql_batch_report_data(
+            c(f1, f2), index = 1:2, case = c("a", "b"),
+            name = "Electricity:Facility"
+        ),
+        sql_query = function(sql, conn) {
+            queries <<- c(queries, as.character(sql))
+            orig_query(sql, conn = conn)
+        },
+        .package = "duckdb"
+    )
+    dict_qs <- queries[grepl("FROM ReportDataDictionary\\b", queries)]
+    expect_length(dict_qs, 2L)
+    expect_true(all(grepl("lower\\(d\\.Name\\) IN \\('electricity:facility'\\)", dict_qs)))
+    expect_equal(rd_name$value, c(1, 2, 3, 4, 10, 20, 30, 40))
+    expect_true(all(is.na(rd_name$key_value)))
+
+    # 2. kv_df with NA key_value matches SQL NULL meters identically to single-case
+    dict_df <- get_sql_report_data_dict(f1)
+    expect_true(is.na(dict_df$key_value[[1L]]))
+    rd_kv_batch <- sql_batch_report_data(c(f1, f2), index = 1:2, case = c("a", "b"), key_value = dict_df)
+    rd_kv_single <- rbindlist(list(
+        get_sql_report_data(f1, index = 1L, case = "a", key_value = dict_df),
+        get_sql_report_data(f2, index = 2L, case = "b", key_value = dict_df)
+    ))
+    expect_equal(rd_kv_batch, rd_kv_single)
+
+    # 3. Cached wide Date/Time reuse: add_csv_time called ONCE across matching grids AND across differing env_names
+    csv_calls <- 0L
+    orig_add_csv <- add_csv_time
+    w_same <- with_mocked_bindings(
+        sql_batch_report_data(
+            c(f1, f2, f3), index = 1:3, case = c("a", "b", "c"),
+            name = "Electricity:Facility", wide = TRUE, all = TRUE
+        ),
+        add_csv_time = function(time) {
+            csv_calls <<- csv_calls + 1L
+            orig_add_csv(time)
+        }
+    )
+    expect_equal(csv_calls, 1L)
+    w_single <- rbindlist(list(
+        get_sql_report_data(f1, index = 1L, case = "a", name = "Electricity:Facility", wide = TRUE, all = TRUE),
+        get_sql_report_data(f2, index = 2L, case = "b", name = "Electricity:Facility", wide = TRUE, all = TRUE),
+        get_sql_report_data(f3, index = 3L, case = "c", name = "Electricity:Facility", wide = TRUE, all = TRUE)
+    ))
+    expect_equal(w_same, w_single)
+    expect_equal(unique(w_same[case == "a", environment_name]), "RUN PERIOD 1")
+    expect_equal(unique(w_same[case == "c", environment_name]), "RUN PERIOD ALT")
+
+    # 4. Parity across tz, year, period, day_type, environment_name
+    for (wide_flag in c(FALSE, TRUE)) {
+        b_flt <- sql_batch_report_data(
+            c(f1, f2), index = 1:2, case = c("a", "b"),
+            name = "Site Outdoor Air Drybulb Temperature",
+            year = 2021, tz = "Asia/Shanghai",
+            period = as.Date("2021-01-01"), day_type = "Sunday",
+            environment_name = "RUN PERIOD 1",
+            all = TRUE, wide = wide_flag
+        )
+        s_flt <- rbindlist(list(
+            get_sql_report_data(
+                f1, index = 1L, case = "a",
+                name = "Site Outdoor Air Drybulb Temperature",
+                year = 2021, tz = "Asia/Shanghai",
+                period = as.Date("2021-01-01"), day_type = "Sunday",
+                environment_name = "RUN PERIOD 1",
+                all = TRUE, wide = wide_flag
+            ),
+            get_sql_report_data(
+                f2, index = 2L, case = "b",
+                name = "Site Outdoor Air Drybulb Temperature",
+                year = 2021, tz = "Asia/Shanghai",
+                period = as.Date("2021-01-01"), day_type = "Sunday",
+                environment_name = "RUN PERIOD 1",
+                all = TRUE, wide = wide_flag
+            )
+        ))
+        expect_equal(b_flt, s_flt)
+    }
+
+    # 5. Invalid-date warnings are emitted for every affected case (not suppressed by cache)
+    warn_count <- 0L
+    orig_dt_create <- stringi::stri_datetime_create
+    w_inv <- with_mocked_bindings(
+        withCallingHandlers(
+            sql_batch_report_data(
+                c(f_leap1, f_leap2), index = 1:2, case = c("l1", "l2"),
+                name = "Electricity:Facility", year = 2019, wide = TRUE
+            ),
+            eplusr_warning_invalid_epw_date_introduced = function(w) {
+                warn_count <<- warn_count + 1L
+                invokeRestart("muffleWarning")
+            }
+        ),
+        stri_datetime_create = function(year, month, day, hour, minute, ..., tz = "UTC") {
+            res <- orig_dt_create(year, month, day, hour, minute, ..., tz = tz)
+            res[month == 2L & day == 29L] <- as.POSIXct(NA_real_, origin = "1970-01-01", tz = tz)
+            res
+        },
+        .package = "stringi"
+    )
+    expect_equal(warn_count, 2L)
+    expect_equal(nrow(w_inv), 4L)
+})
+
+test_that("decode_tabular_string_col and wide_tabular_data handle NA indices, NA row_name sort, unit collisions, and direct calls", {
+    skip_on_cran()
+
+    # 1. NA_integer_ in col_idx never matches NA_integer_ in str_dict$idx (SQL INNER JOIN semantics)
+    str_dict <- list(
+        n = 2L,
+        idx = c(1L, NA_integer_),
+        val = c("A", "NA_VAL"),
+        dense = FALSE,
+        lut = NULL,
+        has_lut = NULL,
+        max_idx = 1L
+    )
+    dec <- decode_tabular_string_col(c(1L, NA_integer_), str_dict)
+    expect_equal(dec$valid, c(TRUE, FALSE))
+    expect_equal(dec$val[[1L]], "A")
+    expect_true(is.na(dec$val[[2L]]))
+
+    # 2. Unit-appending collision ("A [kWh]" + "" vs "A" + "kWh") falls back safely to dcast
+    dt_coll <- data.table::data.table(
+        report_name = "R1", report_for = "F1", table_name = "T1",
+        column_name = c("A [kWh]", "A"),
+        units = c("", "kWh"),
+        row_name = c("Row1", "Row1"),
+        value = c("10", "20")
+    )
+    expect_warning(
+        w_coll <- format_tabular_data_wide(data.table::copy(dt_coll), string_value = TRUE),
+        "fun\\.aggregate"
+    )
+    expect_equal(length(w_coll), 1L)
+    expect_true("A [kWh]" %in% names(w_coll[[1L]]))
+
+    # 3. NA row_name sorts first (matching dcast.data.table)
+    dt_na_rn <- data.table::data.table(
+        report_name = "R1", report_for = "F1", table_name = "T1",
+        column_name = c("Val", "Val"),
+        units = c("", ""),
+        row_name = c("RowB", NA_character_),
+        value = c("2", "1")
+    )
+    dt_na_rn[, row_index := c(1L, 1L)]
+    dt_na_rn[, is_num := TRUE]
+    w_na <- wide_tabular_data(data.table::copy(dt_na_rn), string_value = FALSE)
+    expect_true(is.na(w_na$row_name[[1L]]))
+    expect_equal(w_na$row_name[[2L]], "RowB")
+
+    # 4. Direct wide_tabular_data() call with has_cid = FALSE and non-NULL case_index/case_name does not fail
+    dt_direct <- data.table::data.table(
+        report_name = "R1", report_for = "F1", table_name = "T1",
+        column_name = "Val", row_name = "Row1", row_index = 1L,
+        value = "42", is_num = TRUE
+    )
+    w_dir <- wide_tabular_data(dt_direct, string_value = FALSE, case_index = 1L, case_name = "c1")
+    expect_equal(w_dir$Val, 42)
+    expect_false("index" %in% names(w_dir))
+    expect_false("case" %in% names(w_dir))
+})
+
+test_that("SQL tabular/report-dict/time helpers cover empty, sparse, >64, non-ASCII, and fallback edge cases", {
+    skip_on_cran()
+
+    # 1. Empty Strings table and empty TabularData table
+    f_empty <- tempfile(fileext = ".sql")
+    on.exit(unlink(f_empty), add = TRUE)
+    con <- open_duckdb_sqlite_session()
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    duckdb::sql_exec(paste0("ATTACH ", duckdb::dbQuoteLiteral(con, f_empty), " AS em (TYPE sqlite)"), conn = con)
+    duckdb::sql_exec("CREATE TABLE em.Strings (StringIndex INTEGER, Value VARCHAR)", conn = con)
+    duckdb::sql_exec(
+        "CREATE TABLE em.TabularData (TabularDataIndex INTEGER, ReportNameIndex INTEGER, ReportForStringIndex INTEGER, TableNameIndex INTEGER, ColumnNameIndex INTEGER, RowNameIndex INTEGER, UnitsIndex INTEGER, Value VARCHAR)",
+        conn = con
+    )
+    duckdb::sql_exec("DETACH em", conn = con)
+    expect_equal(nrow(get_sql_tabular_data(f_empty, case = "e")), 0L)
+
+    # Non-empty Strings with empty TabularData + unsorted contiguous StringIndex (dense = TRUE)
+    f_nodata <- tempfile(fileext = ".sql")
+    on.exit(unlink(f_nodata), add = TRUE)
+    duckdb::sql_exec(paste0("ATTACH ", duckdb::dbQuoteLiteral(con, f_nodata), " AS nd (TYPE sqlite)"), conn = con)
+    duckdb::sql_exec("CREATE TABLE nd.Strings (StringIndex INTEGER, Value VARCHAR)", conn = con)
+    duckdb::sql_exec("INSERT INTO nd.Strings VALUES (2, 'B'), (1, 'A')", conn = con)
+    duckdb::sql_exec(
+        "CREATE TABLE nd.TabularData (TabularDataIndex INTEGER, ReportNameIndex INTEGER, ReportForStringIndex INTEGER, TableNameIndex INTEGER, ColumnNameIndex INTEGER, RowNameIndex INTEGER, UnitsIndex INTEGER, Value VARCHAR)",
+        conn = con
+    )
+    duckdb::sql_exec("DETACH nd", conn = con)
+    expect_equal(nrow(get_sql_tabular_data(f_nodata, case = "nd")), 0L)
+
+    # 2. decode_tabular_string_col() empty input & sparse has_lut (all-valid and partial-invalid)
+    expect_equal(decode_tabular_string_col(integer(), list(lut = NULL)), list(val = character(), valid = NULL))
+    sparse_dict <- list(
+        n = 2L, idx = c(1L, 3L), val = c("A", "C"),
+        dense = FALSE, lut = c("A", NA_character_, "C"),
+        has_lut = c(TRUE, FALSE, TRUE), max_idx = 3L
+    )
+    dec_ok <- decode_tabular_string_col(c(1L, 3L), sparse_dict)
+    expect_identical(dec_ok$val, c("A", "C"))
+    expect_null(dec_ok$valid)
+    dec_part <- decode_tabular_string_col(c(1L, 2L, 3L), sparse_dict)
+    expect_identical(dec_part$valid, c(TRUE, FALSE, TRUE))
+    expect_false(duckdb_build_int_filter(con, "td", "Col", NA_integer_, "__r", "j")$ok)
+
+    # 3. format_tabular_data_wide(): all-empty rows -> list(); >256 unit rows deduplicated; has_cid fast & dcast fallback
+    dt_all_drop <- data.table::data.table(
+        report_name = "R", report_for = "F", table_name = "T",
+        column_name = "C", units = "", row_name = c("", "-"), value = c("", "-")
+    )
+    expect_equal(format_tabular_data_wide(dt_all_drop), list())
+
+    n_big <- 270L
+    dt_big_units <- data.table::data.table(
+        .eplusr_case_id = rep(1L, n_big),
+        index = rep(1L, n_big),
+        case = rep("c1", n_big),
+        report_name = "R", report_for = "F", table_name = "T",
+        column_name = rep(c("ColA", "ColB"), each = n_big / 2L),
+        units = rep(c("kWh", "W"), each = n_big / 2L),
+        row_name = rep(sprintf("Row_%03d", seq_len(n_big / 2L)), times = 2L),
+        value = as.character(seq_len(n_big))
+    )
+    w_big <- format_tabular_data_wide(dt_big_units, string_value = FALSE)
+    expect_equal(nrow(w_big[[1L]]), n_big / 2L)
+    expect_true(all(c("index", "case", "ColA [kWh]", "ColB [W]") %in% names(w_big[[1L]])))
+
+    # has_cid = TRUE with reserved column name exercises dcast fallback with case_index/case_name
+    dt_cid_fb <- data.table::data.table(
+        .eplusr_case_id = c(1L, 1L, 2L, 2L),
+        report_name = "R", report_for = "F", table_name = "T",
+        column_name = c("row_index", "Val", "row_index", "Val"),
+        row_name = c("A", "A", "A", "A"),
+        row_index = c(1L, 1L, 1L, 1L),
+        value = c("x1", "10", "x2", "20"),
+        is_num = c(FALSE, TRUE, FALSE, TRUE)
+    )
+    w_cid_fb <- wide_tabular_data(
+        dt_cid_fb, string_value = FALSE,
+        case_index = c(1L, 2L), case_name = c("c1", "c2")
+    )
+    expect_equal(w_cid_fb$case, c("c1", "c2"))
+    expect_equal(w_cid_fb$Val, c(10, 20))
+
+    # 4. query_report_data_dict_con(): empty filters in all 3 modes, non-ASCII fallback, and >64 SEMI JOIN
+    f_rd <- make_test_eplus_sql(values = c(1, 2, 3, 4))
+    on.exit(unlink(f_rd), add = TRUE)
+    expect_equal(nrow(get_sql_report_data(f_rd, key_value = character(), all = TRUE, wide = FALSE)), 0L)
+    expect_equal(nrow(get_sql_report_data(f_rd, key_value = character(), wide = TRUE)), 0L)
+    expect_equal(nrow(get_sql_report_data(f_rd, name = character(), all = FALSE, wide = FALSE)), 0L)
+    expect_equal(nrow(get_sql_report_data(f_rd, name = "温度")), 0L)
+    big_names <- c("Electricity:Facility", sprintf("Var_%03d", seq_len(70L)))
+    expect_equal(nrow(get_sql_report_data(f_rd, name = big_names)), 4L)
+
+    # 5. add_csv_time() NA fallbacks and Daily/Monthly/RunPeriod branches
+    dt_tm <- data.table::data.table(
+        interval_type = c(0L, 1L, 2L, 2L, 3L, 4L),
+        month = c(NA_integer_, 1L, 2L, NA_integer_, 3L, 1L),
+        day = c(1L, 2L, 3L, 4L, 1L, 1L),
+        hour = c(1L, 2L, 0L, 0L, 0L, 0L),
+        minute = c(0L, 0L, 0L, 0L, 0L, 0L),
+        simulation_days = c(1L, 1L, 1L, 1L, 1L, 365L)
+    )
+    out_tm <- add_csv_time(dt_tm)
+    expect_equal(out_tm[["Date/Time"]][c(2L, 3L, 5L, 6L)], c("01/02  02:00:00", "02/03", "March", "simdays=365"))
+    expect_equal(nrow(add_csv_time(dt_tm[0L])), 0L)
+})
+
 # vim: set fdm=marker:

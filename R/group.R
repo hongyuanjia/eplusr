@@ -1310,14 +1310,14 @@ epgroup_read_table <- function(self, private, which = NULL, table) {
 # epgroup_read_rdd {{{
 epgroup_read_rdd <- function(self, private, which = NULL) {
     out <- epgroup_resolve_outputs(self, private, which, suffix = ".rdd")
-    rdds <- lapply(out$paths, read_rdd)
+    rdds <- read_rdd_batch(out$paths, mdd = FALSE, copy = FALSE)
     epgroup_bind_case_tables(rdds, out$index, out$case)[]
 }
 # }}}
 # epgroup_read_mdd {{{
 epgroup_read_mdd <- function(self, private, which = NULL) {
     out <- epgroup_resolve_outputs(self, private, which, suffix = ".mdd")
-    mdds <- lapply(out$paths, read_mdd)
+    mdds <- read_mdd_batch(out$paths, copy = FALSE)
     epgroup_bind_case_tables(mdds, out$index, out$case)[]
 }
 # }}}
