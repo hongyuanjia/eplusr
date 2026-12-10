@@ -43,12 +43,14 @@ relations. Default: \code{NULL}.}
 \item{class_ref}{Specify how to handle class-name-references. There are 3
 options in total, i.e. \code{"none"}, \code{"both"} and \code{"all"}, with \code{"both"}
 being the default.
-* \code{"none"}: just ignore class-name-references.
-* \code{"both"}: only include class-name-references if this object
+\itemize{
+\item \code{"none"}: just ignore class-name-references.
+\item \code{"both"}: only include class-name-references if this object
 also reference field values of the same one. This is the default
 option.
-* \code{"all"}: include all class-name-references. This is the most aggressive
-option.}
+\item \code{"all"}: include all class-name-references. This is the most aggressive
+option.
+}}
 
 \item{match_all}{If \code{TRUE}, relation search will continue even though one
 relation has been found. If \code{FALSE}, searching is stopped whenever one

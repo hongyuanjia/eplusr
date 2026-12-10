@@ -68,7 +68,7 @@ In order to streamline the error-prone process of creating custom EPW file,
 \examples{
 
 ## ------------------------------------------------
-## Method `Epw$new`
+## Method `Epw$new()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -92,7 +92,7 @@ if (is_avail_eplus(8.8)) {
 
 
 ## ------------------------------------------------
-## Method `Epw$path`
+## Method `Epw$path()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -102,7 +102,7 @@ epw$path()
 
 
 ## ------------------------------------------------
-## Method `Epw$definition`
+## Method `Epw$definition()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -112,7 +112,7 @@ epw$definition("LOCATION")
 
 
 ## ------------------------------------------------
-## Method `Epw$location`
+## Method `Epw$location()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -124,7 +124,7 @@ epw$location(city = "MyCity")
 
 
 ## ------------------------------------------------
-## Method `Epw$design_condition`
+## Method `Epw$design_condition()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -133,7 +133,7 @@ epw$design_condition()
 
 
 ## ------------------------------------------------
-## Method `Epw$typical_extreme_period`
+## Method `Epw$typical_extreme_period()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -142,7 +142,7 @@ epw$typical_extreme_period()
 
 
 ## ------------------------------------------------
-## Method `Epw$ground_temperature`
+## Method `Epw$ground_temperature()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -151,7 +151,7 @@ epw$ground_temperature()
 
 
 ## ------------------------------------------------
-## Method `Epw$holiday`
+## Method `Epw$holiday()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -163,7 +163,7 @@ epw$holiday(dst = c(3.10, 11.3))
 
 
 ## ------------------------------------------------
-## Method `Epw$comment1`
+## Method `Epw$comment1()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -174,7 +174,7 @@ epw$comment1("Comment1")
 
 
 ## ------------------------------------------------
-## Method `Epw$comment2`
+## Method `Epw$comment2()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -185,7 +185,7 @@ epw$comment2("Comment2")
 
 
 ## ------------------------------------------------
-## Method `Epw$num_period`
+## Method `Epw$num_period()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -194,7 +194,7 @@ epw$num_period()
 
 
 ## ------------------------------------------------
-## Method `Epw$interval`
+## Method `Epw$interval()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -203,7 +203,7 @@ epw$interval()
 
 
 ## ------------------------------------------------
-## Method `Epw$period`
+## Method `Epw$period()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -216,7 +216,7 @@ epw$period(1, start_day_of_week = 3)
 
 
 ## ------------------------------------------------
-## Method `Epw$missing_code`
+## Method `Epw$missing_code()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -225,7 +225,7 @@ epw$missing_code()
 
 
 ## ------------------------------------------------
-## Method `Epw$initial_missing_value`
+## Method `Epw$initial_missing_value()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -234,7 +234,7 @@ epw$initial_missing_value()
 
 
 ## ------------------------------------------------
-## Method `Epw$range_exist`
+## Method `Epw$range_exist()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -243,7 +243,7 @@ epw$range_exist()
 
 
 ## ------------------------------------------------
-## Method `Epw$range_valid`
+## Method `Epw$range_valid()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -252,7 +252,7 @@ epw$range_valid()
 
 
 ## ------------------------------------------------
-## Method `Epw$fill_action`
+## Method `Epw$fill_action()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -263,7 +263,7 @@ epw$fill_action("out_of_range")
 
 
 ## ------------------------------------------------
-## Method `Epw$data`
+## Method `Epw$data()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -284,7 +284,7 @@ attributes(epw$data(tz = "Etc/GMT+8")$datetime)
 
 
 ## ------------------------------------------------
-## Method `Epw$abnormal_data`
+## Method `Epw$abnormal_data()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -312,7 +312,7 @@ epw$abnormal_data(cols = c("dry_bulb_temperature", "liquid_precip_rate"),
 
 
 ## ------------------------------------------------
-## Method `Epw$redundant_data`
+## Method `Epw$redundant_data()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -321,7 +321,7 @@ epw$redundant_data()
 
 
 ## ------------------------------------------------
-## Method `Epw$make_na`
+## Method `Epw$make_na()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -333,7 +333,7 @@ summary(epw$data()$liquid_precip_rate)
 
 
 ## ------------------------------------------------
-## Method `Epw$fill_abnormal`
+## Method `Epw$fill_abnormal()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -345,7 +345,7 @@ summary(epw$data()$liquid_precip_rate)
 
 
 ## ------------------------------------------------
-## Method `Epw$add_unit`
+## Method `Epw$add_unit()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -363,7 +363,7 @@ head(t_dry_bulb)
 
 
 ## ------------------------------------------------
-## Method `Epw$drop_unit`
+## Method `Epw$drop_unit()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -373,7 +373,7 @@ epw$data()
 
 
 ## ------------------------------------------------
-## Method `Epw$purge`
+## Method `Epw$purge()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -382,7 +382,7 @@ epw$purge()
 
 
 ## ------------------------------------------------
-## Method `Epw$add`
+## Method `Epw$add()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -393,7 +393,7 @@ try(epw$add(epw$data()), silent = TRUE)
 
 
 ## ------------------------------------------------
-## Method `Epw$set`
+## Method `Epw$set()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -403,7 +403,7 @@ epw$set(epw$data())
 
 
 ## ------------------------------------------------
-## Method `Epw$is_unsaved`
+## Method `Epw$is_unsaved()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -412,7 +412,7 @@ epw$is_unsaved()
 
 
 ## ------------------------------------------------
-## Method `Epw$save`
+## Method `Epw$save()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -422,7 +422,7 @@ epw$save(file.path(tempdir(), "weather.epw"), overwrite = TRUE)
 
 
 ## ------------------------------------------------
-## Method `Epw$print`
+## Method `Epw$print()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -435,77 +435,75 @@ Hongyuan Jia
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-Epw-new}{\code{Epw$new()}}
-\item \href{#method-Epw-path}{\code{Epw$path()}}
-\item \href{#method-Epw-definition}{\code{Epw$definition()}}
-\item \href{#method-Epw-location}{\code{Epw$location()}}
-\item \href{#method-Epw-design_condition}{\code{Epw$design_condition()}}
-\item \href{#method-Epw-typical_extreme_period}{\code{Epw$typical_extreme_period()}}
-\item \href{#method-Epw-ground_temperature}{\code{Epw$ground_temperature()}}
-\item \href{#method-Epw-holiday}{\code{Epw$holiday()}}
-\item \href{#method-Epw-comment1}{\code{Epw$comment1()}}
-\item \href{#method-Epw-comment2}{\code{Epw$comment2()}}
-\item \href{#method-Epw-num_period}{\code{Epw$num_period()}}
-\item \href{#method-Epw-interval}{\code{Epw$interval()}}
-\item \href{#method-Epw-period}{\code{Epw$period()}}
-\item \href{#method-Epw-missing_code}{\code{Epw$missing_code()}}
-\item \href{#method-Epw-initial_missing_value}{\code{Epw$initial_missing_value()}}
-\item \href{#method-Epw-range_exist}{\code{Epw$range_exist()}}
-\item \href{#method-Epw-range_valid}{\code{Epw$range_valid()}}
-\item \href{#method-Epw-fill_action}{\code{Epw$fill_action()}}
-\item \href{#method-Epw-data}{\code{Epw$data()}}
-\item \href{#method-Epw-abnormal_data}{\code{Epw$abnormal_data()}}
-\item \href{#method-Epw-redundant_data}{\code{Epw$redundant_data()}}
-\item \href{#method-Epw-make_na}{\code{Epw$make_na()}}
-\item \href{#method-Epw-fill_abnormal}{\code{Epw$fill_abnormal()}}
-\item \href{#method-Epw-add_unit}{\code{Epw$add_unit()}}
-\item \href{#method-Epw-drop_unit}{\code{Epw$drop_unit()}}
-\item \href{#method-Epw-purge}{\code{Epw$purge()}}
-\item \href{#method-Epw-add}{\code{Epw$add()}}
-\item \href{#method-Epw-set}{\code{Epw$set()}}
-\item \href{#method-Epw-del}{\code{Epw$del()}}
-\item \href{#method-Epw-is_unsaved}{\code{Epw$is_unsaved()}}
-\item \href{#method-Epw-save}{\code{Epw$save()}}
-\item \href{#method-Epw-print}{\code{Epw$print()}}
-\item \href{#method-Epw-clone}{\code{Epw$clone()}}
-}
+  \itemize{
+    \item \href{#method-Epw-initialize}{\code{Epw$new()}}
+    \item \href{#method-Epw-path}{\code{Epw$path()}}
+    \item \href{#method-Epw-definition}{\code{Epw$definition()}}
+    \item \href{#method-Epw-location}{\code{Epw$location()}}
+    \item \href{#method-Epw-design_condition}{\code{Epw$design_condition()}}
+    \item \href{#method-Epw-typical_extreme_period}{\code{Epw$typical_extreme_period()}}
+    \item \href{#method-Epw-ground_temperature}{\code{Epw$ground_temperature()}}
+    \item \href{#method-Epw-holiday}{\code{Epw$holiday()}}
+    \item \href{#method-Epw-comment1}{\code{Epw$comment1()}}
+    \item \href{#method-Epw-comment2}{\code{Epw$comment2()}}
+    \item \href{#method-Epw-num_period}{\code{Epw$num_period()}}
+    \item \href{#method-Epw-interval}{\code{Epw$interval()}}
+    \item \href{#method-Epw-period}{\code{Epw$period()}}
+    \item \href{#method-Epw-missing_code}{\code{Epw$missing_code()}}
+    \item \href{#method-Epw-initial_missing_value}{\code{Epw$initial_missing_value()}}
+    \item \href{#method-Epw-range_exist}{\code{Epw$range_exist()}}
+    \item \href{#method-Epw-range_valid}{\code{Epw$range_valid()}}
+    \item \href{#method-Epw-fill_action}{\code{Epw$fill_action()}}
+    \item \href{#method-Epw-data}{\code{Epw$data()}}
+    \item \href{#method-Epw-abnormal_data}{\code{Epw$abnormal_data()}}
+    \item \href{#method-Epw-redundant_data}{\code{Epw$redundant_data()}}
+    \item \href{#method-Epw-make_na}{\code{Epw$make_na()}}
+    \item \href{#method-Epw-fill_abnormal}{\code{Epw$fill_abnormal()}}
+    \item \href{#method-Epw-add_unit}{\code{Epw$add_unit()}}
+    \item \href{#method-Epw-drop_unit}{\code{Epw$drop_unit()}}
+    \item \href{#method-Epw-purge}{\code{Epw$purge()}}
+    \item \href{#method-Epw-add}{\code{Epw$add()}}
+    \item \href{#method-Epw-set}{\code{Epw$set()}}
+    \item \href{#method-Epw-del}{\code{Epw$del()}}
+    \item \href{#method-Epw-is_unsaved}{\code{Epw$is_unsaved()}}
+    \item \href{#method-Epw-save}{\code{Epw$save()}}
+    \item \href{#method-Epw-print}{\code{Epw$print()}}
+    \item \href{#method-Epw-clone}{\code{Epw$clone()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-Epw-new"></a>}}
-\if{latex}{\out{\hypertarget{method-Epw-new}{}}}
-\subsection{Method \code{new()}}{
-Create an \code{Epw} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$new(path, encoding = "unknown")}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{path}}{Either a path, a connection, or literal data (either a
+\if{html}{\out{<a id="method-Epw-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-Epw-initialize}{}}}
+\subsection{\code{Epw$new()}}{
+  Create an \code{Epw} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$new(path, encoding = "unknown")}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{path}}{Either a path, a connection, or literal data (either a
 single string or a raw vector) to an EnergyPlus Weather File
 (EPW).  If a file path, that file usually has a extension
 \code{.epw}.}
-
-\item{\code{encoding}}{The file encoding of input IDD. Should be one of
+      \item{\code{encoding}}{The file encoding of input IDD. Should be one of
 \code{"unknown"}, \verb{"Latin-1" and }"UTF-8"\verb{. The default is }"unknown"` which means that the file is encoded in the native
 encoding.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-It takes an EnergyPlus Weather File (EPW) as input and returns an
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    It takes an EnergyPlus Weather File (EPW) as input and returns an
 \code{Epw} object.
-}
-
-\subsection{Returns}{
-An \code{Epw} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# read an EPW file from EnergyPlus website
+  }
+  \subsection{Returns}{
+    An \code{Epw} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# read an EPW file from EnergyPlus website
 path_base <- "https://energyplus.net/weather-download"
 path_region <- "north_and_central_america_wmo_region_4/USA/CA"
 path_file <- "USA_CA_San.Francisco.Intl.AP.724940_TMY3/USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
@@ -522,62 +520,56 @@ if (is_avail_eplus(8.8)) {
     epw <- read_epw(path_epw)
 }
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-path"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-path}{}}}
-\subsection{Method \code{path()}}{
-Get the file path of current \code{Epw}
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$path()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$path()} returns the full path of current \code{Epw} or \code{NULL} if the
+\subsection{\code{Epw$path()}}{
+  Get the file path of current \code{Epw}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$path()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$path()} returns the full path of current \code{Epw} or \code{NULL} if the
 \code{Epw} object is created using a character vector and not saved
 locally.
-}
-
-\subsection{Returns}{
-\code{NULL} or a single string.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get path
+  }
+  \subsection{Returns}{
+    \code{NULL} or a single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get path
 epw$path()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-definition"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-definition}{}}}
-\subsection{Method \code{definition()}}{
-Get the \link{IddObject} object for specified EPW class.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$definition(class)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{class}}{A single string.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$definition()} returns an \link{IddObject} of given EPW class. \link{IddObject}
+\subsection{\code{Epw$definition()}}{
+  Get the \link{IddObject} object for specified EPW class.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$definition(class)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{class}}{A single string.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$definition()} returns an \link{IddObject} of given EPW class. \link{IddObject}
 contains all data used for parsing that EPW class.
 
 Currently, all supported EPW classes are:
@@ -592,28 +584,24 @@ Currently, all supported EPW classes are:
 \item \verb{DATA PERIODS}
 \item \verb{WEATHER DATA}
 }
-}
-
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get path
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get path
 epw$definition("LOCATION")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-location"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-location}{}}}
-\subsection{Method \code{location()}}{
-Get and modify LOCATION header
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$location(
+\subsection{\code{Epw$location()}}{
+  Get and modify LOCATION header
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$location(
   city,
   state_province,
   country,
@@ -623,78 +611,66 @@ Get and modify LOCATION header
   longitude,
   time_zone,
   elevation
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{city}}{A string of city name recorded in the \code{LOCATION} header.}
-
-\item{\code{state_province}}{A string of state or province name recorded in
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{city}}{A string of city name recorded in the \code{LOCATION} header.}
+      \item{\code{state_province}}{A string of state or province name recorded in
 the \code{LOCATION} header.}
-
-\item{\code{country}}{A string of country name recorded in the \code{LOCATION}
+      \item{\code{country}}{A string of country name recorded in the \code{LOCATION}
 header.}
-
-\item{\code{data_source}}{A string of data source recorded in the \code{LOCATION}
+      \item{\code{data_source}}{A string of data source recorded in the \code{LOCATION}
 header.}
-
-\item{\code{wmo_number}}{A string of WMO (World Meteorological Organization)
+      \item{\code{wmo_number}}{A string of WMO (World Meteorological Organization)
 number recorded in the \code{LOCATION} header.}
-
-\item{\code{latitude}}{A number of latitude recorded in the \code{LOCATION}
+      \item{\code{latitude}}{A number of latitude recorded in the \code{LOCATION}
 header. North latitude is positive and south latitude is
 negative. Should in range \verb{[-90, +90]}.}
-
-\item{\code{longitude}}{A number of longitude recorded in the \code{LOCATION}
+      \item{\code{longitude}}{A number of longitude recorded in the \code{LOCATION}
 header. East longitude is positive and west longitude is
 negative. Should in range \verb{[-180, +180]}.}
-
-\item{\code{time_zone}}{A number of time zone recorded in the \code{LOCATION}
+      \item{\code{time_zone}}{A number of time zone recorded in the \code{LOCATION}
 header. Usually presented as the offset hours from UTC time.
 Should in range \verb{[-12, +14]}.}
-
-\item{\code{elevation}}{A number of elevation recorded in the \code{LOCATION}
+      \item{\code{elevation}}{A number of elevation recorded in the \code{LOCATION}
 header. Should in range \verb{[-1000, 9999.9)}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$location()} takes new values for \code{LOCATION} header fields and
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$location()} takes new values for \code{LOCATION} header fields and
 returns the parsed values of \code{LOCATION} header in a list format. If
 no input is given, current \code{LOCATION} header value is returned.
-}
-
-\subsection{Returns}{
-A named list of 9 elements.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$location()
+  }
+  \subsection{Returns}{
+    A named list of 9 elements.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$location()
 
 # modify location data
 epw$location(city = "MyCity")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-design_condition"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-design_condition}{}}}
-\subsection{Method \code{design_condition()}}{
-Get DESIGN CONDITION header
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$design_condition()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$design_condition()} returns the parsed values of \verb{DESIGN CONDITION}
+\subsection{\code{Epw$design_condition()}}{
+  Get DESIGN CONDITION header
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$design_condition()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$design_condition()} returns the parsed values of \verb{DESIGN CONDITION}
 header in a list format with 4 elements:
 \itemize{
 \item \code{source}: A string of source field
@@ -704,34 +680,30 @@ header in a list format with 4 elements:
 }
 
 For the meaning of each element, please see ASHRAE Handbook of Fundamentals.
+  }
+  \subsection{Returns}{
+    A named list of 4 elements.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$design_condition()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A named list of 4 elements.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$design_condition()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-typical_extreme_period"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-typical_extreme_period}{}}}
-\subsection{Method \code{typical_extreme_period()}}{
-Get TYPICAL/EXTREME header
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$typical_extreme_period()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$typical_extreme_period()} returns the parsed values of \verb{TYPICAL/EXTREME PERIOD} header in a \link[data.table:data.table]{data.table} format with 6
+\subsection{\code{Epw$typical_extreme_period()}}{
+  Get TYPICAL/EXTREME header
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$typical_extreme_period()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$typical_extreme_period()} returns the parsed values of \verb{TYPICAL/EXTREME PERIOD} header in a \link[data.table:data.table]{data.table} format with 6
 columns:
 \itemize{
 \item \code{index}: Integer type. The index of typical or extreme period record
@@ -743,34 +715,30 @@ period
 \item \code{start_day}: Date type with customized formatting. The end day of the
 period
 }
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}} with 6 columns.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$typical_extreme_period()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}} with 6 columns.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$typical_extreme_period()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-ground_temperature"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-ground_temperature}{}}}
-\subsection{Method \code{ground_temperature()}}{
-Get GROUND TEMPERATURE header
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$ground_temperature()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$ground_temperature()} returns the parsed values of \verb{GROUND TEMPERATURE}
+\subsection{\code{Epw$ground_temperature()}}{
+  Get GROUND TEMPERATURE header
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$ground_temperature()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$ground_temperature()} returns the parsed values of \verb{GROUND TEMPERATURE}
 header in a \link[data.table:data.table]{data.table} format with 17 columns:
 \itemize{
 \item \code{index}: Integer type. The index of ground temperature record
@@ -781,51 +749,45 @@ header in a \link[data.table:data.table]{data.table} format with 17 columns:
 \item \code{January} to \code{December}: Numeric type. The measured group
 temperature for each month.
 }
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}} with 17 columns.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$ground_temperature()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}} with 17 columns.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$ground_temperature()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-holiday"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-holiday}{}}}
-\subsection{Method \code{holiday()}}{
-Get and modify HOLIDAYS/DAYLIGHT SAVINGS header
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$holiday(leapyear, dst, holiday)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{leapyear}}{Either \code{TRUE} or \code{FALSE}.}
-
-\item{\code{dst}}{A length 2 EPW date specifications identifying the start
+\subsection{\code{Epw$holiday()}}{
+  Get and modify HOLIDAYS/DAYLIGHT SAVINGS header
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$holiday(leapyear, dst, holiday)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{leapyear}}{Either \code{TRUE} or \code{FALSE}.}
+      \item{\code{dst}}{A length 2 EPW date specifications identifying the start
 and end of daylight saving time. For example, \code{c(3.10, 10.3)}.}
-
-\item{\code{holiday}}{a list or a data.frame containing two elements
+      \item{\code{holiday}}{a list or a data.frame containing two elements
 (columns) \code{name} and \code{day} where \code{name} are the holiday names
 and \code{day} are valid EPW date specifications. For example:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{list(name = c("New Year's Day", "Christmas Day"), day = c("1.1", "25 Dec"))
 }\if{html}{\out{</div>}}}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$holiday()} takes new value for leap year indicator, daylight saving time
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$holiday()} takes new value for leap year indicator, daylight saving time
 and holiday specifications, set these new values and returns the parsed values
 of \verb{HOLIDAYS/DAYLIGHT SAVINGS} header. If no input is given, current values
 of \verb{HOLIDAYS/DAYLIGHT SAVINGS} header is returned. It returns a list of 3
@@ -872,199 +834,176 @@ example, \code{"Jan/1"}, \code{"05/Dec"}, \code{"7/8"}, \code{"02/10/2019"}, and
 For convenience, besides all the formats described above, \code{dst} and days in
 \code{holiday} also accept standard Dates input. They will be treated as the same
 way as No.3 format described above.
-}
-
-\subsection{Returns}{
-A named list of 3 elements.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$holiday()
+  }
+  \subsection{Returns}{
+    A named list of 3 elements.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$holiday()
 
 # add daylight saving time
 epw$holiday(dst = c(3.10, 11.3))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-comment1"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-comment1}{}}}
-\subsection{Method \code{comment1()}}{
-Get and modify COMMENT1 header
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$comment1(comment)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{comment}}{A string of new comments.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$comment1()} takes a single string of new comments and replaces the
+\subsection{\code{Epw$comment1()}}{
+  Get and modify COMMENT1 header
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$comment1(comment)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{comment}}{A string of new comments.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$comment1()} takes a single string of new comments and replaces the
 old comment with input one. If \code{NULL} is given, the comment is
 removed. Empty string or a string that contains only spaces will be
 treated as \code{NULL}. If no input is given, current comment is returned.
 If no comments exist, \code{NULL} is returned.
-}
-
-\subsection{Returns}{
-A single string.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$comment1()
+  }
+  \subsection{Returns}{
+    A single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$comment1()
 
 epw$comment1("Comment1")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-comment2"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-comment2}{}}}
-\subsection{Method \code{comment2()}}{
-Get and modify COMMENT2 header
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$comment2(comment)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{comment}}{A string of new comments.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$comment2()} takes a single string of new comments and replaces the
+\subsection{\code{Epw$comment2()}}{
+  Get and modify COMMENT2 header
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$comment2(comment)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{comment}}{A string of new comments.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$comment2()} takes a single string of new comments and replaces the
 old comment with input one. If \code{NULL} is given, the comment is
 removed. Empty string or a string that contains only spaces will be
 treated as \code{NULL}. If no input is given, current comment is returned.
 If no comments exist, \code{NULL} is returned.
-}
-
-\subsection{Returns}{
-A single string.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$comment2()
+  }
+  \subsection{Returns}{
+    A single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$comment2()
 
 epw$comment2("Comment2")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-num_period"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-num_period}{}}}
-\subsection{Method \code{num_period()}}{
-Get number of data periods in DATA PERIODS header
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$num_period()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$num_period()} returns a single positive integer of how many data
+\subsection{\code{Epw$num_period()}}{
+  Get number of data periods in DATA PERIODS header
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$num_period()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$num_period()} returns a single positive integer of how many data
 periods current \code{Epw} contains.
+  }
+  \subsection{Returns}{
+    A single integer.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$num_period()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single integer.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$num_period()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-interval"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-interval}{}}}
-\subsection{Method \code{interval()}}{
-Get the time interval in DATA PERIODS header
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$interval()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$interval()} returns a single positive integer of how many records
+\subsection{\code{Epw$interval()}}{
+  Get the time interval in DATA PERIODS header
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$interval()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$interval()} returns a single positive integer of how many records
 of weather data exist in one hour.
+  }
+  \subsection{Returns}{
+    A single integer.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$interval()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single integer.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$interval()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-period"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-period}{}}}
-\subsection{Method \code{period()}}{
-Get and modify data period meta data in DATA PERIODS header
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$period(period, name, start_day_of_week)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{period}}{A positive integer vector identifying the data period
+\subsection{\code{Epw$period()}}{
+  Get and modify data period meta data in DATA PERIODS header
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$period(period, name, start_day_of_week)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{period}}{A positive integer vector identifying the data period
 indexes.}
-
-\item{\code{name}}{A character vector used as new names for specified data
+      \item{\code{name}}{A character vector used as new names for specified data
 periods. Should have the same length as \code{index}.}
-
-\item{\code{start_day_of_week}}{A character vector or an integer vector used
+      \item{\code{start_day_of_week}}{A character vector or an integer vector used
 as the new start days of week of specified data periods.
 Should have the same length as \code{index}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$period()} takes a data period index, a new period name and start
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$period()} takes a data period index, a new period name and start
 day of week specification, and uses that input to replace the data
 period's name and start day of week. If no input is given, data
 periods in current \code{Epw} is returned.
-}
-
-\subsection{Returns}{
-A \link[data.table:data.table]{data.table} with 5 columns:
+  }
+  \subsection{Returns}{
+    A \link[data.table:data.table]{data.table} with 5 columns:
 \itemize{
 \item \code{index}: Integer type. The index of data period.
 \item \code{name}: Character type. The name of data period.
@@ -1072,161 +1011,142 @@ A \link[data.table:data.table]{data.table} with 5 columns:
 \item \code{start_day}: Date (EpwDate) type. The start day of data period.
 \item \code{end_day}: Date (EpwDate) type. The end day of data period.
 }
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# modify data period name
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# modify data period name
 epw$period(1, name = "test")
 
 # change start day of week
 epw$period(1, start_day_of_week = 3)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-missing_code"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-missing_code}{}}}
-\subsection{Method \code{missing_code()}}{
-Get missing code for weather data variables
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$missing_code()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$missing_code()} returns a list of 29 elements containing the value
+\subsection{\code{Epw$missing_code()}}{
+  Get missing code for weather data variables
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$missing_code()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$missing_code()} returns a list of 29 elements containing the value
 used as missing value identifier for all weather data.
+  }
+  \subsection{Returns}{
+    A named list of 29 elements.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$missing_code()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A named list of 29 elements.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$missing_code()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-initial_missing_value"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-initial_missing_value}{}}}
-\subsection{Method \code{initial_missing_value()}}{
-Get initial value for missing data of weather data variables
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$initial_missing_value()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$initial_missing_value()} returns a list of 16 elements containing
+\subsection{\code{Epw$initial_missing_value()}}{
+  Get initial value for missing data of weather data variables
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$initial_missing_value()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$initial_missing_value()} returns a list of 16 elements containing
 the initial value used to replace missing values for corresponding
 weather data.
+  }
+  \subsection{Returns}{
+    A named list of 16 elements.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$initial_missing_value()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A named list of 16 elements.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$initial_missing_value()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-range_exist"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-range_exist}{}}}
-\subsection{Method \code{range_exist()}}{
-Get value ranges for existing values of weather data variables
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$range_exist()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$range_exist()} returns a list of 28 elements containing the range
+\subsection{\code{Epw$range_exist()}}{
+  Get value ranges for existing values of weather data variables
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$range_exist()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$range_exist()} returns a list of 28 elements containing the range
 each numeric weather data should fall in. Any values out of this
 range are treated as missing.
+  }
+  \subsection{Returns}{
+    A named list of 28 elements.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$range_exist()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A named list of 28 elements.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$range_exist()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-range_valid"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-range_valid}{}}}
-\subsection{Method \code{range_valid()}}{
-Get value ranges for valid values of weather data variables
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$range_valid()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$range_valid()} returns a list of 28 elements containing the range
+\subsection{\code{Epw$range_valid()}}{
+  Get value ranges for valid values of weather data variables
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$range_valid()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$range_valid()} returns a list of 28 elements containing the range
 each numeric weather data should fall in. Any values out of this
 range are treated as invalid.
+  }
+  \subsection{Returns}{
+    A named list of 28 elements.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$range_valid()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A named list of 28 elements.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$range_valid()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-fill_action"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-fill_action}{}}}
-\subsection{Method \code{fill_action()}}{
-Get fill actions for abnormal values of weather data variables
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$fill_action(type = c("missing", "out_of_range"))}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{type}}{What abnormal type of actions to return. Should be one of
+\subsection{\code{Epw$fill_action()}}{
+  Get fill actions for abnormal values of weather data variables
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$fill_action(type = c("missing", "out_of_range"))}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{type}}{What abnormal type of actions to return. Should be one of
 \code{"missing"} and \code{"out_of_range"}. Default: \code{"missing"}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$fill_action()} returns a list containing \code{action}s that EnergyPlus
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$fill_action()} returns a list containing \code{action}s that EnergyPlus
 will perform when certain abnormal data found for corresponding
 weather data. There are 3 types of actions in total:
 \itemize{
@@ -1235,76 +1155,67 @@ weather data. There are 3 types of actions in total:
 \item \code{use_previous}: The first abnormal values of variables will be set to the
 initial missing values. All after are set to previous valid one.
 }
-}
-
-\subsection{Returns}{
-A named list.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$fill_action("missing")
+  }
+  \subsection{Returns}{
+    A named list.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$fill_action("missing")
 
 epw$fill_action("out_of_range")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-data"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-data}{}}}
-\subsection{Method \code{data()}}{
-Get weather data
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$data(
+\subsection{\code{Epw$data()}}{
+  Get weather data
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$data(
   period = 1L,
   start_year = NULL,
   align_wday = TRUE,
   tz = "UTC",
   update = FALSE,
   line = FALSE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{period}}{A single positive integer identifying the data period
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{period}}{A single positive integer identifying the data period
 index. Data periods information can be obtained using
 \href{../../eplusr/html/Epw.html#method-period}{\code{$period()}}
 described above.}
-
-\item{\code{start_year}}{A positive integer identifying the year of first
+      \item{\code{start_year}}{A positive integer identifying the year of first
 date time in specified data period. If \code{NULL}, the values in
 the \code{year} column are used as years of \code{datetime} column.
 Default: \code{NULL}.}
-
-\item{\code{align_wday}}{Only applicable when \code{start_year} is \code{NULL}. If
+      \item{\code{align_wday}}{Only applicable when \code{start_year} is \code{NULL}. If
 \code{TRUE}, a year value is automatically calculated for specified
 data period that compliance with the start day of week value
 specified in \verb{DATA PERIODS} header.}
-
-\item{\code{tz}}{A valid time zone to be assigned to the \code{datetime} column.
+      \item{\code{tz}}{A valid time zone to be assigned to the \code{datetime} column.
 All valid time zone names can be obtained using
 \code{OlsonNames()}. Default:\code{"UTC"}.}
-
-\item{\code{update}}{If \code{TRUE}, the \code{year} column are updated according to
+      \item{\code{update}}{If \code{TRUE}, the \code{year} column are updated according to
 the newly created \code{datetime} column using \code{start_year}. If
 \code{FALSE}, original year data in the \code{Epw} object is kept.
 Default: \code{FALSE}.}
-
-\item{\code{line}}{If \code{TRUE}, a column named \code{line} is prepended indicating
+      \item{\code{line}}{If \code{TRUE}, a column named \code{line} is prepended indicating
 the line numbers where data occur in the actual EPW file.
 Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$data()} returns weather data of specific data period.
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$data()} returns weather data of specific data period.
 
 Usually, EPW file downloaded from \href{https://energyplus.net/}{EnergyPlus website}
 contains TMY weather data. As years of weather data is not
@@ -1329,15 +1240,13 @@ is not a leap year.
 \item Applying specified time zone specified using \code{tz} introduces
 invalid date time.
 }
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}} of 36 columns.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get weather data
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}} of 36 columns.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get weather data
 str(epw$data())
 
 # get weather data but change the year to 2018
@@ -1351,52 +1260,47 @@ head(epw$data(start_year = 2018, update = TRUE)$year)
 attributes(epw$data()$datetime)
 attributes(epw$data(tz = "Etc/GMT+8")$datetime)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-abnormal_data"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-abnormal_data}{}}}
-\subsection{Method \code{abnormal_data()}}{
-Get abnormal weather data
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$abnormal_data(
+\subsection{\code{Epw$abnormal_data()}}{
+  Get abnormal weather data
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$abnormal_data(
   period = 1L,
   cols = NULL,
   keep_all = TRUE,
   type = c("both", "missing", "out_of_range")
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{period}}{A single positive integer identifying the data period
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{period}}{A single positive integer identifying the data period
 index. Data periods information can be obtained using
 \href{../../eplusr/html/Epw.html#method-period}{\code{$period()}}
 described above.}
-
-\item{\code{cols}}{A character vector identifying what data columns, i.e.
+      \item{\code{cols}}{A character vector identifying what data columns, i.e.
 all columns except \code{datetime}, \code{year}, \code{month}, \code{day}, \code{hour}
 \code{minute}, and character columns, to search abnormal values. If
 \code{NULL}, all data columns are used. Default: \code{NULL}.}
-
-\item{\code{keep_all}}{If \code{TRUE}, all columns are returned. If \code{FALSE}, only
+      \item{\code{keep_all}}{If \code{TRUE}, all columns are returned. If \code{FALSE}, only
 \code{line}, \code{datetime}, \code{year}, \code{month}, \code{day}, \code{hour} and
 \code{minute}, together with columns specified in \code{cols} are
 returned. Default: \code{TRUE}}
-
-\item{\code{type}}{What abnormal type of data to return. Should be one of
+      \item{\code{type}}{What abnormal type of data to return. Should be one of
 \code{"all"}, \code{"missing"} and \code{"out_of_range"}. Default: \code{"all"}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$abnormal_data()} returns abnormal data of specific data period.
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$abnormal_data()} returns abnormal data of specific data period.
 Basically, there are 2 types of abnormal data in \code{Epw}, i.e. missing
 values and out-of-range values. Sometimes, it may be useful to
 extract and inspect those data especially when inserting measured
@@ -1405,15 +1309,13 @@ weather data. \verb{$abnormal_data()} does this.
 In the returned \code{\link[data.table:data.table]{data.table::data.table()}}, a column named \code{line}
 is created indicating the line numbers where abnormal data occur in
 the actual EPW file.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$abnormal_data()
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$abnormal_data()
 
 # only check if there are any abnormal values in air temperature and
 # liquid precipitation rate
@@ -1434,24 +1336,22 @@ epw$abnormal_data(cols = c("dry_bulb_temperature", "liquid_precip_rate"),
     type = "out_of_range"
 )
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-redundant_data"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-redundant_data}{}}}
-\subsection{Method \code{redundant_data()}}{
-Get redundant weather data
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$redundant_data()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$redundant_data()} returns weather data in \code{Epw} object that do not
+\subsection{\code{Epw$redundant_data()}}{
+  Get redundant weather data
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$redundant_data()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$redundant_data()} returns weather data in \code{Epw} object that do not
 belong to any data period. This data can be further removed using
 \href{../../eplusr/html/Epw.html#method-purge}{\code{$purge()}}`
 method described below.
@@ -1459,45 +1359,40 @@ method described below.
 In the returned \code{\link[data.table:data.table]{data.table::data.table()}}, a column named \code{line}
 is created indicating the line numbers where redundant data occur in
 the actual EPW file.
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}} of 37 columns.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$redundant_data()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}} of 37 columns.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$redundant_data()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-make_na"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-make_na}{}}}
-\subsection{Method \code{make_na()}}{
-Convert abnormal data into NAs
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$make_na(missing = FALSE, out_of_range = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{missing}}{If \code{TRUE}, missing values are included. Default:
+\subsection{\code{Epw$make_na()}}{
+  Convert abnormal data into NAs
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$make_na(missing = FALSE, out_of_range = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{missing}}{If \code{TRUE}, missing values are included. Default:
 \code{FALSE}.}
-
-\item{\code{out_of_range}}{If \code{TRUE}, out-of-range values are included.
+      \item{\code{out_of_range}}{If \code{TRUE}, out-of-range values are included.
 Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$make_na()} converts specified abnormal data into \code{NA}s in specified
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$make_na()} converts specified abnormal data into \code{NA}s in specified
 data period. This makes it easier to find abnormal data directly
 using \code{is.na()} instead of using
 \href{../../eplusr/html/Epw.html#method-missing_code}{\code{$missing_code()}}
@@ -1515,55 +1410,49 @@ that the returned data from
 and
 \href{../../eplusr/html/Epw.html#method-abnormal_data}{\code{$abnormal_data()}}
 may be different after calling \verb{$make_na()}.
-}
-
-\subsection{Returns}{
-The modified \code{Epw} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# turn all missing values into NAs
+  }
+  \subsection{Returns}{
+    The modified \code{Epw} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# turn all missing values into NAs
 summary(epw$data()$liquid_precip_rate)
 epw$make_na(missing = TRUE)
 summary(epw$data()$liquid_precip_rate)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-fill_abnormal"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-fill_abnormal}{}}}
-\subsection{Method \code{fill_abnormal()}}{
-Fill abnormal data using prescribed pattern
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$fill_abnormal(missing = FALSE, out_of_range = FALSE, special = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{missing}}{If \code{TRUE}, missing values are included. Default:
+\subsection{\code{Epw$fill_abnormal()}}{
+  Fill abnormal data using prescribed pattern
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$fill_abnormal(missing = FALSE, out_of_range = FALSE, special = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{missing}}{If \code{TRUE}, missing values are included. Default:
 \code{FALSE}.}
-
-\item{\code{out_of_range}}{If \code{TRUE}, out-of-range values are included.
+      \item{\code{out_of_range}}{If \code{TRUE}, out-of-range values are included.
 Default: \code{FALSE}.}
-
-\item{\code{special}}{If \code{TRUE}, abnormal data are filled using
+      \item{\code{special}}{If \code{TRUE}, abnormal data are filled using
 corresponding actions listed
 \href{../../eplusr/html/Epw.html#method-fill_action}{\code{$fill_action()}}.
 If \code{FALSE}, all abnormal data are fill with missing code
 described in
 \href{../../eplusr/html/Epw.html#method-missing_code}{\code{$missing_code()}}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$fill_abnormal()} fills specified abnormal data using corresponding
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$fill_abnormal()} fills specified abnormal data using corresponding
 actions listed in
 \href{../../eplusr/html/Epw.html#method-fill_action}{\code{$fill_action()}}.
 For what kinds of actions to be performed, please see
@@ -1585,38 +1474,34 @@ meaning that the returned data from
 and
 \href{../../eplusr/html/Epw.html#method-abnormal_data}{\code{$abnormal_data()}}
 may be different after calling \verb{$fill_abnormal()}.
-}
-
-\subsection{Returns}{
-The modified \code{Epw} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# turn all missing values into NAs
+  }
+  \subsection{Returns}{
+    The modified \code{Epw} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# turn all missing values into NAs
 summary(epw$data()$liquid_precip_rate)
 epw$fill_abnormal(missing = TRUE)
 summary(epw$data()$liquid_precip_rate)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-add_unit"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-add_unit}{}}}
-\subsection{Method \code{add_unit()}}{
-Add units to weather data variables
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$add_unit()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$add_unit()} assigns units to numeric weather data using
-\code{\link[units:units]{units::set_units()}} if applicable. This requires the suggested
+\subsection{\code{Epw$add_unit()}}{
+  Add units to weather data variables
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$add_unit()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$add_unit()} assigns units to numeric weather data using
+\code{\link[units:set_units]{units::set_units()}} if applicable. This requires the suggested
 package \code{units}.
 
 \verb{$add_unit()}
@@ -1634,15 +1519,13 @@ meaning that the returned data from
 and
 \href{../../eplusr/html/Epw.html#method-abnormal_data}{\code{$abnormal_data()}}
 may be different after calling \verb{$add_unit()}.
-}
-
-\subsection{Returns}{
-The modified \code{Epw} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get weather data with units
+  }
+  \subsection{Returns}{
+    The modified \code{Epw} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get weather data with units
 epw$add_unit()
 head(epw$data())
 
@@ -1653,24 +1536,22 @@ units(t_dry_bulb) <- with(units::ud_units, "kelvin")
 
 head(t_dry_bulb)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-drop_unit"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-drop_unit}{}}}
-\subsection{Method \code{drop_unit()}}{
-Remove units in weather data variables
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$drop_unit()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$drop_unit()} removes all units of numeric weather data.
+\subsection{\code{Epw$drop_unit()}}{
+  Remove units in weather data variables
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$drop_unit()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$drop_unit()} removes all units of numeric weather data.
 
 \href{../../eplusr/html/Epw.html#method-add_unit}{\code{$add_unit()}}
 and
@@ -1687,97 +1568,85 @@ meaning that the returned data from
 and
 \href{../../eplusr/html/Epw.html#method-abnormal_data}{\code{$abnormal_data()}}
 may be different after calling \verb{$add_unit()}.
-}
-
-\subsection{Returns}{
-The modified \code{Epw} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$drop_unit()
+  }
+  \subsection{Returns}{
+    The modified \code{Epw} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$drop_unit()
 epw$data()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-purge"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-purge}{}}}
-\subsection{Method \code{purge()}}{
-Delete redundant weather data observations
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$purge()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$purge()} deletes weather data in \code{Epw} object that do not belong to
+\subsection{\code{Epw$purge()}}{
+  Delete redundant weather data observations
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$purge()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$purge()} deletes weather data in \code{Epw} object that do not belong to
 any data period.
+  }
+  \subsection{Returns}{
+    The modified \code{Epw} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$purge()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-The modified \code{Epw} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$purge()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-add"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-add}{}}}
-\subsection{Method \code{add()}}{
-Add a data period
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$add(
+\subsection{\code{Epw$add()}}{
+  Add a data period
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$add(
   data,
   realyear = FALSE,
   name = NULL,
   start_day_of_week = NULL,
   after = 0L
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{data}}{A \code{\link[data.table:data.table]{data.table::data.table()}} of new weather data to add
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{data}}{A \code{\link[data.table:data.table]{data.table::data.table()}} of new weather data to add
 or set. Validation is performed according to rules described
 above.}
-
-\item{\code{realyear}}{Whether input data is AMY data. Default: \code{FALSE}.}
-
-\item{\code{name}}{A new string used as name of added or set data period.
+      \item{\code{realyear}}{Whether input data is AMY data. Default: \code{FALSE}.}
+      \item{\code{name}}{A new string used as name of added or set data period.
 Should not be the same as existing data period names. If
 \code{NULL}, it is generated automatically in format \code{Data},
 \code{Data_1} and etc., based on existing data period names.
 Default: \code{NULL}}
-
-\item{\code{start_day_of_week}}{A single integer or character specifying
+      \item{\code{start_day_of_week}}{A single integer or character specifying
 start day of week of input data period. If \code{NULL}, Sunday is
 used for TMY data and the actual start day of week is used for
 AMY data.  Default: \code{NULL}.}
-
-\item{\code{after}}{A single integer identifying the index of data period
+      \item{\code{after}}{A single integer identifying the index of data period
 where input new data period to be inserted after. IF \code{0},
 input new data period will be the first data period. Default:
 \code{0}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$add()} adds a new data period into current \code{Epw} object at
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$add()} adds a new data period into current \code{Epw} object at
 specified position.
 
 The validity of input data is checked before adding according to
@@ -1800,67 +1669,59 @@ types. The \code{year}, \code{month}, \code{day}, and \code{minute} column are n
 compulsory. They will be created according to values in the
 \code{datetime} column. Existing values will be overwritten.
 }
-}
-
-\subsection{Returns}{
-The modified \code{Epw} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# will fail since date time in input data has already been covered by
+  }
+  \subsection{Returns}{
+    The modified \code{Epw} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# will fail since date time in input data has already been covered by
 # existing data period
 try(epw$add(epw$data()), silent = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-set"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-set}{}}}
-\subsection{Method \code{set()}}{
-Replace a data period
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$set(
+\subsection{\code{Epw$set()}}{
+  Replace a data period
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$set(
   data,
   realyear = FALSE,
   name = NULL,
   start_day_of_week = NULL,
   period = 1L
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{data}}{A \code{\link[data.table:data.table]{data.table::data.table()}} of new weather data to add
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{data}}{A \code{\link[data.table:data.table]{data.table::data.table()}} of new weather data to add
 or set. Validation is performed according to rules described
 above.}
-
-\item{\code{realyear}}{Whether input data is AMY data. Default: \code{FALSE}.}
-
-\item{\code{name}}{A new string used as name of added or set data period.
+      \item{\code{realyear}}{Whether input data is AMY data. Default: \code{FALSE}.}
+      \item{\code{name}}{A new string used as name of added or set data period.
 Should not be the same as existing data period names. If
 \code{NULL}, it is generated automatically in format \code{Data},
 \code{Data_1} and etc., based on existing data period names.
 Default: \code{NULL}}
-
-\item{\code{start_day_of_week}}{A single integer or character specifying
+      \item{\code{start_day_of_week}}{A single integer or character specifying
 start day of week of input data period. If \code{NULL}, Sunday is
 used for TMY data and the actual start day of week is used for
 AMY data.  Default: \code{NULL}.}
-
-\item{\code{period}}{A single integer identifying the index of data period
+      \item{\code{period}}{A single integer identifying the index of data period
 to set.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$set()} replaces existing data period using input new weather data.
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$set()} replaces existing data period using input new weather data.
 
 The validity of input data is checked before replacing according to
 rules following:
@@ -1882,174 +1743,157 @@ types. The \code{year}, \code{month}, \code{day}, and \code{minute} column are n
 compulsory. They will be created according to values in the
 \code{datetime} column. Existing values will be overwritten.
 }
-}
-
-\subsection{Returns}{
-The modified \code{Epw} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# change the weather data
+  }
+  \subsection{Returns}{
+    The modified \code{Epw} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# change the weather data
 epw$set(epw$data())
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-del"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-del}{}}}
-\subsection{Method \code{del()}}{
-Delete a data period
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$del(period)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{period}}{A single integer identifying the index of data period
+\subsection{\code{Epw$del()}}{
+  Delete a data period
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$del(period)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{period}}{A single integer identifying the index of data period
 to set.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$del()} removes a specified data period. Note that an error will be
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$del()} removes a specified data period. Note that an error will be
 given if current \code{Epw} only contains one data period.
+  }
+  \subsection{Returns}{
+    The modified \code{Epw} object itself, invisibly.
+  }
 }
 
-\subsection{Returns}{
-The modified \code{Epw} object itself, invisibly.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-is_unsaved"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-is_unsaved}{}}}
-\subsection{Method \code{is_unsaved()}}{
-Check if there are unsaved changes in current \code{Epw}
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$is_unsaved()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$is_unsaved()} returns \code{TRUE} if there are modifications on the
+\subsection{\code{Epw$is_unsaved()}}{
+  Check if there are unsaved changes in current \code{Epw}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$is_unsaved()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_unsaved()} returns \code{TRUE} if there are modifications on the
 \code{Epw} object since it was read or since last time it was saved, and
 returns \code{FALSE} otherwise.
+  }
+  \subsection{Returns}{
+    A single logical value of \code{TRUE} or \code{FALSE}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$is_unsaved()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single logical value of \code{TRUE} or \code{FALSE}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$is_unsaved()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-save"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-save}{}}}
-\subsection{Method \code{save()}}{
-Save \code{Epw} object as an EPW file
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$save(path = NULL, overwrite = FALSE, purge = FALSE, format_digit = TRUE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{path}}{A path where to save the weather file. If \code{NULL}, the
+\subsection{\code{Epw$save()}}{
+  Save \code{Epw} object as an EPW file
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$save(path = NULL, overwrite = FALSE, purge = FALSE, format_digit = TRUE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{path}}{A path where to save the weather file. If \code{NULL}, the
 path of the weather file itself is used. Default: \code{NULL}.}
-
-\item{\code{overwrite}}{Whether to overwrite the file if it already exists.
+      \item{\code{overwrite}}{Whether to overwrite the file if it already exists.
 Default is \code{FALSE}.}
-
-\item{\code{purge}}{Whether to remove redundant data when saving. Default:
+      \item{\code{purge}}{Whether to remove redundant data when saving. Default:
 \code{FALSE}.}
-
-\item{\code{format_digit}}{Whether to remove trailing digits in weather
+      \item{\code{format_digit}}{Whether to remove trailing digits in weather
 data. Default: \code{TRUE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$save()} saves current \code{Epw} to an EPW file. Note that if missing
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$save()} saves current \code{Epw} to an EPW file. Note that if missing
 values and out-of-range values are converted to \code{NA}s using
 \href{../../eplusr/html/Epw.html#method-make_na}{\code{$make_na()}},
 they will be filled with corresponding missing codes during saving.
-}
-
-\subsection{Returns}{
-A length-one character vector, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# save the weather file
+  }
+  \subsection{Returns}{
+    A length-one character vector, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# save the weather file
 epw$save(file.path(tempdir(), "weather.epw"), overwrite = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-print"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-print}{}}}
-\subsection{Method \code{print()}}{
-Print \code{Idf} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$print()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$print()} prints the \code{Epw} object, including location, elevation,
+\subsection{\code{Epw$print()}}{
+  Print \code{Idf} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$print()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$print()} prints the \code{Epw} object, including location, elevation,
 data source, WMO station, leap year indicator, interval and data
 periods.
+  }
+  \subsection{Returns}{
+    The \code{Epw} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{epw$print()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-The \code{Epw} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-epw$print()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Epw-clone"></a>}}
 \if{latex}{\out{\hypertarget{method-Epw-clone}{}}}
-\subsection{Method \code{clone()}}{
-The objects of this class are cloneable with this method.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Epw$clone(deep = TRUE)}\if{html}{\out{</div>}}
+\subsection{\code{Epw$clone()}}{
+  The objects of this class are cloneable with this method.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Epw$clone(deep = TRUE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{deep}}{Whether to make a deep clone.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{deep}}{Whether to make a deep clone.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }

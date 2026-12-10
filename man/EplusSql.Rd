@@ -36,7 +36,7 @@ make sure the output data in the SQLite is correct and reliable.
 \examples{
 
 ## ------------------------------------------------
-## Method `EplusSql$new`
+## Method `EplusSql$new()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -58,7 +58,7 @@ if (is_avail_eplus("8.8")) {
 
 
 ## ------------------------------------------------
-## Method `EplusSql$path`
+## Method `EplusSql$path()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -68,7 +68,7 @@ sql$path()
 
 
 ## ------------------------------------------------
-## Method `EplusSql$path_idf`
+## Method `EplusSql$path_idf()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -78,7 +78,7 @@ sql$path_idf()
 
 
 ## ------------------------------------------------
-## Method `EplusSql$list_table`
+## Method `EplusSql$list_table()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -87,7 +87,7 @@ sql$list_table()
 
 
 ## ------------------------------------------------
-## Method `EplusSql$read_table`
+## Method `EplusSql$read_table()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -97,7 +97,7 @@ sql$read_table("Zones")
 
 
 ## ------------------------------------------------
-## Method `EplusSql$report_data_dict`
+## Method `EplusSql$report_data_dict()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -106,7 +106,7 @@ sql$report_data_dict()
 
 
 ## ------------------------------------------------
-## Method `EplusSql$report_data`
+## Method `EplusSql$report_data()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -148,7 +148,7 @@ sql$report_data(dict[1], all = TRUE)[environment_period_index == 3L]
 
 
 ## ------------------------------------------------
-## Method `EplusSql$tabular_data`
+## Method `EplusSql$tabular_data()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -175,7 +175,7 @@ str(sql$tabular_data(
 
 
 ## ------------------------------------------------
-## Method `EplusSql$print`
+## Method `EplusSql$print()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -188,41 +188,41 @@ Hongyuan Jia
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-EplusSql-new}{\code{EplusSql$new()}}
-\item \href{#method-EplusSql-path}{\code{EplusSql$path()}}
-\item \href{#method-EplusSql-path_idf}{\code{EplusSql$path_idf()}}
-\item \href{#method-EplusSql-list_table}{\code{EplusSql$list_table()}}
-\item \href{#method-EplusSql-read_table}{\code{EplusSql$read_table()}}
-\item \href{#method-EplusSql-report_data_dict}{\code{EplusSql$report_data_dict()}}
-\item \href{#method-EplusSql-report_data}{\code{EplusSql$report_data()}}
-\item \href{#method-EplusSql-tabular_data}{\code{EplusSql$tabular_data()}}
-\item \href{#method-EplusSql-print}{\code{EplusSql$print()}}
-}
+  \itemize{
+    \item \href{#method-EplusSql-initialize}{\code{EplusSql$new()}}
+    \item \href{#method-EplusSql-path}{\code{EplusSql$path()}}
+    \item \href{#method-EplusSql-path_idf}{\code{EplusSql$path_idf()}}
+    \item \href{#method-EplusSql-list_table}{\code{EplusSql$list_table()}}
+    \item \href{#method-EplusSql-read_table}{\code{EplusSql$read_table()}}
+    \item \href{#method-EplusSql-report_data_dict}{\code{EplusSql$report_data_dict()}}
+    \item \href{#method-EplusSql-report_data}{\code{EplusSql$report_data()}}
+    \item \href{#method-EplusSql-tabular_data}{\code{EplusSql$tabular_data()}}
+    \item \href{#method-EplusSql-print}{\code{EplusSql$print()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-EplusSql-new"></a>}}
-\if{latex}{\out{\hypertarget{method-EplusSql-new}{}}}
-\subsection{Method \code{new()}}{
-Create an \code{EplusSql} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusSql$new(sql)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{sql}}{A path to an local EnergyPlus SQLite output file.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-An \code{EplusSql} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-if (is_avail_eplus("8.8")) {
+\if{html}{\out{<a id="method-EplusSql-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-EplusSql-initialize}{}}}
+\subsection{\code{EplusSql$new()}}{
+  Create an \code{EplusSql} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusSql$new(sql)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{sql}}{A path to an local EnergyPlus SQLite output file.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    An \code{EplusSql} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{if (is_avail_eplus("8.8")) {
     idf_name <- "1ZoneUncontrolled.idf"
     epw_name <-  "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
 
@@ -237,160 +237,141 @@ if (is_avail_eplus("8.8")) {
     sql <- eplus_sql(file.path(tempdir(), "1ZoneUncontrolled.sql"))
 }
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusSql-path"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusSql-path}{}}}
-\subsection{Method \code{path()}}{
-Get the file path of current \code{EpwSql} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusSql$path()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$path()} returns the path of EnergyPlus SQLite file.
-}
-
-\subsection{Returns}{
-A single string.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get path
+\subsection{\code{EplusSql$path()}}{
+  Get the file path of current \code{EpwSql} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusSql$path()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$path()} returns the path of EnergyPlus SQLite file.
+  }
+  \subsection{Returns}{
+    A single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get path
 sql$path()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusSql-path_idf"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusSql-path_idf}{}}}
-\subsection{Method \code{path_idf()}}{
-Get the path of corresponding IDF file
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusSql$path_idf()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$path_idf()} returns the IDF file path with same name as the SQLite
+\subsection{\code{EplusSql$path_idf()}}{
+  Get the path of corresponding IDF file
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusSql$path_idf()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$path_idf()} returns the IDF file path with same name as the SQLite
 file in the same folder. \code{NULL} is returned if no corresponding IDF
 is found.
-}
-
-\subsection{Returns}{
-NULL or a single string.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get path
+  }
+  \subsection{Returns}{
+    NULL or a single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get path
 sql$path_idf()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusSql-list_table"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusSql-list_table}{}}}
-\subsection{Method \code{list_table()}}{
-List all table names in current EnergyPlus SQL output
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusSql$list_table()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$list_table()} returns all available table and view names in the
+\subsection{\code{EplusSql$list_table()}}{
+  List all table names in current EnergyPlus SQL output
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusSql$list_table()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$list_table()} returns all available table and view names in the
 EnergyPlus SQLite file.
+  }
+  \subsection{Returns}{
+    A character vector
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{sql$list_table()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A character vector
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-sql$list_table()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusSql-read_table"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusSql-read_table}{}}}
-\subsection{Method \code{read_table()}}{
-Read a single table from current EnergyPlus SQL output
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusSql$read_table(name)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{name}}{A single string specifying the name of table to read.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$read_table()} takes a valid table \code{name} of those from
+\subsection{\code{EplusSql$read_table()}}{
+  Read a single table from current EnergyPlus SQL output
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusSql$read_table(name)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{A single string specifying the name of table to read.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$read_table()} takes a valid table \code{name} of those from
 \href{../../eplusr/html/EplusSql.html#method-list_table}{\code{$list_table()}}
 and returns that table data in a \code{\link[data.table:data.table]{data.table::data.table()}} format.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# read a specific table
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# read a specific table
 sql$read_table("Zones")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusSql-report_data_dict"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusSql-report_data_dict}{}}}
-\subsection{Method \code{report_data_dict()}}{
-Read report data dictionary from current EnergyPlus SQL output
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusSql$report_data_dict()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$report_data_dict()} returns a \code{\link[data.table:data.table]{data.table::data.table()}} which
+\subsection{\code{EplusSql$report_data_dict()}}{
+  Read report data dictionary from current EnergyPlus SQL output
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusSql$report_data_dict()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$report_data_dict()} returns a \code{\link[data.table:data.table]{data.table::data.table()}} which
 contains all information about report data.
 
 For details on the meaning of each columns, please see "2.20.2.1
 ReportDataDictionary Table" in EnergyPlus "Output Details and
 Examples" documentation.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}} of 10 columns:
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}} of 10 columns:
 \itemize{
 \item \code{report_data_dictionary_index}: The integer used to link the
 dictionary data to the variable data. Mainly useful when joining
@@ -406,26 +387,23 @@ different tables
 frequency.
 \item \code{units}: The data units
 }
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{sql$report_data_dict()
 }
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-sql$report_data_dict()
-}
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusSql-report_data"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusSql-report_data}{}}}
-\subsection{Method \code{report_data()}}{
-Read report data
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusSql$report_data(
+\subsection{\code{EplusSql$report_data()}}{
+  Read report data
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusSql$report_data(
   key_value = NULL,
   name = NULL,
   year = NULL,
@@ -442,13 +420,13 @@ Read report data
   simulation_days = NULL,
   day_type = NULL,
   environment_name = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{key_value}}{A character vector to identify key values of the
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{key_value}}{A character vector to identify key values of the
 data. If \code{NULL}, all keys of that variable will be returned.
 \code{key_value} can also be data.frame that contains \code{key_value}
 and \code{name} columns. In this case, \code{name} argument in
@@ -456,58 +434,47 @@ and \code{name} columns. In this case, \code{name} argument in
 current simulation output can be obtained using
 \href{../../eplusr/html/EplusSql.html#method-report_data_dict}{\code{$report_data_dict()}}.
 Default: \code{NULL}.}
-
-\item{\code{name}}{A character vector to identify names of the data. If
+      \item{\code{name}}{A character vector to identify names of the data. If
 \code{NULL}, all names of that variable will be returned. If
 \code{key_value} is a data.frame, \code{name} is ignored. All available
 \code{name} for current simulation output can be obtained using
 \href{../../eplusr/html/EplusSql.html#method-report_data_dict}{\code{$report_data_dict()}}.
 Default: \code{NULL}.}
-
-\item{\code{year}}{Year of the date time in column \code{datetime}. If \code{NULL}, it
+      \item{\code{year}}{Year of the date time in column \code{datetime}. If \code{NULL}, it
 will calculate a year value that meets the start day of week
 restriction for each environment. Default: \code{NULL}.}
-
-\item{\code{tz}}{Time zone of date time in column \code{datetime}. Default:
+      \item{\code{tz}}{Time zone of date time in column \code{datetime}. Default:
 \code{"UTC"}.}
-
-\item{\code{case}}{A single string used to add a character column \code{case} in
+      \item{\code{case}}{A single string used to add a character column \code{case} in
 the returned results to indicate the case of this simulation.
 If \code{NULL}, no column is added. If \code{"auto"}, the name of the
 IDF file without extension is used. Default: \code{"auto"}.}
-
-\item{\code{all}}{If \code{TRUE}, extra columns are also included in the returned
+      \item{\code{all}}{If \code{TRUE}, extra columns are also included in the returned
 \code{\link[data.table:data.table]{data.table::data.table()}}.}
-
-\item{\code{wide}}{If \code{TRUE}, the output is formatted in the same way as
+      \item{\code{wide}}{If \code{TRUE}, the output is formatted in the same way as
 standard EnergyPlus csv output file.}
-
-\item{\code{period}}{A Date or POSIXt vector used to specify which time
+      \item{\code{period}}{A Date or POSIXt vector used to specify which time
 period to return. The year value does not matter and only
 month, day, hour and minute value will be used when
 subsetting. If \code{NULL}, all time period of data is returned.
 Default: \code{NULL}.}
-
-\item{\code{month, day, hour, minute}}{Each is an integer vector for month,
+      \item{\code{month, day, hour, minute}}{Each is an integer vector for month,
 day, hour, minute subsetting of \code{datetime} column when
 querying on the SQL database. If \code{NULL}, no subsetting is
 performed on those components. All possible \code{month}, \code{day},
 \code{hour} and \code{minute} can be obtained using
 \href{../../eplusr/html/EplusSql.html#method-read_table}{\code{$read_table("Time")}}.
 Default: \code{NULL}.}
-
-\item{\code{interval}}{An integer vector used to specify which interval
+      \item{\code{interval}}{An integer vector used to specify which interval
 length of report to extract. If \code{NULL}, all interval will be
 used. Default: \code{NULL}.}
-
-\item{\code{simulation_days}}{An integer vector to specify which simulation
+      \item{\code{simulation_days}}{An integer vector to specify which simulation
 day data to extract. Note that this number resets after warmup
 and at the beginning of an environment period. All possible
 \code{simulation_days} can be obtained using
 \href{../../eplusr/html/EplusSql.html#method-read_table}{\code{$read_table("Time")}}.
 If \code{NULL}, all simulation days will be used. Default: \code{NULL}.}
-
-\item{\code{day_type}}{A character vector to specify which day type of data
+      \item{\code{day_type}}{A character vector to specify which day type of data
 to extract. All possible day types are: \code{Sunday}, \code{Monday},
 \code{Tuesday}, \code{Wednesday}, \code{Thursday}, \code{Friday}, \code{Saturday},
 \code{Holiday}, \code{SummerDesignDay}, \code{WinterDesignDay}, \code{CustomDay1},
@@ -523,8 +490,7 @@ A few grouped options are also provided:
 \item \code{"SpecialDay"}: Equivalent to \code{"DesignDay"} plus \code{"CustomDay"}
 \item \code{"NormalDay"}: Equivalent to \code{"Weekday"} and \code{"Weekend"} plus \code{"Holiday"}
 }}
-
-\item{\code{environment_name}}{A character vector to specify which
+      \item{\code{environment_name}}{A character vector to specify which
 environment data to extract. If \code{NULL}, all environment data
 are returned. Default: \code{NULL}. All possible
 \code{environment_name} for current simulation output can be
@@ -532,11 +498,11 @@ obtained using:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{$read_table("EnvironmentPeriods")
 }\if{html}{\out{</div>}}}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$report_data()} extracts the report data in a
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$report_data()} extracts the report data in a
 \code{\link[data.table:data.table]{data.table::data.table()}} using key values, variable names and other
 specifications.
 
@@ -612,15 +578,13 @@ and date time components are also returned, including:
 
 For convenience, input character arguments matching in
 \verb{$report_data()} are \strong{case-insensitive}.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# read all report data
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# read all report data
 sql$report_data()
 
 # specify output variables using report data dictionary
@@ -655,20 +619,18 @@ sql$report_data(dict[1], environment_name = "San Francisco Intl Ap CA USA TMY3 W
 # can also be done using 'environment_period_index' column
 sql$report_data(dict[1], all = TRUE)[environment_period_index == 3L]
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusSql-tabular_data"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusSql-tabular_data}{}}}
-\subsection{Method \code{tabular_data()}}{
-Read tabular data
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusSql$tabular_data(
+\subsection{\code{EplusSql$tabular_data()}}{
+  Read tabular data
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusSql$tabular_data(
   report_name = NULL,
   report_for = NULL,
   table_name = NULL,
@@ -677,27 +639,24 @@ Read tabular data
   case = "auto",
   wide = FALSE,
   string_value = !wide
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{report_name, report_for, table_name, column_name, row_name}}{Each is
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{report_name, report_for, table_name, column_name, row_name}}{Each is
 a character vector for subsetting when querying the SQL
 database.  For the meaning of each argument, please see the
 description above.}
-
-\item{\code{case}}{A single string used to add a character column \code{case} in
+      \item{\code{case}}{A single string used to add a character column \code{case} in
 the returned results to indicate the case of this simulation.
 If \code{NULL}, no column is added. If \code{"auto"}, the name of the
 IDF file without extension is used. Default: \code{"auto"}.}
-
-\item{\code{wide}}{If \code{TRUE}, each table will be converted into the similar
+      \item{\code{wide}}{If \code{TRUE}, each table will be converted into the similar
 format as it is shown in EnergyPlus HTML output file. Default:
 \code{FALSE}.}
-
-\item{\code{string_value}}{Only applicable when \code{wide} is \code{TRUE}. If
+      \item{\code{string_value}}{Only applicable when \code{wide} is \code{TRUE}. If
 \code{string_value} is \code{FALSE}, instead of keeping all values as
 characters, values in possible numeric columns are converted
 into numbers. Default: the opposite of \code{wide}. Possible
@@ -706,11 +665,11 @@ numeric columns indicate column that:
 \item columns that have associated units
 \item columns that contents numbers
 }}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$tabular_data()} extracts the tabular data in a
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$tabular_data()} extracts the tabular data in a
 \code{\link[data.table:data.table]{data.table::data.table()}} using report, table, column and row name
 specifications. The returned \code{\link[data.table:data.table]{data.table::data.table()}} has
 9 columns:
@@ -728,18 +687,16 @@ specifications. The returned \code{\link[data.table:data.table]{data.table::data
 
 For convenience, input character arguments matching in
 \verb{$tabular_data()} are \strong{case-insensitive}.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}} with 9 columns (when \code{wide} is
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}} with 9 columns (when \code{wide} is
 \code{FALSE}) or a named list of \code{\link[data.table:data.table]{data.table::data.table()}}s where the
 names are the combination of \code{report_name}, \code{report_for} and
 \code{table_name}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# read all tabular data
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# read all tabular data
 sql$tabular_data()
 
 # explicitly specify data you want
@@ -759,42 +716,35 @@ str(sql$tabular_data(
     wide = TRUE, string_value = FALSE
 ))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusSql-print"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusSql-print}{}}}
-\subsection{Method \code{print()}}{
-Print \code{EplusSql} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusSql$print()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$print()} shows the core information of this \code{EplusSql} object,
+\subsection{\code{EplusSql$print()}}{
+  Print \code{EplusSql} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusSql$print()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$print()} shows the core information of this \code{EplusSql} object,
 including the path of the EnergyPlus SQLite file, last modified
 time of the SQLite file and the path of the IDF file with the
 same name in the same folder.
+  }
+  \subsection{Returns}{
+    The \code{EplusSql} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{sql$print()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-The \code{EplusSql} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-sql$print()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 }
