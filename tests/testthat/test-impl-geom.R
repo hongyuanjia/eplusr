@@ -339,4 +339,61 @@ test_that("subset_geom", {
 })
 # }}}
 
+test_that("Direct geometry extraction helpers handle edge cases and empty models", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    # Empty IDF: get_geom_class(), get_building_transformation(), get_zone_transformation(), get_spaces()
+    idf_e <- empty_idf(LATEST_EPLUS_VER)
+    expect_identical(nrow(get_geom_class(idf_e)), 0L)
+    expect_warning(b_e <- get_building_transformation(idf_e), class = "eplusr_warning_geom_no_building")
+    expect_identical(b_e, list(id = NA_integer_, name = NA_character_, north_axis = 0.0))
+    z_e <- get_zone_transformation(idf_e)
+    expect_identical(nrow(z_e), 0L)
+    expect_identical(names(z_e), c("id", "name", "x", "y", "z"))
+    sp_e <- get_spaces(idf_e)
+    expect_identical(nrow(sp_e), 0L)
+    expect_identical(names(sp_e), c("id", "name", "type", "zone"))
+
+    # Zone with missing origin and missing direction of relative north triggers warnings + 0.0 fill
+    idf_z <- empty_idf(LATEST_EPLUS_VER)
+    without_checking(idf_z$add(Zone = list("Z1", NULL, NULL, NULL, NULL), .default = FALSE))
+    expect_warning(
+        expect_warning(z_dt <- get_zone_transformation(idf_z), class = "eplusr_warning_geom_no_zone_origin"),
+        class = "eplusr_warning_geom_no_zone_north"
+    )
+    expect_identical(z_dt$x, 0.0)
+    expect_identical(z_dt$y, 0.0)
+    expect_identical(z_dt$z, 0.0)
+    expect_identical(z_dt$dir_relative_north, 0.0)
+
+    # standardize_geom_value(): mixed-case choice, invalid choice (keep=FALSE vs TRUE), reference normalization, empty DT
+    idf_5z <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5ZoneAirCooled.idf"))
+    idd_env <- get_priv_env(idf_5z)$idd_env()
+    idf_env <- get_priv_env(idf_5z)$idf_env()
+    v_surf <- get_idf_value(idd_env, idf_env, class = "BuildingSurface:Detailed", field = 1:5)
+    expect_identical(nrow(standardize_geom_value(idd_env, idf_env, v_surf[0L])), 0L)
+    v_mod <- copy(v_surf)
+    st_rows <- which(v_mod$field_index == 2L)
+    set(v_mod, st_rows[1L], "value_chr", "wall")
+    set(v_mod, st_rows[2L], "value_chr", "NotAChoice")
+    v_k0 <- standardize_geom_value(idd_env, idf_env, copy(v_mod), keep = FALSE)
+    expect_identical(v_k0$value_chr[st_rows[1L]], "Wall")
+    expect_true(is.na(v_k0$value_chr[st_rows[2L]]))
+    v_k1 <- standardize_geom_value(idd_env, idf_env, copy(v_mod), keep = TRUE)
+    expect_identical(v_k1$value_chr[st_rows[1L]], "Wall")
+    expect_identical(v_k1$value_chr[st_rows[2L]], "NotAChoice")
+
+    # Daylighting reference points on modern IDF (full and subset)
+    idf_h <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "HospitalLowEnergy.idf"))
+    dl_all <- extract_geom_daylighting_point(idf_h)
+    expect_identical(nrow(dl_all$meta), 48L)
+    expect_identical(nrow(dl_all$vertices), 48L)
+    expect_identical(names(dl_all$meta), c("id", "name", "class", "zone_name"))
+    expect_identical(names(dl_all$vertices), c("id", "index", "x", "y", "z"))
+    dl_one <- extract_geom_daylighting_point(idf_h, object = dl_all$meta$id[[1L]])
+    expect_identical(dl_one$meta, dl_all$meta[1L])
+    expect_identical(dl_one$vertices, dl_all$vertices[1L])
+})
+
 # vim: set fdm=marker:

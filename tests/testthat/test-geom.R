@@ -124,4 +124,44 @@ test_that("Ticket 07: vectorized geometry kernel matches scalar math bit-for-bit
 })
 # }}}
 
+test_that("IdfGeometry construction, subset extraction, and parent-sync detection", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "HospitalLowEnergy.idf"))
+
+    # Full construction and subset construction
+    g_full <- IdfGeometry$new(idf)
+    geoms_full <- get_priv_env(g_full)$geoms()
+    expect_identical(nrow(geoms_full$zone), 130L)
+    expect_identical(nrow(geoms_full$surface), 795L)
+    expect_identical(nrow(geoms_full$subsurface), 125L)
+    expect_identical(nrow(geoms_full$shading), 25L)
+    expect_identical(nrow(geoms_full$daylighting_point), 48L)
+
+    sub_ids <- c(geoms_full$surface$id[1:3], geoms_full$subsurface$id[1:2], geoms_full$daylighting_point$id[1:2])
+    g_sub <- IdfGeometry$new(idf, object = sub_ids)
+    geoms_sub <- get_priv_env(g_sub)$geoms()
+    expect_identical(nrow(geoms_sub$surface), 3L)
+    expect_identical(nrow(geoms_sub$subsurface), 2L)
+    expect_identical(nrow(geoms_sub$daylighting_point), 2L)
+    expect_identical(get_priv_env(g_sub)$m_log$object, sub_ids)
+
+    # Parent-sync detection: non-geometry mutation does NOT re-extract, geometry mutation DOES
+    idf2 <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5ZoneAirCooled.idf"))
+    g2 <- IdfGeometry$new(idf2)
+    addr_before <- data.table::address(get_priv_env(g2)$m_geoms$vertices)
+    # Modify non-geometry object (Material)
+    mat_id <- idf2$object_id("Material", simplify = TRUE)[[1L]]
+    idf2$object(mat_id)$set(roughness = "Smooth")
+    expect_identical(data.table::address(get_priv_env(g2)$geoms()$vertices), addr_before)
+
+    # Modify geometry object (BuildingSurface:Detailed vertex) -> must re-extract
+    surf_id <- get_priv_env(g2)$m_geoms$surface$id[[1L]]
+    old_area <- g2$area(object = surf_id)$area
+    idf2$object(surf_id)$set(vertex_1_x_coordinate = 100.0)
+    new_area <- g2$area(object = surf_id)$area
+    expect_false(isTRUE(all.equal(old_area, new_area)))
+})
+
 # vim: set fdm=marker:

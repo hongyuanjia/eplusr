@@ -384,36 +384,71 @@ sep_idd_lines <- function(dt, col = "string") {
             body[has_sl[gt1]] <- stri_trim_right(stri_sub(s_sl[gt1], to = sl[gt1] - 1L))
         }
 
-        # remove slash and delete extra spaces, like "\ group Hybrid Model"
-        slash <- stri_trim_left(stri_sub(s_sl, sl + 1L))
+        # remove slash and delete extra leading whitespace only where present,
+        # like "\ group Hybrid Model"
+        slash <- stri_sub(s_sl, sl + 1L)
+        has_lws <- collapse::whichv(stri_startswith_charclass(slash, "\\p{WHITE_SPACE}"), TRUE)
+        if (length(has_lws)) slash[has_lws] <- stri_trim_left(slash[has_lws])
+
         space_loc <- stri_locate_first_charclass(slash, "[\\:\\ ]")[, 1L]
         na_sp <- collapse::whichNA(space_loc)
         if (length(na_sp)) space_loc[na_sp] <- 0L
 
-        sk <- stri_trans_tolower(stri_sub(slash, to = space_loc - 1L))
-        sv <- stri_trim_left(stri_sub(slash, space_loc + 1L))
+        # deduplicate unique slash keys (~30 unique across ~100k lines) before
+        # lowercasing and classification
+        sk_raw <- stri_sub(slash, to = space_loc - 1L)
+        g_sk <- collapse::GRP(sk_raw, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+        u_sk_raw <- grp_group_values(g_sk)
+        kid <- g_sk$group.id
+        u_sk <- stri_trans_tolower(u_sk_raw)
+        sk <- u_sk[kid]
 
-        # a) for logical slash key, e.g. "\required-field"
-        lgl_idx <- collapse::whichv(sk %chin% IDD_SLASHKEY$type$lgl, TRUE)
-        if (length(lgl_idx)) sv[lgl_idx] <- "TRUE"
+        u_is_lgl <- u_sk %chin% IDD_SLASHKEY$type$lgl
+        u_is_num <- u_sk %chin% c(IDD_SLASHKEY$type$int, IDD_SLASHKEY$type$dbl)
+        u_is_ref <- u_sk %chin% c("reference", "reference-class-name", "object-list")
+        u_is_rsrc <- u_sk %chin% c("reference-class-name", "reference")
+        u_is_ol <- u_sk == "object-list"
+        u_is_valid <- u_sk %chin% unlist(IDD_SLASHKEY$type, use.names = FALSE)
+        u_is_fmt <- u_sk == "format"
+        u_is_typ <- u_sk == "type"
+        u_is_ext <- u_sk == "external-list"
+
+        # a) logical slash keys always take "TRUE"; extract slash_value only for
+        # non-logical keys and trim leading whitespace only where present
+        sv <- rep.int("TRUE", length(has_sl))
+        non_lgl <- collapse::whichv(u_is_lgl[kid], FALSE)
+        if (length(non_lgl)) {
+            sv_nl <- stri_sub(slash[non_lgl], space_loc[non_lgl] + 1L)
+            has_sv_ws <- collapse::whichv(stri_startswith_charclass(sv_nl, "\\p{WHITE_SPACE}"), TRUE)
+            if (length(has_sv_ws)) sv_nl[has_sv_ws] <- stri_trim_left(sv_nl[has_sv_ws])
+            sv[non_lgl] <- sv_nl
+        }
 
         # b) for numeric value slash with comments, e.g. "\extensible:<#> -some comments"
-        num_idx <- collapse::whichv(sk %chin% c(IDD_SLASHKEY$type$int, IDD_SLASHKEY$type$dbl), TRUE)
-        if (length(num_idx)) {
-            sv[num_idx] <- stri_extract_first_regex(
-                sv[num_idx], "[-+]?([0-9]*\\.?[0-9]+(?:[eE][-+]?[0-9]+)?|Inf)"
+        if (any(u_is_num)) {
+            num_idx <- collapse::whichv(u_is_num[kid], TRUE)
+            nv <- sv[num_idx]
+            u_nv <- collapse::funique(nv)
+            u_nv_ext <- stri_extract_first_regex(
+                u_nv, "[-+]?([0-9]*\\.?[0-9]+(?:[eE][-+]?[0-9]+)?|Inf)"
             )
+            sv[num_idx] <- u_nv_ext[collapse::fmatch(nv, u_nv)]
         }
 
         # change all values of reference, object-list and reference-class-name to lower case
-        ref_idx <- collapse::whichv(sk %chin% c("reference", "reference-class-name", "object-list"), TRUE)
-        if (length(ref_idx)) sv[ref_idx] <- stri_trans_tolower(sv[ref_idx])
+        if (any(u_is_ref)) {
+            ref_idx <- collapse::whichv(u_is_ref[kid], TRUE)
+            rv <- sv[ref_idx]
+            u_rv <- collapse::funique(rv)
+            u_rv_lwr <- stri_trans_tolower(u_rv)
+            sv[ref_idx] <- u_rv_lwr[collapse::fmatch(rv, u_rv)]
+        }
 
         # check for mismatched object-list and reference
-        r_src <- collapse::whichv(sk %chin% c("reference-class-name", "reference"), TRUE)
-        refs <- if (length(r_src)) collapse::funique(sv[r_src]) else character(0L)
-        ol_idx <- collapse::whichv(sk, "object-list")
-        if (length(ol_idx)) {
+        if (any(u_is_ol)) {
+            r_src <- if (any(u_is_rsrc)) collapse::whichv(u_is_rsrc[kid], TRUE) else integer(0L)
+            refs <- if (length(r_src)) collapse::funique(sv[r_src]) else character(0L)
+            ol_idx <- collapse::whichv(u_is_ol[kid], TRUE)
             bad_ol <- ol_idx[!sv[ol_idx] %chin% refs]
             if (length(bad_ol)) {
                 parse_error("idd", "Invalid \\object-list value", collapse::ss(dt, has_sl[bad_ol], check = FALSE),
@@ -423,38 +458,46 @@ sep_idd_lines <- function(dt, col = "string") {
         }
 
         # check invalid slash keys
-        valid_keys <- unlist(IDD_SLASHKEY$type, use.names = FALSE)
-        bad_k <- collapse::whichv(sk %chin% valid_keys, FALSE)
-        if (length(bad_k)) {
+        if (any(!u_is_valid)) {
+            bad_k <- collapse::whichv(u_is_valid[kid], FALSE)
             parse_error("idd", "Invalid slash key", collapse::ss(dt, has_sl[bad_k], check = FALSE))
         }
 
-        # check invalid \format value (lowercase only the small subset)
-        fmt_idx <- collapse::whichv(sk, "format")
-        if (length(fmt_idx)) {
-            bad_fmt <- fmt_idx[!stri_trans_tolower(sv[fmt_idx]) %chin%
-                c("singleline", "vertices", "compactschedule", "fluidproperty", "viewfactor", "spectral")]
-            if (length(bad_fmt)) {
+        # check invalid \format value (deduplicate unique values before lowercasing)
+        if (any(u_is_fmt)) {
+            fmt_idx <- collapse::whichv(u_is_fmt[kid], TRUE)
+            fv <- sv[fmt_idx]
+            u_fv <- collapse::funique(fv)
+            bad_u <- !stri_trans_tolower(u_fv) %chin%
+                c("singleline", "vertices", "compactschedule", "fluidproperty", "viewfactor", "spectral")
+            if (any(bad_u)) {
+                bad_fmt <- fmt_idx[fv %chin% u_fv[bad_u]]
                 parse_error("idd", "Invalid format value", collapse::ss(dt, has_sl[bad_fmt], check = FALSE))
             }
         }
 
-        # check invalid \type value
-        typ_idx <- collapse::whichv(sk, "type")
-        if (length(typ_idx)) {
-            bad_typ <- typ_idx[!stri_trans_tolower(sv[typ_idx]) %chin%
-                c("integer", "real", "alpha", "choice", "object-list", "external-list", "node")]
-            if (length(bad_typ)) {
+        # check invalid \type value (deduplicate unique values before lowercasing)
+        if (any(u_is_typ)) {
+            typ_idx <- collapse::whichv(u_is_typ[kid], TRUE)
+            tv <- sv[typ_idx]
+            u_tv <- collapse::funique(tv)
+            bad_u <- !stri_trans_tolower(u_tv) %chin%
+                c("integer", "real", "alpha", "choice", "object-list", "external-list", "node")
+            if (any(bad_u)) {
+                bad_typ <- typ_idx[tv %chin% u_tv[bad_u]]
                 parse_error("idd", "Invalid type value", collapse::ss(dt, has_sl[bad_typ], check = FALSE))
             }
         }
 
-        # check invalid \external-list value
-        ext_idx <- collapse::whichv(sk, "external-list")
-        if (length(ext_idx)) {
-            bad_ext <- ext_idx[!stri_trans_tolower(sv[ext_idx]) %chin%
-                c("autorddvariable", "autorddmeter", "autorddvariablemeter")]
-            if (length(bad_ext)) {
+        # check invalid \external-list value (deduplicate unique values before lowercasing)
+        if (any(u_is_ext)) {
+            ext_idx <- collapse::whichv(u_is_ext[kid], TRUE)
+            ev <- sv[ext_idx]
+            u_ev <- collapse::funique(ev)
+            bad_u <- !stri_trans_tolower(u_ev) %chin%
+                c("autorddvariable", "autorddmeter", "autorddvariablemeter")
+            if (any(bad_u)) {
+                bad_ext <- ext_idx[ev %chin% u_ev[bad_u]]
                 parse_error("idd", "Invalid external list value", collapse::ss(dt, has_sl[bad_ext], check = FALSE))
             }
         }
@@ -490,21 +533,46 @@ mark_idd_lines <- function(dt, type_enum) {
     if (length(non_empty)) {
         b_ne <- body[non_empty]
         t_ne <- type[non_empty]
-        is_comma <- stri_endswith_fixed(b_ne, ",")
-        is_semi <- stri_endswith_fixed(b_ne, ";")
 
-        if (any(is_comma)) t_ne[is_comma] <- type_enum$class
+        # Deduplicate unique non-empty body strings and pre-filter before complex regex
+        g_b <- collapse::GRP(b_ne, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+        u_b <- grp_group_values(g_b)
+        bid <- g_b$group.id
 
-        is_fld <- stri_detect_regex(b_ne, "^([AN]\\d+\\s*,\\s*)+|(([AN]\\d+\\s*,\\s*)*[AN]\\d+\\s*;)$")
-        if (any(is_fld)) {
-            t_ne[is_fld] <- type_enum$field
-            is_fl <- is_fld & is_semi
-            if (any(is_fl)) t_ne[is_fl] <- type_enum$field_last
+        u_comma <- stri_endswith_fixed(u_b, ",")
+        u_semi <- stri_endswith_fixed(u_b, ";")
+
+        u_type <- rep.int(type_enum$unknown, length(u_b))
+        if (any(u_comma)) u_type[u_comma] <- type_enum$class
+
+        # Left branch "^([AN]\\d+\\s*,\\s*)+" requires starting with [AN] and containing ",";
+        # right branch "(([AN]\\d+\\s*,\\s*)*[AN]\\d+\\s*;)$" requires ending with ";".
+        cand <- collapse::whichv(
+            u_semi | (stri_startswith_charclass(u_b, "[AN]") & stri_detect_fixed(u_b, ",")),
+            TRUE
+        )
+        if (length(cand)) {
+            hit <- cand[stri_detect_regex(
+                u_b[cand], "^([AN]\\d+\\s*,\\s*)+|(([AN]\\d+\\s*,\\s*)*[AN]\\d+\\s*;)$"
+            )]
+            if (length(hit)) {
+                u_type[hit] <- type_enum$field
+                fl_hit <- hit[u_semi[hit]]
+                if (length(fl_hit)) u_type[fl_hit] <- type_enum$field_last
+            }
+        }
+
+        is_grp_ne <- t_ne == type_enum$group
+        t_ne <- u_type[bid]
+        if (any(is_grp_ne)) {
+            keep_grp <- is_grp_ne & t_ne == type_enum$unknown
+            if (any(keep_grp)) t_ne[keep_grp] <- type_enum$group
         }
 
         type[non_empty] <- t_ne
 
         # ignore section if exists, e.g. "Simulation Data;"
+        is_semi <- u_semi[bid]
         drop_sub <- collapse::whichv(is_semi & t_ne == type_enum$unknown, TRUE)
         if (length(drop_sub)) {
             keep <- seq_len(n)[-non_empty[drop_sub]]
@@ -708,7 +776,10 @@ get_field_table <- function(dt, type_enum) {
         field_anid <- rep.int(NA_character_, n)
         if (length(sgl_sub)) {
             sgl_rows <- fld_idx[sgl_sub]
-            field_anid[sgl_rows] <- stri_trans_toupper(stri_trim_right(stri_sub(body[sgl_rows], to = -2L)))
+            s_sgl <- body[sgl_rows]
+            u_sgl <- collapse::funique(s_sgl)
+            u_anid <- stri_trans_toupper(stri_trim_right(stri_sub(u_sgl, to = -2L)))
+            field_anid[sgl_rows] <- u_anid[collapse::fmatch(s_sgl, u_sgl)]
         }
         cid <- dt$class_id
         sk <- dt$slash_key
@@ -727,7 +798,10 @@ get_field_table <- function(dt, type_enum) {
         field_anid <- rep.int(NA_character_, n_tot)
         if (length(sgl_sub)) {
             sgl_rows <- fld_idx[sgl_sub]
-            field_anid[starts[sgl_rows]] <- stri_trans_toupper(stri_trim_right(stri_sub(body[sgl_rows], to = -2L)))
+            s_sgl <- body[sgl_rows]
+            u_sgl <- collapse::funique(s_sgl)
+            u_anid <- stri_trans_toupper(stri_trim_right(stri_sub(u_sgl, to = -2L)))
+            field_anid[starts[sgl_rows]] <- u_anid[collapse::fmatch(s_sgl, u_sgl)]
         }
         con_pos <- sequence(l_con, from = starts[con_rows])
         field_anid[con_pos] <- stri_trans_toupper(stri_trim_both(unlist(s_con, use.names = FALSE)))
@@ -979,13 +1053,16 @@ parse_field_property <- function(dt, ref, epw = FALSE) {
         set(dt, NULL, "field_index", rowidv(dt, "class_id"))
     }
 
-    # transform all type values to lower-case
-    set(dt, NULL, "type", stri_trans_tolower(dt[["type"]]))
+    # transform all type values to lower-case and map to integer enum over unique values
+    tp <- dt[["type"]]
+    u_tp <- collapse::funique(tp)
+    u_tp_lwr <- stri_trans_tolower(u_tp)
+    tp_m <- collapse::fmatch(tp, u_tp)
+    set(dt, NULL, "type", u_tp_lwr[tp_m])
 
-    # add an integer-based field type column
     t <- stri_replace_all_fixed(names(IDDFIELD_TYPE), "_", "-")
-    names(t) <- IDDFIELD_TYPE
-    set(dt, NULL, "type_enum", as.integer(chmatch(dt$type, t)))
+    u_tenum <- as.integer(chmatch(u_tp_lwr, t))
+    set(dt, NULL, "type_enum", u_tenum[tp_m])
 
     # rename column `key` to `choice`
     setnames(dt, "key", "choice")
@@ -1010,8 +1087,11 @@ parse_field_property <- function(dt, ref, epw = FALSE) {
         dt <- parse_field_property_exist(dt)
     }
 
-    # add lower underscore name
-    set(dt, NULL, "field_name_us", stri_trans_tolower(underscore_name(dt$field_name)))
+    # add lower underscore name over deduplicated unique field names
+    fn <- dt$field_name
+    u_fn <- collapse::funique(fn)
+    u_fn_us <- stri_trans_tolower(underscore_name(u_fn))
+    set(dt, NULL, "field_name_us", u_fn_us[collapse::fmatch(fn, u_fn)])
 
     col_ref <- c("reference", "reference_class_name", "object_list")
 
@@ -1321,10 +1401,34 @@ parse_field_reference_table <- function(dt) {
     refs <- rbindlist(list(ref_fld, ref_cls), fill = TRUE)
 
     # combine object list and reference
-    obj_ref <- refs[obj_fld, on = list(reference = object_list), allow.cartesian = TRUE]
-
-    set(obj_ref, NULL, "reference", NULL)
-    setcolorder(obj_ref, c("class_id", "field_id", "src_class_id", "src_field_id", "src_enum"))
+    if (!nrow(obj_fld)) {
+        obj_ref <- data.table(
+            class_id = integer(0L), field_id = integer(0L),
+            src_class_id = integer(0L), src_field_id = integer(0L),
+            src_enum = integer(0L)
+        )
+    } else {
+        g_ref <- collapse::GRP(refs$reference, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+        ref_keys <- grp_group_values(g_ref)
+        ref_idx_list <- collapse::gsplit(seq_len(nrow(refs)), g_ref)
+        m_ol <- collapse::fmatch(obj_fld$object_list, ref_keys)
+        if (!anyNA(m_ol)) {
+            lens <- lengths(ref_idx_list)[m_ol]
+            r_idx <- unlist(ref_idx_list[m_ol], use.names = FALSE)
+            obj_ref <- list(
+                class_id = rep.int(obj_fld$class_id, lens),
+                field_id = rep.int(obj_fld$field_id, lens),
+                src_class_id = refs$src_class_id[r_idx],
+                src_field_id = refs$src_field_id[r_idx],
+                src_enum = refs$src_enum[r_idx]
+            )
+            setDT(obj_ref)
+        } else {
+            obj_ref <- refs[obj_fld, on = list(reference = object_list), allow.cartesian = TRUE]
+            set(obj_ref, NULL, "reference", NULL)
+            setcolorder(obj_ref, c("class_id", "field_id", "src_class_id", "src_field_id", "src_enum"))
+        }
+    }
 
     # remove unuseful columns
     set(dt, NULL, c("object_list", "reference", "reference_class_name"), NULL)

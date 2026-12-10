@@ -232,7 +232,8 @@ Epw <- R6::R6Class(classname = "Epw",
                 private$m_path <- normalizePath(path)
             }
 
-            epw_file <- parse_epw_file(path, encoding = encoding)
+            parsed_meta <- new.env(hash = FALSE, parent = emptyenv())
+            epw_file <- parse_epw_file(path, encoding = encoding, cache_out = parsed_meta)
 
             private$m_idf_env <- list2env(epw_file$header, parent = emptyenv())
             private$m_idd <- get_epw_idd(attr(epw_file$header, "version_specs"))
@@ -252,6 +253,12 @@ Epw <- R6::R6Class(classname = "Epw",
             private$m_log$uuid <- unique_id()
             private$m_log$order <- log_init_order(.subset2(private$m_idf_env$object, "object_id"))
             idf_state_init(private$m_idf_env, log = private$m_log)
+            if (!is.null(parsed_meta$period)) {
+                epw_header_cache_set(private$idd_env(), private$m_idf_env, "period", parsed_meta$period)
+            }
+            if (!is.null(parsed_meta$holiday)) {
+                epw_header_cache_set(private$idd_env(), private$m_idf_env, "holiday", parsed_meta$holiday)
+            }
         },
         # }}}
 
@@ -1559,17 +1566,17 @@ epw_ground_temperature <- function(self, private) {
 # epw_holiday {{{
 epw_holiday <- function(self, private, leapyear, dst, holiday) {
     if (missing(leapyear) && missing(dst) && missing(holiday)) {
-        return(parse_epw_header_holiday(private$idd_env(), private$idf_env()))
+        return(get_epw_header_holiday(private$idd_env(), private$idf_env(), copy_dt = TRUE))
     }
 
-    hol <- parse_epw_header_holiday(private$idd_env(), private$idf_env())
+    hol <- get_epw_header_holiday(private$idd_env(), private$idf_env(), copy_dt = FALSE)
     l <- list()
 
     if (!missing(leapyear)) {
         assert_flag(leapyear)
         l$"..1" <- if (leapyear) "Yes" else "No"
 
-        period <- parse_epw_header_period(private$idd_env(), private$idf_env())
+        period <- get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = FALSE)
 
         # note that parsed start and end day in data period can only be
         # either md or ymd type
@@ -1656,7 +1663,7 @@ epw_holiday <- function(self, private, leapyear, dst, holiday) {
     idf_set(self, private, ..(EPW_CLASS$holiday) := l, .default = FALSE, .empty = TRUE)
 
     withCallingHandlers(
-        parse_epw_header_holiday(private$idd_env(), private$idf_env()),
+        get_epw_header_holiday(private$idd_env(), private$idf_env(), copy_dt = TRUE),
         eplusr_warning_epw_header_num_field = function(w) invokeRestart("muffleWarning"),
         eplusr_error_parse_epw_header = function(e) {
             # restore header value
@@ -1714,17 +1721,17 @@ epw_comment2 <- function(self, private, comment) {
 # }}}
 # epw_num_period {{{
 epw_num_period <- function(self, private) {
-    get_idf_value(private$idd_env(), private$idf_env(), EPW_CLASS$period, field = 1L)$value_num
+    as.double(nrow(get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = FALSE)$period))
 }
 # }}}
 # epw_interval {{{
 epw_interval <- function(self, private) {
-    get_idf_value(private$idd_env(), private$idf_env(), EPW_CLASS$period, field = 2L)$value_num
+    get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = FALSE)$interval
 }
 # }}}
 # epw_period {{{
 epw_period <- function(self, private, period, name, start_day_of_week) {
-    p <- parse_epw_header_period(private$idd_env(), private$idf_env())
+    p <- get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = TRUE)
 
     if (!missing(period)) {
         period <- assert_count(period, coerce = TRUE)
@@ -1756,7 +1763,7 @@ epw_period <- function(self, private, period, name, start_day_of_week) {
     idf_set(self, private, ..(EPW_CLASS$period) := l, .default = FALSE, .empty = TRUE)
 
     withCallingHandlers(
-        parse_epw_header_period(private$idd_env(), private$idf_env())$period[period],
+        get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = TRUE)$period[period],
         eplusr_warning_epw_header_num_field = function(w) invokeRestart("muffleWarning"),
         eplusr_error_parse_epw_header = function(e) {
             # restore header value
@@ -2117,7 +2124,7 @@ epw_print <- function(self, private) {
 
     cli::cat_rule("Data Periods")
 
-    period <- parse_epw_header_period(private$idd_env(), private$idf_env())
+    period <- get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = FALSE)
     print(period$period[,
        list(Name = name,
         `StartDayOfWeek` = get_epw_wday(start_day_of_week, label = TRUE),
@@ -2131,7 +2138,13 @@ epw_print <- function(self, private) {
 }
 # }}}
 # epw_deep_clone {{{
-epw_deep_clone <- idf_deep_clone
+epw_deep_clone <- function(self, private, name, value) {
+    if (identical(name, "m_data") && inherits(value, "data.table")) {
+        copy(value)
+    } else {
+        idf_deep_clone(self, private, name, value)
+    }
+}
 # }}}
 # S3 Epw methods {{{
 #' @export

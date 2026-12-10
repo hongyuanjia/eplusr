@@ -68,15 +68,18 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
             if (!is_idf(parent)) parent <- read_idf(parent)
             private$m_parent <- parent
 
+            # resolve geom_class once when subsetting objects
+            gc <- if (is.null(object)) NULL else get_geom_class(private$m_parent, object)
+
             # extract geometry surfaces
-            private$m_geoms <- extract_geom(private$m_parent, object)
+            private$m_geoms <- extract_geom(private$m_parent, object, geom_class = gc)
 
             # init log env
             private$m_log <- new.env(hash = FALSE, parent = emptyenv())
 
             # log input object
             if (!is.null(object)) {
-                private$m_log$object <- get_geom_class(private$m_parent, object)$id
+                private$m_log$object <- gc$id
             }
 
             # add a uuid
@@ -419,31 +422,66 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         cached_parent_order = function() private$m_log$parent_order,
 
         geom_class = function() {
-            # find current geometry objects
-            grp <- c("Thermal Zones and Surfaces", "Daylighting")
-            grp <- grp[private$m_parent$is_valid_group(grp)]
+            # find current geometry objects directly via class_id without full-IDF merge
+            priv <- get_priv_env(private$m_parent)
+            idd_env <- priv$idd_env()
+            idf_env <- priv$idf_env()
 
-            cls <- c("Building", "GlobalGeometryRules")
-            cls <- cls[private$m_parent$is_valid_class(cls)]
-            if (!length(cls)) cls <- NULL
+            grp_dt <- idd_env$group
+            cls_dt <- idd_env$class
+            obj_dt <- idf_env$object
 
-            if (!length(grp)) return(data.table())
+            gids <- .subset2(grp_dt, "group_id")[collapse::fmatch(
+                c("Thermal Zones and Surfaces", "Daylighting"),
+                .subset2(grp_dt, "group_name")
+            )]
+            gids <- gids[collapse::whichNA(gids, invert = TRUE)]
+            if (!length(gids)) return(data.table())
 
-            obj <- get_idf_object_multi_scope(
-                get_priv_env(private$m_parent)$idd_env(),
-                get_priv_env(private$m_parent)$idf_env(),
-                class = cls, group = grp
-            )
-            set(obj, NULL, setdiff(names(obj), c("class_name", "object_id", "object_name")), NULL)
+            c_gid <- .subset2(cls_dt, "group_id")
+            c_cid <- .subset2(cls_dt, "class_id")
+            c_nm <- .subset2(cls_dt, "class_name")
 
-            # category by class names
-            set(obj, NULL, c("type", "subtype", "misc"),
-                as.data.table(stri_split_fixed(obj$class_name, ":", n = 3L, simplify = TRUE))
-            )
-            obj[type %chin% c("Building", "GlobalGeometryRules",
+            extra_cids <- c_cid[collapse::fmatch(c("Building", "GlobalGeometryRules"), c_nm)]
+            extra_cids <- extra_cids[collapse::whichNA(extra_cids, invert = TRUE)]
+            cand_rows <- collapse::funique(c(which(c_cid %in% extra_cids), which(c_gid %in% gids)))
+            if (!length(cand_rows)) return(data.table())
+
+            # pre-filter candidate class names by type before scanning objects
+            cand_nm <- c_nm[cand_rows]
+            parts <- stri_split_fixed(cand_nm, ":", n = 3L, simplify = TRUE)
+            tp <- parts[, 1L]
+            keep_c <- tp %iin% c("Building", "GlobalGeometryRules",
                 "Zone", "Space", "BuildingSurface", "Wall", "RoofCeiling", "Floor",
-                "Wall", "Roof", "Ceiling", "FenestrationSurface", "Window",
-                "Door", "GlazedDoor", "Shading", "Daylighting")]
+                "Roof", "Ceiling", "FenestrationSurface", "Window",
+                "Door", "GlazedDoor", "Shading", "Daylighting")
+            if (!length(keep_c)) {
+                return(data.table(
+                    class_name = character(0L), object_id = integer(0L),
+                    object_name = character(0L), type = character(0L),
+                    subtype = character(0L), misc = character(0L)
+                ))
+            }
+
+            keep_cids <- c_cid[cand_rows[keep_c]]
+            o_rows <- .subset2(obj_dt, "class_id") %iin% keep_cids
+            if (!length(o_rows)) {
+                return(data.table(
+                    class_name = character(0L), object_id = integer(0L),
+                    object_name = character(0L), type = character(0L),
+                    subtype = character(0L), misc = character(0L)
+                ))
+            }
+
+            m <- collapse::fmatch(.subset2(obj_dt, "class_id")[o_rows], keep_cids)
+            data.table(
+                class_name = cand_nm[keep_c][m],
+                object_id = .subset2(obj_dt, "object_id")[o_rows],
+                object_name = .subset2(obj_dt, "object_name")[o_rows],
+                type = tp[keep_c][m],
+                subtype = parts[keep_c, 2L][m],
+                misc = parts[keep_c, 3L][m]
+            )
         },
         log_geom_class = function() private$m_log$geom_class <- private$geom_class(),
         cached_geom_class = function() private$m_log$geom_class,

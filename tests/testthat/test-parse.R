@@ -622,4 +622,125 @@ test_that("parse_idf_file()", {
 })
 # }}}
 
+test_that("IDD cold parse deduplicated slash keys, field-name normalization, pre-filtering, and exact error lines", {
+    # Mixed-case slash keys, leading whitespace after backslash & delimiter,
+    # repeated field names, multi-field line, class starting with A/N, section line,
+    # mixed reference + reference-class-name cartesian expansion
+    idd_txt <- paste(
+        "!IDD_Version 9.9.9",
+        "!IDD_BUILD abcdef1234",
+        "Simulation Data;",
+        "\\ group   Custom Group",
+        "AirLoopClass,",
+        "  \\MEMO Test memo line",
+        "  \\EXTENSIBLE:2 - comment after extensible",
+        "  A1, \\FIELD   Name",
+        "      \\TYPE Alpha",
+        "      \\REQUIRED-FIELD",
+        "      \\REFERENCE SharedRefs",
+        "      \\REFERENCE-CLASS-NAME SharedRefs",
+        "  N1, N2; \\FIELD Repeated Field Name",
+        "      \\TYPE Real",
+        "      \\MINIMUM> 0.5 ! inline comment",
+        "NodeConsumer,",
+        "  \\FORMAT SingleLine",
+        "  A1, \\FIELD   Repeated Field Name",
+        "      \\TYPE Object-List",
+        "      \\OBJECT-LIST sharedrefs",
+        "  N1,",
+        "  A2; \\FIELD External Var",
+        "      \\TYPE External-List",
+        "      \\EXTERNAL-LIST AutoRDDVariable",
+        sep = "\n"
+    )
+    expect_silent(p <- parse_idd_file(idd_txt))
+    expect_identical(p$group$group_name, "Custom Group")
+    expect_identical(p$class$class_name, c("AirLoopClass", "NodeConsumer"))
+    expect_identical(p$class$num_extensible, c(2L, 0L))
+    expect_identical(p$class$format, c("standard", "SingleLine"))
+    expect_identical(p$field$field_anid, c("A1", "N1", "N2", "A1", "N1", "A2"))
+    expect_identical(p$field$field_name_us, c("name", "repeated_field_name", "repeated_field_name", "repeated_field_name", "n1", "external_var"))
+    expect_identical(p$field$type, c("alpha", "real", "real", "object-list", "real", "external-list"))
+    expect_identical(p$field$type_enum, c(4L, 2L, 2L, 5L, 2L, 7L))
+    expect_identical(p$field$src_enum, c(3L, 0L, 0L, 0L, 0L, 0L))
+    expect_identical(nrow(p$reference), 2L)
+    expect_identical(p$reference$src_enum, c(2L, 1L))
+
+    # Exact parse_error() line numbers and error classes across malformed inputs
+    # 1. Invalid line starting with A/N (pre-filter candidate that fails regex)
+    err_ln <- catch_cnd(parse_idd_file(paste(
+        "!IDD_Version 9.9.9",
+        "\\group G1",
+        "Cls1,",
+        "  A1;",
+        "A1 not a valid field",
+        sep = "\n"
+    )))
+    expect_s3_class(err_ln, "eplusr_error_parse_idd")
+    expect_identical(err_ln$data$line, 5L)
+
+    # 2. Invalid bare backslash key
+    err_sl <- catch_cnd(parse_idd_file(paste(
+        "!IDD_Version 9.9.9",
+        "\\group G1",
+        "Cls1,",
+        "  A1; \\",
+        sep = "\n"
+    )))
+    expect_s3_class(err_sl, "eplusr_error_parse_idd")
+    expect_match(conditionMessage(err_sl), "Invalid slash key")
+    expect_identical(err_sl$data$line, 4L)
+
+    # 3. Invalid \type value with exact line number
+    err_tp <- catch_cnd(parse_idd_file(paste(
+        "!IDD_Version 9.9.9",
+        "\\group G1",
+        "Cls1,",
+        "  A1, \\type Alpha",
+        "  A2; \\type BogusType",
+        sep = "\n"
+    )))
+    expect_s3_class(err_tp, "eplusr_error_parse_idd")
+    expect_match(conditionMessage(err_tp), "Invalid type value")
+    expect_identical(err_tp$data$line, 5L)
+
+    # 4. Invalid \format value with exact line number
+    err_fm <- catch_cnd(parse_idd_file(paste(
+        "!IDD_Version 9.9.9",
+        "\\group G1",
+        "Cls1,",
+        "  \\format BogusFmt",
+        "  A1;",
+        sep = "\n"
+    )))
+    expect_s3_class(err_fm, "eplusr_error_parse_idd")
+    expect_match(conditionMessage(err_fm), "Invalid format value")
+    expect_identical(err_fm$data$line, 4L)
+
+    # 5. Invalid \external-list value with exact line number
+    err_ex <- catch_cnd(parse_idd_file(paste(
+        "!IDD_Version 9.9.9",
+        "\\group G1",
+        "Cls1,",
+        "  A1; \\external-list BadExt",
+        sep = "\n"
+    )))
+    expect_s3_class(err_ex, "eplusr_error_parse_idd")
+    expect_match(conditionMessage(err_ex), "Invalid external list value")
+    expect_identical(err_ex$data$line, 4L)
+
+    # 6. Mismatched \object-list takes precedence over invalid \format and reports exact line
+    err_ol <- catch_cnd(parse_idd_file(paste(
+        "!IDD_Version 9.9.9",
+        "\\group G1",
+        "Cls1,",
+        "  \\format BadFmt",
+        "  A1; \\object-list missing_ref",
+        sep = "\n"
+    )))
+    expect_s3_class(err_ol, "eplusr_error_parse_idd")
+    expect_match(conditionMessage(err_ol), "Invalid \\\\object-list value")
+    expect_identical(err_ol$data$line, 5L)
+})
+
 # vim: set fdm=marker:

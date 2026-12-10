@@ -17,26 +17,204 @@ get_first_vertex_field_index <- function(ver) {
     )
 }
 
+# geom_resolve_objects {{{
+geom_resolve_objects <- function(idd_env, idf_env, class_names, obj_ids = NULL) {
+    obj_dt <- idf_env$object
+    cls_dt <- idd_env$class
+    idd_cache <- get_idd_cache(idd_env)
+    if (!is.null(obj_ids)) {
+        u_oid <- collapse::funique(as.integer(obj_ids))
+        o_rows <- idf_object_rows(idf_env, u_oid, order = "input")
+        o_rows <- o_rows[collapse::whichNA(o_rows, invert = TRUE)]
+    } else {
+        u_cls <- collapse::funique(class_names)
+        m_c <- collapse::fmatch(u_cls, .subset2(cls_dt, "class_name"))
+        cids <- .subset2(cls_dt, "class_id")[m_c[collapse::whichNA(m_c, invert = TRUE)]]
+        o_rows <- if (length(cids)) .subset2(obj_dt, "class_id") %iin% cids else integer(0L)
+    }
+    if (!length(o_rows)) {
+        return(list(object_id = integer(0L), object_name = character(0L), class_id = integer(0L), class_name = character(0L)))
+    }
+    o_ids <- .subset2(obj_dt, "object_id")[o_rows]
+    o_cids <- .subset2(obj_dt, "class_id")[o_rows]
+    o_nms <- .subset2(obj_dt, "object_name")[o_rows]
+    o_cnms <- .subset2(cls_dt, "class_name")[idd_class_id_rows(idd_cache, cls_dt, o_cids)]
+    list(object_id = o_ids, object_name = o_nms, class_id = o_cids, class_name = o_cnms)
+}
+# }}}
+# standardize_geom_value {{{
+standardize_geom_value <- function(idd_env, idf_env, dt_value, keep = FALSE) {
+    n <- nrow(dt_value)
+    if (!n) return(dt_value)
+
+    idd_cache <- get_idd_cache(idd_env)
+    fld_dt <- idd_env$field
+    fids <- .subset2(dt_value, "field_id")
+    fld_rows <- idd_field_id_rows(idd_cache, fld_dt, fids)
+    type_enum <- .subset2(fld_dt, "type_enum")[fld_rows]
+
+    # Choice standardization grouped by unique field_id (avoids per-row choice lowercasing)
+    i_ch <- collapse::whichv(type_enum, IDDFIELD_TYPE$choice)
+    if (length(i_ch)) {
+        ch_fids <- fids[i_ch]
+        ch_vals <- .subset2(dt_value, "value_chr")[i_ch]
+        g_fid <- collapse::GRP(ch_fids, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+        u_fids <- grp_group_values(g_fid)
+        fid_grps <- collapse::gsplit(seq_along(i_ch), g_fid)
+        choices_col <- .subset2(fld_dt, "choice")
+        u_frows <- idd_field_id_rows(idd_cache, fld_dt, u_fids)
+        for (k in seq_along(u_fids)) {
+            pos <- fid_grps[[k]]
+            ch <- choices_col[[u_frows[[k]]]]
+            ch_lwr <- stri_trans_tolower(ch)
+            sub_v <- ch_vals[pos]
+            u_v <- collapse::funique(sub_v)
+            m <- chmatch(stri_trans_tolower(u_v), ch_lwr)
+            u_out <- if (keep) ifelse(is.na(m), u_v, ch[m]) else ch[m]
+            ch_vals[pos] <- u_out[collapse::fmatch(sub_v, u_v)]
+        }
+        set(dt_value, i_ch, "value_chr", ch_vals)
+    }
+
+    # Reference standardization via cached ref_by_oid and O(1) idf_value_id_rows
+    i_ref <- collapse::whichv(type_enum, IDDFIELD_TYPE$object_list)
+    if (length(i_ref) && nrow(idf_env$reference)) {
+        ref_oids <- collapse::funique(.subset2(dt_value, "object_id")[i_ref])
+        r_rows <- idf_ref_rows(idf_env, ref_oids, by = "object_id")
+        if (length(r_rows)) {
+            ref_dt <- idf_env$reference
+            r_vid <- .subset2(ref_dt, "value_id")[r_rows]
+            r_svid <- .subset2(ref_dt, "src_value_id")[r_rows]
+            if (collapse::any_duplicated(r_vid)) {
+                keep_r <- !duplicated(r_vid, fromLast = TRUE)
+                r_vid <- r_vid[keep_r]
+                r_svid <- r_svid[keep_r]
+            }
+            m <- collapse::fmatch(.subset2(dt_value, "value_id")[i_ref], r_vid)
+            ok <- collapse::whichNA(m, invert = TRUE)
+            if (length(ok)) {
+                src_rows <- idf_value_id_rows(idf_env, r_svid[m[ok]])
+                val_dt <- idf_env$value
+                src_chr <- .subset2(val_dt, "value_chr")[src_rows]
+                src_num <- .subset2(val_dt, "value_num")[src_rows]
+                if (keep) {
+                    has_chr <- collapse::whichNA(src_chr, invert = TRUE)
+                    if (length(has_chr)) {
+                        set(dt_value, i_ref[ok[has_chr]], c("value_chr", "value_num"),
+                            list(src_chr[has_chr], src_num[has_chr]))
+                    }
+                } else {
+                    set(dt_value, i_ref[ok], c("value_chr", "value_num"),
+                        list(src_chr, src_num))
+                }
+            }
+        }
+    }
+
+    dt_value
+}
+# }}}
+# geom_pivot_meta_chr {{{
+geom_pivot_meta_chr <- function(meta, extra_id_cols = "class_name", required_fields = NULL) {
+    oids <- .subset2(meta, "object_id")
+    n <- length(oids)
+    g_oid <- collapse::GRP(oids, sort = TRUE, return.groups = TRUE, return.order = FALSE)
+    u_oid <- grp_group_values(g_oid)
+    M <- length(u_oid)
+    oid_gid <- g_oid$group.id
+    first_pos <- g_oid$group.starts
+
+    fnames <- .subset2(meta, "field_name")
+    g_fn <- collapse::GRP(fnames, sort = TRUE, return.groups = TRUE, return.order = FALSE)
+    u_fn <- grp_group_values(g_fn)
+    fn_groups <- collapse::gsplit(seq_len(n), g_fn)
+
+    all_fn <- if (is.null(required_fields)) u_fn else sort(collapse::funique(c(u_fn, required_fields)))
+    vchr <- .subset2(meta, "value_chr")
+
+    out <- vector("list", 1L + length(extra_id_cols) + length(all_fn))
+    names(out) <- c("object_id", extra_id_cols, all_fn)
+    out[["object_id"]] <- u_oid
+    for (ic in extra_id_cols) {
+        out[[ic]] <- .subset2(meta, ic)[first_pos]
+    }
+    for (fn_nm in all_fn) {
+        out[[fn_nm]] <- rep.int(NA_character_, M)
+    }
+    for (k in seq_along(u_fn)) {
+        idx <- fn_groups[[k]]
+        out[[u_fn[[k]]]][oid_gid[idx]] <- vchr[idx]
+    }
+    setDT(out)
+    out
+}
+# }}}
+
 # get_geom_class {{{
 get_geom_class <- function(idf, object = NULL) {
-    # geometry and daylighting points
-    cls <- idf$class_name(by_group = TRUE)[c("Thermal Zones and Surfaces", "Daylighting")]
-    cls <- data.table(class = unlist(cls))
-    # category by class names
-    set(cls, NULL, c("type", "subtype", "misc"),
-        as.data.table(stri_split_fixed(cls$class, ":", n = 3L, simplify = TRUE))
-    )
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
 
-    cls[type %chin% c("BuildingSurface", "Wall", "RoofCeiling", "Floor", "Wall", "Roof", "Ceiling"), category := "Surface"]
-    cls[type %chin% c("FenestrationSurface", "Window", "Door", "GlazedDoor"), category := "SubSurface"]
-    cls[type == "RoofCeiling", subtype := "Roof"]
-    cls[type == "Shading", category := "Shading"]
-    cls[type == "Daylighting", category := "Daylighting"]
-    cls <- setcolorder(cls[collapse::whichNA(cls$category, invert = TRUE)], "category")
+    # Find geometry and daylighting classes directly from idd_env$class + idf_env$object
+    # without scanning all classes across the entire IDF.
+    grp_dt <- idd_env$group
+    cls_dt <- idd_env$class
+    obj_cids <- collapse::funique(.subset2(idf_env$object, "class_id"))
+    gids <- .subset2(grp_dt, "group_id")[collapse::fmatch(
+        c("Thermal Zones and Surfaces", "Daylighting"),
+        .subset2(grp_dt, "group_name")
+    )]
+    gids <- gids[collapse::whichNA(gids, invert = TRUE)]
+
+    cls_names <- character(0L)
+    if (length(gids) && length(obj_cids)) {
+        c_gid <- .subset2(cls_dt, "group_id")
+        c_cid <- .subset2(cls_dt, "class_id")
+        c_nm <- .subset2(cls_dt, "class_name")
+        in_obj <- c_cid %iin% obj_cids
+        if (length(in_obj)) {
+            for (g in gids) {
+                sub_i <- in_obj[collapse::whichv(c_gid[in_obj], g)]
+                if (length(sub_i)) cls_names <- c(cls_names, c_nm[sub_i])
+            }
+        }
+    }
+
+    if (!length(cls_names)) {
+        cls <- data.table(
+            category = character(0L), class = character(0L),
+            type = character(0L), subtype = character(0L), misc = character(0L)
+        )
+    } else {
+        parts <- stri_split_fixed(cls_names, ":", n = 3L, simplify = TRUE)
+        tp <- parts[, 1L]
+        subtp <- parts[, 2L]
+        msc <- parts[, 3L]
+        catg <- rep.int(NA_character_, length(cls_names))
+        i <- tp %iin% c("BuildingSurface", "Wall", "RoofCeiling", "Floor", "Roof", "Ceiling")
+        if (length(i)) catg[i] <- "Surface"
+        i <- tp %iin% c("FenestrationSurface", "Window", "Door", "GlazedDoor")
+        if (length(i)) catg[i] <- "SubSurface"
+        i <- collapse::whichv(tp, "RoofCeiling")
+        if (length(i)) subtp[i] <- "Roof"
+        i <- collapse::whichv(tp, "Shading")
+        if (length(i)) catg[i] <- "Shading"
+        i <- collapse::whichv(tp, "Daylighting")
+        if (length(i)) catg[i] <- "Daylighting"
+        keep <- collapse::whichNA(catg, invert = TRUE)
+        cls <- data.table(
+            category = catg[keep],
+            class = cls_names[keep],
+            type = tp[keep],
+            subtype = subtp[keep],
+            misc = msc[keep]
+        )
+    }
 
     if (is.null(object)) return(cls)
 
-    obj <- get_idf_object(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(),
+    obj <- get_idf_object(idd_env, idf_env,
         object = object, ignore_case = TRUE)[, list(class = class_name,
             id = object_id, name = object_name)]
 
@@ -46,7 +224,13 @@ get_geom_class <- function(idf, object = NULL) {
 
 # get_global_geom_rules {{{
 get_global_geom_rules <- function(idf) {
-    if (!idf$is_valid_class("GlobalGeometryRules")) {
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+    ggr_cid <- .subset2(idd_env$class, "class_id")[collapse::fmatch("GlobalGeometryRules", .subset2(idd_env$class, "class_name"))]
+    has_ggr <- !is.na(ggr_cid) && any(.subset2(idf_env$object, "class_id") == ggr_cid)
+
+    if (!has_ggr) {
         warn("No 'GlobalGeometryRules' object found in current IDF. Assuming all defaults.",
             "geom_no_global_geom_rules"
         )
@@ -58,13 +242,13 @@ get_global_geom_rules <- function(idf) {
             rectangular_surface_coordinate_system = "relative"
         )
     } else {
-        rules <- get_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(),
+        rules <- get_idf_value(idd_env, idf_env,
             "GlobalGeometryRules", all = TRUE, property = "choice"
         )
         # assign default value for missing fields
-        if (any(i <- rules$value_id < 0L)) {
+        if (any(rules$value_id < 0L)) {
             rules <- assign_idf_value_default(
-                get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(),
+                idd_env, idf_env,
                 rules[value_id < 0L, defaulted := TRUE]
             )
             set(rules, NULL, "defaulted", NULL)
@@ -80,15 +264,19 @@ get_global_geom_rules <- function(idf) {
                 ), "geom_invalid_ggr")
                 rules[[i]] <- stri_trans_tolower(choices[[i]][[1L]])
             } else {
-                if (stri_trans_tolower(rules[[i]]) == "absolute") rules[[i]] <- "world"
+                val_lwr <- stri_trans_tolower(rules[[i]])
+                if (val_lwr == "absolute") {
+                    rules[[i]] <- "world"
+                    val_lwr <- "world"
+                }
 
-                if (!stri_trans_tolower(rules[[i]]) %chin% stri_trans_tolower(choices[[i]])) {
+                if (!val_lwr %chin% stri_trans_tolower(choices[[i]])) {
                     warn(sprintf("Invalid '%s' found ('%s') in 'GlobalGeometryRules'. Assuming '%s'.",
                         names(rules[i]), rules[[i]], choices[[i]][[1L]]
                     ), "geom_invalid_ggr")
                     rules[[i]] <- stri_trans_tolower(choices[[i]][[1L]])
                 } else {
-                    rules[[i]] <- stri_trans_tolower(rules[[i]])
+                    rules[[i]] <- val_lwr
                 }
             }
         }
@@ -102,18 +290,32 @@ get_global_geom_rules <- function(idf) {
 
 # get_building_transformation {{{
 get_building_transformation <- function(idf) {
-    if (!idf$is_valid_class("Building")) {
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+    bldg_cid <- .subset2(idd_env$class, "class_id")[collapse::fmatch("Building", .subset2(idd_env$class, "class_name"))]
+    obj_rows <- if (is.na(bldg_cid)) integer(0L) else collapse::whichv(.subset2(idf_env$object, "class_id"), bldg_cid)
+
+    if (!length(obj_rows)) {
         warn("Could not find 'Building' object, assuming 0 rotation", "geom_no_building")
 
         list(id = NA_integer_, name = NA_character_, north_axis = 0.0)
     } else {
         # NOTE: Always check 'Building' class when adding compatibility for new
         # EnergyPlus versions
-        bldg <- get_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(),
-            "Building", field = 2L, complete = TRUE)
-        id <- bldg$object_id[[1L]]
-        name <- bldg$object_name[[1L]]
-        north_axis <- bldg$value_num[[2L]]
+        r1 <- obj_rows[[1L]]
+        id <- .subset2(idf_env$object, "object_id")[[r1]]
+        name <- .subset2(idf_env$object, "object_name")[[r1]]
+        v_rows <- idf_value_rows(idf_env, id, order = "table")
+        north_axis <- NA_real_
+        if (length(v_rows)) {
+            idd_cache <- get_idd_cache(idd_env)
+            fld_dt <- idd_env$field
+            v_fids <- .subset2(idf_env$value, "field_id")[v_rows]
+            v_fidx <- .subset2(fld_dt, "field_index")[idd_field_id_rows(idd_cache, fld_dt, v_fids)]
+            i2 <- collapse::whichv(v_fidx, 2L)
+            if (length(i2)) north_axis <- .subset2(idf_env$value, "value_num")[[v_rows[[i2[[1L]]]]]]
+        }
 
         if (is.na(north_axis)) {
             warn("North Axis unknown. Using 0.", "geom_unknown_north_axis")
@@ -127,15 +329,59 @@ get_building_transformation <- function(idf) {
 
 # get_zone_transformation {{{
 get_zone_transformation <- function(idf) {
-    if (!idf$is_valid_class("Zone")) {
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+    z_cid <- .subset2(idd_env$class, "class_id")[collapse::fmatch("Zone", .subset2(idd_env$class, "class_name"))]
+    obj_rows <- if (is.na(z_cid)) integer(0L) else collapse::whichv(.subset2(idf_env$object, "class_id"), z_cid)
+
+    if (!length(obj_rows)) {
         zone <- data.table(id = integer(), name = character(), x = double(), y = double(), z = double())
     } else {
-        zone <- idf$to_table(class = "Zone", wide = TRUE, all = TRUE, string_value = FALSE)[
-            , .SD, .SDcols = c("id", "name", paste(c("X", "Y", "Z"), "Origin"), "Direction of Relative North")]
-        setnames(zone, c("id", "name", "x", "y", "z", "dir_relative_north"))
-        if (nrow(mis_origin <- na.omit(zone, by = c("x", "y", "z"), invert = TRUE))) {
+        z_ids <- .subset2(idf_env$object, "object_id")[obj_rows]
+        z_nms <- .subset2(idf_env$object, "object_name")[obj_rows]
+        n_z <- length(z_ids)
+
+        idd_cache <- get_idd_cache(idd_env)
+        fld_dt <- idd_env$field
+        z_frows <- if (idd_cache$can_index_field) {
+            seq.int(idd_cache$field_offset[[z_cid]] + 1L, idd_cache$field_end[[z_cid]])
+        } else {
+            collapse::whichv(.subset2(fld_dt, "class_id"), z_cid)
+        }
+        z_fnms <- .subset2(fld_dt, "field_name")[z_frows]
+        z_fids_all <- .subset2(fld_dt, "field_id")[z_frows]
+        req_fnms <- c("X Origin", "Y Origin", "Z Origin", "Direction of Relative North")
+        req_fids <- z_fids_all[collapse::fmatch(req_fnms, z_fnms)]
+
+        x_v <- rep.int(NA_real_, n_z)
+        y_v <- rep.int(NA_real_, n_z)
+        z_v <- rep.int(NA_real_, n_z)
+        dir_v <- rep.int(NA_real_, n_z)
+
+        v_rows <- idf_value_rows(idf_env, z_ids, order = "table")
+        if (length(v_rows)) {
+            val_dt <- idf_env$value
+            v_fids <- .subset2(val_dt, "field_id")[v_rows]
+            sub_k <- v_fids %iin% req_fids
+            if (length(sub_k)) {
+                vr <- v_rows[sub_k]
+                vf <- v_fids[sub_k]
+                vo <- .subset2(val_dt, "object_id")[vr]
+                vn <- .subset2(val_dt, "value_num")[vr]
+                m_z <- collapse::fmatch(vo, z_ids)
+                ix <- collapse::whichv(vf, req_fids[[1L]]); if (length(ix)) x_v[m_z[ix]] <- vn[ix]
+                iy <- collapse::whichv(vf, req_fids[[2L]]); if (length(iy)) y_v[m_z[iy]] <- vn[iy]
+                iz <- collapse::whichv(vf, req_fids[[3L]]); if (length(iz)) z_v[m_z[iz]] <- vn[iz]
+                id_n <- collapse::whichv(vf, req_fids[[4L]]); if (length(id_n)) dir_v[m_z[id_n]] <- vn[id_n]
+            }
+        }
+
+        zone <- data.table(id = z_ids, name = z_nms, x = x_v, y = y_v, z = z_v, dir_relative_north = dir_v)
+        if (anyNA(x_v) || anyNA(y_v) || anyNA(z_v)) {
+            mis_i <- collapse::whichv(is.na(x_v) | is.na(y_v) | is.na(z_v), TRUE)
             warn(paste0("Zone below has unknown origin. (0, 0, 0) will be used:\n",
-                collapse_chr(mis_origin$name)
+                collapse_chr(z_nms[mis_i])
             ), "geom_no_zone_origin")
             i <- collapse::whichNA(zone$x)
             if (length(i)) set(zone, i, "x", 0.0)
@@ -145,9 +391,9 @@ get_zone_transformation <- function(idf) {
             if (length(i)) set(zone, i, "z", 0.0)
         }
 
-        if (anyNA(zone$dir_relative_north)) {
+        if (anyNA(dir_v)) {
             warn(paste0("Zone below has unknown direction of relative North. 0 will be used:\n",
-                collapse_chr(zone[is.na(dir_relative_north), name])
+                collapse_chr(z_nms[collapse::whichNA(dir_v)])
             ), "geom_no_zone_north")
 
             i <- collapse::whichNA(zone$dir_relative_north)
@@ -159,24 +405,31 @@ get_zone_transformation <- function(idf) {
 # }}}
 
 get_spaces <- function(idf) {
-    if (!idf$is_valid_class("Space")) {
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+    sp_cid <- .subset2(idd_env$class, "class_id")[collapse::fmatch("Space", .subset2(idd_env$class, "class_name"))]
+    has_sp <- !is.na(sp_cid) && any(.subset2(idf_env$object, "class_id") == sp_cid)
+
+    if (!has_sp) {
         space <- data.table(id = integer(), name = character(), type = character(), zone = character())
     } else {
-        space <- get_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(),
+        space <- get_idf_value(idd_env, idf_env,
             class = "Space", field = c("Name", "Zone Name", "Space Type"))
-        space <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), space, keep = FALSE)
-        space <- dcast.data.table(space, object_id + class_name ~ field_name, value.var = "value_chr")
-        set(space, NULL, "class_name", NULL)
+        space <- standardize_geom_value(idd_env, idf_env, space, keep = FALSE)
+        space <- geom_pivot_meta_chr(space, extra_id_cols = character(0L),
+            required_fields = c("Name", "Space Type", "Zone Name"))
         setnames(space, lower_name(names(space)))
         setcolorder(space, c("object_id", "name", "space_type", "zone_name"))
         setnames(space, c("id", "name", "type", "zone"))
+        setattr(space, "sorted", "id")
     }
     space
 }
 
 # extract_geom {{{
-extract_geom <- function(idf, object = NULL) {
-    geom_class <- get_geom_class(idf, object)
+extract_geom <- function(idf, object = NULL, geom_class = NULL) {
+    if (is.null(geom_class)) geom_class <- get_geom_class(idf, object)
 
     # get current global geometry rules
     rules <- get_global_geom_rules(idf)
@@ -232,10 +485,22 @@ extract_geom_surface <- function(idf, geom_class = NULL, object = NULL) {
     detailed <- extract_geom_surface_detailed(idf, geom_class)
     simple <- extract_geom_surface_simple(idf, geom_class)
 
-    meta <- rbindlist(list(detailed$meta, simple$meta))
-    vertices <- rbindlist(list(detailed$vertices, simple$vertices))
+    if (!nrow(simple$meta)) {
+        meta <- detailed$meta
+        vertices <- detailed$vertices
+    } else if (!nrow(detailed$meta)) {
+        meta <- simple$meta
+        vertices <- simple$vertices
+    } else {
+        meta <- rbindlist(list(detailed$meta, simple$meta))
+        vertices <- rbindlist(list(detailed$vertices, simple$vertices))
+    }
     if (nrow(meta)) {
-        list(meta = setorderv(meta, "id"), vertices = setorderv(vertices, "id"))
+        if (!is.null(attr(meta, "sorted"))) setattr(meta, "sorted", NULL)
+        if (!is.null(attr(vertices, "sorted"))) setattr(vertices, "sorted", NULL)
+        if (is.unsorted(.subset2(meta, "id"))) setorderv(meta, "id")
+        if (is.unsorted(.subset2(vertices, "id"))) setorderv(vertices, "id")
+        list(meta = meta, vertices = vertices)
     } else {
         list(meta = meta, vertices = vertices)
     }
@@ -252,26 +517,51 @@ extract_geom_surface_detailed <- function(idf, geom_class = NULL, object = NULL)
 
     if (!nrow(geom_class)) return(list(meta = data.table(), vertices = data.table()))
 
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+
     # NOTE: handle 'Space' class added in EnergyPlus v9.6
     has_space <- idf$version() > "9.5"
 
     # fields needed
-    fld <- get_idd_field(get_priv_env(idf)$idd_env(), "BuildingSurface:Detailed",
+    fld <- get_idd_field(idd_env, "BuildingSurface:Detailed",
         # NOTE: Always check 'BuildingSurface:Detailed' class when adding
         # compatibility for new EnergyPlus versions
         c(1:8, if (has_space) 9L)
     )$field_name
 
-    # extract data
-    dt <- get_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(),
-        class = geom_class$class, object = geom_class$id, complete = TRUE,
-        property = "extensible_group"
-    )[field_name %chin% fld | extensible_group > 0L]
+    # direct value slice via idf_value_rows + idd_field_id_rows
+    objs <- geom_resolve_objects(idd_env, idf_env, geom_class$class, geom_class$id)
+    v_rows <- idf_value_rows(idf_env, objs$object_id, order = "table")
+    val_dt <- idf_env$value
+    fld_dt <- idd_env$field
+    idd_cache <- get_idd_cache(idd_env)
+
+    v_oids <- .subset2(val_dt, "object_id")[v_rows]
+    v_fids <- .subset2(val_dt, "field_id")[v_rows]
+    frows <- idd_field_id_rows(idd_cache, fld_dt, v_fids)
+    egrp <- .subset2(fld_dt, "extensible_group")[frows]
+    fnms <- .subset2(fld_dt, "field_name")[frows]
+
+    is_ext <- egrp > 0L
+    m_idx <- collapse::whichv(!is_ext & fnms %chin% fld, TRUE)
+    v_idx <- collapse::whichv(is_ext, TRUE)
 
     # meta
-    meta <- dt[collapse::whichv(dt$extensible_group, 0L)]
-    meta <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), meta, keep = FALSE)
-    meta <- dcast.data.table(meta, object_id + class_name ~ field_name, value.var = "value_chr")
+    o_map <- collapse::fmatch(v_oids[m_idx], objs$object_id)
+    meta <- list(
+        object_id = v_oids[m_idx],
+        class_name = objs$class_name[o_map],
+        field_id = v_fids[m_idx],
+        field_name = fnms[m_idx],
+        value_id = .subset2(val_dt, "value_id")[v_rows[m_idx]],
+        value_chr = .subset2(val_dt, "value_chr")[v_rows[m_idx]],
+        value_num = .subset2(val_dt, "value_num")[v_rows[m_idx]]
+    )
+    setDT(meta)
+    meta <- standardize_geom_value(idd_env, idf_env, meta, keep = FALSE)
+    meta <- geom_pivot_meta_chr(meta, extra_id_cols = "class_name", required_fields = fld)
     setnames(meta, lower_name(names(meta)))
     meta[geom_class[!J("Detailed"), on = "subtype"], on = c(class_name = "class"), surface_type := i.subtype]
     if (!has_space) set(meta, NULL, "space_name", NA_character_)
@@ -282,8 +572,13 @@ extract_geom_surface_detailed <- function(idf, geom_class = NULL, object = NULL)
     meta[name == outside_boundary_condition_object, `:=`(outside_boundary_condition = "Adiabatic", outside_boundary_condition_object = NA_character_)]
     setnames(meta, c("object_id", "class_name"), c("id", "class"))
 
-    # vertices
-    vertices <- extract_detailed_vertices_3stride(dt)
+    # vertices (direct 3-stride slice without constructing intermediate DT)
+    vertices <- extract_detailed_vertices_from_vecs(
+        oids = v_oids[v_idx],
+        egrp = egrp[v_idx],
+        fidx = .subset2(fld_dt, "field_index")[frows[v_idx]],
+        vnum = .subset2(val_dt, "value_num")[v_rows[v_idx]]
+    )
 
     list(meta = meta, vertices = vertices)
 }
@@ -382,10 +677,22 @@ extract_geom_subsurface <- function(idf, geom_class = NULL, object = NULL, surfa
     detailed <- extract_geom_subsurface_detailed(idf, geom_class)
     simple <- extract_geom_subsurface_simple(idf, geom_class, surface = surface)
 
-    meta <- rbindlist(list(detailed$meta, simple$meta))
-    vertices <- rbindlist(list(detailed$vertices, simple$vertices))
+    if (!nrow(simple$meta)) {
+        meta <- detailed$meta
+        vertices <- detailed$vertices
+    } else if (!nrow(detailed$meta)) {
+        meta <- simple$meta
+        vertices <- simple$vertices
+    } else {
+        meta <- rbindlist(list(detailed$meta, simple$meta))
+        vertices <- rbindlist(list(detailed$vertices, simple$vertices))
+    }
     if (nrow(meta)) {
-        list(meta = setorderv(meta, "id"), vertices = setorderv(vertices, "id"))
+        if (!is.null(attr(meta, "sorted"))) setattr(meta, "sorted", NULL)
+        if (!is.null(attr(vertices, "sorted"))) setattr(vertices, "sorted", NULL)
+        if (is.unsorted(.subset2(meta, "id"))) setorderv(meta, "id")
+        if (is.unsorted(.subset2(vertices, "id"))) setorderv(vertices, "id")
+        list(meta = meta, vertices = vertices)
     } else {
         list(meta = meta, vertices = vertices)
     }
@@ -396,7 +703,7 @@ extract_geom_subsurface <- function(idf, geom_class = NULL, object = NULL, surfa
 extract_geom_subsurface_detailed <- function(idf, geom_class = NULL, object = NULL) {
     if (is.null(geom_class)) geom_class <- get_geom_class(idf, object)
 
-    # currently only 'FenestrationSurface:Detailed' is the defailed geometry
+    # currently only 'FenestrationSurface:Detailed' is the detailed geometry
     geom_class <- geom_class[intersect(
         collapse::whichv(geom_class$category, "SubSurface"),
         collapse::whichv(geom_class$subtype, "Detailed")
@@ -404,56 +711,77 @@ extract_geom_subsurface_detailed <- function(idf, geom_class = NULL, object = NU
 
     if (!nrow(geom_class)) return(list(meta = data.table(), vertices = data.table()))
 
-    # extract data
-    dt <- get_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(),
-        class = geom_class$class, object = geom_class$id, all = TRUE
-    )
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
 
-    # meta
+    # direct value slice via idf_value_rows + idd_field_id_rows
+    objs <- geom_resolve_objects(idd_env, idf_env, geom_class$class, geom_class$id)
+    v_rows <- idf_value_rows(idf_env, objs$object_id, order = "table")
+    val_dt <- idf_env$value
+    fld_dt <- idd_env$field
+    idd_cache <- get_idd_cache(idd_env)
+
+    v_oids <- .subset2(val_dt, "object_id")[v_rows]
+    v_fids <- .subset2(val_dt, "field_id")[v_rows]
+    frows <- idd_field_id_rows(idd_cache, fld_dt, v_fids)
+    v_fidx <- .subset2(fld_dt, "field_index")[frows]
+    fnms <- .subset2(fld_dt, "field_name")[frows]
+
+    # meta: fields 1:5
     # NOTE: Always check 'FenestrationSurface:Detailed' class when adding
     # compatibility for new EnergyPlus versions
-    meta <- dt[dt$field_index %iin% 1:5]
-    meta <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), meta, keep = FALSE)
-    meta <- dcast.data.table(meta, object_id + class_name ~ field_name, value.var = "value_chr")
+    req_flds <- get_idd_field(idd_env, "FenestrationSurface:Detailed", 1:5)$field_name
+    m_idx <- collapse::whichv(v_fidx <= 5L, TRUE)
+    o_map <- collapse::fmatch(v_oids[m_idx], objs$object_id)
+    meta <- list(
+        object_id = v_oids[m_idx],
+        class_name = objs$class_name[o_map],
+        field_id = v_fids[m_idx],
+        field_name = fnms[m_idx],
+        value_id = .subset2(val_dt, "value_id")[v_rows[m_idx]],
+        value_chr = .subset2(val_dt, "value_chr")[v_rows[m_idx]],
+        value_num = .subset2(val_dt, "value_num")[v_rows[m_idx]]
+    )
+    setDT(meta)
+    meta <- standardize_geom_value(idd_env, idf_env, meta, keep = FALSE)
+    meta <- geom_pivot_meta_chr(meta, extra_id_cols = "class_name", required_fields = req_flds)
     setnames(meta, lower_name(names(meta)))
     setcolorder(meta, c("object_id", "name", "class_name", "surface_type", "construction_name"))
     setnames(meta, c("object_id", "class_name"), c("id", "class"))
 
-    # vertices
+    # vertices: dense 4-vertex scatter (handles triangles and quads without all=TRUE padding)
     fldid_start <- get_first_vertex_field_index(idf$version())[["FenestrationSurface:Detailed"]]
-    # NOTE: currently fenestrations only support triangles and quadrilaterals
     f_end <- fldid_start + 11L
-    v_fidx <- .subset2(dt, "field_index")
-    v_idx <- collapse::whichv(v_fidx >= fldid_start & v_fidx <= f_end, TRUE)
-    oids <- .subset2(dt, "object_id")[v_idx]
-    fidx <- v_fidx[v_idx]
-    vnum <- .subset2(dt, "value_num")[v_idx]
-    if (length(oids) && is.unsorted(oids)) {
-        ord <- collapse::radixorder(oids, fidx)
-        oids <- oids[ord]
-        fidx <- fidx[ord]
-        vnum <- vnum[ord]
+    u_oid <- .subset2(meta, "id")
+    n_obj <- length(u_oid)
+    v_x <- rep.int(NA_real_, n_obj * 4L)
+    v_y <- rep.int(NA_real_, n_obj * 4L)
+    v_z <- rep.int(NA_real_, n_obj * 4L)
+
+    v_sub <- collapse::whichv(v_fidx >= fldid_start & v_fidx <= f_end, TRUE)
+    if (length(v_sub)) {
+        oid_pos <- collapse::fmatch(v_oids[v_sub], u_oid)
+        rel <- v_fidx[v_sub] - fldid_start
+        vtx_idx <- rel %/% 3L
+        coord <- rel %% 3L
+        slot <- (oid_pos - 1L) * 4L + vtx_idx + 1L
+        vv <- .subset2(val_dt, "value_num")[v_rows[v_sub]]
+        ix <- collapse::whichv(coord, 0L); if (length(ix)) v_x[slot[ix]] <- vv[ix]
+        iy <- collapse::whichv(coord, 1L); if (length(iy)) v_y[slot[iy]] <- vv[iy]
+        iz <- collapse::whichv(coord, 2L); if (length(iz)) v_z[slot[iz]] <- vv[iz]
     }
-    n_v <- length(oids)
-    if (n_v && (n_v %% 3L == 0L)) {
-        i1 <- seq.int(1L, n_v, by = 3L)
-        vertices <- data.table(
-            id = oids[i1],
-            index = ((fidx[i1] - fldid_start) %/% 3L) + 1L,
-            x = vnum[i1],
-            y = vnum[i1 + 1L],
-            z = vnum[i1 + 2L]
-        )
-    } else {
-        vertices <- dt[J(fldid_start:f_end), on = "field_index"][, by = "object_id",
-            list(index = rep(1:4, each = 3L), field = rep(c("x", "y", "z"), 4L), value_num)]
-        vertices <- dcast.data.table(vertices, object_id + index ~ field, value.var = "value_num")
-        setnames(vertices, "object_id", "id")
-    }
+
+    vertices <- data.table(
+        id = rep(u_oid, each = 4L),
+        index = rep.int(1:4, n_obj),
+        x = v_x, y = v_y, z = v_z
+    )
 
     # A triangle has a fully blank fourth XYZ group, regardless of the value in
     # Number of Vertices. Keep partially populated groups for validation below.
-    vertices <- vertices[!(index == 4L & is.na(x) & is.na(y) & is.na(z))]
+    drop4 <- collapse::whichv(vertices$index == 4L & is.na(v_x) & is.na(v_y) & is.na(v_z), TRUE)
+    if (length(drop4)) vertices <- collapse::ss(vertices, seq_len(nrow(vertices))[-drop4], check = FALSE)
     if (any(!is.finite(vertices$x) | !is.finite(vertices$y) | !is.finite(vertices$z))) {
         abort(
             "'FenestrationSurface:Detailed' objects must contain three or four complete, finite XYZ vertex groups.",
@@ -562,10 +890,22 @@ extract_geom_shading <- function(idf, geom_class = NULL, object = NULL, subsurfa
     detailed <- extract_geom_shading_detailed(idf, geom_class)
     simple <- extract_geom_shading_simple(idf, geom_class, subsurface = subsurface)
 
-    meta <- rbindlist(list(detailed$meta, simple$meta))
-    vertices <- rbindlist(list(detailed$vertices, simple$vertices))
+    if (!nrow(simple$meta)) {
+        meta <- detailed$meta
+        vertices <- detailed$vertices
+    } else if (!nrow(detailed$meta)) {
+        meta <- simple$meta
+        vertices <- simple$vertices
+    } else {
+        meta <- rbindlist(list(detailed$meta, simple$meta))
+        vertices <- rbindlist(list(detailed$vertices, simple$vertices))
+    }
     if (nrow(meta)) {
-        list(meta = setorderv(meta, "id"), vertices = setorderv(vertices, "id"))
+        if (!is.null(attr(meta, "sorted"))) setattr(meta, "sorted", NULL)
+        if (!is.null(attr(vertices, "sorted"))) setattr(vertices, "sorted", NULL)
+        if (is.unsorted(.subset2(meta, "id"))) setorderv(meta, "id")
+        if (is.unsorted(.subset2(vertices, "id"))) setorderv(vertices, "id")
+        list(meta = meta, vertices = vertices)
     } else {
         list(meta = meta, vertices = vertices)
     }
@@ -582,16 +922,41 @@ extract_geom_shading_detailed <- function(idf, geom_class = NULL, object = NULL)
 
     if (!nrow(geom_class)) return(list(meta = data.table(), vertices = data.table()))
 
-    # extract data
-    dt <- get_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(),
-        class = geom_class$class, object = geom_class$id,
-        complete = TRUE, property = "extensible_group"
-    )[field_name %chin% c("Name", "Base Surface Name") | extensible_group > 0L]
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+
+    # direct value slice via idf_value_rows + idd_field_id_rows
+    objs <- geom_resolve_objects(idd_env, idf_env, geom_class$class, geom_class$id)
+    v_rows <- idf_value_rows(idf_env, objs$object_id, order = "table")
+    val_dt <- idf_env$value
+    fld_dt <- idd_env$field
+    idd_cache <- get_idd_cache(idd_env)
+
+    v_oids <- .subset2(val_dt, "object_id")[v_rows]
+    v_fids <- .subset2(val_dt, "field_id")[v_rows]
+    frows <- idd_field_id_rows(idd_cache, fld_dt, v_fids)
+    egrp <- .subset2(fld_dt, "extensible_group")[frows]
+    fnms <- .subset2(fld_dt, "field_name")[frows]
+
+    is_ext <- egrp > 0L
+    m_idx <- collapse::whichv(!is_ext & fnms %chin% c("Name", "Base Surface Name"), TRUE)
+    v_idx <- collapse::whichv(is_ext, TRUE)
 
     # meta
-    meta <- dt[collapse::whichv(dt$extensible_group, 0L)]
-    meta <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), meta, keep = FALSE)
-    meta <- dcast.data.table(meta, object_id + class_name ~ field_name, value.var = "value_chr")
+    o_map <- collapse::fmatch(v_oids[m_idx], objs$object_id)
+    meta <- list(
+        object_id = v_oids[m_idx],
+        class_name = objs$class_name[o_map],
+        field_id = v_fids[m_idx],
+        field_name = fnms[m_idx],
+        value_id = .subset2(val_dt, "value_id")[v_rows[m_idx]],
+        value_chr = .subset2(val_dt, "value_chr")[v_rows[m_idx]],
+        value_num = .subset2(val_dt, "value_num")[v_rows[m_idx]]
+    )
+    setDT(meta)
+    meta <- standardize_geom_value(idd_env, idf_env, meta, keep = FALSE)
+    meta <- geom_pivot_meta_chr(meta, extra_id_cols = "class_name")
     setnames(meta, lower_name(names(meta)))
     # in case there is no Shading:Zone:Detailed
     if (!"base_surface_name" %chin% names(meta)) {
@@ -602,24 +967,23 @@ extract_geom_shading_detailed <- function(idf, geom_class = NULL, object = NULL)
     setnames(meta, c("id", "name", "class", "surface_type", "base_surface_name"))
 
     # vertices
-    vertices <- extract_detailed_vertices_3stride(dt)
+    vertices <- extract_detailed_vertices_from_vecs(
+        oids = v_oids[v_idx],
+        egrp = egrp[v_idx],
+        fidx = .subset2(fld_dt, "field_index")[frows[v_idx]],
+        vnum = .subset2(val_dt, "value_num")[v_rows[v_idx]]
+    )
 
     list(meta = meta, vertices = vertices)
 }
 # }}}
 
-# extract_detailed_vertices_3stride {{{
-extract_detailed_vertices_3stride <- function(dt) {
-    v_idx <- collapse::whichv(.subset2(dt, "extensible_group"), 0L, invert = TRUE)
-    n <- length(v_idx)
+# extract_detailed_vertices_from_vecs {{{
+extract_detailed_vertices_from_vecs <- function(oids, egrp, fidx, vnum) {
+    n <- length(oids)
     if (!n) {
         return(data.table(id = integer(), index = integer(), x = double(), y = double(), z = double()))
     }
-
-    oids <- .subset2(dt, "object_id")[v_idx]
-    egrp <- .subset2(dt, "extensible_group")[v_idx]
-    fidx <- .subset2(dt, "field_index")[v_idx]
-    vnum <- .subset2(dt, "value_num")[v_idx]
 
     if (is.unsorted(oids)) {
         ord <- collapse::radixorder(oids, egrp, fidx)
@@ -644,13 +1008,27 @@ extract_detailed_vertices_3stride <- function(dt) {
         }
     }
 
-    vertices <- dt[v_idx]
+    vertices <- data.table(object_id = oids, extensible_group = egrp, value_num = vnum)
     vertices[, by = c("object_id", "extensible_group"),
         extensible_group_index := seq_len(.N)]
     vertices <- dcast.data.table(vertices, object_id + extensible_group ~ extensible_group_index,
         value.var = "value_num")
     setnames(vertices, c("id", "index", "x", "y", "z"))
     vertices
+}
+# }}}
+# extract_detailed_vertices_3stride {{{
+extract_detailed_vertices_3stride <- function(dt) {
+    v_idx <- collapse::whichv(.subset2(dt, "extensible_group"), 0L, invert = TRUE)
+    if (!length(v_idx)) {
+        return(data.table(id = integer(), index = integer(), x = double(), y = double(), z = double()))
+    }
+    extract_detailed_vertices_from_vecs(
+        oids = .subset2(dt, "object_id")[v_idx],
+        egrp = .subset2(dt, "extensible_group")[v_idx],
+        fidx = .subset2(dt, "field_index")[v_idx],
+        vnum = .subset2(dt, "value_num")[v_idx]
+    )
 }
 # }}}
 
@@ -933,27 +1311,69 @@ extract_geom_daylighting_point <- function(idf, geom_class = NULL, object = NULL
 
         if (!nrow(geom_class)) return(list(meta = data.table(), vertices = data.table()))
 
-        # extract data
-        dt <- get_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(),
-            class = geom_class$class, object = geom_class$id, all = TRUE)
+        priv <- get_priv_env(idf)
+        idd_env <- priv$idd_env()
+        idf_env <- priv$idf_env()
 
-        # meta
-        meta <- dt[collapse::whichv(dt$field_index, 2L)]
-        meta <- standardize_idf_value(get_priv_env(idf)$idd_env(), get_priv_env(idf)$idf_env(), meta, keep = FALSE)
-        set(meta, NULL, setdiff(names(meta), c("class_name", "object_id", "object_name", "value_chr")), NULL)
-        # NOTE: In EnergyPlus v9.6, 2nd field 'Zone Name' has been changed to
-        # 'Zone or Space Name'
-        setnames(meta, c("class", "id", "name", "zone_name"))
-        setcolorder(meta, c("id", "name"))
+        # direct value slice via idf_value_rows + idd_field_id_rows
+        objs <- geom_resolve_objects(idd_env, idf_env, geom_class$class, geom_class$id)
+        u_oid <- objs$object_id
+        if (is.unsorted(u_oid)) {
+            ord <- collapse::radixorder(u_oid)
+            u_oid <- u_oid[ord]
+            objs$object_id <- u_oid
+            objs$object_name <- objs$object_name[ord]
+            objs$class_id <- objs$class_id[ord]
+            objs$class_name <- objs$class_name[ord]
+        }
+        n_obj <- length(u_oid)
 
-        # vertices
-        drop <- dt$field_index %iin% 1:2
-        vsub <- if (length(drop)) dt[-drop] else dt
-        vertices <- vsub[, by = "object_id", list(index = field_index - 2L, value_num)]
-        vertices <- dcast.data.table(vertices, object_id ~ index, value.var = "value_num")
-        setnames(vertices, c("id", "x", "y", "z"))
-        set(vertices, NULL, "index", 1L)
-        setcolorder(vertices, c("id", "index"))
+        v_rows <- idf_value_rows(idf_env, u_oid, order = "table")
+        val_dt <- idf_env$value
+        fld_dt <- idd_env$field
+        idd_cache <- get_idd_cache(idd_env)
+
+        v_oids <- .subset2(val_dt, "object_id")[v_rows]
+        v_fids <- .subset2(val_dt, "field_id")[v_rows]
+        frows <- idd_field_id_rows(idd_cache, fld_dt, v_fids)
+        v_fidx <- .subset2(fld_dt, "field_index")[frows]
+
+        # meta: field 2 (Zone Name / Zone or Space Name)
+        i2 <- collapse::whichv(v_fidx, 2L)
+        meta_ref <- list(
+            object_id = v_oids[i2],
+            field_id = v_fids[i2],
+            value_id = .subset2(val_dt, "value_id")[v_rows[i2]],
+            value_chr = .subset2(val_dt, "value_chr")[v_rows[i2]],
+            value_num = .subset2(val_dt, "value_num")[v_rows[i2]]
+        )
+        setDT(meta_ref)
+        meta_ref <- standardize_geom_value(idd_env, idf_env, meta_ref, keep = FALSE)
+        z_nm <- rep.int(NA_character_, n_obj)
+        if (nrow(meta_ref)) {
+            z_nm[collapse::fmatch(.subset2(meta_ref, "object_id"), u_oid)] <- .subset2(meta_ref, "value_chr")
+        }
+        meta <- data.table(
+            id = u_oid,
+            name = objs$object_name,
+            class = objs$class_name,
+            zone_name = z_nm
+        )
+
+        # vertices: fields 3, 4, 5 -> x, y, z (direct dense scatter, zero dcast)
+        v_x <- rep.int(NA_real_, n_obj)
+        v_y <- rep.int(NA_real_, n_obj)
+        v_z <- rep.int(NA_real_, n_obj)
+        v_sub <- collapse::whichv(v_fidx >= 3L & v_fidx <= 5L, TRUE)
+        if (length(v_sub)) {
+            oid_pos <- collapse::fmatch(v_oids[v_sub], u_oid)
+            vf <- v_fidx[v_sub]
+            vn <- .subset2(val_dt, "value_num")[v_rows[v_sub]]
+            ix <- collapse::whichv(vf, 3L); if (length(ix)) v_x[oid_pos[ix]] <- vn[ix]
+            iy <- collapse::whichv(vf, 4L); if (length(iy)) v_y[oid_pos[iy]] <- vn[iy]
+            iz <- collapse::whichv(vf, 5L); if (length(iz)) v_z[oid_pos[iz]] <- vn[iz]
+        }
+        vertices <- data.table(id = u_oid, index = rep.int(1L, n_obj), x = v_x, y = v_y, z = v_z)
     } else {
         meta <- data.table()
         vertices <- data.table()

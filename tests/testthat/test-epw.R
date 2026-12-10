@@ -637,4 +637,75 @@ test_that("Epw$clone(deep = TRUE) CoW isolation on comment, period normalization
     expect_identical(num_env$value$value_chr[[row_n]], "99")
 })
 
+test_that("EPW header cache invalidation, clone isolation (data + units + cache), and save parity", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    epw <- read_epw(path_epw)
+
+    # Header cache is populated and returns isolated copies
+    p1 <- epw$period()
+    p1[, name := "TAMPERED"]
+    expect_identical(epw$period()$name, "Data")
+
+    h1 <- epw$holiday()
+    expect_false(h1$leapyear)
+    expect_identical(epw$num_period(), 1)
+    expect_identical(epw$interval(), 1)
+
+    # Mutating period/holiday invalidates cached metadata immediately
+    epw$period(1L, name = "Renamed", start_day_of_week = "Monday")
+    expect_identical(epw$period()$name, "Renamed")
+    expect_identical(epw$period()$start_day_of_week, "Monday")
+
+    epw$holiday(dst = c("3/10", "11/3"), holiday = list(name = "New Year", day = "1/1"))
+    h2 <- epw$holiday()
+    expect_identical(nrow(h2$holiday), 1L)
+    h2$holiday[, name := "TAMPERED"]
+    expect_identical(epw$holiday()$holiday$name, "New Year")
+
+    # Deep clone isolates BOTH header cache AND m_data (units & make_na)
+    epw_orig <- read_epw(path_epw)
+    epw_clone <- epw_orig$clone(deep = TRUE)
+    epw_clone$period(1L, name = "CloneData")
+    epw_clone$add_unit()
+    expect_identical(epw_orig$period()$name, "Data")
+    expect_identical(epw_clone$period()$name, "CloneData")
+    expect_false(inherits(epw_orig$data()$dry_bulb_temperature, "units"))
+    expect_s3_class(epw_clone$data()$dry_bulb_temperature, "units")
+
+    # Cached symbolic_units matches units::set_units(..., mode = "standard") identically
+    epw_u1 <- read_epw(path_epw)
+    epw_u2 <- read_epw(path_epw)
+    epw_u1$add_unit()
+    epw_u2$add_unit()
+    expect_identical(epw_u1$data(), epw_u2$data())
+    # Re-applying add_epw_data_unit on already-unitized data works cleanly
+    d_u <- add_epw_data_unit(get_priv_env(epw_u1)$idd_env(), copy(get_priv_env(epw_u1)$m_data))
+    expect_identical(d_u, get_priv_env(epw_u1)$m_data)
+    epw_u1$drop_unit()
+    expect_false(inherits(epw_u1$data()$dry_bulb_temperature, "units"))
+
+    # $abnormal_data() parity with single-accumulator range scan
+    abn_all <- epw_orig$abnormal_data()
+    abn_min <- epw_orig$abnormal_data(keep_all = FALSE)
+    expect_identical(nrow(abn_all), 8760L)
+    expect_identical(nrow(abn_min), 8760L)
+    expect_identical(ncol(abn_min), 12L)
+
+    # Leap-year Feb-28/29 #552 parity on $data(align_wday = TRUE)
+    d_aligned <- epw_orig$data(align_wday = TRUE)
+    expect_false(anyNA(d_aligned$datetime))
+    expect_identical(nrow(d_aligned), 8760L)
+
+    # $save() round-trip contract unchanged
+    tmp_out <- tempfile(fileext = ".epw")
+    on.exit(unlink(tmp_out), add = TRUE)
+    expect_silent(epw_orig$save(tmp_out, overwrite = TRUE))
+    epw_re <- read_epw(tmp_out)
+    expect_identical(epw_re$period(), epw_orig$period())
+    expect_identical(nrow(epw_re$data()), nrow(epw_orig$data()))
+})
+
 # vim: set fdm=marker:

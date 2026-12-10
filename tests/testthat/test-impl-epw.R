@@ -517,4 +517,122 @@ test_that("mixed EPW dates retain decimal-tail and missing-value positions", {
     }
 })
 
+test_that("single-pass EPW parsing, type check, weather code dedup, and range accumulator parity", {
+    idd <- get_epw_idd("before_2021")
+    idd_env <- get_priv_env(idd)$idd_env()
+
+    # get_epw_ver_specs() with pre-read header_lines does not mutate input
+    hdr_before <- read_lines(paste(
+        "LOCATION,city,state,country,type,wmo,1,2,3,4",
+        paste("DESIGN CONDITIONS,1,src,,Heating", paste(1:15, collapse = ","), "Cooling", paste(1:32, collapse = ","), sep = ","),
+        "TYPICAL/EXTREME PERIODS,0",
+        "GROUND TEMPERATURES,0",
+        "HOLIDAYS/DAYLIGHT SAVINGS,No,0,0,0",
+        "COMMENTS 1,",
+        "COMMENTS 2,",
+        "DATA PERIODS,1,1,Data,Sunday,1/1,12/31",
+        sep = "\n"
+    ), nrows = 8L)
+    hdr_snap <- copy(hdr_before)
+    expect_identical(get_epw_ver_specs("", header_lines = hdr_before), "before_2021")
+    expect_identical(hdr_before, hdr_snap)
+
+    hdr_after <- read_lines(paste(
+        "LOCATION,city,state,country,type,wmo,1,2,3,4",
+        paste("DESIGN CONDITIONS,1,src,,Heating", paste(1:16, collapse = ","), "Cooling", paste(1:32, collapse = ","), sep = ","),
+        "TYPICAL/EXTREME PERIODS,0",
+        "GROUND TEMPERATURES,0",
+        "HOLIDAYS/DAYLIGHT SAVINGS,No,0,0,0",
+        "COMMENTS 1,",
+        "COMMENTS 2,",
+        "DATA PERIODS,1,1,Data,Sunday,1/1,12/31",
+        sep = "\n"
+    ), nrows = 8L)
+    expect_identical(get_epw_ver_specs("", header_lines = hdr_after), "after_2021")
+
+    # Missing DESIGN CONDITIONS header falls back safely to before_2021
+    hdr_no_dc <- read_lines("LOCATION,city\nCOMMENTS 1", nrows = 8L)
+    expect_identical(get_epw_ver_specs("", header_lines = hdr_no_dc), "before_2021")
+
+    # Single-pass fread rejects both too few and too many columns
+    expect_error(parse_epw_data(idd_env, paste0(strrep("\n", 8L), paste(1:34, collapse = ","))),
+        class = "eplusr_error_parse_epw_data_column")
+    expect_error(parse_epw_data(idd_env, paste0(strrep("\n", 8L), paste(1:36, collapse = ","))),
+        class = "eplusr_error_parse_epw_data_column")
+
+    # Deduplicated present_weather_codes cleaning: quotes, wrong length, non-digits, single-unique dirty
+    hd8 <- paste(paste0("H", 1:8), collapse = "\n")
+    mk_row <- function(pwc) {
+        vals <- c("2020", "1", "1", "1", "0", "?9?9", "20.0", "10.0", "50", "101325",
+            "0", "0", "300", "0", "0", "0", "0", "0", "0", "0",
+            "180", "2.0", "5", "5", "10.0", "99999", "9", pwc, "0", "0.0",
+            "0", "88", "0.0", "0.0", "0.0")
+        paste(vals, collapse = ",")
+    }
+    # Mixed dirty codes -> fmatch path
+    d_mix <- parse_epw_data(idd_env, paste(hd8, mk_row("'000000001'"), mk_row("123"), mk_row("00A00000B"), mk_row("999999999"), sep = "\n"))
+    expect_identical(d_mix$present_weather_codes, c("000000001", "999999999", "009000009", "999999999"))
+    # Single unique dirty code -> rep.int path
+    d_one <- parse_epw_data(idd_env, paste(hd8, mk_row("'12345678X'"), mk_row("'12345678X'"), sep = "\n"))
+    expect_identical(d_one$present_weather_codes, c("123456789", "123456789"))
+    # All clean -> zero-copy path
+    d_cln <- parse_epw_data(idd_env, paste(hd8, mk_row("999999999"), mk_row("999999999"), sep = "\n"))
+    expect_identical(d_cln$present_weather_codes, c("999999999", "999999999"))
+
+    # check_epw_data_type(): skips no-op copies when typeof matches and no attributes,
+    # coerces integerish doubles, integer->double, and strips derived attributes
+    dt_t <- copy(d_cln)
+    addr_year <- data.table::address(dt_t$year)
+    addr_dbt <- data.table::address(dt_t$dry_bulb_temperature)
+    addr_pwc <- data.table::address(dt_t$present_weather_codes)
+    dt_t <- check_epw_data_type(idd_env, dt_t)
+    expect_identical(data.table::address(dt_t$year), addr_year)
+    expect_identical(data.table::address(dt_t$dry_bulb_temperature), addr_dbt)
+    expect_identical(data.table::address(dt_t$present_weather_codes), addr_pwc)
+
+    # Coerces integerish double, integer->double, and strips custom attributes
+    dt_t2 <- copy(d_cln)
+    set(dt_t2, NULL, "year", as.double(dt_t2$year))
+    set(dt_t2, NULL, "dry_bulb_temperature", as.integer(dt_t2$dry_bulb_temperature))
+    set(dt_t2, NULL, "data_source", structure(dt_t2$data_source, custom = 1L))
+    set(dt_t2, NULL, "month", structure(dt_t2$month, custom = 1L))
+    set(dt_t2, NULL, "dew_point_temperature", structure(dt_t2$dew_point_temperature, custom = 1L))
+    dt_t2 <- check_epw_data_type(idd_env, dt_t2)
+    expect_type(dt_t2$year, "integer")
+    expect_type(dt_t2$dry_bulb_temperature, "double")
+    expect_null(attributes(dt_t2$data_source))
+    expect_null(attributes(dt_t2$month))
+    expect_null(attributes(dt_t2$dew_point_temperature))
+
+    # check_epw_data_range() single boolean accumulator parity (merge=TRUE & FALSE, NA/NaN, 0 abnormal, empty)
+    rng <- list(
+        a = ranger(0, TRUE, 10, TRUE),
+        b = ranger(0, TRUE, 10, FALSE),
+        c = ranger(0, FALSE, 10, TRUE)
+    )
+    dt_r <- data.table(
+        line = 101:105,
+        a = c(0, 5, 11, NA_real_, 10),
+        b = c(0, 10, 5, 5, 1),
+        c = c(1, 2, 3, 4, 5)
+    )
+    res_m <- check_epw_data_range(dt_r, rng, merge = TRUE)
+    expect_identical(as.integer(res_m), c(102L, 103L, 104L))
+    expect_identical(attr(res_m, "variable"), c("a", "b"))
+
+    res_u <- check_epw_data_range(dt_r, rng, merge = FALSE)
+    expect_identical(res_u, list(a = c(3L, 4L), b = 2L, c = integer(0L)))
+
+    # Zero abnormal rows
+    dt_ok <- data.table(line = 1:3, a = c(0, 5, 10), b = c(0, 5, 9.9), c = c(0.1, 5, 10))
+    res_ok <- check_epw_data_range(dt_ok, rng, merge = TRUE)
+    expect_identical(as.integer(res_ok), integer(0L))
+    expect_identical(attr(res_ok, "variable"), character(0L))
+
+    # Empty data & empty range
+    res_empty <- check_epw_data_range(dt_ok[0L], rng, merge = TRUE)
+    expect_identical(as.integer(res_empty), integer(0L))
+    expect_identical(attr(res_empty, "variable"), character(0L))
+})
+
 # vim: set fdm=marker:
