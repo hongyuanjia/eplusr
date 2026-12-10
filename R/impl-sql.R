@@ -14,21 +14,77 @@ RPFREQ <- c(
     "Annual"    =  5L
 )
 # }}}
+# sql_batch_threads {{{
+sql_batch_threads <- function() {
+    n <- eplusr_option("num_parallel")
+    if (!is.numeric(n) || length(n) != 1L || is.na(n) || n < 1L) 1L else as.integer(n)
+}
+# }}}
+# sql_should_multi_attach {{{
+sql_should_multi_attach <- function(sqls, threads = sql_batch_threads(),
+                                     min_files = 4L, min_bytes = 65536) {
+    if (threads <= 1L || length(sqls) < min_files) return(FALSE)
+    if (min_bytes <= 0) return(TRUE)
+    sz <- file.size(sqls)
+    sz[is.na(sz)] <- 0
+    sum(sz) >= min_bytes
+}
+# }}}
+# sql_plan_attach_batches {{{
+sql_plan_attach_batches <- function(sqls, file_sizes = NULL,
+                                     max_files = 16L, max_bytes = 256 * 1024^2) {
+    n <- length(sqls)
+    if (!n) return(list())
+    if (is.null(file_sizes)) {
+        file_sizes <- file.size(sqls)
+        file_sizes[is.na(file_sizes)] <- 0
+    }
+    max_files <- max(1L, as.integer(max_files))
+
+    batches <- list()
+    cur_start <- 1L
+    cur_bytes <- 0
+    cur_len <- 0L
+    for (i in seq_len(n)) {
+        sz <- file_sizes[[i]]
+        if (cur_len > 0L && (cur_len >= max_files || (cur_bytes + sz) > max_bytes)) {
+            batches[[length(batches) + 1L]] <- seq.int(cur_start, i - 1L)
+            cur_start <- i
+            cur_bytes <- sz
+            cur_len <- 1L
+        } else {
+            cur_bytes <- cur_bytes + sz
+            cur_len <- cur_len + 1L
+        }
+    }
+    batches[[length(batches) + 1L]] <- seq.int(cur_start, n)
+    batches
+}
+# }}}
 # open_duckdb_sqlite_session {{{
-open_duckdb_sqlite_session <- function() {
+open_duckdb_sqlite_session <- function(threads = NULL, preserve_insertion_order = TRUE) {
     con <- duckdb::dbConnect(suppressMessages(duckdb::duckdb()), dbdir = ":memory:")
     ok <- FALSE
     on.exit(if (!ok) duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
 
     load_duckdb_sqlite(con)
+    if (!is.null(threads) && threads > 1L) {
+        duckdb::sql_exec(sprintf("SET threads = %d", as.integer(threads)), conn = con)
+    }
+    if (isFALSE(preserve_insertion_order)) {
+        duckdb::sql_exec("SET preserve_insertion_order = false", conn = con)
+    }
 
     ok <- TRUE
     con
 }
 # }}}
 # with_duckdb_sqlite_session {{{
-with_duckdb_sqlite_session <- function(fun) {
-    con <- open_duckdb_sqlite_session()
+with_duckdb_sqlite_session <- function(fun, threads = NULL, preserve_insertion_order = TRUE) {
+    con <- open_duckdb_sqlite_session(
+        threads = threads,
+        preserve_insertion_order = preserve_insertion_order
+    )
     on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
     fun(con)
 }
@@ -38,6 +94,67 @@ with_duckdb_sqlite_file <- function(con, sql, fun) {
     attach_duckdb_sqlite(con, sql)
     on.exit(detach_duckdb_sqlite(con), add = TRUE)
     fun(con)
+}
+# }}}
+# attach_duckdb_sqlite_batch {{{
+attach_duckdb_sqlite_batch <- function(con, sqls) {
+    norm_paths <- normalizePath(sqls, mustWork = TRUE)
+    uniq_paths <- collapse::funique(norm_paths)
+    path_idx <- collapse::fmatch(norm_paths, uniq_paths)
+    uniq_aliases <- paste0("eplus_sql_", seq_along(uniq_paths))
+    attached <- character()
+
+    tryCatch(
+        {
+            for (k in seq_along(uniq_paths)) {
+                alias <- uniq_aliases[[k]]
+                path_q <- duckdb::dbQuoteLiteral(con, uniq_paths[[k]])
+                duckdb::sql_exec(
+                    paste0("ATTACH ", path_q, " AS ", alias, " (TYPE sqlite, READ_ONLY)"),
+                    conn = con
+                )
+                attached <- c(attached, alias)
+            }
+        },
+        error = function(e) {
+            detach_duckdb_sqlite_batch(con, attached)
+            abort(c(
+                "Failed to attach EnergyPlus SQLite output using DuckDB. ",
+                "Original DuckDB error: ", conditionMessage(e)
+            ), "duckdb_sqlite_attach", parent = e)
+        }
+    )
+
+    list(
+        aliases = uniq_aliases[path_idx],
+        uniq_aliases = uniq_aliases,
+        path_idx = path_idx
+    )
+}
+# }}}
+# detach_duckdb_sqlite_batch {{{
+detach_duckdb_sqlite_batch <- function(con, aliases) {
+    if (!length(aliases)) return(invisible(TRUE))
+    tryCatch(duckdb::sql_exec("USE memory", conn = con), error = function(e) NULL)
+    ok <- TRUE
+    for (alias in rev(aliases)) {
+        res <- tryCatch(
+            {
+                duckdb::sql_exec(paste0("DETACH ", alias), conn = con)
+                TRUE
+            },
+            error = function(e) FALSE
+        )
+        if (!res) ok <- FALSE
+    }
+    invisible(ok)
+}
+# }}}
+# with_duckdb_sqlite_batch {{{
+with_duckdb_sqlite_batch <- function(con, sqls, fun) {
+    batch <- attach_duckdb_sqlite_batch(con, sqls)
+    on.exit(detach_duckdb_sqlite_batch(con, batch$uniq_aliases), add = TRUE)
+    fun(con, batch)
 }
 # }}}
 # conn_sql {{{
@@ -124,9 +241,36 @@ detach_duckdb_sqlite <- function(con) {
     )
 }
 # }}}
+# split_batch_dt_by_uid {{{
+split_batch_dt_by_uid <- function(raw, m) {
+    setDT(raw)
+    uid <- raw[["__eplusr_uid__"]]
+    set(raw, NULL, "__eplusr_uid__", NULL)
+    tidy_sql_name(raw)
+
+    if (!nrow(raw)) {
+        return(lapply(seq_len(m), function(k) copy(raw)))
+    }
+    if (m == 1L) return(list(raw))
+
+    out <- vector("list", m)
+    g <- collapse::GRP(uid, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+    idx_list <- collapse::gsplit(NULL, g)
+    grp_ids <- if (is.list(g$groups)) g$groups[[1L]] else g$groups
+    for (k in seq_along(grp_ids)) {
+        out[[grp_ids[[k]]]] <- collapse::ss(raw, idx_list[[k]], check = FALSE)
+    }
+    for (u in seq_len(m)) {
+        if (is.null(out[[u]])) out[[u]] <- raw[0L]
+    }
+    out
+}
+# }}}
 # read_sql_table_con {{{
-read_sql_table_con <- function(con, table) {
-    query <- paste0("SELECT * FROM ", duckdb::dbQuoteIdentifier(con, table))
+read_sql_table_con <- function(con, table, db_alias = NULL) {
+    q_tbl <- duckdb::dbQuoteIdentifier(con, table)
+    target <- if (is.null(db_alias)) q_tbl else paste0(db_alias, ".", q_tbl)
+    query <- paste0("SELECT * FROM ", target)
     res <- tryCatch(
         duckdb::sql_query(query, conn = con),
         error = function(e) {
@@ -137,6 +281,58 @@ read_sql_table_con <- function(con, table) {
         }
     )
     tidy_sql_name(setDT(res))[]
+}
+# }}}
+# read_sql_table_batch_con {{{
+read_sql_table_batch_con <- function(con, batch, table) {
+    aliases <- batch$uniq_aliases
+    m <- length(aliases)
+    q_tbl <- duckdb::dbQuoteIdentifier(con, table)
+    branches <- sprintf("SELECT %d AS __eplusr_uid__, * FROM %s.%s", seq_len(m), aliases, q_tbl)
+    sql_q <- paste(branches, collapse = " UNION ALL ")
+
+    raw <- tryCatch(
+        duckdb::sql_query(sql_q, conn = con),
+        error = function(e) {
+            if (grepl("Table with name .* does not exist", conditionMessage(e))) {
+                abort(paste0("no such table: ", table), "sql_table", parent = e)
+            }
+            # Fallback for heterogeneous column schemas across attached SQLite versions
+            return(structure(list(err = e), class = "eplusr_union_fallback"))
+        }
+    )
+
+    if (inherits(raw, "eplusr_union_fallback")) {
+        return(lapply(aliases, function(a) read_sql_table_con(con, table, db_alias = a)))
+    }
+
+    split_batch_dt_by_uid(raw, m)
+}
+# }}}
+# list_sql_table_batch_con {{{
+list_sql_table_batch_con <- function(con, batch) {
+    aliases <- batch$uniq_aliases
+    m <- length(aliases)
+    in_list <- paste(sprintf("'%s'", aliases), collapse = ",")
+    sql_q <- paste0(
+        "SELECT database_name, name FROM (",
+        "SELECT database_name, table_name AS name FROM duckdb_tables() WHERE database_name IN (", in_list, ") AND NOT internal ",
+        "UNION ALL ",
+        "SELECT database_name, view_name AS name FROM duckdb_views() WHERE database_name IN (", in_list, ") AND NOT internal",
+        ") ORDER BY name"
+    )
+    raw <- duckdb::sql_query(sql_q, conn = con)
+    out <- replicate(m, character(0L), simplify = FALSE)
+    if (nrow(raw)) {
+        g <- collapse::GRP(raw$database_name, sort = FALSE, return.groups = TRUE, return.order = FALSE)
+        idx_list <- collapse::gsplit(NULL, g)
+        grp_nms <- if (is.list(g$groups)) g$groups[[1L]] else g$groups
+        pos <- collapse::fmatch(grp_nms, aliases)
+        for (k in seq_along(pos)) {
+            if (!is.na(pos[[k]])) out[[pos[[k]]]] <- raw$name[idx_list[[k]]]
+        }
+    }
+    out
 }
 # }}}
 # get_sql_query_con {{{
@@ -207,10 +403,9 @@ prepare_tabular_data_filters <- function(report_name = NULL, report_for = NULL,
     )
 }
 # }}}
-# read_tabular_strings_con {{{
-read_tabular_strings_con <- function(con) {
-    str_df <- duckdb::sql_query("SELECT StringIndex, Value FROM Strings", conn = con)
-    n <- nrow(str_df)
+# build_tabular_string_dict {{{
+build_tabular_string_dict <- function(idx, val) {
+    n <- length(idx)
     if (!n) {
         return(list(
             n = 0L,
@@ -223,8 +418,7 @@ read_tabular_strings_con <- function(con) {
         ))
     }
 
-    idx <- as.integer(str_df$StringIndex)
-    val <- str_df$Value
+    if (!is.integer(idx)) idx <- as.integer(idx)
     if (!is.character(val)) val <- as.character(val)
 
     dense <- FALSE
@@ -262,6 +456,12 @@ read_tabular_strings_con <- function(con) {
         has_lut = has_lut,
         max_idx = max_idx
     )
+}
+# }}}
+# read_tabular_strings_con {{{
+read_tabular_strings_con <- function(con) {
+    str_df <- duckdb::sql_query("SELECT StringIndex, Value FROM Strings", conn = con)
+    build_tabular_string_dict(str_df$StringIndex, str_df$Value)
 }
 # }}}
 # decode_tabular_string_col {{{
@@ -344,69 +544,27 @@ duckdb_build_int_filter <- function(con, tbl_alias, col, vals, reg_name, join_al
     )
 }
 # }}}
-# read_tabular_data_con {{{
-read_tabular_data_con <- function(con, filters = NULL) {
-    str_dict <- read_tabular_strings_con(con)
-    if (!str_dict$n) return(empty_tabular_data_dt())
-
-    filter_map <- c(
-        report_name = "ReportNameIndex",
-        report_for  = "ReportForStringIndex",
-        table_name  = "TableNameIndex",
-        column_name = "ColumnNameIndex",
-        row_name    = "RowNameIndex"
-    )
-
-    joins <- character()
-    wheres <- character()
-    registered <- character()
-    on.exit(duckdb_unregister_all(con, registered), add = TRUE)
-
-    if (!is.null(filters)) {
-        active <- names(filter_map)[!vapply(filters[names(filter_map)], is.null, logical(1L))]
-        if (length(active)) {
-            if (any(lengths(filters[active]) == 0L)) {
-                return(empty_tabular_data_dt())
-            }
-            str_lower <- stri_trans_tolower(str_dict$val)
-            for (k in seq_along(active)) {
-                fname <- active[[k]]
-                pos <- str_lower %iin% filters[[fname]]
-                if (!length(pos)) return(empty_tabular_data_dt())
-
-                flt <- duckdb_build_int_filter(
-                    con, "td", filter_map[[fname]], str_dict$idx[pos],
-                    reg_name = paste0("__eplusr_td_", fname),
-                    join_alias = paste0("tf", k),
-                    allow_in = TRUE
-                )
-                if (!flt$ok) return(empty_tabular_data_dt())
-                if (length(flt$reg)) registered <- c(registered, flt$reg)
-                if (length(flt$join)) joins <- c(joins, flt$join)
-                if (length(flt$where)) wheres <- c(wheres, flt$where)
-            }
-        }
+# decode_tabular_rows {{{
+decode_tabular_rows <- function(raw, str_dict, row_idx = NULL) {
+    if (is.null(row_idx)) {
+        if (!nrow(raw)) return(empty_tabular_data_dt())
+        c_rn <- decode_tabular_string_col(raw$ReportNameIndex, str_dict)
+        c_rf <- decode_tabular_string_col(raw$ReportForStringIndex, str_dict)
+        c_tn <- decode_tabular_string_col(raw$TableNameIndex, str_dict)
+        c_cn <- decode_tabular_string_col(raw$ColumnNameIndex, str_dict)
+        c_rw <- decode_tabular_string_col(raw$RowNameIndex, str_dict)
+        c_un <- decode_tabular_string_col(raw$UnitsIndex, str_dict)
+        val <- raw$Value
+    } else {
+        if (!length(row_idx)) return(empty_tabular_data_dt())
+        c_rn <- decode_tabular_string_col(raw$ReportNameIndex[row_idx], str_dict)
+        c_rf <- decode_tabular_string_col(raw$ReportForStringIndex[row_idx], str_dict)
+        c_tn <- decode_tabular_string_col(raw$TableNameIndex[row_idx], str_dict)
+        c_cn <- decode_tabular_string_col(raw$ColumnNameIndex[row_idx], str_dict)
+        c_rw <- decode_tabular_string_col(raw$RowNameIndex[row_idx], str_dict)
+        c_un <- decode_tabular_string_col(raw$UnitsIndex[row_idx], str_dict)
+        val <- raw$Value[row_idx]
     }
-
-    sql_q <- paste(
-        "SELECT td.ReportNameIndex, td.ReportForStringIndex, td.TableNameIndex,",
-        "td.ColumnNameIndex, td.RowNameIndex, td.UnitsIndex, td.Value",
-        "FROM TabularData AS td",
-        if (length(joins)) paste(joins, collapse = " "),
-        if (length(wheres)) paste("WHERE", paste(wheres, collapse = " AND ")),
-        "ORDER BY td.TabularDataIndex"
-    )
-
-    raw <- duckdb::sql_query(sql_q, conn = con)
-    if (!nrow(raw)) return(empty_tabular_data_dt())
-
-    c_rn <- decode_tabular_string_col(raw$ReportNameIndex, str_dict)
-    c_rf <- decode_tabular_string_col(raw$ReportForStringIndex, str_dict)
-    c_tn <- decode_tabular_string_col(raw$TableNameIndex, str_dict)
-    c_cn <- decode_tabular_string_col(raw$ColumnNameIndex, str_dict)
-    c_rw <- decode_tabular_string_col(raw$RowNameIndex, str_dict)
-    c_un <- decode_tabular_string_col(raw$UnitsIndex, str_dict)
-    val <- raw$Value
     if (!is.character(val)) val <- as.character(val)
 
     dt <- data.table(
@@ -429,6 +587,242 @@ read_tabular_data_con <- function(con, filters = NULL) {
     dt
 }
 # }}}
+# build_tabular_filter_clauses {{{
+build_tabular_filter_clauses <- function(con, str_dict, filters, reg_prefix = "__eplusr_td_") {
+    filter_map <- c(
+        report_name = "ReportNameIndex",
+        report_for  = "ReportForStringIndex",
+        table_name  = "TableNameIndex",
+        column_name = "ColumnNameIndex",
+        row_name    = "RowNameIndex"
+    )
+
+    joins <- character()
+    wheres <- character()
+    registered <- character()
+
+    if (!is.null(filters)) {
+        active <- names(filter_map)[!vapply(filters[names(filter_map)], is.null, logical(1L))]
+        if (length(active)) {
+            if (any(lengths(filters[active]) == 0L)) {
+                return(list(ok = FALSE, joins = joins, wheres = wheres, registered = registered))
+            }
+            str_lower <- stri_trans_tolower(str_dict$val)
+            for (k in seq_along(active)) {
+                fname <- active[[k]]
+                pos <- str_lower %iin% filters[[fname]]
+                if (!length(pos)) {
+                    return(list(ok = FALSE, joins = joins, wheres = wheres, registered = registered))
+                }
+
+                flt <- duckdb_build_int_filter(
+                    con, "td", filter_map[[fname]], str_dict$idx[pos],
+                    reg_name = paste0(reg_prefix, fname),
+                    join_alias = paste0("tf", k),
+                    allow_in = TRUE
+                )
+                if (!flt$ok) {
+                    return(list(ok = FALSE, joins = joins, wheres = wheres, registered = registered))
+                }
+                if (length(flt$reg)) registered <- c(registered, flt$reg)
+                if (length(flt$join)) joins <- c(joins, flt$join)
+                if (length(flt$where)) wheres <- c(wheres, flt$where)
+            }
+        }
+    }
+
+    list(ok = TRUE, joins = joins, wheres = wheres, registered = registered)
+}
+# }}}
+# read_tabular_data_con {{{
+read_tabular_data_con <- function(con, filters = NULL) {
+    str_dict <- read_tabular_strings_con(con)
+    if (!str_dict$n) return(empty_tabular_data_dt())
+
+    registered <- character()
+    on.exit(duckdb_unregister_all(con, registered), add = TRUE)
+
+    fc <- build_tabular_filter_clauses(con, str_dict, filters, reg_prefix = "__eplusr_td_")
+    if (length(fc$registered)) registered <- c(registered, fc$registered)
+    if (!fc$ok) return(empty_tabular_data_dt())
+
+    sql_q <- paste(
+        "SELECT td.ReportNameIndex, td.ReportForStringIndex, td.TableNameIndex,",
+        "td.ColumnNameIndex, td.RowNameIndex, td.UnitsIndex, td.Value",
+        "FROM TabularData AS td",
+        if (length(fc$joins)) paste(fc$joins, collapse = " "),
+        if (length(fc$wheres)) paste("WHERE", paste(fc$wheres, collapse = " AND ")),
+        "ORDER BY td.TabularDataIndex"
+    )
+
+    raw <- duckdb::sql_query(sql_q, conn = con)
+    decode_tabular_rows(raw, str_dict)
+}
+# }}}
+# read_tabular_data_batch_con {{{
+read_tabular_data_batch_con <- function(con, batch, filters = NULL, case_ids = NULL) {
+    aliases <- batch$uniq_aliases
+    m <- length(aliases)
+    n_batch <- length(batch$path_idx)
+
+    str_q <- paste(
+        sprintf("SELECT %d AS __eplusr_uid__, StringIndex, Value FROM %s.Strings", seq_len(m), aliases),
+        collapse = " UNION ALL "
+    )
+    raw_str <- duckdb::sql_query(str_q, conn = con)
+
+    str_dicts <- vector("list", m)
+    if (nrow(raw_str)) {
+        build_sorted_sd <- function(si, sv) {
+            if (length(si) > 1L && !anyNA(si) && is.unsorted(si)) {
+                o <- collapse::radixorder(si)
+                si <- si[o]
+                sv <- sv[o]
+            }
+            build_tabular_string_dict(si, sv)
+        }
+        if (m == 1L) {
+            str_dicts[[1L]] <- build_sorted_sd(raw_str$StringIndex, raw_str$Value)
+        } else {
+            g_s <- collapse::GRP(raw_str[["__eplusr_uid__"]], sort = FALSE, return.groups = TRUE, return.order = FALSE)
+            idx_s <- collapse::gsplit(NULL, g_s)
+            grp_s <- if (is.list(g_s$groups)) g_s$groups[[1L]] else g_s$groups
+            for (k in seq_along(grp_s)) {
+                ri <- idx_s[[k]]
+                str_dicts[[grp_s[[k]]]] <- build_sorted_sd(raw_str$StringIndex[ri], raw_str$Value[ri])
+            }
+        }
+    }
+    empty_sd <- build_tabular_string_dict(integer(), character())
+    for (u in seq_len(m)) {
+        if (is.null(str_dicts[[u]])) str_dicts[[u]] <- empty_sd
+    }
+
+    registered <- character()
+    on.exit(duckdb_unregister_all(con, registered), add = TRUE)
+
+    branches <- character()
+    prev_sd <- NULL
+    prev_fc <- NULL
+    all_same_sd <- TRUE
+    sd1 <- str_dicts[[1L]]
+
+    for (u in seq_len(m)) {
+        sd <- str_dicts[[u]]
+        if (u > 1L && all_same_sd && (!identical(sd$idx, sd1$idx) || !identical(sd$val, sd1$val))) {
+            all_same_sd <- FALSE
+        }
+        if (!sd$n) next
+
+        if (!is.null(prev_sd) && !length(prev_fc$registered) &&
+            identical(sd$idx, prev_sd$idx) && identical(sd$val, prev_sd$val)) {
+            fc <- prev_fc
+        } else {
+            fc <- build_tabular_filter_clauses(con, sd, filters, reg_prefix = sprintf("__eplusr_td_%d_", u))
+            if (length(fc$registered)) registered <- c(registered, fc$registered)
+            prev_sd <- sd
+            prev_fc <- fc
+        }
+        if (!fc$ok) next
+
+        branches <- c(branches, paste(
+            sprintf(
+                "SELECT %d AS __eplusr_uid__, td.TabularDataIndex, td.ReportNameIndex, td.ReportForStringIndex, td.TableNameIndex, td.ColumnNameIndex, td.RowNameIndex, td.UnitsIndex, td.Value FROM %s.TabularData AS td",
+                u, aliases[[u]]
+            ),
+            if (length(fc$joins)) paste(fc$joins, collapse = " "),
+            if (length(fc$wheres)) paste("WHERE", paste(fc$wheres, collapse = " AND "))
+        ))
+    }
+
+    empty_with_cid <- function() {
+        dt <- empty_tabular_data_dt()
+        set(dt, NULL, ".eplusr_case_id", integer())
+        setcolorder(dt, ".eplusr_case_id")
+        dt
+    }
+
+    if (!length(branches)) return(empty_with_cid())
+
+    raw_td <- duckdb::sql_query(paste(branches, collapse = " UNION ALL "), conn = con)
+    if (!nrow(raw_td)) return(empty_with_cid())
+
+    # Flat single-pass fast path: all unique files share identical Strings and 1:1 batch mapping
+    no_dup_paths <- identical(batch$path_idx, seq_len(m)) && n_batch == m
+    if (all_same_sd && no_dup_paths) {
+        uid <- raw_td[["__eplusr_uid__"]]
+        tdi <- raw_td$TabularDataIndex
+        # Preserve exact (case, TabularDataIndex) order
+        ord <- NULL
+        if (length(uid) > 1L) {
+            if (is.unsorted(uid)) {
+                ord <- collapse::radixorderv(list(uid, tdi))
+            } else {
+                # Within each contiguous uid block check if TabularDataIndex is unsorted
+                n_r <- length(uid)
+                same_u <- uid[-1L] == uid[-n_r]
+                if (any(same_u & (tdi[-1L] < tdi[-n_r]))) {
+                    ord <- collapse::radixorderv(list(uid, tdi))
+                }
+            }
+        }
+        if (!is.null(ord)) uid <- uid[ord]
+
+        c_rn <- decode_tabular_string_col(if (is.null(ord)) raw_td$ReportNameIndex else raw_td$ReportNameIndex[ord], sd1)
+        c_rf <- decode_tabular_string_col(if (is.null(ord)) raw_td$ReportForStringIndex else raw_td$ReportForStringIndex[ord], sd1)
+        c_tn <- decode_tabular_string_col(if (is.null(ord)) raw_td$TableNameIndex else raw_td$TableNameIndex[ord], sd1)
+        c_cn <- decode_tabular_string_col(if (is.null(ord)) raw_td$ColumnNameIndex else raw_td$ColumnNameIndex[ord], sd1)
+        c_rw <- decode_tabular_string_col(if (is.null(ord)) raw_td$RowNameIndex else raw_td$RowNameIndex[ord], sd1)
+        c_un <- decode_tabular_string_col(if (is.null(ord)) raw_td$UnitsIndex else raw_td$UnitsIndex[ord], sd1)
+        val <- if (is.null(ord)) raw_td$Value else raw_td$Value[ord]
+        if (!is.character(val)) val <- as.character(val)
+
+        dt <- data.table(
+            .eplusr_case_id = if (is.null(case_ids)) uid else case_ids[uid],
+            report_name = c_rn$val,
+            report_for = c_rf$val,
+            table_name = c_tn$val,
+            column_name = c_cn$val,
+            row_name = c_rw$val,
+            units = c_un$val,
+            value = val
+        )
+
+        valids <- list(c_rn$valid, c_rf$valid, c_tn$valid, c_cn$valid, c_rw$valid, c_un$valid)
+        valids <- valids[!vapply(valids, is.null, logical(1L))]
+        if (length(valids)) {
+            keep <- Reduce(`&`, valids)
+            dt <- collapse::ss(dt, collapse::whichv(keep, TRUE), check = FALSE)
+        }
+        return(dt)
+    }
+
+    uniq_res <- replicate(m, empty_tabular_data_dt(), simplify = FALSE)
+    if (m == 1L) {
+        tdi <- raw_td$TabularDataIndex
+        ord <- if (length(tdi) > 1L && is.unsorted(tdi)) collapse::radixorder(tdi) else NULL
+        uniq_res[[1L]] <- decode_tabular_rows(raw_td, str_dicts[[1L]], row_idx = ord)
+    } else {
+        g_td <- collapse::GRP(raw_td[["__eplusr_uid__"]], sort = FALSE, return.groups = TRUE, return.order = FALSE)
+        idx_td <- collapse::gsplit(NULL, g_td)
+        grp_td <- if (is.list(g_td$groups)) g_td$groups[[1L]] else g_td$groups
+        for (k in seq_along(grp_td)) {
+            u <- grp_td[[k]]
+            ri <- idx_td[[k]]
+            tdi <- raw_td$TabularDataIndex[ri]
+            if (length(tdi) > 1L && is.unsorted(tdi)) ri <- ri[collapse::radixorder(tdi)]
+            uniq_res[[u]] <- decode_tabular_rows(raw_td, str_dicts[[u]], row_idx = ri)
+        }
+    }
+
+    dt <- rbindlist(uniq_res[batch$path_idx], idcol = ".eplusr_local_id", fill = FALSE)
+    cid <- if (is.null(case_ids)) dt$.eplusr_local_id else case_ids[dt$.eplusr_local_id]
+    set(dt, NULL, ".eplusr_case_id", cid)
+    set(dt, NULL, ".eplusr_local_id", NULL)
+    setcolorder(dt, ".eplusr_case_id")
+    dt
+}
+# }}}
 # list_sql_table {{{
 list_sql_table <- function(sql) {
     with_duckdb_sqlite_session(function(con) {
@@ -446,12 +840,27 @@ sql_batch_list_table <- function(sqls) {
     res <- stats::setNames(vector("list", length(sqls)), names(sqls))
     if (!length(sqls)) return(res)
 
+    threads <- sql_batch_threads()
+    if (!sql_should_multi_attach(sqls, threads = threads)) {
+        return(with_duckdb_sqlite_session(function(con) {
+            for (i in seq_along(sqls)) {
+                res[[i]] <- with_duckdb_sqlite_file(con, sqls[[i]], list_sql_table_con)
+            }
+            res
+        }))
+    }
+
+    batches <- sql_plan_attach_batches(sqls)
+    batch_threads <- min(threads, 8L)
     with_duckdb_sqlite_session(function(con) {
-        for (i in seq_along(sqls)) {
-            res[[i]] <- with_duckdb_sqlite_file(con, sqls[[i]], list_sql_table_con)
+        for (b in batches) {
+            res[b] <- with_duckdb_sqlite_batch(con, sqls[b], function(con, batch) {
+                uniq_res <- list_sql_table_batch_con(con, batch)
+                uniq_res[batch$path_idx]
+            })
         }
         res
-    })
+    }, threads = batch_threads)
 }
 # }}}
 # sql_batch_read_table {{{
@@ -459,14 +868,41 @@ sql_batch_read_table <- function(sqls, table) {
     res <- stats::setNames(vector("list", length(sqls)), names(sqls))
     if (!length(sqls)) return(res)
 
+    threads <- sql_batch_threads()
+    if (!sql_should_multi_attach(sqls, threads = threads)) {
+        return(with_duckdb_sqlite_session(function(con) {
+            for (i in seq_along(sqls)) {
+                res[[i]] <- with_duckdb_sqlite_file(con, sqls[[i]], function(con) {
+                    read_sql_table_con(con, table)
+                })
+            }
+            res
+        }))
+    }
+
+    batches <- sql_plan_attach_batches(sqls)
+    batch_threads <- min(threads, 8L)
     with_duckdb_sqlite_session(function(con) {
-        for (i in seq_along(sqls)) {
-            res[[i]] <- with_duckdb_sqlite_file(con, sqls[[i]], function(con) {
-                read_sql_table_con(con, table)
+        for (b in batches) {
+            res[b] <- with_duckdb_sqlite_batch(con, sqls[b], function(con, batch) {
+                uniq_res <- read_sql_table_batch_con(con, batch, table)
+                pidx <- batch$path_idx
+                seen <- logical(length(uniq_res))
+                out_b <- vector("list", length(pidx))
+                for (j in seq_along(pidx)) {
+                    u <- pidx[[j]]
+                    if (seen[[u]]) {
+                        out_b[[j]] <- copy(uniq_res[[u]])
+                    } else {
+                        seen[[u]] <- TRUE
+                        out_b[[j]] <- uniq_res[[u]]
+                    }
+                }
+                out_b
             })
         }
         res
-    })
+    }, threads = batch_threads)
 }
 # }}}
 # sql_batch_report_data_dict {{{
@@ -500,37 +936,68 @@ sql_batch_report_data <- function(sqls, index = NULL, case = NULL, key_value = N
     if (!n_sql) return(data.table())
 
     time_cache <- new_sql_time_cache()
+    threads <- sql_batch_threads()
 
-    res_list <- with_duckdb_sqlite_session(function(con) {
-        out <- vector("list", n_sql)
-        for (i in seq_len(n_sql)) {
-            out[[i]] <- with_duckdb_sqlite_file(con, sqls[[i]], function(con) {
-                read_report_data_con(
-                    con,
-                    filters = filters,
-                    all = all,
-                    wide = wide,
-                    time_cache = time_cache
-                )
-            })
-        }
-        out
-    })
+    if (!sql_should_multi_attach(sqls, threads = threads)) {
+        res_list <- with_duckdb_sqlite_session(function(con) {
+            out <- vector("list", n_sql)
+            for (i in seq_len(n_sql)) {
+                out[[i]] <- with_duckdb_sqlite_file(con, sqls[[i]], function(con) {
+                    read_report_data_con(
+                        con,
+                        filters = filters,
+                        all = all,
+                        wide = wide,
+                        time_cache = time_cache
+                    )
+                })
+            }
+            out
+        })
 
-    if (n_sql == 1L) {
-        res <- res_list[[1L]]
-        if (!is.null(case)) {
-            set(res, NULL, "case", case[[1L]])
-            setcolorder(res, "case")
+        if (n_sql == 1L) {
+            res <- res_list[[1L]]
+            if (!is.null(case)) {
+                set(res, NULL, "case", case[[1L]])
+                setcolorder(res, "case")
+            }
+            if (!is.null(index)) {
+                set(res, NULL, "index", index[[1L]])
+                setcolorder(res, "index")
+            }
+            return(res[])
         }
-        if (!is.null(index)) {
-            set(res, NULL, "index", index[[1L]])
-            setcolorder(res, "index")
+
+        res <- rbindlist(res_list, idcol = ".eplusr_case_id", fill = TRUE)
+    } else {
+        batches <- sql_plan_attach_batches(sqls)
+        batch_threads <- min(threads, 8L)
+        batch_res <- with_duckdb_sqlite_session(function(con) {
+            out <- vector("list", length(batches))
+            for (bi in seq_along(batches)) {
+                b <- batches[[bi]]
+                out[[bi]] <- with_duckdb_sqlite_batch(con, sqls[b], function(con, batch) {
+                    read_report_data_batch_con(
+                        con,
+                        batch = batch,
+                        filters = filters,
+                        all = all,
+                        wide = wide,
+                        time_cache = time_cache,
+                        case_ids = b
+                    )
+                })
+            }
+            out
+        }, threads = batch_threads, preserve_insertion_order = FALSE)
+
+        res <- if (length(batch_res) == 1L) {
+            batch_res[[1L]]
+        } else {
+            rbindlist(batch_res, fill = TRUE)
         }
-        return(res[])
     }
 
-    res <- rbindlist(res_list, idcol = ".eplusr_case_id", fill = TRUE)
     cid <- res$.eplusr_case_id
     if (!is.null(case)) set(res, NULL, "case", case[cid])
     if (!is.null(index)) set(res, NULL, "index", index[cid])
@@ -565,31 +1032,53 @@ sql_batch_tabular_data <- function(sqls, index = NULL, case = NULL,
     n_sql <- length(sqls)
     if (!n_sql) return(if (wide) list() else data.table())
 
-    res_list <- with_duckdb_sqlite_session(function(con) {
-        out <- vector("list", n_sql)
-        for (i in seq_len(n_sql)) {
-            out[[i]] <- with_duckdb_sqlite_file(con, sqls[[i]], function(con) {
-                read_tabular_data_con(con, filters = filters)
-            })
-        }
-        out
-    })
+    threads <- sql_batch_threads()
+    if (!sql_should_multi_attach(sqls, threads = threads)) {
+        res_list <- with_duckdb_sqlite_session(function(con) {
+            out <- vector("list", n_sql)
+            for (i in seq_len(n_sql)) {
+                out[[i]] <- with_duckdb_sqlite_file(con, sqls[[i]], function(con) {
+                    read_tabular_data_con(con, filters = filters)
+                })
+            }
+            out
+        })
 
-    if (n_sql == 1L) {
-        out <- finalize_single_tabular_data(
-            res_list[[1L]],
-            index = if (!is.null(index)) index[[1L]] else NULL,
-            case = if (!is.null(case)) case[[1L]] else NULL,
-            wide = wide,
-            string_value = string_value
-        )
-        if (wide) {
-            for (tbl in out) setattr(tbl, "sorted", NULL)
+        if (n_sql == 1L) {
+            out <- finalize_single_tabular_data(
+                res_list[[1L]],
+                index = if (!is.null(index)) index[[1L]] else NULL,
+                case = if (!is.null(case)) case[[1L]] else NULL,
+                wide = wide,
+                string_value = string_value
+            )
+            if (wide) {
+                for (tbl in out) setattr(tbl, "sorted", NULL)
+            }
+            return(out)
         }
-        return(out)
+
+        dt <- rbindlist(res_list, idcol = ".eplusr_case_id", fill = FALSE)
+    } else {
+        batches <- sql_plan_attach_batches(sqls)
+        batch_threads <- min(threads, 8L)
+        batch_res <- with_duckdb_sqlite_session(function(con) {
+            out <- vector("list", length(batches))
+            for (bi in seq_along(batches)) {
+                b <- batches[[bi]]
+                out[[bi]] <- with_duckdb_sqlite_batch(con, sqls[b], function(con, batch) {
+                    read_tabular_data_batch_con(con, batch = batch, filters = filters, case_ids = b)
+                })
+            }
+            out
+        }, threads = batch_threads, preserve_insertion_order = TRUE)
+
+        dt <- if (length(batch_res) == 1L) {
+            batch_res[[1L]]
+        } else {
+            rbindlist(batch_res, fill = FALSE)
+        }
     }
-
-    dt <- rbindlist(res_list, idcol = ".eplusr_case_id", fill = FALSE)
 
     if (!wide) {
         cid <- dt$.eplusr_case_id
@@ -792,14 +1281,42 @@ format_tabular_data_wide <- function(dt, string_value = FALSE,
         }
     }
 
-    l <- split(dt, by = c("report_name", "report_for", "table_name"))
-    lapply(
-        l,
-        wide_tabular_data,
-        string_value = string_value,
-        case_index = case_index,
-        case_name = case_name
+    g_tbl <- collapse::GRP(
+        list(dt$report_name, dt$report_for, dt$table_name),
+        sort = FALSE, return.groups = TRUE, return.order = FALSE
     )
+    grps <- g_tbl$groups
+    tbl_names <- paste(grps[[1L]], grps[[2L]], grps[[3L]], sep = ".")
+    n_tbl <- g_tbl$N.groups
+
+    if (n_tbl == 1L) {
+        out <- list(wide_tabular_data(
+            dt,
+            string_value = string_value,
+            case_index = case_index,
+            case_name = case_name,
+            rn = grps[[1L]][[1L]],
+            rf = grps[[2L]][[1L]],
+            tn = grps[[3L]][[1L]]
+        ))
+        return(setattr(out, "names", tbl_names))
+    }
+
+    idx_list <- collapse::gsplit(NULL, g_tbl)
+    out <- vector("list", n_tbl)
+    for (k in seq_len(n_tbl)) {
+        out[[k]] <- wide_tabular_data(
+            dt,
+            string_value = string_value,
+            case_index = case_index,
+            case_name = case_name,
+            idx = idx_list[[k]],
+            rn = grps[[1L]][[k]],
+            rf = grps[[2L]][[k]],
+            tn = grps[[3L]][[k]]
+        )
+    }
+    setattr(out, "names", tbl_names)
 }
 # }}}
 # subset_sql_time {{{
@@ -1148,13 +1665,18 @@ complete_sql_time <- function(time) {
 # }}}
 # wide_tabular_data {{{
 wide_tabular_data <- function(dt, string_value = TRUE,
-                               case_index = NULL, case_name = NULL) {
+                               case_index = NULL, case_name = NULL,
+                               idx = NULL, rn = NULL, rf = NULL, tn = NULL) {
+    col_nm <- if (is.null(idx)) dt$column_name else dt$column_name[idx]
+    row_nm <- if (is.null(idx)) dt$row_name else dt$row_name[idx]
+
     # retain original column order
-    cols <- collapse::funique(dt$column_name)
+    cols <- collapse::funique(col_nm)
 
     # get numeric columns
     cols_num <- if (!string_value) {
-        collapse::funique(dt$column_name[collapse::whichv(dt$is_num, TRUE)])
+        is_num_v <- if (is.null(idx)) dt$is_num else dt$is_num[idx]
+        collapse::funique(col_nm[collapse::whichv(is_num_v, TRUE)])
     } else {
         character()
     }
@@ -1170,41 +1692,76 @@ wide_tabular_data <- function(dt, string_value = TRUE,
         "report_name", "report_for", "table_name",
         "row_index", "row_name"
     )
-    can_fast_pivot <- !anyNA(cols) && all(nzchar(cols)) && !any(cols %chin% reserved) && !anyNA(dt$row_name)
+    can_fast_pivot <- !anyNA(cols) && all(nzchar(cols)) && !any(cols %chin% reserved) && !anyNA(row_nm)
+    row_idx <- NULL
+    cid_v <- NULL
+    idx_v <- NULL
+    case_v <- NULL
     if (can_fast_pivot) {
-        dup_keys <- if (has_cid) {
-            list(dt$.eplusr_case_id, dt$row_index, dt$row_name, dt$column_name)
+        row_idx <- if (is.null(idx)) dt$row_index else dt$row_index[idx]
+        if (has_cid) {
+            cid_v <- if (is.null(idx)) dt$.eplusr_case_id else dt$.eplusr_case_id[idx]
+            dup_keys <- list(cid_v, row_idx, row_nm, col_nm)
         } else {
-            c(
-                if (has_idx_col) list(dt$index),
-                if (has_case_col) list(dt$case),
-                list(dt$row_index, dt$row_name, dt$column_name)
+            if (has_idx_col) idx_v <- if (is.null(idx)) dt$index else dt$index[idx]
+            if (has_case_col) case_v <- if (is.null(idx)) dt$case else dt$case[idx]
+            dup_keys <- c(
+                if (has_idx_col) list(idx_v),
+                if (has_case_col) list(case_v),
+                list(row_idx, row_nm, col_nm)
             )
         }
         if (collapse::any_duplicated(dup_keys)) can_fast_pivot <- FALSE
     }
 
     if (can_fast_pivot) {
-        rn <- dt$report_name[[1L]]
-        rf <- dt$report_for[[1L]]
-        tn <- dt$table_name[[1L]]
+        if (is.null(rn)) rn <- if (is.null(idx)) dt$report_name[[1L]] else dt$report_name[[idx[[1L]]]]
+        if (is.null(rf)) rf <- if (is.null(idx)) dt$report_for[[1L]] else dt$report_for[[idx[[1L]]]]
+        if (is.null(tn)) tn <- if (is.null(idx)) dt$table_name[[1L]] else dt$table_name[[idx[[1L]]]]
 
         if (has_cid) {
             ids <- c(".eplusr_case_id", "row_index", "row_name")
             need_idx <- is.null(case_index) && has_idx_col
             need_case <- is.null(case_name) && has_case_col
             if (need_idx || need_case) {
-                cid_pos <- collapse::fmatch(seq_len(collapse::fmax(dt$.eplusr_case_id)), dt$.eplusr_case_id)
-                if (need_idx) case_index <- dt$index[cid_pos]
-                if (need_case) case_name <- dt$case[cid_pos]
+                cid_pos <- collapse::fmatch(seq_len(collapse::fmax(cid_v)), cid_v)
+                if (need_idx) {
+                    case_index <- if (is.null(idx)) dt$index[cid_pos] else dt$index[idx[cid_pos]]
+                }
+                if (need_case) {
+                    case_name <- if (is.null(idx)) dt$case[cid_pos] else dt$case[idx[cid_pos]]
+                }
             }
+            piv_cols <- list(
+                .eplusr_case_id = cid_v,
+                row_index = row_idx,
+                row_name = row_nm,
+                column_name = col_nm,
+                value = if (is.null(idx)) dt$value else dt$value[idx]
+            )
         } else {
             lead_id <- c("index"[has_idx_col], "case"[has_case_col])
             ids <- c(lead_id, "row_index", "row_name")
+            piv_cols <- c(
+                if (has_idx_col) list(index = idx_v),
+                if (has_case_col) list(case = case_v),
+                list(
+                    row_index = row_idx,
+                    row_name = row_nm,
+                    column_name = col_nm,
+                    value = if (is.null(idx)) dt$value else dt$value[idx]
+                )
+            )
         }
 
+        piv_df <- structure(
+            piv_cols,
+            class = "data.frame",
+            row.names = c(NA_integer_, -length(col_nm))
+        )
+
         w <- collapse::pivot(
-            dt,
+            piv_df,
             ids = ids,
             values = "value",
             names = "column_name",
@@ -1234,10 +1791,11 @@ wide_tabular_data <- function(dt, string_value = TRUE,
         }
         dt <- w
     } else {
+        sub_dt <- if (is.null(idx)) dt else collapse::ss(dt, idx, check = FALSE)
         if (has_cid) {
-            cid <- dt$.eplusr_case_id
-            if (!is.null(case_name) && !has_case_col) set(dt, NULL, "case", case_name[cid])
-            if (!is.null(case_index) && !has_idx_col) set(dt, NULL, "index", case_index[cid])
+            cid <- sub_dt$.eplusr_case_id
+            if (!is.null(case_name) && !has_case_col) set(sub_dt, NULL, "case", case_name[cid])
+            if (!is.null(case_index) && !has_idx_col) set(sub_dt, NULL, "index", case_index[cid])
         }
         fml <- "report_name + report_for + table_name + row_index + row_name ~ column_name"
         if (has_case) {
@@ -1249,7 +1807,7 @@ wide_tabular_data <- function(dt, string_value = TRUE,
         if (has_cid) {
             fml <- paste(".eplusr_case_id", fml, sep = " + ")
         }
-        dt <- data.table::dcast.data.table(dt, stats::as.formula(fml), value.var = "value")
+        dt <- data.table::dcast.data.table(sub_dt, stats::as.formula(fml), value.var = "value")
 
         # clean
         set(dt, NULL, "row_index", NULL)
@@ -1471,65 +2029,69 @@ query_report_data_con <- function(con, time_idx = NULL, dict_idx = NULL) {
     tidy_sql_name(get_sql_query_con(con, sql_q))
 }
 # }}}
-# query_report_data_dict_con {{{
-query_report_data_dict_con <- function(con, filters, all = FALSE, wide = FALSE) {
+# report_data_dict_spec {{{
+report_data_dict_spec <- function(all = FALSE, wide = FALSE) {
     if (all && !wide) {
-        sel_cols <- "d.*"
-        empty_dict <- function() {
-            data.table(
-                report_data_dictionary_index = integer(),
-                is_meter = integer(),
-                type = character(),
-                index_group = character(),
-                timestep_type = character(),
-                key_value = character(),
-                name = character(),
-                reporting_frequency = character(),
-                schedule_name = character(),
-                units = character()
-            )
-        }
+        list(
+            sel_cols = "d.*",
+            empty_dict = function() {
+                data.table(
+                    report_data_dictionary_index = integer(),
+                    is_meter = integer(),
+                    type = character(),
+                    index_group = character(),
+                    timestep_type = character(),
+                    key_value = character(),
+                    name = character(),
+                    reporting_frequency = character(),
+                    schedule_name = character(),
+                    units = character()
+                )
+            }
+        )
     } else if (wide) {
-        sel_cols <- "d.ReportDataDictionaryIndex, d.IsMeter, d.KeyValue, d.Name, d.ReportingFrequency, d.Units"
-        empty_dict <- function() {
-            data.table(
-                report_data_dictionary_index = integer(),
-                is_meter = integer(),
-                key_value = character(),
-                name = character(),
-                reporting_frequency = character(),
-                units = character()
-            )
-        }
+        list(
+            sel_cols = "d.ReportDataDictionaryIndex, d.IsMeter, d.KeyValue, d.Name, d.ReportingFrequency, d.Units",
+            empty_dict = function() {
+                data.table(
+                    report_data_dictionary_index = integer(),
+                    is_meter = integer(),
+                    key_value = character(),
+                    name = character(),
+                    reporting_frequency = character(),
+                    units = character()
+                )
+            }
+        )
     } else {
-        sel_cols <- "d.ReportDataDictionaryIndex, d.KeyValue, d.Name, d.Units"
-        empty_dict <- function() {
-            data.table(
-                report_data_dictionary_index = integer(),
-                key_value = character(),
-                name = character(),
-                units = character()
-            )
-        }
+        list(
+            sel_cols = "d.ReportDataDictionaryIndex, d.KeyValue, d.Name, d.Units",
+            empty_dict = function() {
+                data.table(
+                    report_data_dictionary_index = integer(),
+                    key_value = character(),
+                    name = character(),
+                    units = character()
+                )
+            }
+        )
     }
-
+}
+# }}}
+# build_report_data_dict_clauses {{{
+build_report_data_dict_clauses <- function(con, filters) {
     has_kv_df <- !is.null(filters$kv_df)
     has_kv <- !is.null(filters$key_value_lower)
     has_nm <- !is.null(filters$name_lower)
 
     if (!has_kv_df && !has_kv && !has_nm) {
-        q <- paste0("SELECT ", sel_cols, " FROM ReportDataDictionary AS d ORDER BY d.ReportDataDictionaryIndex")
-        dict <- tidy_sql_name(get_sql_query_con(con, q))
-        setattr(dict, "filtered", FALSE)
-        return(dict)
+        return(list(mode = "all", joins = character(), wheres = character(), registered = character()))
     }
 
     if ((has_kv_df && !nrow(filters$kv_df)) ||
         (has_kv && !length(filters$key_value_lower)) ||
         (has_nm && !length(filters$name_lower))) {
-        dict <- empty_dict()
-        setattr(dict, "filtered", TRUE)
-        return(dict)
+        return(list(mode = "empty", joins = character(), wheres = character(), registered = character()))
     }
 
     is_ascii_chr <- function(x) {
@@ -1546,20 +2108,12 @@ query_report_data_dict_con <- function(con, filters, all = FALSE, wide = FALSE) 
     }
 
     if (!can_push) {
-        q <- paste0("SELECT ", sel_cols, " FROM ReportDataDictionary AS d")
-        dict <- tidy_sql_name(get_sql_query_con(con, q))
-        return(subset_sql_report_data_dict(
-            dict,
-            kv_df = filters$kv_df,
-            key_value_lower = filters$key_value_lower,
-            name_lower = filters$name_lower
-        ))
+        return(list(mode = "r_filter", joins = character(), wheres = character(), registered = character()))
     }
 
     joins <- character()
     wheres <- character()
     registered <- character()
-    on.exit(duckdb_unregister_all(con, registered), add = TRUE)
 
     if (has_kv_df) {
         reg_name <- "__eplusr_dict_kv"
@@ -1603,16 +2157,119 @@ query_report_data_dict_con <- function(con, filters, all = FALSE, wide = FALSE) 
         if (has_nm) add_chr_filter("Name", filters$name_lower, "__eplusr_dict_nm_vec", "nmf")
     }
 
+    list(mode = "push", joins = joins, wheres = wheres, registered = registered)
+}
+# }}}
+# query_report_data_dict_con {{{
+query_report_data_dict_con <- function(con, filters, all = FALSE, wide = FALSE) {
+    spec <- report_data_dict_spec(all = all, wide = wide)
+    sel_cols <- spec$sel_cols
+
+    registered <- character()
+    on.exit(duckdb_unregister_all(con, registered), add = TRUE)
+
+    dc <- build_report_data_dict_clauses(con, filters)
+    if (length(dc$registered)) registered <- c(registered, dc$registered)
+
+    if (identical(dc$mode, "all")) {
+        q <- paste0("SELECT ", sel_cols, " FROM ReportDataDictionary AS d ORDER BY d.ReportDataDictionaryIndex")
+        dict <- tidy_sql_name(get_sql_query_con(con, q))
+        setattr(dict, "filtered", FALSE)
+        return(dict)
+    }
+
+    if (identical(dc$mode, "empty")) {
+        dict <- spec$empty_dict()
+        setattr(dict, "filtered", TRUE)
+        return(dict)
+    }
+
+    if (identical(dc$mode, "r_filter")) {
+        q <- paste0("SELECT ", sel_cols, " FROM ReportDataDictionary AS d")
+        dict <- tidy_sql_name(get_sql_query_con(con, q))
+        return(subset_sql_report_data_dict(
+            dict,
+            kv_df = filters$kv_df,
+            key_value_lower = filters$key_value_lower,
+            name_lower = filters$name_lower
+        ))
+    }
+
     sql_q <- paste(
         paste0("SELECT ", sel_cols, " FROM ReportDataDictionary AS d"),
-        if (length(joins)) paste(joins, collapse = " "),
-        if (length(wheres)) paste("WHERE", paste(wheres, collapse = " AND ")),
+        if (length(dc$joins)) paste(dc$joins, collapse = " "),
+        if (length(dc$wheres)) paste("WHERE", paste(dc$wheres, collapse = " AND ")),
         "ORDER BY d.ReportDataDictionaryIndex"
     )
 
     dict <- tidy_sql_name(get_sql_query_con(con, sql_q))
     setattr(dict, "filtered", TRUE)
     dict
+}
+# }}}
+# query_report_data_dict_batch_con {{{
+query_report_data_dict_batch_con <- function(con, batch, filters, all = FALSE, wide = FALSE) {
+    spec <- report_data_dict_spec(all = all, wide = wide)
+    sel_cols <- spec$sel_cols
+    aliases <- batch$uniq_aliases
+    m <- length(aliases)
+
+    registered <- character()
+    on.exit(duckdb_unregister_all(con, registered), add = TRUE)
+
+    dc <- build_report_data_dict_clauses(con, filters)
+    if (length(dc$registered)) registered <- c(registered, dc$registered)
+
+    if (identical(dc$mode, "empty")) {
+        return(lapply(seq_len(m), function(k) {
+            d <- spec$empty_dict()
+            setattr(d, "filtered", TRUE)
+            d
+        }))
+    }
+
+    join_sql <- if (length(dc$joins)) paste(dc$joins, collapse = " ") else ""
+    where_sql <- if (length(dc$wheres)) paste("WHERE", paste(dc$wheres, collapse = " AND ")) else ""
+
+    if (length(dc$joins)) {
+        # Apply registered SEMI JOIN once outside UNION ALL to avoid DuckDB CSE
+        # collapsing distinct attached SQLite tables that join the same temp table.
+        inner_q <- paste(
+            sprintf("SELECT %d AS __eplusr_uid__, %s FROM %s.ReportDataDictionary AS d", seq_len(m), sel_cols, aliases),
+            collapse = " UNION ALL "
+        )
+        sql_q <- paste("SELECT d.* FROM (", inner_q, ") AS d", join_sql, where_sql)
+    } else {
+        branches <- paste(
+            sprintf("SELECT %d AS __eplusr_uid__, %s FROM %s.ReportDataDictionary AS d", seq_len(m), sel_cols, aliases),
+            where_sql
+        )
+        sql_q <- paste(branches, collapse = " UNION ALL ")
+    }
+    raw <- duckdb::sql_query(sql_q, conn = con)
+    dicts <- split_batch_dt_by_uid(raw, m)
+
+    if (identical(dc$mode, "r_filter")) {
+        for (u in seq_len(m)) {
+            dicts[[u]] <- subset_sql_report_data_dict(
+                dicts[[u]],
+                kv_df = filters$kv_df,
+                key_value_lower = filters$key_value_lower,
+                name_lower = filters$name_lower
+            )
+        }
+        return(dicts)
+    }
+
+    filtered_flag <- !identical(dc$mode, "all")
+    for (u in seq_len(m)) {
+        d <- dicts[[u]]
+        if (nrow(d) > 1L && is.unsorted(d$report_data_dictionary_index)) {
+            setorderv(d, "report_data_dictionary_index")
+        }
+        setattr(d, "filtered", filtered_flag)
+    }
+    dicts
 }
 # }}}
 # build_wide_sql_time {{{
@@ -1669,13 +2326,612 @@ build_wide_sql_time <- function(time, dt_cache = NULL) {
         set(wt, NULL, "Date/Time", dt_str)
     }
 
-    wt_uniq <- if (nrow(wt) && collapse::any_duplicated(list(wt$environment_period_index, wt$datetime))) {
+    n_wt <- nrow(wt)
+    if (!n_wt) {
+        return(list(
+            time = wt,
+            time_uniq = wt,
+            time_uniq_sorted = wt,
+            time_to_row = integer(),
+            dense_time_idx = FALSE
+        ))
+    }
+
+    has_dup <- collapse::any_duplicated(list(wt$environment_period_index, wt$datetime))
+    wt_uniq <- if (has_dup) {
         unique(wt, by = c("environment_period_index", "datetime"))
     } else {
         wt
     }
 
-    list(time = wt, time_uniq = wt_uniq)
+    ord <- collapse::radixorderv(
+        list(wt_uniq$environment_period_index, wt_uniq$datetime),
+        na.last = FALSE
+    )
+    is_sorted <- isTRUE(attr(ord, "sorted"))
+    wt_uniq_sorted <- if (is_sorted) wt_uniq else collapse::ss(wt_uniq, ord, check = FALSE)
+
+    if (!has_dup && is_sorted) {
+        time_to_row <- seq_len(n_wt)
+    } else if (!has_dup) {
+        time_to_row <- integer(n_wt)
+        time_to_row[ord] <- seq_len(n_wt)
+    } else {
+        time_to_row <- collapse::fmatch(
+            list(wt$environment_period_index, wt$datetime),
+            list(wt_uniq_sorted$environment_period_index, wt_uniq_sorted$datetime),
+            overid = 2L
+        )
+    }
+
+    ti <- wt$time_index
+    dense_time_idx <- !anyNA(ti) && ti[[1L]] == 1L && ti[[n_wt]] == n_wt &&
+        !collapse::any_duplicated(ti)
+
+    list(
+        time = wt,
+        time_uniq = wt_uniq,
+        time_uniq_sorted = wt_uniq_sorted,
+        time_to_row = time_to_row,
+        dense_time_idx = dense_time_idx
+    )
+}
+# }}}
+# resolve_sql_time_grid {{{
+resolve_sql_time_grid <- function(env, time, filters, wide = FALSE, time_cache = NULL) {
+    grid_hit <- NULL
+    grid_key <- NULL
+    raw_time_cols <- NULL
+    raw_env_cols <- NULL
+
+    if (!is.null(time_cache)) {
+        grid_key <- sql_time_grid_key(time, env)
+        entries <- time_cache$grid[[grid_key]]
+        if (!is.null(entries)) {
+            for (entry in entries) {
+                if (sql_dt_cols_identical(entry$raw_time_cols, time) &&
+                    sql_dt_cols_identical(entry$raw_env_cols, env)) {
+                    grid_hit <- entry
+                    break
+                }
+            }
+        }
+        if (is.null(grid_hit)) {
+            raw_time_cols <- as.list(time)
+            raw_env_cols <- as.list(env)
+        }
+    }
+
+    wide_bundle <- NULL
+    if (!is.null(grid_hit)) {
+        time <- grid_hit$time
+        subset_time <- grid_hit$subset_time
+        if (wide) {
+            wide_bundle <- grid_hit$wide_bundle
+            if (is.null(wide_bundle)) {
+                wide_bundle <- build_wide_sql_time(time, dt_cache = time_cache$dt)
+                grid_hit$wide_bundle <- wide_bundle
+            }
+        }
+        return(list(
+            time = time,
+            subset_time = subset_time,
+            wide_bundle = wide_bundle,
+            has_invalid_dt = FALSE
+        ))
+    }
+
+    # See https://github.com/NREL/EnergyPlus/issues/8268
+    # If `Do HVAC Sizing Simulation for Sizing Periods` is set to `Yes` in
+    # `SimulationControl`, extra run periods will be added for winter design day
+    # and summer design day. The problem is that the Time table has correctly
+    # reflected this by adding new time for those added run periods, but
+    # EnvironmentPeriods table did not have entries for those periods.
+    ind_time_env <- unique(time$environment_period_index)
+    # NOTE: This has been fixed in EnergyPlus v9.5 and above
+    # nocov start
+    if (length(extra_env <- setdiff(ind_time_env, env$environment_period_index))) {
+        # append rows for environment period table
+        time_env <- time[J(ind_time_env), on = "environment_period_index", mult = "first",
+            .SD, .SDcols = c("day_type", "environment_period_index")]
+        setorderv(time_env, c("environment_period_index", "day_type"))
+        env <- env[time_env, on = "environment_period_index"]
+        setnafill(env, "locf", cols = "simulation_index")
+        env[J(c("SummerDesignDay", "WinterDesignDay")), on = "day_type", by = "day_type",
+            environment_name := {
+                # construct environment name
+                n_pass <- .N - 1L
+                # It is possible that 'Run Simulation for Sizing Periods' is set to
+                # 'No' but 'Do HVAC Sizing Simulation for Sizing Periods' is set to
+                # 'Yes'. In this case, no DDY name is in the 'EnvironmentPeriods'
+                # table.
+                if (!n_pass) {
+                    environment_name <- paste(.BY$day_type, "HVAC Sizing Pass 1")
+                } else {
+                    suffix <- paste("HVAC Sizing Pass", seq_len(n_pass))
+                    environment_name[is.na(environment_name)] <- paste(environment_name[1L], suffix)
+                }
+                environment_name
+            }
+        ]
+    }
+    # nocov end
+
+    env <- subset_sql_environment_periods(env, environment_name_upper = filters$environment_name_upper)
+    time <- time[env, on = "environment_period_index", nomatch = NULL]
+    time <- complete_sql_time(time)
+    time <- subset_sql_time(
+        time,
+        year = filters$year, tz = filters$tz,
+        period_dt = filters$period_dt,
+        month = filters$month, day = filters$day, hour = filters$hour, minute = filters$minute,
+        interval = filters$interval, simulation_days = filters$simulation_days,
+        day_type_vals = filters$day_type_vals,
+        dt_cache = if (!is.null(time_cache)) time_cache$dt else NULL
+    )
+    subset_time <- isTRUE(attr(time, "filtered")) || isTRUE(attr(env, "filtered"))
+    has_invalid_dt <- isTRUE(attr(time, "has_invalid_dt"))
+
+    if (wide) {
+        wide_bundle <- build_wide_sql_time(
+            time,
+            dt_cache = if (!is.null(time_cache)) time_cache$dt else NULL
+        )
+    }
+
+    if (!is.null(time_cache) && !has_invalid_dt) {
+        entry <- new.env(parent = emptyenv())
+        entry$raw_time_cols <- raw_time_cols
+        entry$raw_env_cols <- raw_env_cols
+        entry$time <- time
+        entry$subset_time <- subset_time
+        entry$wide_bundle <- wide_bundle
+        time_cache$grid[[grid_key]] <- c(time_cache$grid[[grid_key]], list(entry))
+    }
+
+    list(
+        time = time,
+        subset_time = subset_time,
+        wide_bundle = wide_bundle,
+        has_invalid_dt = has_invalid_dt
+    )
+}
+# }}}
+# finalize_report_data_wide {{{
+finalize_report_data_wide <- function(data, dict, wide_bundle, all = FALSE) {
+    wide_time <- wide_bundle$time
+    wide_time_uniq <- wide_bundle$time_uniq
+
+    time_cols <- if (!all) {
+        "Date/Time"
+    } else {
+        c("environment_period_index", "environment_name", "simulation_days",
+            "datetime", "month", "day", "hour", "minute", "day_type", "Date/Time")
+    }
+
+    n_rows <- nrow(data)
+    if (!n_rows) {
+        return(collapse::ss(wide_time_uniq, integer(0L), time_cols, check = FALSE))
+    }
+
+    wt_sorted <- wide_bundle$time_uniq_sorted
+    n_wt <- nrow(wide_time)
+    n_t_all <- nrow(wt_sorted)
+    n_d_all <- nrow(dict)
+
+    can_grid <- n_wt > 0L && n_t_all > 0L && n_d_all > 0L
+    if (can_grid) {
+        ti <- data$time_index
+        if (!is.integer(ti)) ti <- as.integer(ti)
+        if (wide_bundle$dense_time_idx && !anyNA(ti) &&
+            collapse::fmin(ti, na.rm = FALSE) >= 1L &&
+            collapse::fmax(ti, na.rm = FALSE) <= n_wt) {
+            wt_idx <- ti
+        } else {
+            wt_idx <- collapse::fmatch(ti, wide_time$time_index, nomatch = NA_integer_)
+            if (anyNA(ti)) wt_idx[is.na(ti)] <- NA_integer_
+        }
+        if (anyNA(wt_idx)) can_grid <- FALSE
+    }
+
+    if (can_grid) {
+        di <- data$report_data_dictionary_index
+        if (!is.integer(di)) di <- as.integer(di)
+        d_idx_all <- dict$report_data_dictionary_index
+        dense_d <- !anyNA(d_idx_all) && d_idx_all[[1L]] == 1L && d_idx_all[[n_d_all]] == n_d_all &&
+            !collapse::any_duplicated(d_idx_all)
+        if (dense_d && !anyNA(di) &&
+            collapse::fmin(di, na.rm = FALSE) >= 1L &&
+            collapse::fmax(di, na.rm = FALSE) <= n_d_all) {
+            d_pos <- di
+        } else {
+            d_pos <- collapse::fmatch(di, d_idx_all, nomatch = NA_integer_)
+            if (anyNA(di)) d_pos[is.na(di)] <- NA_integer_
+        }
+        if (anyNA(d_pos)) can_grid <- FALSE
+    }
+
+    if (can_grid) {
+        t_pos <- wide_bundle$time_to_row[wt_idx]
+
+        t_seen <- logical(n_t_all)
+        t_seen[t_pos] <- TRUE
+        t_keep <- collapse::whichv(t_seen, TRUE)
+        n_t <- length(t_keep)
+        if (n_t < n_t_all) {
+            t_map <- integer(n_t_all)
+            t_map[t_keep] <- seq_len(n_t)
+            t_pos <- t_map[t_pos]
+        }
+
+        d_seen <- logical(n_d_all)
+        d_seen[d_pos] <- TRUE
+        d_keep <- collapse::whichv(d_seen, TRUE)
+        n_d <- length(d_keep)
+        if (n_d < n_d_all) {
+            d_map <- integer(n_d_all)
+            d_map[d_keep] <- seq_len(n_d)
+            d_pos <- d_map[d_pos]
+        }
+
+        vals <- data$value
+        na_val <- if (is.double(vals)) NA_real_ else vals[NA_integer_]
+        if (n_d == 1L) {
+            t_list <- list(t_pos)
+            v_list <- list(vals)
+        } else {
+            g_d <- collapse::GRP(d_pos, sort = TRUE, return.groups = FALSE, return.order = FALSE)
+            t_list <- collapse::gsplit(t_pos, g_d)
+            v_list <- collapse::gsplit(vals, g_d)
+        }
+
+        cols_out <- vector("list", n_d)
+        seq_t <- seq_len(n_t)
+        has_dup_cell <- FALSE
+        for (j in seq_len(n_d)) {
+            tp <- t_list[[j]]
+            len_tp <- length(tp)
+            if (len_tp > n_t) {
+                has_dup_cell <- TRUE
+                break
+            }
+            if (len_tp == n_t && identical(tp, seq_t)) {
+                cols_out[[j]] <- v_list[[j]]
+            } else {
+                if (len_tp == n_t) {
+                    col_seen <- logical(n_t)
+                    col_seen[tp] <- TRUE
+                    if (!all(col_seen)) {
+                        has_dup_cell <- TRUE
+                        break
+                    }
+                } else if (collapse::any_duplicated(tp)) {
+                    has_dup_cell <- TRUE
+                    break
+                }
+                col_v <- rep.int(na_val, n_t)
+                col_v[tp] <- v_list[[j]]
+                cols_out[[j]] <- col_v
+            }
+        }
+
+        if (!has_dup_cell) {
+            lead_list <- if (n_t == n_t_all) {
+                lapply(time_cols, function(col) .subset2(wt_sorted, col))
+            } else {
+                lapply(time_cols, function(col) .subset2(wt_sorted, col)[t_keep])
+            }
+            names(lead_list) <- time_cols
+
+            dict_sub <- add_csv_variable(collapse::ss(dict, d_keep, check = FALSE))
+            names(cols_out) <- dict_sub$Variable
+
+            return(data.table::setDT(c(lead_list, cols_out)))
+        }
+    }
+
+    # Safe fallback to legacy dcast.data.table on duplicate (time, variable) cells or unmapped keys
+    setorderv(data, "time_index")
+    add_joined_cols(wide_time, data, "time_index", c("environment_period_index", "datetime"), unique_key = TRUE)
+
+    data <- dcast.data.table(data, environment_period_index + datetime ~ report_data_dictionary_index, value.var = "value")
+    add_joined_cols(wide_time_uniq, data, c("environment_period_index", "datetime"), "time_index", unique_key = TRUE)
+    set(data, NULL, c("environment_period_index", "datetime"), NULL)
+
+    dict_csv <- add_csv_variable(copy(dict))
+    cols <- setdiff(names(data), "time_index")
+    setnames(data, cols, dict_csv$Variable[collapse::fmatch(as.integer(cols), dict_csv$report_data_dictionary_index)])
+
+    add_joined_cols(wide_time_uniq, data, "time_index", time_cols, unique_key = TRUE)
+    setcolorder(data, time_cols)
+    set(data, NULL, "time_index", NULL)
+    data
+}
+# }}}
+# finalize_report_data {{{
+finalize_report_data <- function(data, time, dict, wide_bundle = NULL, all = FALSE, wide = FALSE) {
+    if (wide) {
+        return(finalize_report_data_wide(data, dict = dict, wide_bundle = wide_bundle, all = all))
+    }
+
+    if (has_names(data, "report_data_index")) {
+        set(data, NULL, "report_data_index", NULL)
+    }
+
+    if (!all) {
+        cols_time <- "datetime"
+        cols_dict <- c("key_value", "name", "units")
+    } else {
+        cols_time <- c("datetime", "month", "day", "hour", "minute", "dst",
+            "interval", "simulation_days", "day_type", "environment_name",
+            "environment_period_index")
+        cols_dict <- c("is_meter", "type", "index_group", "timestep_type",
+            "key_value", "name", "reporting_frequency", "schedule_name",
+            "units")
+    }
+
+    if (nrow(data) > 1L) {
+        setorderv(data, c("report_data_dictionary_index", "time_index"))
+    }
+
+    # Fast direct index lookup when time_index / dict_index are dense 1..N
+    map_int_key <- function(keys, ref) {
+        n_k <- length(keys)
+        n_r <- length(ref)
+        if (!n_k) return(integer())
+        if (n_r > 0L && !anyNA(ref) && ref[[1L]] == 1L && ref[[n_r]] == n_r &&
+            !collapse::any_duplicated(ref) && !anyNA(keys)) {
+            if (collapse::fmin(keys, na.rm = FALSE) >= 1L &&
+                collapse::fmax(keys, na.rm = FALSE) <= n_r) {
+                return(keys)
+            }
+        }
+        collapse::fmatch(keys, ref)
+    }
+
+    t_idx <- map_int_key(data$time_index, time$time_index)
+    d_idx <- map_int_key(data$report_data_dictionary_index, dict$report_data_dictionary_index)
+
+    out_cols <- c(
+        lapply(cols_time, function(col) .subset2(time, col)[t_idx]),
+        lapply(cols_dict, function(col) .subset2(dict, col)[d_idx]),
+        list(data$value)
+    )
+    names(out_cols) <- c(cols_time, cols_dict, "value")
+    data.table::setDT(out_cols)
+}
+# }}}
+# read_report_data_batch_con {{{
+read_report_data_batch_con <- function(con, batch, filters, all = FALSE, wide = FALSE,
+                                        time_cache = NULL, case_ids = NULL) {
+    aliases <- batch$uniq_aliases
+    m <- length(aliases)
+    n_batch <- length(batch$path_idx)
+
+    dicts <- query_report_data_dict_batch_con(con, batch, filters = filters, all = all, wide = wide)
+    envs <- read_sql_table_batch_con(con, batch, "EnvironmentPeriods")
+    times <- read_sql_table_batch_con(con, batch, "Time")
+
+    for (u in seq_len(m)) {
+        if (nrow(envs[[u]]) > 1L && is.unsorted(envs[[u]]$environment_period_index)) {
+            setorderv(envs[[u]], "environment_period_index")
+        }
+        if (nrow(times[[u]]) > 1L && is.unsorted(times[[u]]$time_index)) {
+            setorderv(times[[u]], "time_index")
+        }
+    }
+
+    tgrids <- vector("list", m)
+    for (u in seq_len(m)) {
+        tgrids[[u]] <- resolve_sql_time_grid(
+            env = envs[[u]],
+            time = times[[u]],
+            filters = filters,
+            wide = wide,
+            time_cache = time_cache
+        )
+    }
+
+    # Ensure invalid-datetime warnings fire for every affected case even when
+    # duplicate file paths are deduplicated within a batch.
+    seen_u <- logical(m)
+    for (j in seq_along(batch$path_idx)) {
+        u <- batch$path_idx[[j]]
+        if (seen_u[[u]] && isTRUE(tgrids[[u]]$has_invalid_dt)) {
+            resolve_sql_time_grid(
+                env = copy(envs[[u]]),
+                time = copy(times[[u]]),
+                filters = filters,
+                wide = FALSE,
+                time_cache = NULL
+            )
+        }
+        seen_u[[u]] <- TRUE
+    }
+
+    rd_reg <- character()
+    on.exit(duckdb_unregister_all(con, rd_reg), add = TRUE)
+
+    branches <- character()
+    last_time_idx <- NULL
+    last_time_flt <- NULL
+    last_dict_idx <- NULL
+    last_dict_flt <- NULL
+
+    for (u in seq_len(m)) {
+        dict_u <- dicts[[u]]
+        tg_u <- tgrids[[u]]
+        time_u <- tg_u$time
+        subset_time_u <- tg_u$subset_time
+        subset_var_u <- isTRUE(attr(dict_u, "filtered"))
+
+        if ((subset_time_u && !nrow(time_u)) || (subset_var_u && !nrow(dict_u))) next
+
+        joins <- character()
+        wheres <- character()
+        ok <- TRUE
+
+        if (subset_time_u) {
+            t_idx <- time_u$time_index
+            if (!is.null(last_time_idx) && !length(last_time_flt$reg) && identical(t_idx, last_time_idx)) {
+                flt <- last_time_flt
+            } else {
+                flt <- duckdb_build_int_filter(
+                    con, "rd", "TimeIndex", t_idx,
+                    reg_name = sprintf("__eplusr_time_idx_%d", u),
+                    join_alias = "tf",
+                    allow_in = FALSE
+                )
+                if (length(flt$reg)) rd_reg <- c(rd_reg, flt$reg)
+                last_time_idx <- t_idx
+                last_time_flt <- flt
+            }
+            if (!flt$ok) {
+                ok <- FALSE
+            } else {
+                if (length(flt$join)) joins <- c(joins, flt$join)
+                if (length(flt$where)) wheres <- c(wheres, flt$where)
+            }
+        }
+
+        if (ok && subset_var_u) {
+            d_idx <- dict_u$report_data_dictionary_index
+            if (!is.null(last_dict_idx) && !length(last_dict_flt$reg) && identical(d_idx, last_dict_idx)) {
+                flt <- last_dict_flt
+            } else {
+                flt <- duckdb_build_int_filter(
+                    con, "rd", "ReportDataDictionaryIndex", d_idx,
+                    reg_name = sprintf("__eplusr_dict_idx_%d", u),
+                    join_alias = "df",
+                    allow_in = FALSE
+                )
+                if (length(flt$reg)) rd_reg <- c(rd_reg, flt$reg)
+                last_dict_idx <- d_idx
+                last_dict_flt <- flt
+            }
+            if (!flt$ok) {
+                ok <- FALSE
+            } else {
+                if (length(flt$join)) joins <- c(joins, flt$join)
+                if (length(flt$where)) wheres <- c(wheres, flt$where)
+            }
+        }
+
+        if (!ok) next
+
+        branches <- c(branches, paste(
+            sprintf("SELECT %d AS __eplusr_uid__, rd.TimeIndex, rd.ReportDataDictionaryIndex, rd.Value FROM %s.ReportData AS rd", u, aliases[[u]]),
+            if (length(joins)) paste(joins, collapse = " "),
+            if (length(wheres)) paste("WHERE", paste(wheres, collapse = " AND "))
+        ))
+    }
+
+    empty_rd <- function() {
+        data.table(
+            time_index = integer(),
+            report_data_dictionary_index = integer(),
+            value = numeric()
+        )
+    }
+
+    raw_rd <- NULL
+    if (length(branches)) {
+        raw_rd <- duckdb::sql_query(paste(branches, collapse = " UNION ALL "), conn = con)
+    }
+
+    # Flat single-pass fast path for long format when all unique files in batch share
+    # identical time & dict tables and 1:1 batch mapping (eliminates split + rbindlist copies).
+    no_dup_paths <- identical(batch$path_idx, seq_len(m)) && n_batch == m
+    if (!wide && no_dup_paths && !is.null(raw_rd) && nrow(raw_rd)) {
+        time1 <- tgrids[[1L]]$time
+        dict1 <- dicts[[1L]]
+        same_meta <- TRUE
+        if (m > 1L) {
+            dict1_cols <- as.list(dict1)
+            for (u in 2L:m) {
+                if (!identical(tgrids[[u]]$time, time1) ||
+                    !sql_dt_cols_identical(dict1_cols, dicts[[u]])) {
+                    same_meta <- FALSE
+                    break
+                }
+            }
+        }
+        if (same_meta) {
+            setDT(raw_rd)
+            if (nrow(raw_rd) > 1L) {
+                setorderv(raw_rd, c("__eplusr_uid__", "ReportDataDictionaryIndex", "TimeIndex"))
+            }
+
+            if (!all) {
+                cols_time <- "datetime"
+                cols_dict <- c("key_value", "name", "units")
+            } else {
+                cols_time <- c("datetime", "month", "day", "hour", "minute", "dst",
+                    "interval", "simulation_days", "day_type", "environment_name",
+                    "environment_period_index")
+                cols_dict <- c("is_meter", "type", "index_group", "timestep_type",
+                    "key_value", "name", "reporting_frequency", "schedule_name",
+                    "units")
+            }
+
+            map_int_key <- function(keys, ref) {
+                n_r <- length(ref)
+                if (n_r > 0L && !anyNA(ref) && ref[[1L]] == 1L && ref[[n_r]] == n_r &&
+                    !collapse::any_duplicated(ref) && !anyNA(keys)) {
+                    if (collapse::fmin(keys, na.rm = FALSE) >= 1L &&
+                        collapse::fmax(keys, na.rm = FALSE) <= n_r) {
+                        return(keys)
+                    }
+                }
+                collapse::fmatch(keys, ref)
+            }
+
+            t_idx <- map_int_key(raw_rd$TimeIndex, time1$time_index)
+            d_idx <- map_int_key(raw_rd$ReportDataDictionaryIndex, dict1$report_data_dictionary_index)
+            uid <- raw_rd[["__eplusr_uid__"]]
+
+            out_cols <- c(
+                list(if (is.null(case_ids)) uid else case_ids[uid]),
+                lapply(cols_time, function(col) .subset2(time1, col)[t_idx]),
+                lapply(cols_dict, function(col) .subset2(dict1, col)[d_idx]),
+                list(raw_rd$Value)
+            )
+            names(out_cols) <- c(".eplusr_case_id", cols_time, cols_dict, "value")
+            return(data.table::setDT(out_cols))
+        }
+    }
+
+    rd_per_u <- vector("list", m)
+    if (!is.null(raw_rd) && nrow(raw_rd)) {
+        if (m == 1L) {
+            setDT(raw_rd)
+            set(raw_rd, NULL, "__eplusr_uid__", NULL)
+            tidy_sql_name(raw_rd)
+            rd_per_u[[1L]] <- raw_rd
+        } else {
+            rd_per_u <- split_batch_dt_by_uid(raw_rd, m)
+        }
+    }
+
+    uniq_res <- vector("list", m)
+    for (u in seq_len(m)) {
+        data_u <- if (is.null(rd_per_u[[u]])) empty_rd() else rd_per_u[[u]]
+        uniq_res[[u]] <- finalize_report_data(
+            data_u,
+            time = tgrids[[u]]$time,
+            dict = dicts[[u]],
+            wide_bundle = tgrids[[u]]$wide_bundle,
+            all = all,
+            wide = wide
+        )
+    }
+
+    res <- rbindlist(uniq_res[batch$path_idx], idcol = ".eplusr_local_id", fill = TRUE)
+    cid <- if (is.null(case_ids)) res$.eplusr_local_id else case_ids[res$.eplusr_local_id]
+    set(res, NULL, ".eplusr_case_id", cid)
+    set(res, NULL, ".eplusr_local_id", NULL)
+    setcolorder(res, ".eplusr_case_id")
+    res
 }
 # }}}
 # read_report_data_con {{{
@@ -1713,109 +2969,16 @@ read_report_data_con <- function(con, env = NULL, dict = NULL, time = NULL,
     if (is.null(env)) env <- read_sql_table_con(con, "EnvironmentPeriods")
     if (is.null(time)) time <- read_sql_table_con(con, "Time")
 
-    grid_hit <- NULL
-    grid_key <- NULL
-    raw_time_cols <- NULL
-    raw_env_cols <- NULL
-
-    if (!is.null(time_cache)) {
-        grid_key <- sql_time_grid_key(time, env)
-        entries <- time_cache$grid[[grid_key]]
-        if (!is.null(entries)) {
-            for (entry in entries) {
-                if (sql_dt_cols_identical(entry$raw_time_cols, time) &&
-                    sql_dt_cols_identical(entry$raw_env_cols, env)) {
-                    grid_hit <- entry
-                    break
-                }
-            }
-        }
-        if (is.null(grid_hit)) {
-            raw_time_cols <- as.list(time)
-            raw_env_cols <- as.list(env)
-        }
-    }
-
-    wide_bundle <- NULL
-    if (!is.null(grid_hit)) {
-        time <- grid_hit$time
-        subset_time <- grid_hit$subset_time
-        if (wide) {
-            wide_bundle <- grid_hit$wide_bundle
-            if (is.null(wide_bundle)) {
-                wide_bundle <- build_wide_sql_time(time, dt_cache = time_cache$dt)
-                grid_hit$wide_bundle <- wide_bundle
-            }
-        }
-    } else {
-        # See https://github.com/NREL/EnergyPlus/issues/8268
-        # If `Do HVAC Sizing Simulation for Sizing Periods` is set to `Yes` in
-        # `SimulationControl`, extra run periods will be added for winter design day
-        # and summer design day. The problem is that the Time table has correctly
-        # reflected this by adding new time for those added run periods, but
-        # EnvironmentPeriods table did not have entries for those periods.
-        ind_time_env <- unique(time$environment_period_index)
-        # NOTE: This has been fixed in EnergyPlus v9.5 and above
-        # nocov start
-        if (length(extra_env <- setdiff(ind_time_env, env$environment_period_index))) {
-            # append rows for environment period table
-            time_env <- time[J(ind_time_env), on = "environment_period_index", mult = "first",
-                .SD, .SDcols = c("day_type", "environment_period_index")]
-            setorderv(time_env, c("environment_period_index", "day_type"))
-            env <- env[time_env, on = "environment_period_index"]
-            setnafill(env, "locf", cols = "simulation_index")
-            env[J(c("SummerDesignDay", "WinterDesignDay")), on = "day_type", by = "day_type",
-                environment_name := {
-                    # construct environment name
-                    n_pass <- .N - 1L
-                    # It is possible that 'Run Simulation for Sizing Periods' is set to
-                    # 'No' but 'Do HVAC Sizing Simulation for Sizing Periods' is set to
-                    # 'Yes'. In this case, no DDY name is in the 'EnvironmentPeriods'
-                    # table.
-                    if (!n_pass) {
-                        environment_name <- paste(.BY$day_type, "HVAC Sizing Pass 1")
-                    } else {
-                        suffix <- paste("HVAC Sizing Pass", seq_len(n_pass))
-                        environment_name[is.na(environment_name)] <- paste(environment_name[1L], suffix)
-                    }
-                    environment_name
-                }
-            ]
-        }
-        # nocov end
-
-        env <- subset_sql_environment_periods(env, environment_name_upper = filters$environment_name_upper)
-        time <- time[env, on = "environment_period_index", nomatch = NULL]
-        time <- complete_sql_time(time)
-        time <- subset_sql_time(
-            time,
-            year = filters$year, tz = filters$tz,
-            period_dt = filters$period_dt,
-            month = filters$month, day = filters$day, hour = filters$hour, minute = filters$minute,
-            interval = filters$interval, simulation_days = filters$simulation_days,
-            day_type_vals = filters$day_type_vals,
-            dt_cache = if (!is.null(time_cache)) time_cache$dt else NULL
-        )
-        subset_time <- isTRUE(attr(time, "filtered")) || isTRUE(attr(env, "filtered"))
-
-        if (wide) {
-            wide_bundle <- build_wide_sql_time(
-                time,
-                dt_cache = if (!is.null(time_cache)) time_cache$dt else NULL
-            )
-        }
-
-        if (!is.null(time_cache) && !isTRUE(attr(time, "has_invalid_dt"))) {
-            entry <- new.env(parent = emptyenv())
-            entry$raw_time_cols <- raw_time_cols
-            entry$raw_env_cols <- raw_env_cols
-            entry$time <- time
-            entry$subset_time <- subset_time
-            entry$wide_bundle <- wide_bundle
-            time_cache$grid[[grid_key]] <- c(time_cache$grid[[grid_key]], list(entry))
-        }
-    }
-
+    tg <- resolve_sql_time_grid(
+        env = env,
+        time = time,
+        filters = filters,
+        wide = wide,
+        time_cache = time_cache
+    )
+    time <- tg$time
+    subset_time <- tg$subset_time
+    wide_bundle <- tg$wide_bundle
     subset_var <- isTRUE(attr(dict, "filtered"))
 
     data <- query_report_data_con(
@@ -1824,69 +2987,14 @@ read_report_data_con <- function(con, env = NULL, dict = NULL, time = NULL,
         dict_idx = if (subset_var) dict$report_data_dictionary_index else NULL
     )
 
-    if (wide) {
-        wide_time <- wide_bundle$time
-        wide_time_uniq <- wide_bundle$time_uniq
-
-        setorderv(data, "time_index")
-
-        if (!nrow(data)) {
-            data <- data.table(time_index = integer(), report_data_dictionary_index = integer())
-        } else {
-            # it is possible that same datetime has different time indices
-            add_joined_cols(wide_time, data, "time_index", c("environment_period_index", "datetime"), unique_key = TRUE)
-
-            data <- dcast.data.table(data, environment_period_index + datetime ~ report_data_dictionary_index, value.var = "value")
-            # restore time index
-            add_joined_cols(wide_time_uniq, data, c("environment_period_index", "datetime"), "time_index", unique_key = TRUE)
-            set(data, NULL, c("environment_period_index", "datetime"), NULL)
-        }
-
-        # add long output name
-        if (!nrow(data)) {
-            set(data, NULL, "report_data_dictionary_index", NULL)
-        } else {
-            dict <- add_csv_variable(dict)
-            cols <- setdiff(names(data), "time_index")
-            setnames(data, cols, dict$Variable[collapse::fmatch(as.integer(cols), dict$report_data_dictionary_index)])
-        }
-
-        if (!all) {
-            cols <- "Date/Time"
-        } else {
-            cols <- c("environment_period_index", "environment_name", "simulation_days",
-                "datetime", "month", "day", "hour", "minute", "day_type", "Date/Time")
-        }
-
-        add_joined_cols(wide_time_uniq, data, "time_index", cols, unique_key = TRUE)
-        setcolorder(data, cols)
-        set(data, NULL, "time_index", NULL)
-    } else {
-        if (has_names(data, "report_data_index")) {
-            set(data, NULL, "report_data_index", NULL)
-        }
-
-        if (!all) {
-            cols_time <- "datetime"
-            cols_dict <- c("key_value", "name", "units")
-        } else {
-            cols_time <- c("datetime", "month", "day", "hour", "minute", "dst",
-                "interval", "simulation_days", "day_type", "environment_name",
-                "environment_period_index")
-            cols_dict <- c("is_meter", "type", "index_group", "timestep_type",
-                "key_value", "name", "reporting_frequency", "schedule_name",
-                "units")
-        }
-
-        add_joined_cols(time, data, "time_index", cols_time, unique_key = TRUE)
-        add_joined_cols(dict, data, "report_data_dictionary_index", cols_dict, unique_key = TRUE)
-
-        setorderv(data, c("report_data_dictionary_index", "time_index"))
-        set(data, NULL, c("report_data_dictionary_index", "time_index"), NULL)
-        setcolorder(data, c(cols_time, cols_dict))
-    }
-
-    data
+    finalize_report_data(
+        data,
+        time = time,
+        dict = dict,
+        wide_bundle = wide_bundle,
+        all = all,
+        wide = wide
+    )
 }
 # }}}
 # read_report_data_sql {{{

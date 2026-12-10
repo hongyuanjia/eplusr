@@ -204,4 +204,87 @@ test_that("parse_err_file() handles terminated, unprefixed fatal, GroupdTempCalc
     expect_equal(nrow(read_err(f_sum_first)), 0L)
 })
 
+test_that("parse_err_file(info = FALSE) filters Info in a single pass with exact numbering and schema parity", {
+    # 1. Mixed Info, Warning, Severe, and Recurring Errors
+    f_mix <- tempfile(fileext = ".err")
+    on.exit(unlink(f_mix), add = TRUE)
+    writeLines(c(
+        "Program Version,EnergyPlus, Version 24.2.0-94a887817b, YMD=2025.01.15 10:30,IDD_Version 24.2.0",
+        "   ************* Testing Individual Branch Integrity",
+        "   ** Warning ** Weather file location will be used.",
+        "   **   ~~~   ** ..Location object=CHICAGO",
+        "   ************* All Branches Passed Integrity Testing",
+        "   ************* Beginning Simulation",
+        "   ** Severe  ** CalcIndirect: Invalid state",
+        "   ************* ===== Recurring Error Summary =====",
+        "   ************* The following recurring error messages occurred.",
+        "   *************  ** Warning ** GetSpecificHeatGlycol: Temperature out of range",
+        "   *************  **   ~~~   **   This error occurred 42 total times;",
+        "   ************* EnergyPlus Completed Successfully-- 2 Warning; 1 Severe Errors; Elapsed Time=00hr 00min 1.00sec"
+    ), f_mix)
+
+    err_full <- parse_err_file(f_mix, info = TRUE)
+    err_noinfo <- parse_err_file(f_mix, info = FALSE)
+    expect_equal(err_noinfo, err_full[!data.table::J("Info"), on = "level"])
+    expect_false(any(err_noinfo$level == "Info", na.rm = TRUE))
+    expect_equal(err_noinfo$index, c(2L, 2L, 4L, 6L, 6L))
+    expect_equal(err_noinfo$level_index, c(1L, 1L, 1L, 2L, 2L))
+    expect_equal(err_noinfo$num, c(NA_integer_, NA_integer_, NA_integer_, 42L, 42L))
+    expect_true(attr(err_noinfo, "successful"))
+
+    # 2. All-Info file without Recurring Errors -> 6-col empty ErrFile with attributes preserved
+    f_info_only <- tempfile(fileext = ".err")
+    on.exit(unlink(f_info_only), add = TRUE)
+    writeLines(c(
+        "Program Version,EnergyPlus, Version 24.2.0-94a887817b, YMD=2025.01.15 10:30",
+        "   ************* Testing Individual Branch Integrity",
+        "   ************* EnergyPlus Completed Successfully-- 0 Warning; 0 Severe Errors;"
+    ), f_info_only)
+    e_io_full <- parse_err_file(f_info_only, info = TRUE)
+    e_io_no <- parse_err_file(f_info_only, info = FALSE)
+    expect_equal(e_io_no, e_io_full[!data.table::J("Info"), on = "level"])
+    expect_equal(nrow(e_io_no), 0L)
+    expect_equal(names(e_io_no), c("index", "envir_index", "envir", "level_index", "level", "message"))
+    expect_true(attr(e_io_no, "successful"))
+
+    # 3. All-Info file WITH Recurring Errors section -> 7-col empty ErrFile (with num)
+    f_info_rec <- tempfile(fileext = ".err")
+    on.exit(unlink(f_info_rec), add = TRUE)
+    writeLines(c(
+        "Program Version,EnergyPlus, Version 24.2.0-94a887817b, YMD=2025.01.15 10:30",
+        "   ************* ===== Recurring Error Summary =====",
+        "   ************* The following recurring error messages occurred."
+    ), f_info_rec)
+    e_ir_full <- parse_err_file(f_info_rec, info = TRUE)
+    e_ir_no <- parse_err_file(f_info_rec, info = FALSE)
+    expect_equal(e_ir_no, e_ir_full[!data.table::J("Info"), on = "level"])
+    expect_equal(nrow(e_ir_no), 0L)
+    expect_equal(names(e_ir_no), c("index", "envir_index", "envir", "level_index", "level", "message", "num"))
+
+    # 4. Leading orphan continuation line before Info + Warning keeps orphan & Warning, drops Info
+    f_lead_info <- tempfile(fileext = ".err")
+    on.exit(unlink(f_lead_info), add = TRUE)
+    writeLines(c(
+        "   **   ~~~   ** orphan leading note",
+        "   ************* Testing Individual Branch Integrity",
+        "   ** Warning ** Actual warning after info"
+    ), f_lead_info)
+    e_li_full <- parse_err_file(f_lead_info, info = TRUE)
+    e_li_no <- parse_err_file(f_lead_info, info = FALSE)
+    expect_equal(e_li_no, e_li_full[!data.table::J("Info"), on = "level"])
+    expect_equal(nrow(e_li_no), 2L)
+    expect_true(is.na(e_li_no$level[[1L]]))
+    expect_equal(e_li_no$level[[2L]], "Warning")
+    expect_equal(e_li_no$index[[2L]], 2L)
+
+    # 5. File with NO Info rows keeps all rows untouched
+    f_no_info_rows <- tempfile(fileext = ".err")
+    on.exit(unlink(f_no_info_rows), add = TRUE)
+    writeLines(c("   ** Warning ** Only warning here"), f_no_info_rows)
+    expect_equal(parse_err_file(f_no_info_rows, info = FALSE), parse_err_file(f_no_info_rows, info = TRUE))
+
+    # 6. Invalid info flag errors cleanly
+    expect_error(parse_err_file(f_mix, info = "yes"))
+})
+
 # vim: set fdm=marker:

@@ -1279,16 +1279,11 @@ epgroup_locate_output <- function(self, private, which = NULL, suffix = ".err", 
 # }}}
 # epgroup_output_errors {{{
 epgroup_output_errors <- function(self, private, which, info = FALSE) {
+    assert_flag(info)
     # continue to parse err file for jobs having non-zero exits (#24)
     out <- epgroup_resolve_outputs(self, private, which, suffix = ".err", keep_unsucess = TRUE)
 
-    err <- lapply(out$paths, parse_err_file)
-    if (!info) {
-        err <- lapply(err, function(x) {
-            if (!nrow(x)) return(x)
-            collapse::ss(x, collapse::whichv(x$level != "Info", TRUE), check = FALSE)
-        })
-    }
+    err <- lapply(out$paths, parse_err_file, info = info)
 
     setattr(err, "names", out$case)
 }

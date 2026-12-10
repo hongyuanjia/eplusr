@@ -1437,4 +1437,397 @@ test_that("SQL tabular/report-dict/time helpers cover empty, sparse, >64, non-AS
     expect_equal(nrow(add_csv_time(dt_tm[0L])), 0L)
 })
 
+test_that("Adaptive multi-ATTACH dispatch, batch planning, and error cleanup work deterministically", {
+    skip_on_cran()
+
+    f1 <- make_test_eplus_sql(values = c(1, 2, 3, 4))
+    f2 <- make_test_eplus_sql(values = c(5, 6, 7, 8))
+    f3 <- make_test_eplus_sql(values = c(9, 10, 11, 12))
+    f4 <- make_test_eplus_sql(values = c(13, 14, 15, 16))
+    f5 <- make_test_eplus_sql(values = c(17, 18, 19, 20))
+    on.exit(unlink(c(f1, f2, f3, f4, f5)), add = TRUE)
+    files5 <- c(f1, f2, f3, f4, f5)
+
+    # 1. Dispatch gating: num_parallel = 1L, n_sql < 4L, and tiny byte size stay sequential
+    expect_false(sql_should_multi_attach(files5, threads = 1L))
+    expect_false(sql_should_multi_attach(files5[1:3], threads = 4L))
+    expect_false(sql_should_multi_attach(files5, threads = 4L, min_bytes = 1e9))
+    expect_true(sql_should_multi_attach(files5, threads = 4L, min_bytes = 0))
+    expect_true(sql_should_multi_attach(files5, threads = 4L))
+
+    # 2. Batch planner caps file count and byte budget cleanly (including oversized single file)
+    expect_equal(sql_plan_attach_batches(character()), list())
+    expect_equal(
+        sql_plan_attach_batches(rep("a", 7L), file_sizes = rep(10, 7L), max_files = 3L, max_bytes = 1000),
+        list(1:3, 4:6, 7L)
+    )
+    expect_equal(
+        sql_plan_attach_batches(rep("a", 5L), file_sizes = c(200, 200, 200, 600, 100), max_files = 16L, max_bytes = 500),
+        list(1:2, 3L, 4L, 5L)
+    )
+
+    # 3. Tracing SQL statements confirms Tier 1 (num_parallel = 1L) vs Tier 2 (num_parallel = 4L)
+    trace_exec <- function(expr) {
+        exec_calls <- character()
+        shutdown_count <- 0L
+        orig_exec <- duckdb::sql_exec
+        orig_disc <- duckdb::dbDisconnect
+        res <- with_mocked_bindings(
+            force(expr),
+            sql_exec = function(sql, conn) {
+                exec_calls <<- c(exec_calls, as.character(sql))
+                orig_exec(sql, conn = conn)
+            },
+            dbDisconnect = function(conn, shutdown = FALSE, ...) {
+                if (isTRUE(shutdown)) shutdown_count <<- shutdown_count + 1L
+                orig_disc(conn, shutdown = shutdown, ...)
+            },
+            .package = "duckdb"
+        )
+        list(res = res, exec = exec_calls, shutdowns = shutdown_count)
+    }
+
+    tr_tier1 <- trace_exec(with_option(
+        list(num_parallel = 1L),
+        sql_batch_report_data(files5, index = 1:5, case = paste0("c", 1:5))
+    ))
+    expect_equal(tr_tier1$shutdowns, 1L)
+    expect_false(any(grepl("^SET threads", tr_tier1$exec)))
+    expect_equal(sum(tr_tier1$exec == "DETACH eplus_sql"), 5L)
+
+    tr_tier2 <- trace_exec(with_option(
+        list(num_parallel = 4L),
+        sql_batch_report_data(files5, index = 1:5, case = paste0("c", 1:5))
+    ))
+    expect_equal(tr_tier2$shutdowns, 1L)
+    expect_true("SET threads = 4" %in% tr_tier2$exec)
+    expect_true("SET preserve_insertion_order = false" %in% tr_tier2$exec)
+    expect_equal(sum(grepl("^ATTACH '.+' AS eplus_sql_[0-9]+ \\(TYPE sqlite, READ_ONLY\\)$", tr_tier2$exec)), 5L)
+    expect_equal(sum(grepl("^DETACH eplus_sql_[0-9]+$", tr_tier2$exec)), 5L)
+    expect_equal(tr_tier2$res, tr_tier1$res)
+
+    # 4. Mid-attach error deterministically detaches already-attached aliases
+    exec_mid <- character()
+    orig_exec <- duckdb::sql_exec
+    con <- open_duckdb_sqlite_session()
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    expect_true(detach_duckdb_sqlite_batch(con, character()))
+    expect_false(detach_duckdb_sqlite_batch(con, "nonexistent_alias_xyz"))
+
+    attach_n <- 0L
+    expect_error(
+        with_mocked_bindings(
+            attach_duckdb_sqlite_batch(con, files5[1:4]),
+            sql_exec = function(sql, conn) {
+                s <- as.character(sql)
+                exec_mid <<- c(exec_mid, s)
+                if (grepl("^ATTACH ", s)) {
+                    attach_n <<- attach_n + 1L
+                    if (attach_n == 3L) stop("boom on 3rd attach", call. = FALSE)
+                }
+                orig_exec(sql, conn = conn)
+            },
+            .package = "duckdb"
+        ),
+        "Failed to attach EnergyPlus SQLite output",
+        class = "eplusr_error_duckdb_sqlite_attach"
+    )
+    expect_true("DETACH eplus_sql_2" %in% exec_mid)
+    expect_true("DETACH eplus_sql_1" %in% exec_mid)
+
+    # 5. Query error in Tier 2 detaches ALL attached aliases and shuts down DuckDB cleanly
+    exec_err <- character()
+    shut_err <- 0L
+    orig_disc <- duckdb::dbDisconnect
+    expect_error(
+        with_option(
+            list(num_parallel = 4L),
+            with_mocked_bindings(
+                sql_batch_read_table(files5, "NoSuchTableXYZ"),
+                sql_exec = function(sql, conn) {
+                    exec_err <<- c(exec_err, as.character(sql))
+                    orig_exec(sql, conn = conn)
+                },
+                dbDisconnect = function(conn, shutdown = FALSE, ...) {
+                    if (isTRUE(shutdown)) shut_err <<- shut_err + 1L
+                    orig_disc(conn, shutdown = shutdown, ...)
+                },
+                .package = "duckdb"
+            )
+        ),
+        "no such table: NoSuchTableXYZ",
+        class = "eplusr_error_sql_table"
+    )
+    expect_equal(shut_err, 1L)
+    expect_equal(sum(grepl("^DETACH eplus_sql_[0-9]+$", exec_err)), 5L)
+})
+
+test_that("Tier-2 multi-ATTACH matches Tier-1 sequential identically across report, tabular, and table reads", {
+    skip_on_cran()
+
+    # Build 5 rich SQLite fixtures:
+    # - f1, f2, f3: identical schema/Time/Strings, SQL NULL meter KeyValue
+    # - f4: differing EnvironmentName & differing Strings index mapping + missing StringIndex row
+    # - f5: differing Time grid (July) + extra ReportDataDictionary variable + empty table check
+    set_null_meter <- function(f) {
+        con <- open_duckdb_sqlite_session()
+        on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+        duckdb::sql_exec(paste0("ATTACH ", duckdb::dbQuoteLiteral(con, f), " AS w (TYPE sqlite)"), conn = con)
+        on.exit(tryCatch(duckdb::sql_exec("DETACH w", conn = con), error = function(e) NULL), add = TRUE)
+        duckdb::sql_exec("UPDATE w.ReportDataDictionary SET KeyValue = NULL WHERE ReportDataDictionaryIndex = 1", conn = con)
+        f
+    }
+
+    tab_common <- data.frame(
+        report_name = c("ABUPS", "ABUPS", "ABUPS", "Init", "Init"),
+        report_for = c("Entire Facility", "Entire Facility", "Entire Facility", "Entire Facility", "Entire Facility"),
+        table_name = c("End Uses", "End Uses", "End Uses", "Zones", "Zones"),
+        column_name = c("Electricity", "Gas", "Note", "Area", "Type"),
+        row_name = c("Heating", "Heating", "Heating", "Zone1", "Zone1"),
+        units = c("GJ", "GJ", "", "m2", ""),
+        value = c("12.5", "3.2", "ok", "100.0", "Conditioned"),
+        stringsAsFactors = FALSE
+    )
+    tab_alt <- data.frame(
+        report_name = c("Init", "ABUPS", "ABUPS"),
+        report_for = c("Entire Facility", "Entire Facility", "Entire Facility"),
+        table_name = c("Zones", "End Uses", "End Uses"),
+        column_name = c("Area", "Electricity", "Note"),
+        row_name = c("Zone2", "Heating", "Heating"),
+        units = c("m2", "GJ", ""),
+        value = c("250.5", "99.9", "alt"),
+        stringsAsFactors = FALSE
+    )
+
+    f1 <- set_null_meter(make_test_eplus_sql(values = c(1, 2, 3, 4), tabular_rows = tab_common))
+    f2 <- set_null_meter(make_test_eplus_sql(values = c(10, 20, 30, 40), tabular_rows = tab_common))
+    f3 <- set_null_meter(make_test_eplus_sql(values = c(100, 200, 300, 400), tabular_rows = tab_common))
+    f4 <- set_null_meter(make_test_eplus_sql(env_name = "RUN PERIOD ALT", values = c(5, 6, 7, 8), tabular_rows = tab_alt))
+    f5 <- set_null_meter(make_test_eplus_sql(
+        month = c(7L, 7L, 7L, 7L), day = c(15L, 15L, 15L, 15L), hour = c(10L, 11L, 12L, 13L),
+        day_type = rep("Saturday", 4L), values = c(21, 22, 23, 24), tabular_rows = tab_alt
+    ))
+    # Also add an orphan StringIndex row to f4 to verify INNER JOIN parity in Tier 2
+    {
+        con <- open_duckdb_sqlite_session()
+        duckdb::sql_exec(paste0("ATTACH ", duckdb::dbQuoteLiteral(con, f4), " AS w (TYPE sqlite)"), conn = con)
+        duckdb::sql_exec("INSERT INTO w.TabularData VALUES (99, 1, 1, 1, 99999, 1, 1, 'orphan')", conn = con)
+        duckdb::sql_exec("DETACH w", conn = con)
+        duckdb::dbDisconnect(con, shutdown = TRUE)
+    }
+    on.exit(unlink(c(f1, f2, f3, f4, f5)), add = TRUE)
+
+    homog <- c(f1, f2, f3, f1, f2)
+    homog_uniq <- c(f1, f2, f3, make_test_eplus_sql(values = c(50, 60, 70, 80), tabular_rows = tab_common))
+    set_null_meter(homog_uniq[[4L]])
+    on.exit(unlink(homog_uniq[[4L]]), add = TRUE)
+    hetero <- c(f1, f2, f3, f4, f5)
+    dict_df <- get_sql_report_data_dict(f1)
+
+    expect_tier_parity <- function(fun) {
+        r1 <- with_option(list(num_parallel = 1L), fun())
+        r2 <- with_option(list(num_parallel = 4L), fun())
+        expect_equal(r2, r1)
+        r2
+    }
+
+    # 1. list_table, read_table, report_data_dict parity (including duplicate path isolation)
+    expect_tier_parity(function() sql_batch_list_table(hetero))
+    expect_tier_parity(function() sql_batch_read_table(hetero, "EnvironmentPeriods"))
+    expect_tier_parity(function() sql_batch_report_data_dict(hetero))
+    dup_tbls <- expect_tier_parity(function() sql_batch_read_table(homog, "EnvironmentPeriods"))
+    # Mutating one duplicate entry does not mutate the other copy
+    data.table::set(dup_tbls[[1L]], 1L, "environment_name", "MUTATED")
+    expect_false(identical(dup_tbls[[1L]]$environment_name, dup_tbls[[4L]]$environment_name))
+
+    # Heterogeneous table schema fallback in sql_batch_read_table (extra column in one SQLite file)
+    f_extra_col <- tempfile(fileext = ".sql")
+    file.copy(f1, f_extra_col)
+    on.exit(unlink(f_extra_col), add = TRUE)
+    {
+        con <- open_duckdb_sqlite_session()
+        duckdb::sql_exec(paste0("ATTACH ", duckdb::dbQuoteLiteral(con, f_extra_col), " AS w (TYPE sqlite)"), conn = con)
+        duckdb::sql_exec("ALTER TABLE w.EnvironmentPeriods ADD COLUMN ExtraCol INTEGER DEFAULT 7", conn = con)
+        duckdb::sql_exec("DETACH w", conn = con)
+        duckdb::dbDisconnect(con, shutdown = TRUE)
+    }
+    schema_files <- c(f1, f2, f3, f_extra_col)
+    expect_tier_parity(function() sql_batch_read_table(schema_files, "EnvironmentPeriods"))
+
+    # 2. Homogeneous 1:1 batch (hits flat single-pass fast paths for long report_data and tabular_data)
+    expect_tier_parity(function() sql_batch_report_data(homog_uniq, index = 1:4, case = paste0("h", 1:4), all = FALSE, wide = FALSE))
+    expect_tier_parity(function() sql_batch_report_data(homog_uniq, index = 1:4, case = paste0("h", 1:4), all = TRUE, wide = FALSE))
+    expect_tier_parity(function() sql_batch_report_data(homog_uniq, index = 1:4, case = paste0("h", 1:4), all = FALSE, wide = TRUE))
+    expect_tier_parity(function() sql_batch_report_data(homog_uniq, index = 1:4, case = paste0("h", 1:4), all = TRUE, wide = TRUE))
+    expect_tier_parity(function() sql_batch_report_data(homog_uniq, index = 1:4, case = paste0("h", 1:4), key_value = dict_df, hour = c(1L, 3L)))
+    expect_tier_parity(function() sql_batch_report_data(homog_uniq, index = 1:4, case = paste0("h", 1:4), name = "温度"))
+    expect_tier_parity(function() sql_batch_report_data(homog_uniq, index = 1:4, case = paste0("h", 1:4), name = character()))
+    expect_tier_parity(function() sql_batch_tabular_data(homog_uniq, index = 1:4, case = paste0("h", 1:4), wide = FALSE))
+    expect_tier_parity(function() sql_batch_tabular_data(homog_uniq, index = 1:4, case = paste0("h", 1:4), wide = TRUE, string_value = FALSE))
+    expect_tier_parity(function() sql_batch_tabular_data(homog_uniq, index = 1:4, case = paste0("h", 1:4), table_name = "End Uses", wide = TRUE))
+    expect_tier_parity(function() sql_batch_tabular_data(homog_uniq, index = 1:4, case = paste0("h", 1:4), table_name = "NoSuchTable", wide = FALSE))
+
+    # 3. Heterogeneous & duplicate-path batches (differing Time, Strings, env_name, orphan StringIndex)
+    expect_tier_parity(function() sql_batch_report_data(hetero, index = 1:5, case = paste0("c", 1:5), all = FALSE, wide = FALSE))
+    expect_tier_parity(function() sql_batch_report_data(hetero, index = 1:5, case = paste0("c", 1:5), all = TRUE, wide = FALSE))
+    expect_tier_parity(function() sql_batch_report_data(hetero, index = 1:5, case = paste0("c", 1:5), all = FALSE, wide = TRUE))
+    expect_tier_parity(function() sql_batch_report_data(hetero, index = 1:5, case = paste0("c", 1:5), all = TRUE, wide = TRUE))
+    expect_tier_parity(function() sql_batch_report_data(hetero, index = 1:5, case = paste0("c", 1:5), key_value = dict_df, wide = TRUE))
+    expect_tier_parity(function() sql_batch_report_data(homog, index = 1:5, case = paste0("d", 1:5), wide = FALSE))
+    expect_tier_parity(function() sql_batch_tabular_data(hetero, index = 1:5, case = paste0("c", 1:5), wide = FALSE))
+    expect_tier_parity(function() sql_batch_tabular_data(hetero, index = 1:5, case = paste0("c", 1:5), wide = TRUE, string_value = FALSE))
+    expect_tier_parity(function() sql_batch_tabular_data(homog, index = 1:5, case = paste0("d", 1:5), wide = TRUE, string_value = FALSE))
+
+    # 4. Multi-batch chunking (5 files split into batches of 2 + 2 + 1) matches Tier 1 identically
+    orig_plan <- sql_plan_attach_batches
+    r_chunk_rd <- with_option(
+        list(num_parallel = 4L),
+        with_mocked_bindings(
+            sql_batch_report_data(hetero, index = 1:5, case = paste0("c", 1:5), wide = TRUE, all = TRUE),
+            sql_plan_attach_batches = function(sqls, ...) orig_plan(sqls, max_files = 2L)
+        )
+    )
+    expect_equal(
+        r_chunk_rd,
+        with_option(list(num_parallel = 1L), sql_batch_report_data(hetero, index = 1:5, case = paste0("c", 1:5), wide = TRUE, all = TRUE))
+    )
+    r_chunk_td <- with_option(
+        list(num_parallel = 4L),
+        with_mocked_bindings(
+            sql_batch_tabular_data(hetero, index = 1:5, case = paste0("c", 1:5), wide = TRUE),
+            sql_plan_attach_batches = function(sqls, ...) orig_plan(sqls, max_files = 2L)
+        )
+    )
+    expect_equal(
+        r_chunk_td,
+        with_option(list(num_parallel = 1L), sql_batch_tabular_data(hetero, index = 1:5, case = paste0("c", 1:5), wide = TRUE))
+    )
+
+    # 5. Invalid-datetime warnings fire for EVERY affected case in Tier 2 (both distinct and repeated files)
+    f_leap <- make_test_eplus_sql(month = c(2L, 2L), day = c(28L, 29L), hour = c(1L, 1L), values = c(5, 6))
+    on.exit(unlink(f_leap), add = TRUE)
+    warn_count <- 0L
+    orig_dt_create <- stringi::stri_datetime_create
+    with_option(
+        list(num_parallel = 4L),
+        with_mocked_bindings(
+            withCallingHandlers(
+                sql_batch_report_data(
+                    rep(f_leap, 4L), index = 1:4, case = paste0("l", 1:4),
+                    name = "Electricity:Facility", year = 2019
+                ),
+                eplusr_warning_invalid_epw_date_introduced = function(w) {
+                    warn_count <<- warn_count + 1L
+                    invokeRestart("muffleWarning")
+                }
+            ),
+            stri_datetime_create = function(year, month, day, hour, minute, ..., tz = "UTC") {
+                res <- orig_dt_create(year, month, day, hour, minute, ..., tz = tz)
+                res[month == 2L & day == 29L] <- as.POSIXct(NA_real_, origin = "1970-01-01", tz = tz)
+                res
+            },
+            .package = "stringi"
+        )
+    )
+    expect_equal(warn_count, 4L)
+})
+
+test_that("finalize_report_data_wide uses direct dense integer-grid scatter and falls back safely on duplicates", {
+    skip_on_cran()
+
+    # Build a SQLite fixture with mixed frequencies, shuffled ReportData rows, and duplicate-cell cases
+    f_unique <- make_test_eplus_sql(hour = 1:4, values = c(10, 20, 30, 40))
+    on.exit(unlink(f_unique), add = TRUE)
+
+    # 1. Unique grid skips dcast.data.table completely and matches exact expected layout
+    dcast_calls <- 0L
+    orig_dcast <- dcast.data.table
+    res_wide <- with_mocked_bindings(
+        get_sql_report_data(f_unique, case = "u1", wide = TRUE, all = TRUE),
+        dcast.data.table = function(...) {
+            dcast_calls <<- dcast_calls + 1L
+            orig_dcast(...)
+        }
+    )
+    expect_equal(dcast_calls, 0L)
+    expect_null(attr(res_wide, "sorted", exact = TRUE))
+    expect_equal(nrow(res_wide), 4L)
+    expect_equal(res_wide[["Electricity:Facility [J](Hourly)"]], c(10, 20, 30, 40))
+    expect_equal(res_wide[["Environment:Site Outdoor Air Drybulb Temperature [C](Hourly)"]], c(110, 120, 130, 140))
+
+    # 2. Direct finalize_report_data_wide() tests: shuffled rows, sparse subset, non-dense indices, and duplicate fallback
+    con <- open_duckdb_sqlite_session()
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    with_duckdb_sqlite_file(con, f_unique, function(con) {
+        filters <- prepare_report_data_filters()
+        dict <- query_report_data_dict_con(con, filters, all = FALSE, wide = TRUE)
+        env <- read_sql_table_con(con, "EnvironmentPeriods")
+        time <- read_sql_table_con(con, "Time")
+        tg <- resolve_sql_time_grid(env, time, filters, wide = TRUE)
+
+        # Shuffled + sparse (missing time 2 for dict 2, missing dict 3 completely)
+        rd_sparse <- data.table::data.table(
+            time_index = c(4L, 1L, 3L, 1L, 4L),
+            report_data_dictionary_index = c(1L, 1L, 2L, 2L, 2L),
+            value = c(40, 10, 130, 110, 140)
+        )
+        dcast_calls <<- 0L
+        w_sp <- with_mocked_bindings(
+            finalize_report_data_wide(data.table::copy(rd_sparse), dict, tg$wide_bundle, all = FALSE),
+            dcast.data.table = function(...) {
+                dcast_calls <<- dcast_calls + 1L
+                orig_dcast(...)
+            }
+        )
+        expect_equal(dcast_calls, 0L)
+        expect_equal(nrow(w_sp), 3L)
+        expect_equal(w_sp[["Electricity:Facility [J](Hourly)"]], c(10, NA_real_, 40))
+        expect_equal(w_sp[["Environment:Site Outdoor Air Drybulb Temperature [C](Hourly)"]], c(110, 130, 140))
+
+        # Duplicate (time, dict) cells -> falls back cleanly to dcast.data.table with exact legacy warning & counts
+        rd_dup <- data.table::data.table(
+            time_index = c(1L, 1L, 2L),
+            report_data_dictionary_index = c(1L, 1L, 1L),
+            value = c(10, 15, 20)
+        )
+        dcast_calls <<- 0L
+        expect_warning(
+            w_dup <- with_mocked_bindings(
+                finalize_report_data_wide(data.table::copy(rd_dup), dict, tg$wide_bundle, all = FALSE),
+                dcast.data.table = function(...) {
+                    dcast_calls <<- dcast_calls + 1L
+                    orig_dcast(...)
+                }
+            ),
+            "fun\\.aggregate"
+        )
+        expect_equal(dcast_calls, 1L)
+        expect_equal(w_dup[["Electricity:Facility [J](Hourly)"]], c(2L, 1L))
+
+        # len_tp == n_t but duplicate + missing slot -> also detects duplicate and falls back
+        rd_dup_same_len <- data.table::data.table(
+            time_index = c(1L, 1L, 2L, 2L),
+            report_data_dictionary_index = c(1L, 1L, 2L, 1L),
+            value = c(10, 15, 120, 20)
+        )
+        expect_warning(
+            w_dup2 <- finalize_report_data_wide(data.table::copy(rd_dup_same_len), dict, tg$wide_bundle, all = FALSE),
+            "fun\\.aggregate"
+        )
+        expect_equal(w_dup2[["Electricity:Facility [J](Hourly)"]], c(2L, 1L))
+        expect_equal(w_dup2[["Environment:Site Outdoor Air Drybulb Temperature [C](Hourly)"]], c(0L, 1L))
+
+        # Empty data returns 0-row data.table with exact columns
+        w_empty <- finalize_report_data_wide(
+            data.table::data.table(time_index = integer(), report_data_dictionary_index = integer(), value = numeric()),
+            dict, tg$wide_bundle, all = TRUE
+        )
+        expect_equal(nrow(w_empty), 0L)
+        expect_equal(names(w_empty), c(
+            "environment_period_index", "environment_name", "simulation_days",
+            "datetime", "month", "day", "hour", "minute", "day_type", "Date/Time"
+        ))
+    })
+})
+
 # vim: set fdm=marker:

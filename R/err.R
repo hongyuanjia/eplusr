@@ -64,7 +64,8 @@ read_err <- function(path) {
 # }}}
 
 # parse_err_file {{{
-parse_err_file <- function(path) {
+parse_err_file <- function(path, info = TRUE) {
+    assert_flag(info)
     is_trans <- tolower(tools::file_ext(path)) == "vcperr"
 
     # attributes
@@ -88,11 +89,18 @@ parse_err_file <- function(path) {
         )
     }
 
-    make_empty <- function() {
-        err <- data.table(index = integer(), envir_index = integer(),
-            envir = character(), level_index = integer(), level = character(),
-            message = character()
-        )
+    make_empty <- function(with_num = FALSE) {
+        err <- if (with_num) {
+            data.table(index = integer(), envir_index = integer(),
+                envir = character(), level_index = integer(), level = character(),
+                message = character(), num = integer()
+            )
+        } else {
+            data.table(index = integer(), envir_index = integer(),
+                envir = character(), level_index = integer(), level = character(),
+                message = character()
+            )
+        }
         for (i in names(att)) setattr(err, i, att[[i]])
         setattr(err, "class", cls)
         err
@@ -302,6 +310,9 @@ parse_err_file <- function(path) {
         if (length(i_info)) level[i_info] <- "Info"
     }
 
+    # check recurring section presence before optional Info filtering
+    has_rec_env <- collapse::anyv(envir, "Recurring Errors")
+
     # number all messages and fill downwards without grouped cumsum
     msg_pos <- collapse::whichNA(level, invert = TRUE)
     n_msg <- length(msg_pos)
@@ -318,42 +329,66 @@ parse_err_file <- function(path) {
         n_lead <- msg_pos[[1L]] - 1L
         if (n_lead > 0L) {
             seg_lens <- c(n_lead, seg_lens)
-            index <- rep.int(c(NA_integer_, msg_index), seg_lens)
-            level <- rep.int(c(NA_character_, msg_level), seg_lens)
-            level_index <- rep.int(c(NA_integer_, msg_level_index), seg_lens)
+            seg_index <- c(NA_integer_, msg_index)
+            seg_level <- c(NA_character_, msg_level)
+            seg_level_index <- c(NA_integer_, msg_level_index)
         } else {
-            index <- rep.int(msg_index, seg_lens)
-            level <- rep.int(msg_level, seg_lens)
-            level_index <- rep.int(msg_level_index, seg_lens)
+            seg_index <- msg_index
+            seg_level <- msg_level
+            seg_level_index <- msg_level_index
         }
+
+        if (!info) {
+            keep_seg <- collapse::whichv(seg_level, "Info", invert = TRUE)
+            if (!length(keep_seg)) return(make_empty(with_num = has_rec_env))
+            if (length(keep_seg) < length(seg_lens)) {
+                seg_keep_flag <- rep.int(FALSE, length(seg_lens))
+                seg_keep_flag[keep_seg] <- TRUE
+                keep_rows <- collapse::whichv(rep.int(seg_keep_flag, seg_lens), TRUE)
+                envir_index <- envir_index[keep_rows]
+                envir <- envir[keep_rows]
+                message <- message[keep_rows]
+                n <- length(keep_rows)
+                seg_lens <- seg_lens[keep_seg]
+                seg_index <- seg_index[keep_seg]
+                seg_level <- seg_level[keep_seg]
+                seg_level_index <- seg_level_index[keep_seg]
+            }
+        }
+
+        index <- rep.int(seg_index, seg_lens)
+        level <- rep.int(seg_level, seg_lens)
+        level_index <- rep.int(seg_level_index, seg_lens)
     }
 
     # extract total recurring times
-    i_rec_env <- collapse::whichv(envir, "Recurring Errors")
-    if (length(i_rec_env)) {
+    if (has_rec_env) {
         num <- rep.int(NA_integer_, n)
-        rec_msg <- message[i_rec_env]
-        i_hit <- collapse::whichv(stri_detect_fixed(rec_msg, "total times;"), TRUE)
-        if (length(i_hit)) {
-            rec_cnt <- as.integer(stri_match_first_regex(rec_msg[i_hit], "This error occurred (\\d+) total times;")[, 2L])
-            ok <- collapse::whichNA(rec_cnt, invert = TRUE)
-            if (length(ok)) {
-                i_hit <- i_hit[ok]
-                rec_cnt <- rec_cnt[ok]
-                rec_lidx <- level_index[i_rec_env]
-                hit_lidx <- rec_lidx[i_hit]
-                if (!collapse::any_duplicated(hit_lidx)) {
-                    m <- collapse::fmatch(rec_lidx, hit_lidx)
-                    has_m <- collapse::whichNA(m, invert = TRUE)
-                    if (length(has_m)) num[i_rec_env[has_m]] <- rec_cnt[m[has_m]]
-                } else {
-                    g_rec <- collapse::GRP(rec_lidx, sort = FALSE, return.groups = FALSE, return.order = FALSE)
-                    rec_vals <- rep.int(NA_integer_, length(i_rec_env))
-                    rec_vals[i_hit] <- rec_cnt
-                    for (sp in collapse::gsplit(seq_along(i_rec_env), g_rec)) {
-                        v <- rec_vals[sp]
-                        v_ok <- v[!is.na(v)]
-                        if (length(v_ok)) num[i_rec_env[sp]] <- rep(v_ok, length.out = length(sp))
+        i_rec_env <- collapse::whichv(envir, "Recurring Errors")
+        if (length(i_rec_env)) {
+            rec_msg <- message[i_rec_env]
+            i_hit <- collapse::whichv(stri_detect_fixed(rec_msg, "total times;"), TRUE)
+            if (length(i_hit)) {
+                rec_cnt <- as.integer(stri_match_first_regex(rec_msg[i_hit], "This error occurred (\\d+) total times;")[, 2L])
+                ok <- collapse::whichNA(rec_cnt, invert = TRUE)
+                if (length(ok)) {
+                    i_hit <- i_hit[ok]
+                    rec_cnt <- rec_cnt[ok]
+                    rec_lidx <- level_index[i_rec_env]
+                    hit_lidx <- rec_lidx[i_hit]
+                    if (!collapse::any_duplicated(hit_lidx)) {
+                        m <- collapse::fmatch(rec_lidx, hit_lidx)
+                        has_m <- collapse::whichNA(m, invert = TRUE)
+                        if (length(has_m)) num[i_rec_env[has_m]] <- rec_cnt[m[has_m]]
+                    } else {
+                        g_rec <- collapse::GRP(rec_lidx, sort = FALSE, return.groups = FALSE, return.order = FALSE)
+                        rec_vals <- rep.int(NA_integer_, length(i_rec_env))
+                        rec_vals[i_hit] <- rec_cnt
+                        for (sp in collapse::gsplit(seq_along(i_rec_env), g_rec)) {
+                            v <- rec_vals[sp]
+                            v_ok <- v[!is.na(v)]
+                            if (length(v_ok)) num[i_rec_env[sp]] <- rep(v_ok, length.out = length(sp))
+                        }
                     }
                 }
             }

@@ -125,4 +125,76 @@ test_that("Job methods", {
     unlink(c(path_idf, file.path(tempdir(), basename(path_epw))))
 })
 
+test_that("get_init_epw() inspects Epw metadata without deep-cloning while preserving validation", {
+    skip_on_cran()
+
+    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CO_Golden-NREL.724666_TMY3.epw")
+    tmp_epw <- tempfile(fileext = ".epw")
+    expect_true(file.copy(path_epw, tmp_epw))
+    on.exit(unlink(tmp_epw), add = TRUE)
+
+    # 1. File path string: valid vs nonexistent
+    expect_equal(get_init_epw(tmp_epw), normalizePath(tmp_epw))
+    expect_error(
+        get_init_epw(file.path(tempdir(), "does_not_exist_12345.epw")),
+        class = "eplusr_error_epw_path_not_exist"
+    )
+
+    # 2. Saved Epw object: returns normalized path WITHOUT calling $clone() and leaves object untouched
+    epw <- read_epw(tmp_epw)
+    clone_called <- FALSE
+    orig_clone <- epw$clone
+    unlockBinding("clone", epw)
+    epw$clone <- function(...) {
+        clone_called <<- TRUE
+        orig_clone(...)
+    }
+    lockBinding("clone", epw)
+
+    expect_equal(get_init_epw(epw), normalizePath(tmp_epw))
+    expect_false(clone_called)
+    expect_false(epw$is_unsaved())
+    expect_equal(epw$path(), normalizePath(tmp_epw))
+
+    # 3. Unsaved Epw object is rejected with eplusr_error_epw_not_saved
+    epw$comment1("ModifiedComment")
+    expect_true(epw$is_unsaved())
+    expect_error(get_init_epw(epw), class = "eplusr_error_epw_not_saved")
+
+    # 4. Epw object with missing local file on disk -> eplusr_error_epw_path_not_exist
+    tmp_del <- tempfile(fileext = ".epw")
+    expect_true(file.copy(path_epw, tmp_del))
+    epw_del <- read_epw(tmp_del)
+    unlink(tmp_del)
+    expect_error(get_init_epw(epw_del), class = "eplusr_error_epw_path_not_exist")
+
+    # 5. Epw object not created from local file (path() == NULL) -> eplusr_error_epw_not_local
+    epw_mem <- read_epw(tmp_epw)
+    epw_mem_priv <- get_priv_env(epw_mem)
+    epw_mem_priv$m_path <- NULL
+    expect_error(get_init_epw(epw_mem), class = "eplusr_error_epw_not_local")
+})
+
+test_that("job_output_errors() passes info directly to parse_err_file()", {
+    f_err <- tempfile(fileext = ".err")
+    on.exit(unlink(f_err), add = TRUE)
+    writeLines(c(
+        "Program Version,EnergyPlus, Version 24.2.0-94a887817b, YMD=2025.01.15 10:30",
+        "   ************* Testing Individual Branch Integrity",
+        "   ** Warning ** Single job warning",
+        "   ************* EnergyPlus Completed Successfully-- 1 Warning; 0 Severe Errors;"
+    ), f_err)
+
+    res_no <- with_mocked_bindings(
+        job_output_errors(NULL, NULL, info = FALSE),
+        job_locate_output = function(...) f_err
+    )
+    res_yes <- with_mocked_bindings(
+        job_output_errors(NULL, NULL, info = TRUE),
+        job_locate_output = function(...) f_err
+    )
+    expect_equal(res_no, read_err(f_err)[!data.table::J("Info"), on = "level"])
+    expect_equal(res_yes, read_err(f_err))
+})
+
 # vim: set fdm=marker:
