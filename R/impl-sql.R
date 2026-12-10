@@ -576,13 +576,17 @@ sql_batch_tabular_data <- function(sqls, index = NULL, case = NULL,
     })
 
     if (n_sql == 1L) {
-        return(finalize_single_tabular_data(
+        out <- finalize_single_tabular_data(
             res_list[[1L]],
             index = if (!is.null(index)) index[[1L]] else NULL,
             case = if (!is.null(case)) case[[1L]] else NULL,
             wide = wide,
             string_value = string_value
-        ))
+        )
+        if (wide) {
+            for (tbl in out) setattr(tbl, "sorted", NULL)
+        }
+        return(out)
     }
 
     dt <- rbindlist(res_list, idcol = ".eplusr_case_id", fill = FALSE)
@@ -1614,7 +1618,7 @@ query_report_data_dict_con <- function(con, filters, all = FALSE, wide = FALSE) 
 # build_wide_sql_time {{{
 build_wide_sql_time <- function(time, dt_cache = NULL) {
     wt <- copy(time)
-    if (nrow(wt)) set(wt, NULL, "interval_type", collapse::fmin(wt$interval_type))
+    if (nrow(wt)) set(wt, NULL, "interval_type", collapse::fmin(wt$interval_type, na.rm = FALSE))
 
     dt_str <- NULL
     csv_key <- NULL

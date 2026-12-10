@@ -1112,6 +1112,9 @@ test_that("format_tabular_data_wide deduplicates regex inference and handles sci
     # Single-case vs batch parity (wide = TRUE, string_value = FALSE and TRUE)
     w1 <- get_sql_tabular_data(f1, index = 1L, case = "c01", wide = TRUE, string_value = FALSE)
     expect_equal(tbl[index == 1L], w1[[1L]], ignore_attr = "sorted")
+    wb1 <- sql_batch_tabular_data(f1, index = 1L, case = "c01", wide = TRUE, string_value = FALSE)
+    expect_null(attr(wb1[[1L]], "sorted", exact = TRUE))
+    expect_equal(tbl[index == 1L], wb1[[1L]])
 
     w1_str <- get_sql_tabular_data(f1, index = 1L, case = "c01", wide = TRUE, string_value = TRUE)
     expect_type(w1_str[[1L]]$SciCol, "character")
