@@ -146,6 +146,10 @@ will be set according to the header of IDF file. If no header found,
 <li><p><code>num_parallel</code>: Maximum number of parallel simulations to run. Default:
 <code><a href="https://rdrr.io/r/parallel/detectCores.html" class="external-link">parallel::detectCores()</a></code>.</p></li>
 <li><p><code>verbose_info</code>: Whether to show information messages. Default: <code>TRUE</code>.</p></li>
+<li><p><code>cache_idd</code>: Whether <code><a href="use_idd.html">use_idd()</a></code> should cache parsed EnergyPlus IDD data as
+compressed RDS files under <code>tools::R_user_dir("eplusr", "cache")</code> to speed
+up subsequent R sessions. When <code>FALSE</code>, no cache files are read or written.
+Default: <code>FALSE</code>.</p></li>
 <li><p><code>autocomplete</code>: <strong>Deprecated</strong>. Whether to turn on autocompletion on class
 and field names. Now autocompletion is enabled all the time.</p></li>
 </ul></div>
@@ -158,6 +162,9 @@ and field names. Now autocompletion is enabled all the time.</p></li>
     <h2>Examples</h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="co"># list all current options</span></span></span>
 <span class="r-in"><span><span class="fu">eplusr_option</span><span class="op">(</span><span class="op">)</span> <span class="co"># a named list</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $cache_idd</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $num_parallel</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 4</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
