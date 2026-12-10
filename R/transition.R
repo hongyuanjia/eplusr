@@ -3102,6 +3102,7 @@ trans_funs$f920t930 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     dt1 <- fix_fuel_types(dt1, 67L)
     # }}}
     # 2: AirTerminal:SingleDuct:Uncontrolled {{{
+    dt2_adu <- data.table()
     dt2 <- trans_action(idf,
         c("AirTerminal:SingleDuct:ConstantVolume:NoReheat" = "AirTerminal:SingleDuct:Uncontrolled"),
         insert = list(3L, " ATInlet")
@@ -3136,7 +3137,6 @@ trans_funs$f920t930 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
         # after creating ADU, remove the 7th field, i.e. design specification
         # sizing object
         dt2 <- dt2[index < 7L]
-        dt2 <- rbindlist(list(dt2, dt2_adu))
 
         # all outlet nodes
         nodes <- dt2[collapse::whichv(dt2$index, 4L)]
@@ -3539,7 +3539,10 @@ trans_funs$f920t930 <- function(idf, in_place = FALSE, defer_ref = FALSE) {
     # }}}
 
     trans_commit_hop(idf, "9.3", target_cls, rbindlist(mget(paste0("dt", 1:38))),
-        in_place = in_place, defer_ref = defer_ref
+        in_place = in_place, defer_ref = defer_ref,
+        after_process = if (nrow(dt2_adu)) {
+            function(new_idf) trans_load_objects(new_idf, dt2_adu, default = FALSE, empty = TRUE, defer_ref = defer_ref)
+        }
     )
 }
 # }}}
@@ -5386,7 +5389,7 @@ trans_load_objects <- function(idf, dt, default = FALSE, empty = TRUE, defer_ref
 # trans_commit_hop {{{
 trans_commit_hop <- function(idf, version, target_cls = NULL, dt = data.table(),
                              in_place = FALSE, defer_ref = FALSE,
-                             before_process = NULL) {
+                             before_process = NULL, after_process = NULL) {
     old_ver <- idf$version()
     old_comments <- trans_capture_comments(idf, dt)
     new_idf <- trans_preprocess(idf, version, target_cls, in_place = in_place, defer_ref = defer_ref)
@@ -5396,6 +5399,7 @@ trans_commit_hop <- function(idf, version, target_cls = NULL, dt = data.table(),
             defer_ref = defer_ref, old_comments = old_comments, old_ver = old_ver
         )
     }
+    if (is.function(after_process)) after_process(new_idf)
     trans_postprocess(new_idf, old_ver, new_idf$version(), defer_ref = defer_ref)
 }
 # }}}

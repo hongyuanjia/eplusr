@@ -3728,11 +3728,13 @@ test_that("batched HVACTemplate fan schedule additions and multi-rule trans_acti
         )
         res93_adu <- with_silent(transition(idf92_adu, "9.3"))
         adu_val <- res93_adu$"ZoneHVAC:AirDistributionUnit"$"ATDUC1 ADU"$value()
-        expect_identical(length(adu_val), 4L)
+        # EnergyPlus IDFVersionUpdater writes all 7 ADU fields (including NA leakage/sizing fields)
+        expect_identical(length(adu_val), 7L)
         expect_identical(
-            unlist(adu_val, use.names = FALSE),
+            unlist(adu_val[1:4], use.names = FALSE),
             c("ATDUC1 ADU", "Node1", "AirTerminal:SingleDuct:ConstantVolume:NoReheat", "ATDUC1")
         )
+        expect_true(all(vapply(adu_val[5:7], is.na, logical(1L))))
         # ADU must be loaded after AirTerminal:SingleDuct:ConstantVolume:NoReheat (and VRF), not before
         expect_lt(
             res93_adu$object_id("AirConditioner:VariableRefrigerantFlow", simplify = TRUE),
