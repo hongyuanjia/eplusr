@@ -141,16 +141,26 @@ jobs:
           path: ~/.local/EnergyPlus-*
           key: ${{ steps.cache-eplus.outputs.cache-primary-key }}
 
+      - uses: r-lib/actions/check-r-package@v2
+
       - name: Check roxygen2 documentation sync
         if: ${{ matrix.config.os == 'ubuntu-latest' && matrix.config.not_cran }}
         run: |
-          Rscript -e 'roxygen2::roxygenise()'
-          if ! git diff --exit-code NAMESPACE man/; then
+          set -euo pipefail
+          Rscript -e '
+            desc <- read.dcf("DESCRIPTION")
+            expected <- if ("Config/roxygen2/version" %in% colnames(desc)) desc[1, "Config/roxygen2/version"] else NULL
+            actual <- as.character(packageVersion("roxygen2"))
+            if (!is.null(expected) && !identical(actual, expected)) {
+              message(sprintf("Skipping roxygen2 sync check: installed %s != DESCRIPTION %s", actual, expected))
+              quit(status = 0)
+            }
+            roxygen2::roxygenise()
+          '
+          if ! git diff --exit-code -- NAMESPACE man/; then
             echo "::error::NAMESPACE or man/*.Rd is out of sync with R/ roxygen2 comments. Run devtools::document() and commit the updated files."
             exit 1
           fi
-
-      - uses: r-lib/actions/check-r-package@v2
 
       # Enable tmate debugging of manually-triggered workflows if the input option was provided
       - name: Setup tmate session
