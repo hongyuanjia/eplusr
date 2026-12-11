@@ -486,7 +486,7 @@ plot, and send the next actuator command.
 For interactive live plotting, **Base R graphics (`plot()`, `lines()`,
 `polygon()`, `points()`)** are much faster and lighter than rebuilding a
 `ggplot2` object on every timestep. The script below mirrors a typical
-multi-panel building telemetry monitor (as seen in EnergyPlus API live-plotting
+multi-panel live simulation monitor (as seen in EnergyPlus API live-plotting
 demos): stepping through 48 hours (`192` 15-minute steps, `Jan 2–3`) while
 streaming **8 coupled time series across 3 synchronized Base R panels**:
 
@@ -617,7 +617,7 @@ par(op)
 session$close()
 ```
 
-Running that exact loop produces the 48-hour live Base R telemetry dashboard
+Running that exact loop produces the 48-hour live Base R simulation plot
 below — notice how midday solar gains (Panel 3) raise mean radiant temperature
 (Panel 1) and cut heating power from ~7 kW down to ~1.5 kW (Panel 2) even while
 outdoor air stays well below freezing:
