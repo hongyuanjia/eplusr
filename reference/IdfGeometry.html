@@ -56,6 +56,9 @@ rgl package."><meta property="og:image" content="https://hongyuanjia.github.io/e
       <a href="../articles/param.html">Parametric simulations</a>
     </li>
     <li>
+      <a href="../articles/api.html">EnergyPlus library API, live sessions and R plugins</a>
+    </li>
+    <li>
       <a href="../articles/transition.html">Update IDF version</a>
     </li>
     <li>
@@ -144,8 +147,7 @@ objects in geometry classes will be extracted.</p></dd>
 
 <div class="section">
 <h3 id="public-methods">Public methods<a class="anchor" aria-label="anchor" href="#public-methods"></a></h3>
-
-<ul><li><p><a href="#method-IdfGeometry-new"><code>IdfGeometry$new()</code></a></p></li>
+<p></p><ul><li><p><a href="#method-IdfGeometry-initialize"><code>IdfGeometry$new()</code></a></p></li>
 <li><p><a href="#method-IdfGeometry-parent"><code>IdfGeometry$parent()</code></a></p></li>
 <li><p><a href="#method-IdfGeometry-rules"><code>IdfGeometry$rules()</code></a></p></li>
 <li><p><a href="#method-IdfGeometry-convert"><code>IdfGeometry$convert()</code></a></p></li>
@@ -156,109 +158,86 @@ objects in geometry classes will be extracted.</p></dd>
 <li><p><a href="#method-IdfGeometry-tilt"><code>IdfGeometry$tilt()</code></a></p></li>
 <li><p><a href="#method-IdfGeometry-view"><code>IdfGeometry$view()</code></a></p></li>
 <li><p><a href="#method-IdfGeometry-print"><code>IdfGeometry$print()</code></a></p></li>
-</ul></div><p></p><hr><a id="method-IdfGeometry-new"></a><div class="section">
-<h3 id="method-new-">Method <code>new()</code><a class="anchor" aria-label="anchor" href="#method-new-"></a></h3>
+</ul></div><p></p><hr><a id="method-IdfGeometry-initialize"></a><div class="section">
+<h3 id="idfgeometry-new-"><code>IdfGeometry$new()</code><a class="anchor" aria-label="anchor" href="#idfgeometry-new-"></a></h3>
 <p>Create an <code>IdfGeometry</code> object</p><div class="section">
 <h4 id="usage">Usage<a class="anchor" aria-label="anchor" href="#usage"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va"><a href="../reference/IdfGeometry.html">IdfGeometry</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">parent</span>, object <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments">Arguments<a class="anchor" aria-label="anchor" href="#arguments"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>parent</code></dt>
 <dd><p>A path to an IDF file or an <a href="Idf.html">Idf</a> object.</p></dd>
 
-
-<dt><code>object</code></dt>
+      <dt><code>object</code></dt>
 <dd><p>A character vector of valid names or an integer
 vector of valid IDs of objects to extract. If <code>NULL</code>, all
 objects in geometry classes will be extracted.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns">Returns<a class="anchor" aria-label="anchor" href="#returns"></a></h4>
 <p>An <code>IdfGeometry</code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples">Examples<a class="anchor" aria-label="anchor" href="#examples"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# example model shipped with eplusr from EnergyPlus v8.8
-path_idf &lt;- system.file("extdata/1ZoneUncontrolled.idf", package = "eplusr") # v8.8
-
-# create from an Idf object
-idf &lt;- read_idf(path_idf, use_idd(8.8, "auto"))
-geom &lt;- idf$geometry()
-geom &lt;- IdfGeometry$new(idf)
-
-# create from an IDF file
-geom &lt;- idf_geometry(path_idf)
-geom &lt;- IdfGeometry$new(path_idf)
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># example model shipped with eplusr from EnergyPlus v8.8</span></span>
+<span><span class="va">path_idf</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"extdata/1ZoneUncontrolled.idf"</span>, package <span class="op">=</span> <span class="st">"eplusr"</span><span class="op">)</span> <span class="co"># v8.8</span></span>
+<span></span>
+<span><span class="co"># create from an Idf object</span></span>
+<span><span class="va">idf</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/read_idf.html">read_idf</a></span><span class="op">(</span><span class="va">path_idf</span>, <span class="fu"><a href="../reference/use_idd.html">use_idd</a></span><span class="op">(</span><span class="fl">8.8</span>, <span class="st">"auto"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">geom</span> <span class="op">&lt;-</span> <span class="va">idf</span><span class="op">$</span><span class="fu">geometry</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="va">geom</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/IdfGeometry.html">IdfGeometry</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">idf</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># create from an IDF file</span></span>
+<span><span class="va">geom</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/IdfGeometry.html">idf_geometry</a></span><span class="op">(</span><span class="va">path_idf</span><span class="op">)</span></span>
+<span><span class="va">geom</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/IdfGeometry.html">IdfGeometry</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">path_idf</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfGeometry-parent"></a><div class="section">
-<h3 id="method-parent-">Method <code>parent()</code><a class="anchor" aria-label="anchor" href="#method-parent-"></a></h3>
+<p></p><hr><a id="method-IdfGeometry-parent"></a><div class="section">
+<h3 id="idfgeometry-parent-"><code>IdfGeometry$parent()</code><a class="anchor" aria-label="anchor" href="#idfgeometry-parent-"></a></h3>
 <p>Get parent <a href="Idf.html">Idf</a> object</p><div class="section">
 <h4 id="usage-1">Usage<a class="anchor" aria-label="anchor" href="#usage-1"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfGeometry</span><span class="op">$</span><span class="fu">parent</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h4>
 <p><code>$parent()</code> returns the parent <a href="Idf.html">Idf</a> object of current <code>IdfGeometry</code>
 object.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-1">Returns<a class="anchor" aria-label="anchor" href="#returns-1"></a></h4>
 <p>An <a href="Idf.html">Idf</a> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-1">Examples<a class="anchor" aria-label="anchor" href="#examples-1"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-geom$parent()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">geom</span><span class="op">$</span><span class="fu">parent</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfGeometry-rules"></a><div class="section">
-<h3 id="method-rules-">Method <code>rules()</code><a class="anchor" aria-label="anchor" href="#method-rules-"></a></h3>
+<p></p><hr><a id="method-IdfGeometry-rules"></a><div class="section">
+<h3 id="idfgeometry-rules-"><code>IdfGeometry$rules()</code><a class="anchor" aria-label="anchor" href="#idfgeometry-rules-"></a></h3>
 <p>Get global geometry rules</p><div class="section">
 <h4 id="usage-2">Usage<a class="anchor" aria-label="anchor" href="#usage-2"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfGeometry</span><span class="op">$</span><span class="fu">rules</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-1">Details<a class="anchor" aria-label="anchor" href="#details-1"></a></h4>
 <p><code>$rules()</code> returns global geometry rules.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-2">Returns<a class="anchor" aria-label="anchor" href="#returns-2"></a></h4>
 <p>An <a href="Idf.html">Idf</a> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-2">Examples<a class="anchor" aria-label="anchor" href="#examples-2"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-geom$rules()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">geom</span><span class="op">$</span><span class="fu">rules</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfGeometry-convert"></a><div class="section">
-<h3 id="method-convert-">Method <code>convert()</code><a class="anchor" aria-label="anchor" href="#method-convert-"></a></h3>
+<p></p><hr><a id="method-IdfGeometry-convert"></a><div class="section">
+<h3 id="idfgeometry-convert-"><code>IdfGeometry$convert()</code><a class="anchor" aria-label="anchor" href="#idfgeometry-convert-"></a></h3>
 <p>Convert simple geometry objects</p><div class="section">
 <h4 id="usage-3">Usage<a class="anchor" aria-label="anchor" href="#usage-3"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfGeometry</span><span class="op">$</span><span class="fu">convert</span><span class="op">(</span>type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"surface"</span>, <span class="st">"subsurface"</span>, <span class="st">"shading"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-1">Arguments<a class="anchor" aria-label="anchor" href="#arguments-1"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>type</code></dt>
 <dd><p>A character vector giving what types of simplified
@@ -268,8 +247,7 @@ all of them.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-2">Details<a class="anchor" aria-label="anchor" href="#details-2"></a></h4>
 <p>EnergyPlus provides several classes that allow for simplified entry
 of geometries, such as <code>Wall:Exterior</code>, <code>Window</code> and etc.
@@ -280,29 +258,23 @@ detailed class, including:</p><ul><li><p><code>BuildingSurface:Detailed</code></
 <li><p><code>Shading:Site:Detailed</code></p></li>
 <li><p><code>Shading:Building:Detailed</code></p></li>
 <li><p><code>Shading:Zone:Detailed</code></p></li>
-</ul></div>
-
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="returns-3">Returns<a class="anchor" aria-label="anchor" href="#returns-3"></a></h4>
 <p>The modified <a href="Idf.html">Idf</a> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-3">Examples<a class="anchor" aria-label="anchor" href="#examples-3"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-geom$convert()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">geom</span><span class="op">$</span><span class="fu">convert</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfGeometry-coord_system"></a><div class="section">
-<h3 id="method-coord-system-">Method <code>coord_system()</code><a class="anchor" aria-label="anchor" href="#method-coord-system-"></a></h3>
+<p></p><hr><a id="method-IdfGeometry-coord_system"></a><div class="section">
+<h3 id="idfgeometry-coord-system-"><code>IdfGeometry$coord_system()</code><a class="anchor" aria-label="anchor" href="#idfgeometry-coord-system-"></a></h3>
 <p>Convert vertices to specified coordinate systems</p><div class="section">
 <h4 id="usage-4">Usage<a class="anchor" aria-label="anchor" href="#usage-4"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfGeometry</span><span class="op">$</span><span class="fu">coord_system</span><span class="op">(</span>detailed <span class="op">=</span> <span class="cn">NULL</span>, simple <span class="op">=</span> <span class="cn">NULL</span>, daylighting <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-2">Arguments<a class="anchor" aria-label="anchor" href="#arguments-2"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>detailed, simple, daylighting</code></dt>
 <dd><p>A string specifying the coordinate
@@ -313,36 +285,28 @@ same as <code>"world"</code> and converted to it.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-3">Details<a class="anchor" aria-label="anchor" href="#details-3"></a></h4>
 <p><code>$coord_system()</code> converts all vertices of geometries into specified
 coordinate systems, e.g. from world to relative, and vice versa.
 Besides, it also updates the <code>GlobalGeometryRules</code> in parent <a href="Idf.html">Idf</a>
 accordingly.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-4">Returns<a class="anchor" aria-label="anchor" href="#returns-4"></a></h4>
 <p>The modified <a href="Idf.html">Idf</a> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-4">Examples<a class="anchor" aria-label="anchor" href="#examples-4"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-geom$coord_system("world", "world", "world")
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">geom</span><span class="op">$</span><span class="fu">coord_system</span><span class="op">(</span><span class="st">"world"</span>, <span class="st">"world"</span>, <span class="st">"world"</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfGeometry-round_digits"></a><div class="section">
-<h3 id="method-round-digits-">Method <code>round_digits()</code><a class="anchor" aria-label="anchor" href="#method-round-digits-"></a></h3>
+<p></p><hr><a id="method-IdfGeometry-round_digits"></a><div class="section">
+<h3 id="idfgeometry-round-digits-"><code>IdfGeometry$round_digits()</code><a class="anchor" aria-label="anchor" href="#idfgeometry-round-digits-"></a></h3>
 <p>Round digits on geometry vertices</p><div class="section">
 <h4 id="usage-5">Usage<a class="anchor" aria-label="anchor" href="#usage-5"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfGeometry</span><span class="op">$</span><span class="fu">round_digits</span><span class="op">(</span>digits <span class="op">=</span> <span class="fl">4L</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-3">Arguments<a class="anchor" aria-label="anchor" href="#arguments-3"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>digits</code></dt>
 <dd><p>An integer giving the number of decimal places to be
@@ -350,8 +314,7 @@ used. Default: <code>4</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-4">Details<a class="anchor" aria-label="anchor" href="#details-4"></a></h4>
 <p><code>$round_digits()</code> performs number rounding on vertices of detailed
 geometry object vertices, e.g. <code>BuildingSurface:Detailed</code>,
@@ -359,54 +322,42 @@ geometry object vertices, e.g. <code>BuildingSurface:Detailed</code>,
 <p><code>$round_digits()</code> may be useful for clean up IDF files generated
 using OpenStudio which often gives vertices with long trailing
 digits.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-5">Returns<a class="anchor" aria-label="anchor" href="#returns-5"></a></h4>
 <p>The modified <a href="Idf.html">Idf</a> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-5">Examples<a class="anchor" aria-label="anchor" href="#examples-5"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-geom$round_digits()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">geom</span><span class="op">$</span><span class="fu">round_digits</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfGeometry-area"></a><div class="section">
-<h3 id="method-area-">Method <code>area()</code><a class="anchor" aria-label="anchor" href="#method-area-"></a></h3>
+<p></p><hr><a id="method-IdfGeometry-area"></a><div class="section">
+<h3 id="idfgeometry-area-"><code>IdfGeometry$area()</code><a class="anchor" aria-label="anchor" href="#idfgeometry-area-"></a></h3>
 <p>Get area</p><div class="section">
 <h4 id="usage-6">Usage<a class="anchor" aria-label="anchor" href="#usage-6"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfGeometry</span><span class="op">$</span><span class="fu">area</span><span class="op">(</span>class <span class="op">=</span> <span class="cn">NULL</span>, object <span class="op">=</span> <span class="cn">NULL</span>, net <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>class</code></dt>
 <dd><p>A character vector of valid geometry class names.
 Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>object</code></dt>
+      <dt><code>object</code></dt>
 <dd><p>A character vector of valid names or an integer
 vector of valid IDs of targeting objects.
 Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>net</code></dt>
+      <dt><code>net</code></dt>
 <dd><p>If <code>TRUE</code>, the gross area is returned. If <code>FALSE</code>, the net
 area is returned. Default: <code>FALSE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-5">Details<a class="anchor" aria-label="anchor" href="#details-5"></a></h4>
 <p><code>$area()</code> returns the area of surfaces in square meters.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-6">Returns<a class="anchor" aria-label="anchor" href="#returns-6"></a></h4>
 <p>A <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> of 6 columns:</p><ul><li><p><code>id</code>: Integer type. Object IDs.</p></li>
 <li><p><code>name</code>: Character type. Object names.</p></li>
@@ -415,44 +366,36 @@ area is returned. Default: <code>FALSE</code>.</p></dd>
 <li><p><code>space</code>: Character type. Space names that specified objects belong to.</p></li>
 <li><p><code>type</code>: Character type. Surface types.</p></li>
 <li><p><code>area</code>: Numeric type. Surface Area in m2.</p></li>
-</ul></div>
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="examples-6">Examples<a class="anchor" aria-label="anchor" href="#examples-6"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-geom$area()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">geom</span><span class="op">$</span><span class="fu">area</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfGeometry-azimuth"></a><div class="section">
-<h3 id="method-azimuth-">Method <code>azimuth()</code><a class="anchor" aria-label="anchor" href="#method-azimuth-"></a></h3>
+<p></p><hr><a id="method-IdfGeometry-azimuth"></a><div class="section">
+<h3 id="idfgeometry-azimuth-"><code>IdfGeometry$azimuth()</code><a class="anchor" aria-label="anchor" href="#idfgeometry-azimuth-"></a></h3>
 <p>Get azimuth</p><div class="section">
 <h4 id="usage-7">Usage<a class="anchor" aria-label="anchor" href="#usage-7"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfGeometry</span><span class="op">$</span><span class="fu">azimuth</span><span class="op">(</span>class <span class="op">=</span> <span class="cn">NULL</span>, object <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>class</code></dt>
 <dd><p>A character vector of valid geometry class names.
 Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>object</code></dt>
+      <dt><code>object</code></dt>
 <dd><p>A character vector of valid names or an integer
 vector of valid IDs of targeting objects.
 Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-6">Details<a class="anchor" aria-label="anchor" href="#details-6"></a></h4>
 <p><code>$azimuth()</code> returns the azimuth of surfaces in degree.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-7">Returns<a class="anchor" aria-label="anchor" href="#returns-7"></a></h4>
 <p>A <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> of 6 columns:</p><ul><li><p><code>id</code>: Integer type. Object IDs.</p></li>
 <li><p><code>name</code>: Character type. Object names.</p></li>
@@ -461,44 +404,36 @@ Default: <code>NULL</code>.</p></dd>
 <li><p><code>space</code>: Character type. Space names that specified objects belong to.</p></li>
 <li><p><code>type</code>: Character type. Surface types.</p></li>
 <li><p><code>azimuth</code>: Numeric type. Azimuth in degree.</p></li>
-</ul></div>
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="examples-7">Examples<a class="anchor" aria-label="anchor" href="#examples-7"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-geom$azimuth()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">geom</span><span class="op">$</span><span class="fu">azimuth</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfGeometry-tilt"></a><div class="section">
-<h3 id="method-tilt-">Method <code>tilt()</code><a class="anchor" aria-label="anchor" href="#method-tilt-"></a></h3>
+<p></p><hr><a id="method-IdfGeometry-tilt"></a><div class="section">
+<h3 id="idfgeometry-tilt-"><code>IdfGeometry$tilt()</code><a class="anchor" aria-label="anchor" href="#idfgeometry-tilt-"></a></h3>
 <p>Get tilt</p><div class="section">
 <h4 id="usage-8">Usage<a class="anchor" aria-label="anchor" href="#usage-8"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfGeometry</span><span class="op">$</span><span class="fu">tilt</span><span class="op">(</span>class <span class="op">=</span> <span class="cn">NULL</span>, object <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>class</code></dt>
 <dd><p>A character vector of valid geometry class names.
 Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>object</code></dt>
+      <dt><code>object</code></dt>
 <dd><p>A character vector of valid names or an integer
 vector of valid IDs of targeting objects.
 Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-7">Details<a class="anchor" aria-label="anchor" href="#details-7"></a></h4>
 <p><code>$tilt()</code> returns the tilt of surfaces in degree.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-8">Returns<a class="anchor" aria-label="anchor" href="#returns-8"></a></h4>
 <p>A <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> of 6 columns:</p><ul><li><p><code>id</code>: Integer type. Object IDs.</p></li>
 <li><p><code>name</code>: Character type. Object names.</p></li>
@@ -507,18 +442,16 @@ Default: <code>NULL</code>.</p></dd>
 <li><p><code>space</code>: Character type. Space names that specified objects belong to.</p></li>
 <li><p><code>type</code>: Character type. Surface types.</p></li>
 <li><p><code>tilt</code>: Numeric type. Azimuth in degree.</p></li>
-</ul></div>
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="examples-8">Examples<a class="anchor" aria-label="anchor" href="#examples-8"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-geom$tilt()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">geom</span><span class="op">$</span><span class="fu">tilt</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfGeometry-view"></a><div class="section">
-<h3 id="method-view-">Method <code>view()</code><a class="anchor" aria-label="anchor" href="#method-view-"></a></h3>
+<p></p><hr><a id="method-IdfGeometry-view"></a><div class="section">
+<h3 id="idfgeometry-view-"><code>IdfGeometry$view()</code><a class="anchor" aria-label="anchor" href="#idfgeometry-view-"></a></h3>
 <p>View 3D geometry</p><div class="section">
 <h4 id="usage-9">Usage<a class="anchor" aria-label="anchor" href="#usage-9"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfGeometry</span><span class="op">$</span><span class="fu">view</span><span class="op">(</span></span>
@@ -528,17 +461,14 @@ geom$tilt()
 <span>  x_ray <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  axis <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>new</code></dt>
 <dd><p>If <code>TRUE</code>, a new rgl window will be open using
 <code><a href="https://dmurdoch.github.io/rgl/dev/reference/open3d.html" class="external-link">rgl::open3d()</a></code>. If <code>FALSE</code>, existing rgl window will be
 reused if possible. Default: <code>FALSE</code>.</p></dd>
 
-
-<dt><code>render_by</code></dt>
+      <dt><code>render_by</code></dt>
 <dd><p>A single string specifying the way of rendering the
 geometry. Possible values are:</p><ul><li><p><code>"surface_type"</code>: Default. Render the model by surface type model.
 Walls, roofs, windows, doors, floors, and shading surfaces will
@@ -554,25 +484,21 @@ a heat transfer face will be rendered as white and the inside face
 will be rendered as red.</p></li>
 </ul></dd>
 
-
-<dt><code>wireframe</code></dt>
+      <dt><code>wireframe</code></dt>
 <dd><p>If <code>TRUE</code>, the wireframe of each surface will be
 shown. Default: <code>TRUE</code>.</p></dd>
 
-
-<dt><code>x_ray</code></dt>
+      <dt><code>x_ray</code></dt>
 <dd><p>If <code>TRUE</code>, all surfaces will be rendered translucently.
 Default: <code>FALSE</code>.</p></dd>
 
-
-<dt><code>axis</code></dt>
+      <dt><code>axis</code></dt>
 <dd><p>If <code>TRUE</code>, the X, Y and Z axes will be drawn at the
 global origin. Default: <code>TRUE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-8">Details<a class="anchor" aria-label="anchor" href="#details-8"></a></h4>
 <p><code>$view()</code> uses the <a href="https://cran.r-project.org/package=rgl" class="external-link">rgl</a>
 package to visualize the IDF geometry in 3D in a similar way as
@@ -584,44 +510,33 @@ tweak the viewer scene.</p>
 projection.</p></li>
 <li><p>Wheel: Zoom</p></li>
 </ul><p>For more detailed control on the scene, see <a href="IdfViewer.html">IdfViewer</a>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-9">Returns<a class="anchor" aria-label="anchor" href="#returns-9"></a></h4>
 <p>An <a href="IdfViewer.html">IdfViewer</a> object</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-9">Examples<a class="anchor" aria-label="anchor" href="#examples-9"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-idf$view()
-idf$view(render_by = "zone")
-idf$view(new = TRUE, render_by = "construction")
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">idf</span><span class="op">$</span><span class="fu">view</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="va">idf</span><span class="op">$</span><span class="fu">view</span><span class="op">(</span>render_by <span class="op">=</span> <span class="st">"zone"</span><span class="op">)</span></span>
+<span><span class="va">idf</span><span class="op">$</span><span class="fu">view</span><span class="op">(</span>new <span class="op">=</span> <span class="cn">TRUE</span>, render_by <span class="op">=</span> <span class="st">"construction"</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfGeometry-print"></a><div class="section">
-<h3 id="method-print-">Method <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code><a class="anchor" aria-label="anchor" href="#method-print-"></a></h3>
+<p></p><hr><a id="method-IdfGeometry-print"></a><div class="section">
+<h3 id="idfgeometry-print-"><code>IdfGeometry$print()</code><a class="anchor" aria-label="anchor" href="#idfgeometry-print-"></a></h3>
 <p>Print an <code>IdfGeometry</code> object</p><div class="section">
 <h4 id="usage-10">Usage<a class="anchor" aria-label="anchor" href="#usage-10"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfGeometry</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-10">Returns<a class="anchor" aria-label="anchor" href="#returns-10"></a></h4>
 <p>The <code>IdfGeometry</code> itself, invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-10">Examples<a class="anchor" aria-label="anchor" href="#examples-10"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-geom$print()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">geom</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
-
 </div>
+
 
     </div>
 
@@ -629,7 +544,7 @@ geom$print()
     <h2>Examples</h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfGeometry$new`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfGeometry$new()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -647,7 +562,7 @@ geom$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfGeometry$parent`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfGeometry$parent()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -655,7 +570,7 @@ geom$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfGeometry$rules`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfGeometry$rules()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -663,7 +578,7 @@ geom$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfGeometry$convert`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfGeometry$convert()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -671,7 +586,7 @@ geom$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfGeometry$coord_system`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfGeometry$coord_system()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -679,7 +594,7 @@ geom$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfGeometry$round_digits`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfGeometry$round_digits()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -687,7 +602,7 @@ geom$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfGeometry$area`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfGeometry$area()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -695,7 +610,7 @@ geom$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfGeometry$azimuth`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfGeometry$azimuth()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -703,7 +618,7 @@ geom$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfGeometry$tilt`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfGeometry$tilt()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -711,7 +626,7 @@ geom$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfGeometry$view`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfGeometry$view()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -721,7 +636,7 @@ geom$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfGeometry$print`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfGeometry$print()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>

@@ -58,6 +58,9 @@ object."><meta property="og:image" content="https://hongyuanjia.github.io/eplusr
       <a href="../articles/param.html">Parametric simulations</a>
     </li>
     <li>
+      <a href="../articles/api.html">EnergyPlus library API, live sessions and R plugins</a>
+    </li>
+    <li>
       <a href="../articles/transition.html">Update IDF version</a>
     </li>
     <li>
@@ -158,8 +161,7 @@ correctness.</p>
 
 <div class="section">
 <h3 id="public-methods">Public methods<a class="anchor" aria-label="anchor" href="#public-methods"></a></h3>
-
-<ul><li><p><a href="#method-IddObject-new"><code>IddObject$new()</code></a></p></li>
+<p></p><ul><li><p><a href="#method-IddObject-initialize"><code>IddObject$new()</code></a></p></li>
 <li><p><a href="#method-IddObject-version"><code>IddObject$version()</code></a></p></li>
 <li><p><a href="#method-IddObject-parent"><code>IddObject$parent()</code></a></p></li>
 <li><p><a href="#method-IddObject-group_name"><code>IddObject$group_name()</code></a></p></li>
@@ -206,326 +208,234 @@ correctness.</p>
 <li><p><a href="#method-IddObject-to_table"><code>IddObject$to_table()</code></a></p></li>
 <li><p><a href="#method-IddObject-to_string"><code>IddObject$to_string()</code></a></p></li>
 <li><p><a href="#method-IddObject-print"><code>IddObject$print()</code></a></p></li>
-</ul></div><p></p><hr><a id="method-IddObject-new"></a><div class="section">
-<h3 id="method-new-">Method <code>new()</code><a class="anchor" aria-label="anchor" href="#method-new-"></a></h3>
+</ul></div><p></p><hr><a id="method-IddObject-initialize"></a><div class="section">
+<h3 id="iddobject-new-"><code>IddObject$new()</code><a class="anchor" aria-label="anchor" href="#iddobject-new-"></a></h3>
 <p>Create an <code>IddObject</code> object</p><div class="section">
 <h4 id="usage">Usage<a class="anchor" aria-label="anchor" href="#usage"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va"><a href="../reference/IddObject.html">IddObject</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">class</span>, <span class="va">parent</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments">Arguments<a class="anchor" aria-label="anchor" href="#arguments"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>class</code></dt>
 <dd><p>A single integer specifying the class index or a single
 string specifying the class name.</p></dd>
 
-
-<dt><code>parent</code></dt>
+      <dt><code>parent</code></dt>
 <dd><p>An <a href="Idd.html">Idd</a> object or a valid input for <code><a href="use_idd.html">use_idd()</a></code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h4>
 <p>Note that an <code>IddObject</code> can be created from the parent <a href="Idd.html">Idd</a> object,
 using <code>$object()</code>, <a href="idd_object.html">idd_object</a> and other equivalent.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns">Returns<a class="anchor" aria-label="anchor" href="#returns"></a></h4>
 <p>An <code>IddObject</code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples">Examples<a class="anchor" aria-label="anchor" href="#examples"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf &lt;- IddObject$new("BuildingSurface:Detailed", use_idd(8.8, download = "auto"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/IddObject.html">IddObject</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="st">"BuildingSurface:Detailed"</span>, <span class="fu"><a href="../reference/use_idd.html">use_idd</a></span><span class="op">(</span><span class="fl">8.8</span>, download <span class="op">=</span> <span class="st">"auto"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-version"></a><div class="section">
-<h3 id="method-version-">Method <code><a href="https://rdrr.io/r/base/Version.html" class="external-link">version()</a></code><a class="anchor" aria-label="anchor" href="#method-version-"></a></h3>
+<p></p><hr><a id="method-IddObject-version"></a><div class="section">
+<h3 id="iddobject-version-"><code>IddObject$version()</code><a class="anchor" aria-label="anchor" href="#iddobject-version-"></a></h3>
 <p>Get the version of parent <code>Idd</code></p><div class="section">
 <h4 id="usage-1">Usage<a class="anchor" aria-label="anchor" href="#usage-1"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">version</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-1">Details<a class="anchor" aria-label="anchor" href="#details-1"></a></h4>
 <p><code>$version()</code> returns the version of parent <code>Idd</code> in a
 <code><a href="https://rdrr.io/r/base/numeric_version.html" class="external-link">base::numeric_version()</a></code> format. This makes it easy to direction
 compare versions of different <code>IddObject</code>s, e.g. <code>iddobj$version() &gt; 8.6</code> or
 <code>iddobj1$version() &gt; iddobj2$version()</code>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-1">Returns<a class="anchor" aria-label="anchor" href="#returns-1"></a></h4>
 <p>A <code><a href="https://rdrr.io/r/base/numeric_version.html" class="external-link">base::numeric_version()</a></code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-1">Examples<a class="anchor" aria-label="anchor" href="#examples-1"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get version
-surf$version()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get version</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">version</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-parent"></a><div class="section">
-<h3 id="method-parent-">Method <code>parent()</code><a class="anchor" aria-label="anchor" href="#method-parent-"></a></h3>
+<p></p><hr><a id="method-IddObject-parent"></a><div class="section">
+<h3 id="iddobject-parent-"><code>IddObject$parent()</code><a class="anchor" aria-label="anchor" href="#iddobject-parent-"></a></h3>
 <p>Get parent <a href="Idd.html">Idd</a></p><div class="section">
 <h4 id="usage-2">Usage<a class="anchor" aria-label="anchor" href="#usage-2"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">parent</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-2">Details<a class="anchor" aria-label="anchor" href="#details-2"></a></h4>
 <p><code>$parent()</code> returns parent <a href="Idd.html">Idd</a> object.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-2">Returns<a class="anchor" aria-label="anchor" href="#returns-2"></a></h4>
 <p>A <a href="Idd.html">Idd</a> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-2">Examples<a class="anchor" aria-label="anchor" href="#examples-2"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$parent()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">parent</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-group_name"></a><div class="section">
-<h3 id="method-group-name-">Method <code>group_name()</code><a class="anchor" aria-label="anchor" href="#method-group-name-"></a></h3>
+<p></p><hr><a id="method-IddObject-group_name"></a><div class="section">
+<h3 id="iddobject-group-name-"><code>IddObject$group_name()</code><a class="anchor" aria-label="anchor" href="#iddobject-group-name-"></a></h3>
 <p>Get the group name</p><div class="section">
 <h4 id="usage-3">Usage<a class="anchor" aria-label="anchor" href="#usage-3"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">group_name</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-3">Details<a class="anchor" aria-label="anchor" href="#details-3"></a></h4>
 <p><code>$group_name()</code> returns the group name of current <code>IddObject</code>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-3">Returns<a class="anchor" aria-label="anchor" href="#returns-3"></a></h4>
 <p>A single string.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-3">Examples<a class="anchor" aria-label="anchor" href="#examples-3"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$group_name()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">group_name</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-group_index"></a><div class="section">
-<h3 id="method-group-index-">Method <code>group_index()</code><a class="anchor" aria-label="anchor" href="#method-group-index-"></a></h3>
+<p></p><hr><a id="method-IddObject-group_index"></a><div class="section">
+<h3 id="iddobject-group-index-"><code>IddObject$group_index()</code><a class="anchor" aria-label="anchor" href="#iddobject-group-index-"></a></h3>
 <p>Get the group index</p><div class="section">
 <h4 id="usage-4">Usage<a class="anchor" aria-label="anchor" href="#usage-4"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">group_index</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-4">Details<a class="anchor" aria-label="anchor" href="#details-4"></a></h4>
 <p><code>$group_index()</code> returns the group index of current <code>IddObject</code>. A
 group index is just an integer indicating its appearance order in the
 <a href="Idd.html">Idd</a>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-4">Returns<a class="anchor" aria-label="anchor" href="#returns-4"></a></h4>
 <p>A single integer.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-4">Examples<a class="anchor" aria-label="anchor" href="#examples-4"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$group_index()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">group_index</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-class_name"></a><div class="section">
-<h3 id="method-class-name-">Method <code>class_name()</code><a class="anchor" aria-label="anchor" href="#method-class-name-"></a></h3>
+<p></p><hr><a id="method-IddObject-class_name"></a><div class="section">
+<h3 id="iddobject-class-name-"><code>IddObject$class_name()</code><a class="anchor" aria-label="anchor" href="#iddobject-class-name-"></a></h3>
 <p>Get the class name of current <code>IddObject</code></p><div class="section">
 <h4 id="usage-5">Usage<a class="anchor" aria-label="anchor" href="#usage-5"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">class_name</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-5">Details<a class="anchor" aria-label="anchor" href="#details-5"></a></h4>
 <p><code>$class_name()</code> returns the class name of current <code>IddObject</code>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-5">Returns<a class="anchor" aria-label="anchor" href="#returns-5"></a></h4>
 <p>A single string.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-5">Examples<a class="anchor" aria-label="anchor" href="#examples-5"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$class_name()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">class_name</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-class_index"></a><div class="section">
-<h3 id="method-class-index-">Method <code>class_index()</code><a class="anchor" aria-label="anchor" href="#method-class-index-"></a></h3>
+<p></p><hr><a id="method-IddObject-class_index"></a><div class="section">
+<h3 id="iddobject-class-index-"><code>IddObject$class_index()</code><a class="anchor" aria-label="anchor" href="#iddobject-class-index-"></a></h3>
 <p>Get the class index</p><div class="section">
 <h4 id="usage-6">Usage<a class="anchor" aria-label="anchor" href="#usage-6"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">class_index</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-6">Details<a class="anchor" aria-label="anchor" href="#details-6"></a></h4>
 <p><code>$class_index()</code> returns the class index of current <code>IddObject</code>. A
 class index is just an integer indicating its appearance order in the
 <a href="Idd.html">Idd</a>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-6">Returns<a class="anchor" aria-label="anchor" href="#returns-6"></a></h4>
 <p>A single integer.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-6">Examples<a class="anchor" aria-label="anchor" href="#examples-6"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$class_index()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">class_index</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-class_format"></a><div class="section">
-<h3 id="method-class-format-">Method <code>class_format()</code><a class="anchor" aria-label="anchor" href="#method-class-format-"></a></h3>
+<p></p><hr><a id="method-IddObject-class_format"></a><div class="section">
+<h3 id="iddobject-class-format-"><code>IddObject$class_format()</code><a class="anchor" aria-label="anchor" href="#iddobject-class-format-"></a></h3>
 <p>Get the class format</p><div class="section">
 <h4 id="usage-7">Usage<a class="anchor" aria-label="anchor" href="#usage-7"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">class_format</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-7">Details<a class="anchor" aria-label="anchor" href="#details-7"></a></h4>
 <p><code>$class_format()</code> returns the format of this IDD class. This format
 indicator is currently not used by eplusr.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-7">Returns<a class="anchor" aria-label="anchor" href="#returns-7"></a></h4>
 <p>A single character.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-7">Examples<a class="anchor" aria-label="anchor" href="#examples-7"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$class_format()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">class_format</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-min_fields"></a><div class="section">
-<h3 id="method-min-fields-">Method <code>min_fields()</code><a class="anchor" aria-label="anchor" href="#method-min-fields-"></a></h3>
+<p></p><hr><a id="method-IddObject-min_fields"></a><div class="section">
+<h3 id="iddobject-min-fields-"><code>IddObject$min_fields()</code><a class="anchor" aria-label="anchor" href="#iddobject-min-fields-"></a></h3>
 <p>Get the minimum field number of current class</p><div class="section">
 <h4 id="usage-8">Usage<a class="anchor" aria-label="anchor" href="#usage-8"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">min_fields</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-8">Details<a class="anchor" aria-label="anchor" href="#details-8"></a></h4>
 <p><code>$min_fields()</code> returns the minimum fields required for current class.
 If no required, <code>0</code> is returned.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-8">Returns<a class="anchor" aria-label="anchor" href="#returns-8"></a></h4>
 <p>A single integer.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-8">Examples<a class="anchor" aria-label="anchor" href="#examples-8"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$min_fields()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">min_fields</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-num_fields"></a><div class="section">
-<h3 id="method-num-fields-">Method <code>num_fields()</code><a class="anchor" aria-label="anchor" href="#method-num-fields-"></a></h3>
+<p></p><hr><a id="method-IddObject-num_fields"></a><div class="section">
+<h3 id="iddobject-num-fields-"><code>IddObject$num_fields()</code><a class="anchor" aria-label="anchor" href="#iddobject-num-fields-"></a></h3>
 <p>Get the total field number of current class</p><div class="section">
 <h4 id="usage-9">Usage<a class="anchor" aria-label="anchor" href="#usage-9"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">num_fields</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-9">Details<a class="anchor" aria-label="anchor" href="#details-9"></a></h4>
 <p><code>$num_fields()</code> returns current total number of fields in current
 class.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-9">Returns<a class="anchor" aria-label="anchor" href="#returns-9"></a></h4>
 <p>A single integer.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-9">Examples<a class="anchor" aria-label="anchor" href="#examples-9"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$num_fields()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">num_fields</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-memo"></a><div class="section">
-<h3 id="method-memo-">Method <code>memo()</code><a class="anchor" aria-label="anchor" href="#method-memo-"></a></h3>
+<p></p><hr><a id="method-IddObject-memo"></a><div class="section">
+<h3 id="iddobject-memo-"><code>IddObject$memo()</code><a class="anchor" aria-label="anchor" href="#iddobject-memo-"></a></h3>
 <p>Get the memo string of current class</p><div class="section">
 <h4 id="usage-10">Usage<a class="anchor" aria-label="anchor" href="#usage-10"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">memo</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-10">Details<a class="anchor" aria-label="anchor" href="#details-10"></a></h4>
 <p><code>$memo()</code> returns memo of current class, usually a brief description
 of this class.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-10">Returns<a class="anchor" aria-label="anchor" href="#returns-10"></a></h4>
 <p>A character vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-10">Examples<a class="anchor" aria-label="anchor" href="#examples-10"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$memo()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">memo</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-num_extensible"></a><div class="section">
-<h3 id="method-num-extensible-">Method <code>num_extensible()</code><a class="anchor" aria-label="anchor" href="#method-num-extensible-"></a></h3>
+<p></p><hr><a id="method-IddObject-num_extensible"></a><div class="section">
+<h3 id="iddobject-num-extensible-"><code>IddObject$num_extensible()</code><a class="anchor" aria-label="anchor" href="#iddobject-num-extensible-"></a></h3>
 <p>Get the field number of the extensible group in current class</p><div class="section">
 <h4 id="usage-11">Usage<a class="anchor" aria-label="anchor" href="#usage-11"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">num_extensible</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-11">Details<a class="anchor" aria-label="anchor" href="#details-11"></a></h4>
 <p><code>$num_extensible()</code> returns the field number of the extensible group
 in current class.</p>
@@ -533,30 +443,22 @@ in current class.</p>
 whole, such like the X, Y and Z vertices of a building surfaces. An
 extensible group should be added or deleted together.</p>
 <p>If there is no extensible group in current class, <code>0</code> is returned.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-11">Returns<a class="anchor" aria-label="anchor" href="#returns-11"></a></h4>
 <p>A single integer.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-11">Examples<a class="anchor" aria-label="anchor" href="#examples-11"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$num_extensible()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">num_extensible</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-first_extensible_index"></a><div class="section">
-<h3 id="method-first-extensible-index-">Method <code>first_extensible_index()</code><a class="anchor" aria-label="anchor" href="#method-first-extensible-index-"></a></h3>
+<p></p><hr><a id="method-IddObject-first_extensible_index"></a><div class="section">
+<h3 id="iddobject-first-extensible-index-"><code>IddObject$first_extensible_index()</code><a class="anchor" aria-label="anchor" href="#iddobject-first-extensible-index-"></a></h3>
 <p>Get the minimum field number of current class</p><div class="section">
 <h4 id="usage-12">Usage<a class="anchor" aria-label="anchor" href="#usage-12"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">first_extensible_index</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-12">Details<a class="anchor" aria-label="anchor" href="#details-12"></a></h4>
 <p><code>$first_extensible_index()</code> returns the field index of first
 extensible field in current class.</p>
@@ -564,30 +466,22 @@ extensible field in current class.</p>
 whole, such like the X, Y and Z vertices of a building surfaces. An
 extensible group should be added or deleted together.</p>
 <p>If there is no extensible group in current class, <code>0</code> is returned.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-12">Returns<a class="anchor" aria-label="anchor" href="#returns-12"></a></h4>
 <p>A single integer.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-12">Examples<a class="anchor" aria-label="anchor" href="#examples-12"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$first_extensible_index()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">first_extensible_index</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-extensible_group_num"></a><div class="section">
-<h3 id="method-extensible-group-num-">Method <code>extensible_group_num()</code><a class="anchor" aria-label="anchor" href="#method-extensible-group-num-"></a></h3>
+<p></p><hr><a id="method-IddObject-extensible_group_num"></a><div class="section">
+<h3 id="iddobject-extensible-group-num-"><code>IddObject$extensible_group_num()</code><a class="anchor" aria-label="anchor" href="#iddobject-extensible-group-num-"></a></h3>
 <p>Get the number of extensible groups in current class</p><div class="section">
 <h4 id="usage-13">Usage<a class="anchor" aria-label="anchor" href="#usage-13"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">extensible_group_num</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-13">Details<a class="anchor" aria-label="anchor" href="#details-13"></a></h4>
 <p><code>$extensible_group_num()</code> returns the number of extensible groups in
 current class.</p>
@@ -595,30 +489,22 @@ current class.</p>
 whole, such like the X, Y and Z vertices of a building surfaces. An
 extensible group should be added or deleted together.</p>
 <p>If there is no extensible group in current class, <code>0</code> is returned.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-13">Returns<a class="anchor" aria-label="anchor" href="#returns-13"></a></h4>
 <p>A single integer.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-13">Examples<a class="anchor" aria-label="anchor" href="#examples-13"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$extensible_group_num()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">extensible_group_num</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-add_extensible_group"></a><div class="section">
-<h3 id="method-add-extensible-group-">Method <code>add_extensible_group()</code><a class="anchor" aria-label="anchor" href="#method-add-extensible-group-"></a></h3>
+<p></p><hr><a id="method-IddObject-add_extensible_group"></a><div class="section">
+<h3 id="iddobject-add-extensible-group-"><code>IddObject$add_extensible_group()</code><a class="anchor" aria-label="anchor" href="#iddobject-add-extensible-group-"></a></h3>
 <p>Add extensible groups in current class</p><div class="section">
 <h4 id="usage-14">Usage<a class="anchor" aria-label="anchor" href="#usage-14"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">add_extensible_group</span><span class="op">(</span>num <span class="op">=</span> <span class="fl">1L</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-1">Arguments<a class="anchor" aria-label="anchor" href="#arguments-1"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>num</code></dt>
 <dd><p>An integer indicating the number of extensible groups to
@@ -626,8 +512,7 @@ be added.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-14">Details<a class="anchor" aria-label="anchor" href="#details-14"></a></h4>
 <p><code>$add_extensible_groups()</code> adds extensible groups in this class.</p>
 <p>An extensible group is a set of fields that should be treated as a
@@ -635,41 +520,33 @@ whole, such like the X, Y and Z vertices of a building surfaces. An
 extensible group should be added or deleted together.</p>
 <p>An error will be issued if current class contains no extensible
 group.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-14">Returns<a class="anchor" aria-label="anchor" href="#returns-14"></a></h4>
 <p>The modified <code>IddObject</code> itself.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-14">Examples<a class="anchor" aria-label="anchor" href="#examples-14"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# field number before adding
-surf$num_fields()
-# extensible group number before adding
-surf$extensible_group_num()
-
-# add 2 more extensible groups
-surf$add_extensible_group(2)
-
-# field number after adding
-surf$num_fields()
-# extensible group number after adding
-surf$extensible_group_num()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># field number before adding</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">num_fields</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="co"># extensible group number before adding</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">extensible_group_num</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># add 2 more extensible groups</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">add_extensible_group</span><span class="op">(</span><span class="fl">2</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># field number after adding</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">num_fields</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="co"># extensible group number after adding</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">extensible_group_num</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-del_extensible_group"></a><div class="section">
-<h3 id="method-del-extensible-group-">Method <code>del_extensible_group()</code><a class="anchor" aria-label="anchor" href="#method-del-extensible-group-"></a></h3>
+<p></p><hr><a id="method-IddObject-del_extensible_group"></a><div class="section">
+<h3 id="iddobject-del-extensible-group-"><code>IddObject$del_extensible_group()</code><a class="anchor" aria-label="anchor" href="#iddobject-del-extensible-group-"></a></h3>
 <p>Delete extensible groups in current class</p><div class="section">
 <h4 id="usage-15">Usage<a class="anchor" aria-label="anchor" href="#usage-15"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">del_extensible_group</span><span class="op">(</span>num <span class="op">=</span> <span class="fl">1L</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-2">Arguments<a class="anchor" aria-label="anchor" href="#arguments-2"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>num</code></dt>
 <dd><p>An integer indicating the number of extensible groups to
@@ -677,8 +554,7 @@ be deleted.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-15">Details<a class="anchor" aria-label="anchor" href="#details-15"></a></h4>
 <p><code>$del_extensible_groups()</code> deletes extensible groups in this class.</p>
 <p>An extensible group is a set of fields that should be treated as a
@@ -686,152 +562,114 @@ whole, such like the X, Y and Z vertices of a building surfaces. An
 extensible group should be added or deleted together.</p>
 <p>An error will be issued if current class contains no extensible
 group.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-15">Returns<a class="anchor" aria-label="anchor" href="#returns-15"></a></h4>
 <p>The modified <code>IddObject</code> itself.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-15">Examples<a class="anchor" aria-label="anchor" href="#examples-15"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# field number before deleting
-surf$num_fields()
-# extensible group number before deleting
-surf$extensible_group_num()
-
-# delete 2 more extensible groups
-surf$del_extensible_group(2)
-
-# field number after deleting
-surf$num_fields()
-# extensible group number after deleting
-surf$extensible_group_num()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># field number before deleting</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">num_fields</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="co"># extensible group number before deleting</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">extensible_group_num</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># delete 2 more extensible groups</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">del_extensible_group</span><span class="op">(</span><span class="fl">2</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># field number after deleting</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">num_fields</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="co"># extensible group number after deleting</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">extensible_group_num</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-has_name"></a><div class="section">
-<h3 id="method-has-name-">Method <code>has_name()</code><a class="anchor" aria-label="anchor" href="#method-has-name-"></a></h3>
+<p></p><hr><a id="method-IddObject-has_name"></a><div class="section">
+<h3 id="iddobject-has-name-"><code>IddObject$has_name()</code><a class="anchor" aria-label="anchor" href="#iddobject-has-name-"></a></h3>
 <p>Check if current class has name attribute</p><div class="section">
 <h4 id="usage-16">Usage<a class="anchor" aria-label="anchor" href="#usage-16"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">has_name</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-16">Details<a class="anchor" aria-label="anchor" href="#details-16"></a></h4>
 <p><code>$has_name()</code> return <code>TRUE</code> if current class has name attribute, and
 <code>FALSE</code> otherwise.</p>
 <p>A class with name attribute means that objects in this class can have
 names.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-16">Returns<a class="anchor" aria-label="anchor" href="#returns-16"></a></h4>
 <p>A single logical value (<code>TRUE</code> or <code>FALSE</code>).</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-16">Examples<a class="anchor" aria-label="anchor" href="#examples-16"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$has_name()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">has_name</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_required"></a><div class="section">
-<h3 id="method-is-required-">Method <code>is_required()</code><a class="anchor" aria-label="anchor" href="#method-is-required-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_required"></a><div class="section">
+<h3 id="iddobject-is-required-"><code>IddObject$is_required()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-required-"></a></h3>
 <p>Check if current class is required</p><div class="section">
 <h4 id="usage-17">Usage<a class="anchor" aria-label="anchor" href="#usage-17"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_required</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-17">Details<a class="anchor" aria-label="anchor" href="#details-17"></a></h4>
 <p><code>$is_required()</code> returns <code>TRUE</code> if current class is required and
 <code>FALSE</code> otherwise.</p>
 <p>A required class means that for any model, there should be at least
 one object in this class. One example is <code>Building</code> class.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-17">Returns<a class="anchor" aria-label="anchor" href="#returns-17"></a></h4>
 <p>A single logical value (<code>TRUE</code> or <code>FALSE</code>).</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-17">Examples<a class="anchor" aria-label="anchor" href="#examples-17"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_required()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_required</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_unique"></a><div class="section">
-<h3 id="method-is-unique-">Method <code>is_unique()</code><a class="anchor" aria-label="anchor" href="#method-is-unique-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_unique"></a><div class="section">
+<h3 id="iddobject-is-unique-"><code>IddObject$is_unique()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-unique-"></a></h3>
 <p>Check if current class is unique</p><div class="section">
 <h4 id="usage-18">Usage<a class="anchor" aria-label="anchor" href="#usage-18"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_unique</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-18">Details<a class="anchor" aria-label="anchor" href="#details-18"></a></h4>
 <p><code>$is_unique()</code> returns <code>TRUE</code> if current class is unique and
 <code>FALSE</code> otherwise.</p>
 <p>A unique class means that for any model, there should be at most
 one object in this class. One example is <code>Building</code> class.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-18">Returns<a class="anchor" aria-label="anchor" href="#returns-18"></a></h4>
 <p>A single logical value (<code>TRUE</code> or <code>FALSE</code>).</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-18">Examples<a class="anchor" aria-label="anchor" href="#examples-18"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_unique()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_unique</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_extensible"></a><div class="section">
-<h3 id="method-is-extensible-">Method <code>is_extensible()</code><a class="anchor" aria-label="anchor" href="#method-is-extensible-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_extensible"></a><div class="section">
+<h3 id="iddobject-is-extensible-"><code>IddObject$is_extensible()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-extensible-"></a></h3>
 <p>Check if current class is extensible</p><div class="section">
 <h4 id="usage-19">Usage<a class="anchor" aria-label="anchor" href="#usage-19"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_extensible</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-19">Details<a class="anchor" aria-label="anchor" href="#details-19"></a></h4>
 <p><code>$is_extensible()</code> returns <code>TRUE</code> if current class is extensible and
 <code>FALSE</code> otherwise.</p>
 <p>A extensible class means that for there are curtain number of fields
 in this class that can be dynamically added or deleted, such like the
 X, Y and Z vertices of a building surface.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-19">Returns<a class="anchor" aria-label="anchor" href="#returns-19"></a></h4>
 <p>A single logical value (<code>TRUE</code> or <code>FALSE</code>).</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-19">Examples<a class="anchor" aria-label="anchor" href="#examples-19"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_extensible()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_extensible</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-field_name"></a><div class="section">
-<h3 id="method-field-name-">Method <code>field_name()</code><a class="anchor" aria-label="anchor" href="#method-field-name-"></a></h3>
+<p></p><hr><a id="method-IddObject-field_name"></a><div class="section">
+<h3 id="iddobject-field-name-"><code>IddObject$field_name()</code><a class="anchor" aria-label="anchor" href="#iddobject-field-name-"></a></h3>
 <p>Get field names</p><div class="section">
 <h4 id="usage-20">Usage<a class="anchor" aria-label="anchor" href="#usage-20"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">field_name</span><span class="op">(</span></span>
@@ -839,66 +677,53 @@ surf$is_extensible()
 <span>  unit <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  in_ip <span class="op">=</span> <span class="fu"><a href="../reference/eplusr_option.html">eplusr_option</a></span><span class="op">(</span><span class="st">"view_in_ip"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-3">Arguments<a class="anchor" aria-label="anchor" href="#arguments-3"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>index</code></dt>
 <dd><p>An integer vector of field indices. If <code>NULL</code>, names of
 all fields in this class are returned. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>unit</code></dt>
+      <dt><code>unit</code></dt>
 <dd><p>If <code>TRUE</code>, the units of those fields are also returned.
 Default: <code>FALSE</code>.</p></dd>
 
-
-<dt><code>in_ip</code></dt>
+      <dt><code>in_ip</code></dt>
 <dd><p>If <code>in_ip</code>, corresponding imperial units are returned.
 It only has effect when <code>unit</code> is <code>TRUE</code>. Default:
 <code>eplusr_option("view_in_ip")</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-20">Details<a class="anchor" aria-label="anchor" href="#details-20"></a></h4>
 <p><code>$field_name()</code> returns a character vector of names of fields
 specified by field indices in current class.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-20">Returns<a class="anchor" aria-label="anchor" href="#returns-20"></a></h4>
 <p>A character vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-20">Examples<a class="anchor" aria-label="anchor" href="#examples-20"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get all field names
-surf$field_name()
-
-# get field units also
-surf$field_name(unit = TRUE)
-
-# get field units in IP
-surf$field_name(unit = TRUE)
-
-# change field name to lower-style
-surf$field_name(unit = TRUE, in_ip = TRUE)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get all field names</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_name</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get field units also</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_name</span><span class="op">(</span>unit <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get field units in IP</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_name</span><span class="op">(</span>unit <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># change field name to lower-style</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_name</span><span class="op">(</span>unit <span class="op">=</span> <span class="cn">TRUE</span>, in_ip <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-field_index"></a><div class="section">
-<h3 id="method-field-index-">Method <code>field_index()</code><a class="anchor" aria-label="anchor" href="#method-field-index-"></a></h3>
+<p></p><hr><a id="method-IddObject-field_index"></a><div class="section">
+<h3 id="iddobject-field-index-"><code>IddObject$field_index()</code><a class="anchor" aria-label="anchor" href="#iddobject-field-index-"></a></h3>
 <p>Get field indices</p><div class="section">
 <h4 id="usage-21">Usage<a class="anchor" aria-label="anchor" href="#usage-21"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">field_index</span><span class="op">(</span>name <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>name</code></dt>
 <dd><p>A character vector of field names. Can be in
@@ -908,39 +733,30 @@ are returned. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-21">Details<a class="anchor" aria-label="anchor" href="#details-21"></a></h4>
 <p><code>$field_index()</code> returns an integer vector of names of fields
 specified by field names in current class.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-21">Returns<a class="anchor" aria-label="anchor" href="#returns-21"></a></h4>
 <p>An integer vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-21">Examples<a class="anchor" aria-label="anchor" href="#examples-21"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get all field indices
-surf$field_index()
-
-# get field indices for specific fields
-surf$field_index(c("number of vertices", "vertex 10 z-coordinate"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get all field indices</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_index</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get field indices for specific fields</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_index</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"number of vertices"</span>, <span class="st">"vertex 10 z-coordinate"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-field_type"></a><div class="section">
-<h3 id="method-field-type-">Method <code>field_type()</code><a class="anchor" aria-label="anchor" href="#method-field-type-"></a></h3>
+<p></p><hr><a id="method-IddObject-field_type"></a><div class="section">
+<h3 id="iddobject-field-type-"><code>IddObject$field_type()</code><a class="anchor" aria-label="anchor" href="#iddobject-field-type-"></a></h3>
 <p>Get field types</p><div class="section">
 <h4 id="usage-22">Usage<a class="anchor" aria-label="anchor" href="#usage-22"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">field_type</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
@@ -949,8 +765,7 @@ class are used. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-22">Details<a class="anchor" aria-label="anchor" href="#details-22"></a></h4>
 <p><code>$field_type()</code> returns a character vector of field types of
 specified fields in current class. All possible values are:</p><ul><li><p><code>"integer"</code></p></li>
@@ -960,34 +775,27 @@ specified fields in current class. All possible values are:</p><ul><li><p><code>
 <li><p><code>"object-list"</code> (link to a list of objects defined elsewhere)</p></li>
 <li><p><code>"external-list"</code> (uses a special list from an external source)</p></li>
 <li><p><code>"node"</code> (name used in connecting HVAC components).</p></li>
-</ul></div>
-
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="returns-22">Returns<a class="anchor" aria-label="anchor" href="#returns-22"></a></h4>
 <p>A character vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-22">Examples<a class="anchor" aria-label="anchor" href="#examples-22"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get all field types
-surf$field_type()
-
-# get field types for specific fields
-surf$field_type(c("name", "zone name", "vertex 10 z-coordinate"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get all field types</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_type</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get field types for specific fields</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_type</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"zone name"</span>, <span class="st">"vertex 10 z-coordinate"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-field_note"></a><div class="section">
-<h3 id="method-field-note-">Method <code>field_note()</code><a class="anchor" aria-label="anchor" href="#method-field-note-"></a></h3>
+<p></p><hr><a id="method-IddObject-field_note"></a><div class="section">
+<h3 id="iddobject-field-note-"><code>IddObject$field_note()</code><a class="anchor" aria-label="anchor" href="#iddobject-field-note-"></a></h3>
 <p>Get field notes</p><div class="section">
 <h4 id="usage-23">Usage<a class="anchor" aria-label="anchor" href="#usage-23"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">field_note</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
@@ -996,135 +804,106 @@ class are used. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-23">Details<a class="anchor" aria-label="anchor" href="#details-23"></a></h4>
 <p><code>$field_note()</code> returns a list of character vectors that contains
 field notes of specified fields in current class, usually serving as
 field descriptions. If no notes are found for current fields, <code>NULL</code>
 is returned.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-23">Returns<a class="anchor" aria-label="anchor" href="#returns-23"></a></h4>
 <p>A list of character vectors.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-23">Examples<a class="anchor" aria-label="anchor" href="#examples-23"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get all field notes
-surf$field_note()
-
-# get field types for specific fields
-surf$field_note(c("name", "zone name", "vertex 10 z-coordinate"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get all field notes</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_note</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get field types for specific fields</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_note</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"zone name"</span>, <span class="st">"vertex 10 z-coordinate"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-field_unit"></a><div class="section">
-<h3 id="method-field-unit-">Method <code>field_unit()</code><a class="anchor" aria-label="anchor" href="#method-field-unit-"></a></h3>
+<p></p><hr><a id="method-IddObject-field_unit"></a><div class="section">
+<h3 id="iddobject-field-unit-"><code>IddObject$field_unit()</code><a class="anchor" aria-label="anchor" href="#iddobject-field-unit-"></a></h3>
 <p>Get field units</p><div class="section">
 <h4 id="usage-24">Usage<a class="anchor" aria-label="anchor" href="#usage-24"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">field_unit</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span>, in_ip <span class="op">=</span> <span class="fu"><a href="../reference/eplusr_option.html">eplusr_option</a></span><span class="op">(</span><span class="st">"view_in_ip"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
 of field names in current class. If <code>NULL</code>, all fields in this
 class are used. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>in_ip</code></dt>
+      <dt><code>in_ip</code></dt>
 <dd><p>If <code>in_ip</code>, corresponding imperial units are returned.
 Default: <code>eplusr_option("view_in_ip")</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-24">Details<a class="anchor" aria-label="anchor" href="#details-24"></a></h4>
 <p><code>$field_unit()</code> returns a character vector that contains units of
 specified fields in current class. If there is no unit found for
 current field, <code>NA</code> is returned.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-24">Returns<a class="anchor" aria-label="anchor" href="#returns-24"></a></h4>
 <p>A character vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-24">Examples<a class="anchor" aria-label="anchor" href="#examples-24"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get all field units
-surf$field_unit()
-
-# get field units for specific fields
-surf$field_unit(c("name", "zone name", "vertex 10 z-coordinate"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get all field units</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_unit</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get field units for specific fields</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_unit</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"zone name"</span>, <span class="st">"vertex 10 z-coordinate"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-field_default"></a><div class="section">
-<h3 id="method-field-default-">Method <code>field_default()</code><a class="anchor" aria-label="anchor" href="#method-field-default-"></a></h3>
+<p></p><hr><a id="method-IddObject-field_default"></a><div class="section">
+<h3 id="iddobject-field-default-"><code>IddObject$field_default()</code><a class="anchor" aria-label="anchor" href="#iddobject-field-default-"></a></h3>
 <p>Get field default value</p><div class="section">
 <h4 id="usage-25">Usage<a class="anchor" aria-label="anchor" href="#usage-25"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">field_default</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span>, in_ip <span class="op">=</span> <span class="fu"><a href="../reference/eplusr_option.html">eplusr_option</a></span><span class="op">(</span><span class="st">"view_in_ip"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-8">Arguments<a class="anchor" aria-label="anchor" href="#arguments-8"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
 of field names in current class. If <code>NULL</code>, all fields in this
 class are used. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>in_ip</code></dt>
+      <dt><code>in_ip</code></dt>
 <dd><p>If <code>in_ip</code>, values in corresponding imperial units are
 returned. Default: <code>eplusr_option("view_in_ip")</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-25">Details<a class="anchor" aria-label="anchor" href="#details-25"></a></h4>
 <p><code>$field_default()</code> returns a list that contains default values of
 specified fields in current class. If there is no default value found
 for current field, <code>NA</code> is returned.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-25">Returns<a class="anchor" aria-label="anchor" href="#returns-25"></a></h4>
 <p>A character vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-25">Examples<a class="anchor" aria-label="anchor" href="#examples-25"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get all field default values
-surf$field_default()
-
-# get default values for specific fields
-surf$field_default(c("name", "zone name", "vertex 10 z-coordinate"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get all field default values</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_default</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get default values for specific fields</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_default</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"zone name"</span>, <span class="st">"vertex 10 z-coordinate"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-field_choice"></a><div class="section">
-<h3 id="method-field-choice-">Method <code>field_choice()</code><a class="anchor" aria-label="anchor" href="#method-field-choice-"></a></h3>
+<p></p><hr><a id="method-IddObject-field_choice"></a><div class="section">
+<h3 id="iddobject-field-choice-"><code>IddObject$field_choice()</code><a class="anchor" aria-label="anchor" href="#iddobject-field-choice-"></a></h3>
 <p>Get choices of field values</p><div class="section">
 <h4 id="usage-26">Usage<a class="anchor" aria-label="anchor" href="#usage-26"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">field_choice</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-9">Arguments<a class="anchor" aria-label="anchor" href="#arguments-9"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
@@ -1133,40 +912,31 @@ class are used. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-26">Details<a class="anchor" aria-label="anchor" href="#details-26"></a></h4>
 <p><code>$field_value()</code> returns a list of character vectors that contains
 choices of specified field values in current class. If there is no
 choice found for current field, <code>NULL</code> is returned.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-26">Returns<a class="anchor" aria-label="anchor" href="#returns-26"></a></h4>
 <p>A list of character vectors.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-26">Examples<a class="anchor" aria-label="anchor" href="#examples-26"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get all field value choices
-surf$field_choice()
-
-# get field value choices for specific fields
-surf$field_choice(c("name", "sun exposure", "wind exposure"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get all field value choices</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_choice</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get field value choices for specific fields</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_choice</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"sun exposure"</span>, <span class="st">"wind exposure"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-field_range"></a><div class="section">
-<h3 id="method-field-range-">Method <code>field_range()</code><a class="anchor" aria-label="anchor" href="#method-field-range-"></a></h3>
+<p></p><hr><a id="method-IddObject-field_range"></a><div class="section">
+<h3 id="iddobject-field-range-"><code>IddObject$field_range()</code><a class="anchor" aria-label="anchor" href="#iddobject-field-range-"></a></h3>
 <p>Get field value ranges</p><div class="section">
 <h4 id="usage-27">Usage<a class="anchor" aria-label="anchor" href="#usage-27"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">field_range</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-10">Arguments<a class="anchor" aria-label="anchor" href="#arguments-10"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
@@ -1175,8 +945,7 @@ class are used. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-27">Details<a class="anchor" aria-label="anchor" href="#details-27"></a></h4>
 <p><code>$field_range()</code> returns a list of value ranges of specified fields
 in current class.</p>
@@ -1191,28 +960,22 @@ in current class.</p>
 <li><p><code>upper</code> is set to <code>Inf</code></p></li>
 <li><p><code>upper_incbounds</code> is set to <code>FALSE</code></p></li>
 </ul><p>The field range is printed in number interval denotation.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-27">Returns<a class="anchor" aria-label="anchor" href="#returns-27"></a></h4>
 <p>A list of ranges.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-27">Examples<a class="anchor" aria-label="anchor" href="#examples-27"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get all field value ranges
-surf$field_range()
-
-# get value ranges for specific fields
-surf$field_range(c("name", "number of vertices", "vertex 10 z-coordinate"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get all field value ranges</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_range</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get value ranges for specific fields</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_range</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"number of vertices"</span>, <span class="st">"vertex 10 z-coordinate"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-field_relation"></a><div class="section">
-<h3 id="method-field-relation-">Method <code>field_relation()</code><a class="anchor" aria-label="anchor" href="#method-field-relation-"></a></h3>
+<p></p><hr><a id="method-IddObject-field_relation"></a><div class="section">
+<h3 id="iddobject-field-relation-"><code>IddObject$field_relation()</code><a class="anchor" aria-label="anchor" href="#iddobject-field-relation-"></a></h3>
 <p>Extract the relationship among fields</p><div class="section">
 <h4 id="usage-28">Usage<a class="anchor" aria-label="anchor" href="#usage-28"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">field_relation</span><span class="op">(</span></span>
@@ -1223,40 +986,33 @@ surf$field_range(c("name", "number of vertices", "vertex 10 z-coordinate"))
 <span>  depth <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  keep <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-11">Arguments<a class="anchor" aria-label="anchor" href="#arguments-11"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
 of field names in current class. If <code>NULL</code>, all fields in this
 class are used. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>direction</code></dt>
+      <dt><code>direction</code></dt>
 <dd><p>The relation direction to extract. Should be one of
 <code>"all"</code>, <code>"ref_to"</code> or <code>"ref_by"</code>.</p></dd>
 
-
-<dt><code>class</code></dt>
+      <dt><code>class</code></dt>
 <dd><p>A character vector of class names used for searching
 relations. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>group</code></dt>
+      <dt><code>group</code></dt>
 <dd><p>A character vector of group names used for searching
 relations. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>depth</code></dt>
+      <dt><code>depth</code></dt>
 <dd><p>If &gt; 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 <code>mat</code> is referred by a construction named <code>const</code>, and <code>const</code>
 is also referred by a surface named <code>surf</code>. If <code>NULL</code>,
 all possible recursive relations are returned. Default: <code>0</code>.</p></dd>
 
-
-<dt><code>keep</code></dt>
+      <dt><code>keep</code></dt>
 <dd><p>If <code>TRUE</code>, all input fields are returned regardless they
 have any relations with other objects or not. If <code>FALSE</code>, only
 fields in input that have relations with other objects are
@@ -1264,8 +1020,7 @@ returned. Default: <code>FALSE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-28">Details<a class="anchor" aria-label="anchor" href="#details-28"></a></h4>
 <p>Many fields in <a href="Idd.html">Idd</a> can be referred by others. For example, the
 <code>Outside Layer</code> and other fields in <code>Construction</code> class refer to the
@@ -1293,31 +1048,23 @@ below:</p>
 <span id="cb1-7"><a href="#cb1-7" tabindex="-1"></a>  \<span class="sc">-</span> Field<span class="sc">:</span> <span class="er">&lt;</span><span class="dv">2</span><span class="sc">:</span> Field <span class="dv">2</span><span class="sc">&gt;</span></span></code></pre><p></p></div>
 <p>This means that <code>Field 2</code> in current class does not refer to any other fields.
 But <code>Field 1</code> in current class refers to <code>Field 2</code> in class named <code>Class 2</code>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-28">Returns<a class="anchor" aria-label="anchor" href="#returns-28"></a></h4>
 <p>An <code>IddRelation</code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-28">Examples<a class="anchor" aria-label="anchor" href="#examples-28"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get field relation for specific fields
-surf$field_relation(c("name", "zone name", "vertex 10 z-coordinate"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get field relation for specific fields</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_relation</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"zone name"</span>, <span class="st">"vertex 10 z-coordinate"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-field_possible"></a><div class="section">
-<h3 id="method-field-possible-">Method <code>field_possible()</code><a class="anchor" aria-label="anchor" href="#method-field-possible-"></a></h3>
+<p></p><hr><a id="method-IddObject-field_possible"></a><div class="section">
+<h3 id="iddobject-field-possible-"><code>IddObject$field_possible()</code><a class="anchor" aria-label="anchor" href="#iddobject-field-possible-"></a></h3>
 <p>Get field possible values</p><div class="section">
 <h4 id="usage-29">Usage<a class="anchor" aria-label="anchor" href="#usage-29"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">field_possible</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-12">Arguments<a class="anchor" aria-label="anchor" href="#arguments-12"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
@@ -1326,8 +1073,7 @@ class are used. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-29">Details<a class="anchor" aria-label="anchor" href="#details-29"></a></h4>
 <p><code>$field_possible()</code> returns all possible values for specified fields,
 including auto-value (<code>Autosize</code>, <code>Autocalculate</code>, and <code>NA</code> if not
@@ -1350,40 +1096,31 @@ gives results below:</p>
 "autocalculated", and it does not have any default value. Its value should be
 a choice from <code>"Key1"</code> or <code>"Key2"</code>. For <code>Field 2</code> in current class, it has a
 default value of <code>2</code> but can also be filled with value <code>"Autosize"</code>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-29">Returns<a class="anchor" aria-label="anchor" href="#returns-29"></a></h4>
 <p>A <code>IddFieldPossible</code> object which is a
 <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> with 9 columns.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-29">Examples<a class="anchor" aria-label="anchor" href="#examples-29"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get field possible values for specific fields
-surf$field_possible(6:10)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get field possible values for specific fields</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">field_possible</span><span class="op">(</span><span class="fl">6</span><span class="op">:</span><span class="fl">10</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_valid_field_num"></a><div class="section">
-<h3 id="method-is-valid-field-num-">Method <code>is_valid_field_num()</code><a class="anchor" aria-label="anchor" href="#method-is-valid-field-num-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_valid_field_num"></a><div class="section">
+<h3 id="iddobject-is-valid-field-num-"><code>IddObject$is_valid_field_num()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-valid-field-num-"></a></h3>
 <p>Check if input is a valid field number</p><div class="section">
 <h4 id="usage-30">Usage<a class="anchor" aria-label="anchor" href="#usage-30"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_valid_field_num</span><span class="op">(</span><span class="va">num</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-13">Arguments<a class="anchor" aria-label="anchor" href="#arguments-13"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>num</code></dt>
 <dd><p>An integer vector to test.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-30">Details<a class="anchor" aria-label="anchor" href="#details-30"></a></h4>
 <p><code>$is_valid_field_num()</code> returns <code>TRUE</code> if input <code>num</code> is acceptable
 as a total number of fields in this class. Extensible property is
@@ -1392,146 +1129,110 @@ considered.</p>
 <code>BuildingSurfaces:Detailed</code> is 390. However, 396 is still a valid
 field number for this class as the number of field in the extensible
 group is 3.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-30">Returns<a class="anchor" aria-label="anchor" href="#returns-30"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-30">Examples<a class="anchor" aria-label="anchor" href="#examples-30"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_valid_field_num(c(10, 14, 100))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_valid_field_num</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">10</span>, <span class="fl">14</span>, <span class="fl">100</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_extensible_index"></a><div class="section">
-<h3 id="method-is-extensible-index-">Method <code>is_extensible_index()</code><a class="anchor" aria-label="anchor" href="#method-is-extensible-index-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_extensible_index"></a><div class="section">
+<h3 id="iddobject-is-extensible-index-"><code>IddObject$is_extensible_index()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-extensible-index-"></a></h3>
 <p>Check if input field index indicates an extensible field</p><div class="section">
 <h4 id="usage-31">Usage<a class="anchor" aria-label="anchor" href="#usage-31"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_extensible_index</span><span class="op">(</span><span class="va">index</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-14">Arguments<a class="anchor" aria-label="anchor" href="#arguments-14"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>index</code></dt>
 <dd><p>An integer vector of field indices.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-31">Details<a class="anchor" aria-label="anchor" href="#details-31"></a></h4>
 <p><code>$is_extensible_index()</code> returns <code>TRUE</code> if input <code>index</code> indicates an
 index of extensible field in current class.</p>
 <p>Extensible fields mean that these fields can be dynamically added or
 deleted, such like the X, Y and Z vertices of a building surface.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-31">Returns<a class="anchor" aria-label="anchor" href="#returns-31"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-31">Examples<a class="anchor" aria-label="anchor" href="#examples-31"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_extensible_index(c(10, 14, 100))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_extensible_index</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">10</span>, <span class="fl">14</span>, <span class="fl">100</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_valid_field_name"></a><div class="section">
-<h3 id="method-is-valid-field-name-">Method <code>is_valid_field_name()</code><a class="anchor" aria-label="anchor" href="#method-is-valid-field-name-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_valid_field_name"></a><div class="section">
+<h3 id="iddobject-is-valid-field-name-"><code>IddObject$is_valid_field_name()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-valid-field-name-"></a></h3>
 <p>Check if input character is a valid field name</p><div class="section">
 <h4 id="usage-32">Usage<a class="anchor" aria-label="anchor" href="#usage-32"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_valid_field_name</span><span class="op">(</span><span class="va">name</span>, strict <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-15">Arguments<a class="anchor" aria-label="anchor" href="#arguments-15"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>name</code></dt>
 <dd><p>A character vector to test.</p></dd>
 
-
-<dt><code>strict</code></dt>
+      <dt><code>strict</code></dt>
 <dd><p>If <code>TRUE</code>, only exact match is accepted. Default:
 <code>FALSE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-32">Details<a class="anchor" aria-label="anchor" href="#details-32"></a></h4>
 <p><code>$is_valid_field_name()</code> returns <code>TRUE</code> if <code>name</code> is a valid field
 name <strong>WITHOUT</strong> unit. Note <code>name</code> can be given in underscore style,
 e.g.  <code>"outside_layer"</code> is equivalent to <code>"Outside Layer"</code>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-32">Returns<a class="anchor" aria-label="anchor" href="#returns-32"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-32">Examples<a class="anchor" aria-label="anchor" href="#examples-32"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_valid_field_name(c("name", "sun_exposure"))
-
-# exact match
-surf$is_valid_field_name(c("Name", "Sun_Exposure"), strict = TRUE)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_valid_field_name</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"sun_exposure"</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># exact match</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">is_valid_field_name</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Name"</span>, <span class="st">"Sun_Exposure"</span><span class="op">)</span>, strict <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_valid_field_index"></a><div class="section">
-<h3 id="method-is-valid-field-index-">Method <code>is_valid_field_index()</code><a class="anchor" aria-label="anchor" href="#method-is-valid-field-index-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_valid_field_index"></a><div class="section">
+<h3 id="iddobject-is-valid-field-index-"><code>IddObject$is_valid_field_index()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-valid-field-index-"></a></h3>
 <p>Check if input integer is a valid field index</p><div class="section">
 <h4 id="usage-33">Usage<a class="anchor" aria-label="anchor" href="#usage-33"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_valid_field_index</span><span class="op">(</span><span class="va">index</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-16">Arguments<a class="anchor" aria-label="anchor" href="#arguments-16"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>index</code></dt>
 <dd><p>An integer vector to test.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-33">Details<a class="anchor" aria-label="anchor" href="#details-33"></a></h4>
 <p><code>$is_valid_field_index()</code> returns <code>TRUE</code> if <code>index</code> is a valid field
 index. For extensible class, <code>TRUE</code> is always returned.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-33">Returns<a class="anchor" aria-label="anchor" href="#returns-33"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-33">Examples<a class="anchor" aria-label="anchor" href="#examples-33"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_valid_field_index(1:10)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_valid_field_index</span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">10</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_autosizable_field"></a><div class="section">
-<h3 id="method-is-autosizable-field-">Method <code>is_autosizable_field()</code><a class="anchor" aria-label="anchor" href="#method-is-autosizable-field-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_autosizable_field"></a><div class="section">
+<h3 id="iddobject-is-autosizable-field-"><code>IddObject$is_autosizable_field()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-autosizable-field-"></a></h3>
 <p>Check if input field can be autosized</p><div class="section">
 <h4 id="usage-34">Usage<a class="anchor" aria-label="anchor" href="#usage-34"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_autosizable_field</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-17">Arguments<a class="anchor" aria-label="anchor" href="#arguments-17"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
@@ -1540,37 +1241,28 @@ class are used. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-34">Details<a class="anchor" aria-label="anchor" href="#details-34"></a></h4>
 <p><code>$is_autosizable_field()</code> returns <code>TRUE</code> if input field can be
 assigned to <code>autosize</code>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-34">Returns<a class="anchor" aria-label="anchor" href="#returns-34"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-34">Examples<a class="anchor" aria-label="anchor" href="#examples-34"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_autosizable_field()
-
-surf$is_autosizable_field(c("name", "sun_exposure"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_autosizable_field</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">is_autosizable_field</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"sun_exposure"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_autocalculatable_field"></a><div class="section">
-<h3 id="method-is-autocalculatable-field-">Method <code>is_autocalculatable_field()</code><a class="anchor" aria-label="anchor" href="#method-is-autocalculatable-field-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_autocalculatable_field"></a><div class="section">
+<h3 id="iddobject-is-autocalculatable-field-"><code>IddObject$is_autocalculatable_field()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-autocalculatable-field-"></a></h3>
 <p>Check if input field can be autocalculated</p><div class="section">
 <h4 id="usage-35">Usage<a class="anchor" aria-label="anchor" href="#usage-35"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_autocalculatable_field</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-18">Arguments<a class="anchor" aria-label="anchor" href="#arguments-18"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
@@ -1579,37 +1271,28 @@ class are used. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-35">Details<a class="anchor" aria-label="anchor" href="#details-35"></a></h4>
 <p><code>$is_autocalculatable_field()</code> returns <code>TRUE</code> if input field can be
 assigned to <code>autocalculate</code>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-35">Returns<a class="anchor" aria-label="anchor" href="#returns-35"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-35">Examples<a class="anchor" aria-label="anchor" href="#examples-35"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_autocalculatable_field()
-
-surf$is_autocalculatable_field(c("name", "sun_exposure"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_autocalculatable_field</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">is_autocalculatable_field</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"sun_exposure"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_numeric_field"></a><div class="section">
-<h3 id="method-is-numeric-field-">Method <code>is_numeric_field()</code><a class="anchor" aria-label="anchor" href="#method-is-numeric-field-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_numeric_field"></a><div class="section">
+<h3 id="iddobject-is-numeric-field-"><code>IddObject$is_numeric_field()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-numeric-field-"></a></h3>
 <p>Check if input field value should be numeric</p><div class="section">
 <h4 id="usage-36">Usage<a class="anchor" aria-label="anchor" href="#usage-36"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_numeric_field</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-19">Arguments<a class="anchor" aria-label="anchor" href="#arguments-19"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
@@ -1618,37 +1301,28 @@ class are used. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-36">Details<a class="anchor" aria-label="anchor" href="#details-36"></a></h4>
 <p><code>$is_numeric_field()</code> returns <code>TRUE</code> if the value of input field
 should be numeric ( an integer or a real number).</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-36">Returns<a class="anchor" aria-label="anchor" href="#returns-36"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-36">Examples<a class="anchor" aria-label="anchor" href="#examples-36"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_numeric_field()
-
-surf$is_numeric_field(c("name", "sun_exposure"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_numeric_field</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">is_numeric_field</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"sun_exposure"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_real_field"></a><div class="section">
-<h3 id="method-is-real-field-">Method <code>is_real_field()</code><a class="anchor" aria-label="anchor" href="#method-is-real-field-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_real_field"></a><div class="section">
+<h3 id="iddobject-is-real-field-"><code>IddObject$is_real_field()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-real-field-"></a></h3>
 <p>Check if input field value should be a real number</p><div class="section">
 <h4 id="usage-37">Usage<a class="anchor" aria-label="anchor" href="#usage-37"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_real_field</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-20">Arguments<a class="anchor" aria-label="anchor" href="#arguments-20"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
@@ -1657,37 +1331,28 @@ class are used. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-37">Details<a class="anchor" aria-label="anchor" href="#details-37"></a></h4>
 <p><code>$is_real_field()</code> returns <code>TRUE</code> if the field value should be a real
 number but not an integer.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-37">Returns<a class="anchor" aria-label="anchor" href="#returns-37"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-37">Examples<a class="anchor" aria-label="anchor" href="#examples-37"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_real_field()
-
-surf$is_real_field(c("name", "number of vertices"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_real_field</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">is_real_field</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"number of vertices"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_integer_field"></a><div class="section">
-<h3 id="method-is-integer-field-">Method <code>is_integer_field()</code><a class="anchor" aria-label="anchor" href="#method-is-integer-field-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_integer_field"></a><div class="section">
+<h3 id="iddobject-is-integer-field-"><code>IddObject$is_integer_field()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-integer-field-"></a></h3>
 <p>Check if input field value should be an integer</p><div class="section">
 <h4 id="usage-38">Usage<a class="anchor" aria-label="anchor" href="#usage-38"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_integer_field</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-21">Arguments<a class="anchor" aria-label="anchor" href="#arguments-21"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
@@ -1696,37 +1361,28 @@ class are used. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-38">Details<a class="anchor" aria-label="anchor" href="#details-38"></a></h4>
 <p><code>$is_real_field()</code> returns <code>TRUE</code> if the field value should be an
 integer.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-38">Returns<a class="anchor" aria-label="anchor" href="#returns-38"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-38">Examples<a class="anchor" aria-label="anchor" href="#examples-38"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_integer_field()
-
-surf$is_integer_field(c("name", "number of vertices"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_integer_field</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">is_integer_field</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"number of vertices"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-is_required_field"></a><div class="section">
-<h3 id="method-is-required-field-">Method <code>is_required_field()</code><a class="anchor" aria-label="anchor" href="#method-is-required-field-"></a></h3>
+<p></p><hr><a id="method-IddObject-is_required_field"></a><div class="section">
+<h3 id="iddobject-is-required-field-"><code>IddObject$is_required_field()</code><a class="anchor" aria-label="anchor" href="#iddobject-is-required-field-"></a></h3>
 <p>Check if input field is required</p><div class="section">
 <h4 id="usage-39">Usage<a class="anchor" aria-label="anchor" href="#usage-39"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">is_required_field</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-22">Arguments<a class="anchor" aria-label="anchor" href="#arguments-22"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
@@ -1735,54 +1391,42 @@ class are used. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-39">Details<a class="anchor" aria-label="anchor" href="#details-39"></a></h4>
 <p><code>$is_required_field()</code> returns <code>TRUE</code> if the field is required.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-39">Returns<a class="anchor" aria-label="anchor" href="#returns-39"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-39">Examples<a class="anchor" aria-label="anchor" href="#examples-39"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$is_required_field()
-
-surf$is_required_field(c("name", "number of vertices"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">is_required_field</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">is_required_field</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"number of vertices"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-has_ref"></a><div class="section">
-<h3 id="method-has-ref-">Method <code>has_ref()</code><a class="anchor" aria-label="anchor" href="#method-has-ref-"></a></h3>
+<p></p><hr><a id="method-IddObject-has_ref"></a><div class="section">
+<h3 id="iddobject-has-ref-"><code>IddObject$has_ref()</code><a class="anchor" aria-label="anchor" href="#iddobject-has-ref-"></a></h3>
 <p>Check if input field can refer to or can be referred by other fields</p><div class="section">
 <h4 id="usage-40">Usage<a class="anchor" aria-label="anchor" href="#usage-40"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">has_ref</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span>, class <span class="op">=</span> <span class="cn">NULL</span>, group <span class="op">=</span> <span class="cn">NULL</span>, depth <span class="op">=</span> <span class="fl">0L</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-23">Arguments<a class="anchor" aria-label="anchor" href="#arguments-23"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
 of field names in current class. If <code>NULL</code>, all fields in this
 class are used. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>class</code></dt>
+      <dt><code>class</code></dt>
 <dd><p>A character vector of class names used for searching
 relations. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>group</code></dt>
+      <dt><code>group</code></dt>
 <dd><p>A character vector of group names used for searching
 relations. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>depth</code></dt>
+      <dt><code>depth</code></dt>
 <dd><p>If &gt; 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 <code>mat</code> is referred by a construction named <code>const</code>, and <code>const</code>
@@ -1791,55 +1435,43 @@ all possible recursive relations are returned. Default: <code>0</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-40">Details<a class="anchor" aria-label="anchor" href="#details-40"></a></h4>
 <p><code>$has_ref()</code> returns <code>TRUE</code> if input field refers to or can be referred
 by other fields.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-40">Returns<a class="anchor" aria-label="anchor" href="#returns-40"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-40">Examples<a class="anchor" aria-label="anchor" href="#examples-40"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$has_ref()
-
-surf$has_ref(c("name", "zone name"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">has_ref</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">has_ref</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"zone name"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-has_ref_to"></a><div class="section">
-<h3 id="method-has-ref-to-">Method <code>has_ref_to()</code><a class="anchor" aria-label="anchor" href="#method-has-ref-to-"></a></h3>
+<p></p><hr><a id="method-IddObject-has_ref_to"></a><div class="section">
+<h3 id="iddobject-has-ref-to-"><code>IddObject$has_ref_to()</code><a class="anchor" aria-label="anchor" href="#iddobject-has-ref-to-"></a></h3>
 <p>Check if input field can refer to other fields</p><div class="section">
 <h4 id="usage-41">Usage<a class="anchor" aria-label="anchor" href="#usage-41"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">has_ref_to</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span>, class <span class="op">=</span> <span class="cn">NULL</span>, group <span class="op">=</span> <span class="cn">NULL</span>, depth <span class="op">=</span> <span class="fl">0L</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-24">Arguments<a class="anchor" aria-label="anchor" href="#arguments-24"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
 of field names in current class. If <code>NULL</code>, all fields in this
 class are used. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>class</code></dt>
+      <dt><code>class</code></dt>
 <dd><p>A character vector of class names used for searching
 relations. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>group</code></dt>
+      <dt><code>group</code></dt>
 <dd><p>A character vector of group names used for searching
 relations. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>depth</code></dt>
+      <dt><code>depth</code></dt>
 <dd><p>If &gt; 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 <code>mat</code> is referred by a construction named <code>const</code>, and <code>const</code>
@@ -1848,55 +1480,43 @@ all possible recursive relations are returned. Default: <code>0</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-41">Details<a class="anchor" aria-label="anchor" href="#details-41"></a></h4>
 <p><code>$has_ref_to()</code> returns <code>TRUE</code> if input field can refer to other
 fields.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-41">Returns<a class="anchor" aria-label="anchor" href="#returns-41"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-41">Examples<a class="anchor" aria-label="anchor" href="#examples-41"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$has_ref_to()
-
-surf$has_ref_to(c("name", "zone name"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">has_ref_to</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">has_ref_to</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"zone name"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-has_ref_by"></a><div class="section">
-<h3 id="method-has-ref-by-">Method <code>has_ref_by()</code><a class="anchor" aria-label="anchor" href="#method-has-ref-by-"></a></h3>
+<p></p><hr><a id="method-IddObject-has_ref_by"></a><div class="section">
+<h3 id="iddobject-has-ref-by-"><code>IddObject$has_ref_by()</code><a class="anchor" aria-label="anchor" href="#iddobject-has-ref-by-"></a></h3>
 <p>Check if input field can be referred by other fields</p><div class="section">
 <h4 id="usage-42">Usage<a class="anchor" aria-label="anchor" href="#usage-42"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">has_ref_by</span><span class="op">(</span>which <span class="op">=</span> <span class="cn">NULL</span>, class <span class="op">=</span> <span class="cn">NULL</span>, group <span class="op">=</span> <span class="cn">NULL</span>, depth <span class="op">=</span> <span class="fl">0L</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-25">Arguments<a class="anchor" aria-label="anchor" href="#arguments-25"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>which</code></dt>
 <dd><p>An integer vector of field indices or a character vector
 of field names in current class. If <code>NULL</code>, all fields in this
 class are used. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>class</code></dt>
+      <dt><code>class</code></dt>
 <dd><p>A character vector of class names used for searching
 relations. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>group</code></dt>
+      <dt><code>group</code></dt>
 <dd><p>A character vector of group names used for searching
 relations. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>depth</code></dt>
+      <dt><code>depth</code></dt>
 <dd><p>If &gt; 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 <code>mat</code> is referred by a construction named <code>const</code>, and <code>const</code>
@@ -1905,37 +1525,28 @@ all possible recursive relations are returned. Default: <code>0</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-42">Details<a class="anchor" aria-label="anchor" href="#details-42"></a></h4>
 <p><code>$has_ref_by()</code> returns <code>TRUE</code> if input field can be referred by
 other fields.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-42">Returns<a class="anchor" aria-label="anchor" href="#returns-42"></a></h4>
 <p>A logical vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-42">Examples<a class="anchor" aria-label="anchor" href="#examples-42"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$has_ref_by()
-
-surf$has_ref_by(c("name", "zone name"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">has_ref_by</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">has_ref_by</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"zone name"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-outputs"></a><div class="section">
-<h3 id="method-outputs-">Method <code>outputs()</code><a class="anchor" aria-label="anchor" href="#method-outputs-"></a></h3>
+<p></p><hr><a id="method-IddObject-outputs"></a><div class="section">
+<h3 id="iddobject-outputs-"><code>IddObject$outputs()</code><a class="anchor" aria-label="anchor" href="#iddobject-outputs-"></a></h3>
 <p>Get possible output variables for current class</p><div class="section">
 <h4 id="usage-43">Usage<a class="anchor" aria-label="anchor" href="#usage-43"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">outputs</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-43">Details<a class="anchor" aria-label="anchor" href="#details-43"></a></h4>
 <p><code>$outputs()</code> returns a <a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a> that
 gives all possible outputs for current class.
@@ -1948,30 +1559,23 @@ Possible value: <code>Zone</code> and <code>HVAC</code>.</p></li>
 <li><p><code>variable</code>: Character. Report variable names.</p></li>
 <li><p><code>units</code>: Character. Units of reported values. <code>NA</code> if report values do not
 have units.</p></li>
-</ul></div>
-
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="returns-43">Returns<a class="anchor" aria-label="anchor" href="#returns-43"></a></h4>
 <p>A <a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a> with 6 columns.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-43">Examples<a class="anchor" aria-label="anchor" href="#examples-43"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$outputs()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">outputs</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-to_table"></a><div class="section">
-<h3 id="method-to-table-">Method <code>to_table()</code><a class="anchor" aria-label="anchor" href="#method-to-table-"></a></h3>
+<p></p><hr><a id="method-IddObject-to_table"></a><div class="section">
+<h3 id="iddobject-to-table-"><code>IddObject$to_table()</code><a class="anchor" aria-label="anchor" href="#iddobject-to-table-"></a></h3>
 <p>Format an <code>IddObject</code> as a data.frame</p><div class="section">
 <h4 id="usage-44">Usage<a class="anchor" aria-label="anchor" href="#usage-44"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">to_table</span><span class="op">(</span>all <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-26">Arguments<a class="anchor" aria-label="anchor" href="#arguments-26"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>all</code></dt>
 <dd><p>If <code>TRUE</code>, all available fields defined in IDD for
@@ -1980,34 +1584,28 @@ field number is returned. Default: <code>FALSE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-44">Details<a class="anchor" aria-label="anchor" href="#details-44"></a></h4>
 <p><code>$to_table()</code> returns a <a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a> that
 contains basic data of current class.
 The returned <a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a> has 3 columns:</p><ul><li><p><code>class</code>: Character type. Current class name.</p></li>
 <li><p><code>index</code>: Integer type. Field indexes.</p></li>
 <li><p><code>field</code>: Character type. Field names.</p></li>
-</ul></div>
-
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="returns-44">Returns<a class="anchor" aria-label="anchor" href="#returns-44"></a></h4>
 <p>A <a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a> with 3 columns.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-44">Examples<a class="anchor" aria-label="anchor" href="#examples-44"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf$to_table()
-
-surf$to_table(TRUE)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span><span class="op">$</span><span class="fu">to_table</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">to_table</span><span class="op">(</span><span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-to_string"></a><div class="section">
-<h3 id="method-to-string-">Method <code>to_string()</code><a class="anchor" aria-label="anchor" href="#method-to-string-"></a></h3>
+<p></p><hr><a id="method-IddObject-to_string"></a><div class="section">
+<h3 id="iddobject-to-string-"><code>IddObject$to_string()</code><a class="anchor" aria-label="anchor" href="#iddobject-to-string-"></a></h3>
 <p>Format an <code>IdfObject</code> as a character vector</p><div class="section">
 <h4 id="usage-45">Usage<a class="anchor" aria-label="anchor" href="#usage-45"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">to_string</span><span class="op">(</span></span>
@@ -2017,72 +1615,57 @@ surf$to_table(TRUE)
 <span>  all <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  field <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-27">Arguments<a class="anchor" aria-label="anchor" href="#arguments-27"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>comment</code></dt>
 <dd><p>A character vector to be used as comments of returned
 string format object.</p></dd>
 
-
-<dt><code>leading</code></dt>
+      <dt><code>leading</code></dt>
 <dd><p>Leading spaces added to each field. Default: <code>4L</code>.</p></dd>
 
-
-<dt><code>sep_at</code></dt>
+      <dt><code>sep_at</code></dt>
 <dd><p>The character width to separate value string and field
 string. Default: <code>29L</code> which is the same as IDF Editor.</p></dd>
 
-
-<dt><code>all</code></dt>
+      <dt><code>all</code></dt>
 <dd><p>If <code>TRUE</code>, all available fields defined in IDD for
 specified class will be returned. Default: <code>FALSE</code>.</p></dd>
 
-
-<dt><code>field</code></dt>
+      <dt><code>field</code></dt>
 <dd><p>If <code>FALSE</code>, field names will not be included as comments.
 Default: <code>TRUE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-45">Details<a class="anchor" aria-label="anchor" href="#details-45"></a></h4>
 <p><code>$to_string()</code> returns the text format of current class. The returned
 character vector can be pasted into an IDF file as an empty object of
 specified class.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-45">Returns<a class="anchor" aria-label="anchor" href="#returns-45"></a></h4>
 <p>A character vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-45">Examples<a class="anchor" aria-label="anchor" href="#examples-45"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get text format of class BuildingSurface:Detailed
-surf$to_string()
-
-# tweak output formatting
-surf$to_string(leading = 0, sep_at = 0)
-
-# add comments
-surf$to_string(c("This", "will", "be", "comments"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get text format of class BuildingSurface:Detailed</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">to_string</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># tweak output formatting</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">to_string</span><span class="op">(</span>leading <span class="op">=</span> <span class="fl">0</span>, sep_at <span class="op">=</span> <span class="fl">0</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># add comments</span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">to_string</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"This"</span>, <span class="st">"will"</span>, <span class="st">"be"</span>, <span class="st">"comments"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IddObject-print"></a><div class="section">
-<h3 id="method-print-">Method <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code><a class="anchor" aria-label="anchor" href="#method-print-"></a></h3>
+<p></p><hr><a id="method-IddObject-print"></a><div class="section">
+<h3 id="iddobject-print-"><code>IddObject$print()</code><a class="anchor" aria-label="anchor" href="#iddobject-print-"></a></h3>
 <p>Print <code>IddObject</code> object</p><div class="section">
 <h4 id="usage-46">Usage<a class="anchor" aria-label="anchor" href="#usage-46"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IddObject</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span>brief <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-28">Arguments<a class="anchor" aria-label="anchor" href="#arguments-28"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>brief</code></dt>
 <dd><p>If <code>TRUE</code>, only class name part is printed. Default:
@@ -2090,8 +1673,7 @@ surf$to_string(c("This", "will", "be", "comments"))
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-46">Details<a class="anchor" aria-label="anchor" href="#details-46"></a></h4>
 <p><code>$print()</code> prints the <code>IddObject</code> object giving the information of
 class name, class properties, field indices and field names.</p>
@@ -2107,25 +1689,19 @@ with stars (<code>*</code>). If the class is extensible, only the first
 extensible group will be printed and two ellipses will be shown at
 the bottom. Fields in the extensible group will be marked with an
 arrow down surrounded by angle brackets (<code>&lt;v&gt;</code>).</p></li>
-</ul></div>
-
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="returns-46">Returns<a class="anchor" aria-label="anchor" href="#returns-46"></a></h4>
 <p>The <code>IddObject</code> object itself, invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-46">Examples<a class="anchor" aria-label="anchor" href="#examples-46"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-surf
-
-surf$print(brief = TRUE)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">surf</span></span>
+<span></span>
+<span><span class="va">surf</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span>brief <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
-
 </div>
+
 
     </div>
 
@@ -2133,7 +1709,7 @@ surf$print(brief = TRUE)
     <h2>Examples</h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$new`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$new()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2142,7 +1718,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$version`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$version()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2152,7 +1728,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$parent`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$parent()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2161,7 +1737,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$group_name`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$group_name()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2170,7 +1746,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$group_index`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$group_index()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2179,7 +1755,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$class_name`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$class_name()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2188,7 +1764,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$class_index`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$class_index()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2197,7 +1773,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$class_format`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$class_format()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2206,7 +1782,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$min_fields`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$min_fields()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2215,7 +1791,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$num_fields`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$num_fields()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2224,7 +1800,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$memo`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$memo()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2233,7 +1809,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$num_extensible`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$num_extensible()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2242,7 +1818,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$first_extensible_index`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$first_extensible_index()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2251,7 +1827,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$extensible_group_num`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$extensible_group_num()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2260,7 +1836,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$add_extensible_group`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$add_extensible_group()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2280,7 +1856,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$del_extensible_group`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$del_extensible_group()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2300,7 +1876,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$has_name`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$has_name()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2309,7 +1885,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_required`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_required()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2318,7 +1894,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_unique`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_unique()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2327,7 +1903,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_extensible`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_extensible()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2336,7 +1912,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$field_name`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$field_name()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2355,7 +1931,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$field_index`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$field_index()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2368,7 +1944,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$field_type`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$field_type()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2381,7 +1957,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$field_note`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$field_note()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2394,7 +1970,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$field_unit`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$field_unit()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2407,7 +1983,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$field_default`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$field_default()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2420,7 +1996,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$field_choice`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$field_choice()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2433,7 +2009,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$field_range`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$field_range()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2446,7 +2022,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$field_relation`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$field_relation()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2456,7 +2032,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$field_possible`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$field_possible()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2466,7 +2042,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_valid_field_num`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_valid_field_num()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2475,7 +2051,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_extensible_index`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_extensible_index()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2484,7 +2060,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_valid_field_name`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_valid_field_name()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2496,7 +2072,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_valid_field_index`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_valid_field_index()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2505,7 +2081,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_autosizable_field`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_autosizable_field()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2516,7 +2092,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_autocalculatable_field`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_autocalculatable_field()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2527,7 +2103,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_numeric_field`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_numeric_field()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2538,7 +2114,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_real_field`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_real_field()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2549,7 +2125,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_integer_field`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_integer_field()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2560,7 +2136,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$is_required_field`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$is_required_field()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2571,7 +2147,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$has_ref`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$has_ref()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2582,7 +2158,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$has_ref_to`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$has_ref_to()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2593,7 +2169,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$has_ref_by`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$has_ref_by()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2604,7 +2180,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$outputs`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$outputs()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2613,7 +2189,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$to_table`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$to_table()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2624,7 +2200,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$to_string`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$to_string()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -2640,7 +2216,7 @@ surf$print(brief = TRUE)
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IddObject$print`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IddObject$print()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>

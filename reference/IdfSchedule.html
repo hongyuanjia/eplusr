@@ -58,6 +58,9 @@ schedule values."><meta property="og:image" content="https://hongyuanjia.github.
       <a href="../articles/param.html">Parametric simulations</a>
     </li>
     <li>
+      <a href="../articles/api.html">EnergyPlus library API, live sessions and R plugins</a>
+    </li>
+    <li>
       <a href="../articles/transition.html">Update IDF version</a>
     </li>
     <li>
@@ -157,15 +160,14 @@ field values.</p>
     </div>
     <div id="super-classes">
     <h2>Super classes</h2>
-    <p><code><a href="IdfObject.html">eplusr::IdfObject</a></code> -&gt; <code>eplusr::IdfSchedule</code> -&gt; <code>IdfScheduleCompact</code></p>
+    <p><code><a href="IdfObject.html">IdfObject</a></code> -&gt; <code>IdfSchedule</code> -&gt; <code>IdfScheduleCompact</code></p>
     </div>
     <div id="methods">
     <h2>Methods</h2>
 
 <div class="section">
 <h3 id="public-methods">Public methods<a class="anchor" aria-label="anchor" href="#public-methods"></a></h3>
-
-<ul><li><p><a href="#method-IdfScheduleCompact-new"><code>IdfScheduleCompact$new()</code></a></p></li>
+<p></p><ul><li><p><a href="#method-IdfScheduleCompact-initialize"><code>IdfScheduleCompact$new()</code></a></p></li>
 <li><p><a href="#method-IdfScheduleCompact-type_limits"><code>IdfScheduleCompact$type_limits()</code></a></p></li>
 <li><p><a href="#method-IdfScheduleCompact-set"><code>IdfScheduleCompact$set()</code></a></p></li>
 <li><p><a href="#method-IdfScheduleCompact-update"><code>IdfScheduleCompact$update()</code></a></p></li>
@@ -173,80 +175,70 @@ field values.</p>
 <li><p><a href="#method-IdfScheduleCompact-is_valid"><code>IdfScheduleCompact$is_valid()</code></a></p></li>
 <li><p><a href="#method-IdfScheduleCompact-extract"><code>IdfScheduleCompact$extract()</code></a></p></li>
 <li><p><a href="#method-IdfScheduleCompact-clone"><code>IdfScheduleCompact$clone()</code></a></p></li>
-</ul></div><p><details><summary>Inherited methods</summary><ul><li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="class_name"><a href="IdfObject.html#method-class_name"><code>eplusr::IdfObject$class_name()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="comment"><a href="IdfObject.html#method-comment"><code>eplusr::IdfObject$comment()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="definition"><a href="IdfObject.html#method-definition"><code>eplusr::IdfObject$definition()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="drop"><a href="IdfObject.html#method-drop"><code>eplusr::IdfObject$drop()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="group_name"><a href="IdfObject.html#method-group_name"><code>eplusr::IdfObject$group_name()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="has_ref"><a href="IdfObject.html#method-has_ref"><code>eplusr::IdfObject$has_ref()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="has_ref_by"><a href="IdfObject.html#method-has_ref_by"><code>eplusr::IdfObject$has_ref_by()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="has_ref_node"><a href="IdfObject.html#method-has_ref_node"><code>eplusr::IdfObject$has_ref_node()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="has_ref_to"><a href="IdfObject.html#method-has_ref_to"><code>eplusr::IdfObject$has_ref_to()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="id"><a href="IdfObject.html#method-id"><code>eplusr::IdfObject$id()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="is_valid_field"><a href="IdfObject.html#method-is_valid_field"><code>eplusr::IdfObject$is_valid_field()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="name"><a href="IdfObject.html#method-name"><code>eplusr::IdfObject$name()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="parent"><a href="IdfObject.html#method-parent"><code>eplusr::IdfObject$parent()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="print"><a href="IdfObject.html#method-print"><code>eplusr::IdfObject$print()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="ref_by_object"><a href="IdfObject.html#method-ref_by_object"><code>eplusr::IdfObject$ref_by_object()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="ref_to_node"><a href="IdfObject.html#method-ref_to_node"><code>eplusr::IdfObject$ref_to_node()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="ref_to_object"><a href="IdfObject.html#method-ref_to_object"><code>eplusr::IdfObject$ref_to_object()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="to_string"><a href="IdfObject.html#method-to_string"><code>eplusr::IdfObject$to_string()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="to_table"><a href="IdfObject.html#method-to_table"><code>eplusr::IdfObject$to_table()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="value"><a href="IdfObject.html#method-value"><code>eplusr::IdfObject$value()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="value_possible"><a href="IdfObject.html#method-value_possible"><code>eplusr::IdfObject$value_possible()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="value_relation"><a href="IdfObject.html#method-value_relation"><code>eplusr::IdfObject$value_relation()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="version"><a href="IdfObject.html#method-version"><code>eplusr::IdfObject$version()</code></a></span></li>
-</ul></details></p><hr><a id="method-IdfScheduleCompact-new"></a><div class="section">
-<h3 id="method-new-">Method <code>new()</code><a class="anchor" aria-label="anchor" href="#method-new-"></a></h3>
+</ul></div><p><details><summary>Inherited methods</summary><ul><li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="class_name"><a href="IdfObject.html#method-class_name"><code>IdfObject$class_name()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="comment"><a href="IdfObject.html#method-comment"><code>IdfObject$comment()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="definition"><a href="IdfObject.html#method-definition"><code>IdfObject$definition()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="drop"><a href="IdfObject.html#method-drop"><code>IdfObject$drop()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="group_name"><a href="IdfObject.html#method-group_name"><code>IdfObject$group_name()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="has_ref"><a href="IdfObject.html#method-has_ref"><code>IdfObject$has_ref()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="has_ref_by"><a href="IdfObject.html#method-has_ref_by"><code>IdfObject$has_ref_by()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="has_ref_node"><a href="IdfObject.html#method-has_ref_node"><code>IdfObject$has_ref_node()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="has_ref_to"><a href="IdfObject.html#method-has_ref_to"><code>IdfObject$has_ref_to()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="id"><a href="IdfObject.html#method-id"><code>IdfObject$id()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="is_valid_field"><a href="IdfObject.html#method-is_valid_field"><code>IdfObject$is_valid_field()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="name"><a href="IdfObject.html#method-name"><code>IdfObject$name()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="parent"><a href="IdfObject.html#method-parent"><code>IdfObject$parent()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="print"><a href="IdfObject.html#method-print"><code>IdfObject$print()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="ref_by_object"><a href="IdfObject.html#method-ref_by_object"><code>IdfObject$ref_by_object()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="ref_to_node"><a href="IdfObject.html#method-ref_to_node"><code>IdfObject$ref_to_node()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="ref_to_object"><a href="IdfObject.html#method-ref_to_object"><code>IdfObject$ref_to_object()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="to_string"><a href="IdfObject.html#method-to_string"><code>IdfObject$to_string()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="to_table"><a href="IdfObject.html#method-to_table"><code>IdfObject$to_table()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="value"><a href="IdfObject.html#method-value"><code>IdfObject$value()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="value_possible"><a href="IdfObject.html#method-value_possible"><code>IdfObject$value_possible()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="value_relation"><a href="IdfObject.html#method-value_relation"><code>IdfObject$value_relation()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="IdfObject" data-id="version"><a href="IdfObject.html#method-version"><code>IdfObject$version()</code></a></span></li>
+</ul></details></p><hr><a id="method-IdfScheduleCompact-initialize"></a><div class="section">
+<h3 id="idfschedulecompact-new-"><code>IdfScheduleCompact$new()</code><a class="anchor" aria-label="anchor" href="#idfschedulecompact-new-"></a></h3>
 <p>Create an <code>IdfScheduleCompact</code> object</p><div class="section">
 <h4 id="usage">Usage<a class="anchor" aria-label="anchor" href="#usage"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va"><a href="../reference/IdfSchedule.html">IdfScheduleCompact</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">object</span>, <span class="va">parent</span>, new <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments">Arguments<a class="anchor" aria-label="anchor" href="#arguments"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>object</code></dt>
 <dd><p>An integer specifying an object ID.</p></dd>
 
-
-<dt><code>parent</code></dt>
+      <dt><code>parent</code></dt>
 <dd><p>An <a href="Idf.html">Idf</a> object specifying the parent object.</p></dd>
 
-
-<dt><code>new</code></dt>
+      <dt><code>new</code></dt>
 <dd><p>If <code>TRUE</code>, an empty <code>IdfScheduleCompact</code> will be created.
 Default: <code>FALSE</code></p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns">Returns<a class="anchor" aria-label="anchor" href="#returns"></a></h4>
 <p>An <code>IdfScheduleCompact</code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples">Examples<a class="anchor" aria-label="anchor" href="#examples"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-model &lt;- read_idf(system.file("extdata/1ZoneUncontrolled.idf", package = "eplusr"))
-
-# create an empty 'Schedule:Compact'
-schedule_compact(model, "sch", TRUE)
-
-# get an existing 'Schedule:Compact'
-sch &lt;- schedule_compact(model, "sch")
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">model</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/read_idf.html">read_idf</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"extdata/1ZoneUncontrolled.idf"</span>, package <span class="op">=</span> <span class="st">"eplusr"</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># create an empty 'Schedule:Compact'</span></span>
+<span><span class="fu"><a href="../reference/IdfSchedule.html">schedule_compact</a></span><span class="op">(</span><span class="va">model</span>, <span class="st">"sch"</span>, <span class="cn">TRUE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get an existing 'Schedule:Compact'</span></span>
+<span><span class="va">sch</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/IdfSchedule.html">schedule_compact</a></span><span class="op">(</span><span class="va">model</span>, <span class="st">"sch"</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfScheduleCompact-type_limits"></a><div class="section">
-<h3 id="method-type-limits-">Method <code>type_limits()</code><a class="anchor" aria-label="anchor" href="#method-type-limits-"></a></h3>
+<p></p><hr><a id="method-IdfScheduleCompact-type_limits"></a><div class="section">
+<h3 id="idfschedulecompact-type-limits-"><code>IdfScheduleCompact$type_limits()</code><a class="anchor" aria-label="anchor" href="#idfschedulecompact-type-limits-"></a></h3>
 <p>Get or set the schedule type limits</p><div class="section">
 <h4 id="usage-1">Usage<a class="anchor" aria-label="anchor" href="#usage-1"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfScheduleCompact</span><span class="op">$</span><span class="fu">type_limits</span><span class="op">(</span><span class="va">name</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-1">Arguments<a class="anchor" aria-label="anchor" href="#arguments-1"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>name</code></dt>
 <dd><p>A string specifying the name of an <code>ScheduleTypeLimits</code>
@@ -255,21 +247,21 @@ be used.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-1">Returns<a class="anchor" aria-label="anchor" href="#returns-1"></a></h4>
 <p>A list of 2 elements:</p><ul><li><p><code>name</code>: The name of the <code>ScheduleTypeLimits</code> object</p></li>
 <li><p><code>range</code>: The range of current schedule values</p></li>
-</ul></div>
+</ul><p></p>
+</div>
 
-</div><p></p><hr><a id="method-IdfScheduleCompact-set"></a><div class="section">
-<h3 id="method-set-">Method <code>set()</code><a class="anchor" aria-label="anchor" href="#method-set-"></a></h3>
+</div>
+
+<p></p><hr><a id="method-IdfScheduleCompact-set"></a><div class="section">
+<h3 id="idfschedulecompact-set-"><code>IdfScheduleCompact$set()</code><a class="anchor" aria-label="anchor" href="#idfschedulecompact-set-"></a></h3>
 <p>Set schedule values</p><div class="section">
 <h4 id="usage-2">Usage<a class="anchor" aria-label="anchor" href="#usage-2"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfScheduleCompact</span><span class="op">$</span><span class="fu">set</span><span class="op">(</span><span class="va">...</span>, .check_range <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-2">Arguments<a class="anchor" aria-label="anchor" href="#arguments-2"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>...</code></dt>
 <dd><p>Schedule day types and value specifications in lists.</p><ul><li><p>Group day types inside <code>c(...)</code> at the LHS of <code>:=</code></p></li>
@@ -278,47 +270,38 @@ be used.</p></dd>
 either <code>..H</code> or <code>"HH:MM"</code>.</p></li>
 </ul></dd>
 
-
-<dt><code>.check_range</code></dt>
+      <dt><code>.check_range</code></dt>
 <dd><p>If <code>TRUE</code>, schedule values will be checked based
 on <code>$type_limits()</code>. Default: <code>TRUE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h4>
 <p>Please note that all schedules will be applied for all days in a
 year. For detailed modifications, please check <code>$update()</code> method
 which accepts data.frame input.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-2">Returns<a class="anchor" aria-label="anchor" href="#returns-2"></a></h4>
 <p>The modified <code>IdfScheduleCompact</code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-1">Examples<a class="anchor" aria-label="anchor" href="#examples-1"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-sch$set(c("weekday", "summerdesignday") := list(
-    ..6 = 0.2, "8:00" = 0.5,
-    ..12 = 0.95, "13:30" = 0.6, ..14 = 0.8,
-    ..18 = 0.95, ..19 = 0.2, ..24 = 0),
-    allotherday = list(..24 = 0)
-)
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">sch</span><span class="op">$</span><span class="fu">set</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"weekday"</span>, <span class="st">"summerdesignday"</span><span class="op">)</span> <span class="op">:=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
+<span>    ..6 <span class="op">=</span> <span class="fl">0.2</span>, <span class="st">"8:00"</span> <span class="op">=</span> <span class="fl">0.5</span>,</span>
+<span>    ..12 <span class="op">=</span> <span class="fl">0.95</span>, <span class="st">"13:30"</span> <span class="op">=</span> <span class="fl">0.6</span>, ..14 <span class="op">=</span> <span class="fl">0.8</span>,</span>
+<span>    ..18 <span class="op">=</span> <span class="fl">0.95</span>, ..19 <span class="op">=</span> <span class="fl">0.2</span>, ..24 <span class="op">=</span> <span class="fl">0</span><span class="op">)</span>,</span>
+<span>    allotherday <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>..24 <span class="op">=</span> <span class="fl">0</span><span class="op">)</span></span>
+<span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfScheduleCompact-update"></a><div class="section">
-<h3 id="method-update-">Method <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code><a class="anchor" aria-label="anchor" href="#method-update-"></a></h3>
+<p></p><hr><a id="method-IdfScheduleCompact-update"></a><div class="section">
+<h3 id="idfschedulecompact-update-"><code>IdfScheduleCompact$update()</code><a class="anchor" aria-label="anchor" href="#idfschedulecompact-update-"></a></h3>
 <p>Update schedule values using data.frame</p><div class="section">
 <h4 id="usage-3">Usage<a class="anchor" aria-label="anchor" href="#usage-3"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfScheduleCompact</span><span class="op">$</span><span class="fu">update</span><span class="op">(</span><span class="va">data</span>, check_range <span class="op">=</span> <span class="cn">TRUE</span>, compact <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-3">Arguments<a class="anchor" aria-label="anchor" href="#arguments-3"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>data</code></dt>
 <dd><p>A data.frame of at least 4 columns:</p><ul><li><p><code>year_day</code>: Used for the <code>Through:</code> fields. Can be in one of the
@@ -363,13 +346,11 @@ or equivalents, e.g. <code>as.difftime(1:24, units = "hours")</code></p></li>
 <li><p><code>value</code>: Numeric type. Used for the actual schedule values</p></li>
 </ul></dd>
 
-
-<dt><code>check_range</code></dt>
+      <dt><code>check_range</code></dt>
 <dd><p>If <code>TRUE</code>, schedule values will be checked based
 on <code>$type_limits()</code>. Default: <code>TRUE</code>.</p></dd>
 
-
-<dt><code>compact</code></dt>
+      <dt><code>compact</code></dt>
 <dd><p>If <code>TRUE</code>, same schedule values from different day
 types will be compacted together.  Also, time periods that
 have the same schedule values will also be compacted.
@@ -382,41 +363,35 @@ will be expanded to <code>"Weekends"</code>, <code>"WinterDesignDay"</code> and
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-3">Returns<a class="anchor" aria-label="anchor" href="#returns-3"></a></h4>
 <p>The modified <code>IdfScheduleCompact</code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-2">Examples<a class="anchor" aria-label="anchor" href="#examples-2"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-sch$update(sch$extract())
-
-val1 &lt;- data.table::data.table(
-    year_day = "12/31",
-    daytype = "weekday,summerdesignday",
-    time = c("6:00", "8:00", "12:00", "13:30", "14:00", "18:00", "19:00", "24:00"),
-    value = c(0.2,    0.5,    0.95,    0.6,     0.8,     0.95,    0.2,     0.0)
-)
-val2 &lt;- data.table::data.table(
-    year_day = "12/31", daytype = "allotherday",
-    time = "24:00", value = 0.0
-)
-val &lt;- data.table::rbindlist(list(val1, val2))
-sch$update(val)
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">sch</span><span class="op">$</span><span class="fu">update</span><span class="op">(</span><span class="va">sch</span><span class="op">$</span><span class="fu">extract</span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">val1</span> <span class="op">&lt;-</span> <span class="fu">data.table</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a></span><span class="op">(</span></span>
+<span>    year_day <span class="op">=</span> <span class="st">"12/31"</span>,</span>
+<span>    daytype <span class="op">=</span> <span class="st">"weekday,summerdesignday"</span>,</span>
+<span>    time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"6:00"</span>, <span class="st">"8:00"</span>, <span class="st">"12:00"</span>, <span class="st">"13:30"</span>, <span class="st">"14:00"</span>, <span class="st">"18:00"</span>, <span class="st">"19:00"</span>, <span class="st">"24:00"</span><span class="op">)</span>,</span>
+<span>    value <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.2</span>,    <span class="fl">0.5</span>,    <span class="fl">0.95</span>,    <span class="fl">0.6</span>,     <span class="fl">0.8</span>,     <span class="fl">0.95</span>,    <span class="fl">0.2</span>,     <span class="fl">0.0</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">val2</span> <span class="op">&lt;-</span> <span class="fu">data.table</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a></span><span class="op">(</span></span>
+<span>    year_day <span class="op">=</span> <span class="st">"12/31"</span>, daytype <span class="op">=</span> <span class="st">"allotherday"</span>,</span>
+<span>    time <span class="op">=</span> <span class="st">"24:00"</span>, value <span class="op">=</span> <span class="fl">0.0</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">val</span> <span class="op">&lt;-</span> <span class="fu">data.table</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/data.table/man/rbindlist.html" class="external-link">rbindlist</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="va">val1</span>, <span class="va">val2</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">sch</span><span class="op">$</span><span class="fu">update</span><span class="op">(</span><span class="va">val</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfScheduleCompact-validate"></a><div class="section">
-<h3 id="method-validate-">Method <code>validate()</code><a class="anchor" aria-label="anchor" href="#method-validate-"></a></h3>
+<p></p><hr><a id="method-IdfScheduleCompact-validate"></a><div class="section">
+<h3 id="idfschedulecompact-validate-"><code>IdfScheduleCompact$validate()</code><a class="anchor" aria-label="anchor" href="#idfschedulecompact-validate-"></a></h3>
 <p>Check possible object field value errors</p><div class="section">
 <h4 id="usage-4">Usage<a class="anchor" aria-label="anchor" href="#usage-4"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfScheduleCompact</span><span class="op">$</span><span class="fu">validate</span><span class="op">(</span>level <span class="op">=</span> <span class="fu"><a href="../reference/eplusr_option.html">eplusr_option</a></span><span class="op">(</span><span class="st">"validate_level"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>level</code></dt>
 <dd><p>One of <code>"none"</code>, <code>"draft"</code>, <code>"final"</code> or a list of 10
@@ -424,8 +399,7 @@ elements with same format as <code><a href="custom_validate.html">custom_validat
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-1">Details<a class="anchor" aria-label="anchor" href="#details-1"></a></h4>
 <p><code>$validate()</code> checks if there are errors in current
 <code>IdfScheduleCompact</code> object under specified validation level and
@@ -437,34 +411,27 @@ contains range checking (if corresponding <code>ScheduleTypeLimits</code>
 <p>For detailed description on validate checking, see
 <a href="../../eplusr/html/IdfObject.html#method-validate"><code>IdfObject$validate()</code></a>
 documentation above.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-4">Returns<a class="anchor" aria-label="anchor" href="#returns-4"></a></h4>
 <p>An <code>IdfValidity</code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-3">Examples<a class="anchor" aria-label="anchor" href="#examples-3"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-sch$validate()
-
-# check at predefined validate level
-sch$validate("none")
-sch$validate("draft")
-sch$validate("final")
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">sch</span><span class="op">$</span><span class="fu">validate</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># check at predefined validate level</span></span>
+<span><span class="va">sch</span><span class="op">$</span><span class="fu">validate</span><span class="op">(</span><span class="st">"none"</span><span class="op">)</span></span>
+<span><span class="va">sch</span><span class="op">$</span><span class="fu">validate</span><span class="op">(</span><span class="st">"draft"</span><span class="op">)</span></span>
+<span><span class="va">sch</span><span class="op">$</span><span class="fu">validate</span><span class="op">(</span><span class="st">"final"</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfScheduleCompact-is_valid"></a><div class="section">
-<h3 id="method-is-valid-">Method <code>is_valid()</code><a class="anchor" aria-label="anchor" href="#method-is-valid-"></a></h3>
+<p></p><hr><a id="method-IdfScheduleCompact-is_valid"></a><div class="section">
+<h3 id="idfschedulecompact-is-valid-"><code>IdfScheduleCompact$is_valid()</code><a class="anchor" aria-label="anchor" href="#idfschedulecompact-is-valid-"></a></h3>
 <p>Check if there is any error in current object</p><div class="section">
 <h4 id="usage-5">Usage<a class="anchor" aria-label="anchor" href="#usage-5"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfScheduleCompact</span><span class="op">$</span><span class="fu">is_valid</span><span class="op">(</span>level <span class="op">=</span> <span class="fu"><a href="../reference/eplusr_option.html">eplusr_option</a></span><span class="op">(</span><span class="st">"validate_level"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>level</code></dt>
 <dd><p>One of <code>"none"</code>, <code>"draft"</code>, <code>"final"</code> or a list of 10
@@ -472,8 +439,7 @@ elements with same format as <code><a href="custom_validate.html">custom_validat
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-2">Details<a class="anchor" aria-label="anchor" href="#details-2"></a></h4>
 <p><code>$is_valid()</code> returns <code>TRUE</code> if there is no error in current
 <code>IdfScheduleCompact</code> object under specified validation level.
@@ -486,30 +452,22 @@ under specified validation level and returns <code>TRUE</code> or <code>FALSE</c
 accordingly. For detailed description on validate checking, see
 <a href="../../eplusr/html/IdfObject.html#method-validate"><code>IdfObject$validate()</code></a>
 documentation above.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-5">Returns<a class="anchor" aria-label="anchor" href="#returns-5"></a></h4>
 <p>A single logical value of <code>TRUE</code> or <code>FALSE</code>.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-4">Examples<a class="anchor" aria-label="anchor" href="#examples-4"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-sch$is_valid()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">sch</span><span class="op">$</span><span class="fu">is_valid</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfScheduleCompact-extract"></a><div class="section">
-<h3 id="method-extract-">Method <code>extract()</code><a class="anchor" aria-label="anchor" href="#method-extract-"></a></h3>
+<p></p><hr><a id="method-IdfScheduleCompact-extract"></a><div class="section">
+<h3 id="idfschedulecompact-extract-"><code>IdfScheduleCompact$extract()</code><a class="anchor" aria-label="anchor" href="#idfschedulecompact-extract-"></a></h3>
 <p>Extract schedule values</p><div class="section">
 <h4 id="usage-6">Usage<a class="anchor" aria-label="anchor" href="#usage-6"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfScheduleCompact</span><span class="op">$</span><span class="fu">extract</span><span class="op">(</span>daytype <span class="op">=</span> <span class="cn">NULL</span>, timestep <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>daytype</code></dt>
 <dd><p>Should be one of:</p><ul><li><p><code>NULL</code>: Do nothing Grouped day types will be concatenated with a
@@ -525,8 +483,7 @@ If not possible, those day types will still be extracted
 separately.</p></li>
 </ul></dd>
 
-
-<dt><code>timestep</code></dt>
+      <dt><code>timestep</code></dt>
 <dd><p>The time step of schedule values, e.g. "10 mins" and
 "1 hour". Valid units include <code>sec(s)</code>, <code>min(s)</code>, and
 <code>hour(s)</code>. If <code>NULL</code>, the original time specifications will be
@@ -535,8 +492,7 @@ values will be compacted. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-6">Returns<a class="anchor" aria-label="anchor" href="#returns-6"></a></h4>
 <p><code>NULL</code> if current schedule is empty. Otherwise, a
 <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> of 5 columns:</p><ul><li><p><code>year_day</code>: Character type. Used for the <code>Through:</code> fields.
@@ -557,26 +513,22 @@ plotting since <code>hms</code> object is directly supported by the scale
 system of <a href="https://cran.r-project.org/package=ggplot2" class="external-link">ggplot2</a>
 package</p></li>
 <li><p><code>value</code>: Numeric type. Actual schedule values</p></li>
-</ul></div>
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="examples-5">Examples<a class="anchor" aria-label="anchor" href="#examples-5"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-sch$extract()
-sch$extract("expand")
-sch$extract(timestep = "30 mins")
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">sch</span><span class="op">$</span><span class="fu">extract</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="va">sch</span><span class="op">$</span><span class="fu">extract</span><span class="op">(</span><span class="st">"expand"</span><span class="op">)</span></span>
+<span><span class="va">sch</span><span class="op">$</span><span class="fu">extract</span><span class="op">(</span>timestep <span class="op">=</span> <span class="st">"30 mins"</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfScheduleCompact-clone"></a><div class="section">
-<h3 id="method-clone-">Method <code>clone()</code><a class="anchor" aria-label="anchor" href="#method-clone-"></a></h3>
+<p></p><hr><a id="method-IdfScheduleCompact-clone"></a><div class="section">
+<h3 id="idfschedulecompact-clone-"><code>IdfScheduleCompact$clone()</code><a class="anchor" aria-label="anchor" href="#idfschedulecompact-clone-"></a></h3>
 <p>The objects of this class are cloneable with this method.</p><div class="section">
 <h4 id="usage-7">Usage<a class="anchor" aria-label="anchor" href="#usage-7"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfScheduleCompact</span><span class="op">$</span><span class="fu">clone</span><span class="op">(</span>deep <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>deep</code></dt>
 <dd><p>Whether to make a deep clone.</p></dd>
@@ -587,13 +539,14 @@ sch$extract(timestep = "30 mins")
 
 </div>
 
+
     </div>
 
     <div id="ref-examples">
     <h2>Examples</h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$new`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$new()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -607,7 +560,7 @@ sch$extract(timestep = "30 mins")
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$set`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$set()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -620,7 +573,7 @@ sch$extract(timestep = "30 mins")
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$update`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$update()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -641,7 +594,7 @@ sch$extract(timestep = "30 mins")
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$validate`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$validate()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -654,7 +607,7 @@ sch$extract(timestep = "30 mins")
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$is_valid`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$is_valid()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -663,7 +616,7 @@ sch$extract(timestep = "30 mins")
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$extract`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfScheduleCompact$extract()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>

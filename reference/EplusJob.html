@@ -56,6 +56,9 @@ for running EnergyPlus simulation and collecting outputs."><meta property="og:im
       <a href="../articles/param.html">Parametric simulations</a>
     </li>
     <li>
+      <a href="../articles/api.html">EnergyPlus library API, live sessions and R plugins</a>
+    </li>
+    <li>
       <a href="../articles/transition.html">Update IDF version</a>
     </li>
     <li>
@@ -163,8 +166,7 @@ automatically created if it does not exists.</p>
 
 <div class="section">
 <h3 id="public-methods">Public methods<a class="anchor" aria-label="anchor" href="#public-methods"></a></h3>
-
-<ul><li><p><a href="#method-EplusJob-new"><code>EplusJob$new()</code></a></p></li>
+<p></p><ul><li><p><a href="#method-EplusJob-initialize"><code>EplusJob$new()</code></a></p></li>
 <li><p><a href="#method-EplusJob-version"><code>EplusJob$version()</code></a></p></li>
 <li><p><a href="#method-EplusJob-path"><code>EplusJob$path()</code></a></p></li>
 <li><p><a href="#method-EplusJob-run"><code>EplusJob$run()</code></a></p></li>
@@ -182,84 +184,67 @@ automatically created if it does not exists.</p>
 <li><p><a href="#method-EplusJob-report_data"><code>EplusJob$report_data()</code></a></p></li>
 <li><p><a href="#method-EplusJob-tabular_data"><code>EplusJob$tabular_data()</code></a></p></li>
 <li><p><a href="#method-EplusJob-print"><code>EplusJob$print()</code></a></p></li>
-</ul></div><p></p><hr><a id="method-EplusJob-new"></a><div class="section">
-<h3 id="method-new-">Method <code>new()</code><a class="anchor" aria-label="anchor" href="#method-new-"></a></h3>
+</ul></div><p></p><hr><a id="method-EplusJob-initialize"></a><div class="section">
+<h3 id="eplusjob-new-"><code>EplusJob$new()</code><a class="anchor" aria-label="anchor" href="#eplusjob-new-"></a></h3>
 <p>Create an <code>EplusJob</code> object</p><div class="section">
 <h4 id="usage">Usage<a class="anchor" aria-label="anchor" href="#usage"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va"><a href="../reference/EplusJob.html">EplusJob</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">idf</span>, <span class="va">epw</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments">Arguments<a class="anchor" aria-label="anchor" href="#arguments"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>idf</code></dt>
 <dd><p>Path to an local EnergyPlus IDF file or an <a href="Idf.html">Idf</a> object.</p></dd>
 
-
-<dt><code>epw</code></dt>
+      <dt><code>epw</code></dt>
 <dd><p>Path to an local EnergyPlus EPW file or an <a href="Epw.html">Epw</a> object.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns">Returns<a class="anchor" aria-label="anchor" href="#returns"></a></h4>
 <p>An <code>EplusJob</code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples">Examples<a class="anchor" aria-label="anchor" href="#examples"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-if (is_avail_eplus("8.8")) {
-    name_idf &lt;- "1ZoneUncontrolled.idf"
-    name_epw &lt;-  "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
-
-    path_idf &lt;- path_eplus_example("8.8", name_idf)
-    path_epw &lt;- path_eplus_weather("8.8", name_epw)
-
-    # create from local files
-    job &lt;- eplus_job(path_idf, path_epw)
-
-    # create from an Idf and an Epw object
-    job &lt;- eplus_job(read_idf(path_idf), read_epw(path_epw))
-}
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="kw">if</span> <span class="op">(</span><span class="fu"><a href="../reference/use_eplus.html">is_avail_eplus</a></span><span class="op">(</span><span class="st">"8.8"</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
+<span>    <span class="va">name_idf</span> <span class="op">&lt;-</span> <span class="st">"1ZoneUncontrolled.idf"</span></span>
+<span>    <span class="va">name_epw</span> <span class="op">&lt;-</span>  <span class="st">"USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"</span></span>
+<span></span>
+<span>    <span class="va">path_idf</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/path_eplus.html">path_eplus_example</a></span><span class="op">(</span><span class="st">"8.8"</span>, <span class="va">name_idf</span><span class="op">)</span></span>
+<span>    <span class="va">path_epw</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/path_eplus.html">path_eplus_weather</a></span><span class="op">(</span><span class="st">"8.8"</span>, <span class="va">name_epw</span><span class="op">)</span></span>
+<span></span>
+<span>    <span class="co"># create from local files</span></span>
+<span>    <span class="va">job</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/EplusJob.html">eplus_job</a></span><span class="op">(</span><span class="va">path_idf</span>, <span class="va">path_epw</span><span class="op">)</span></span>
+<span></span>
+<span>    <span class="co"># create from an Idf and an Epw object</span></span>
+<span>    <span class="va">job</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/EplusJob.html">eplus_job</a></span><span class="op">(</span><span class="fu"><a href="../reference/read_idf.html">read_idf</a></span><span class="op">(</span><span class="va">path_idf</span><span class="op">)</span>, <span class="fu"><a href="../reference/read_epw.html">read_epw</a></span><span class="op">(</span><span class="va">path_epw</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="op">}</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-version"></a><div class="section">
-<h3 id="method-version-">Method <code><a href="https://rdrr.io/r/base/Version.html" class="external-link">version()</a></code><a class="anchor" aria-label="anchor" href="#method-version-"></a></h3>
+<p></p><hr><a id="method-EplusJob-version"></a><div class="section">
+<h3 id="eplusjob-version-"><code>EplusJob$version()</code><a class="anchor" aria-label="anchor" href="#eplusjob-version-"></a></h3>
 <p>Get the version of IDF in current job</p><div class="section">
 <h4 id="usage-1">Usage<a class="anchor" aria-label="anchor" href="#usage-1"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">version</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h4>
 <p><code>$version()</code> returns the version of IDF that current <code>EplusJob</code> uses.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-1">Returns<a class="anchor" aria-label="anchor" href="#returns-1"></a></h4>
 <p>A <code><a href="https://rdrr.io/r/base/numeric_version.html" class="external-link">base::numeric_version()</a></code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-1">Examples<a class="anchor" aria-label="anchor" href="#examples-1"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-job$version()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">job</span><span class="op">$</span><span class="fu">version</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-path"></a><div class="section">
-<h3 id="method-path-">Method <code>path()</code><a class="anchor" aria-label="anchor" href="#method-path-"></a></h3>
+<p></p><hr><a id="method-EplusJob-path"></a><div class="section">
+<h3 id="eplusjob-path-"><code>EplusJob$path()</code><a class="anchor" aria-label="anchor" href="#eplusjob-path-"></a></h3>
 <p>Get the paths of file that current <code>EpwSql</code> uses</p><div class="section">
 <h4 id="usage-2">Usage<a class="anchor" aria-label="anchor" href="#usage-2"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">path</span><span class="op">(</span>type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"all"</span>, <span class="st">"idf"</span>, <span class="st">"epw"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-1">Arguments<a class="anchor" aria-label="anchor" href="#arguments-1"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>type</code></dt>
 <dd><p>If <code>"all"</code>, both the <a href="Idf.html">Idf</a> path and <a href="Epw.html">Epw</a> path are
@@ -269,30 +254,23 @@ returned for EPW path. Default: <code>"all"</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-1">Details<a class="anchor" aria-label="anchor" href="#details-1"></a></h4>
 <p><code>$path()</code> returns the path of IDF or EPW of current job.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-2">Returns<a class="anchor" aria-label="anchor" href="#returns-2"></a></h4>
 <p>A character vector.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-2">Examples<a class="anchor" aria-label="anchor" href="#examples-2"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-job$path()
-job$path("idf")
-job$path("epw")
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">job</span><span class="op">$</span><span class="fu">path</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">path</span><span class="op">(</span><span class="st">"idf"</span><span class="op">)</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">path</span><span class="op">(</span><span class="st">"epw"</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-run"></a><div class="section">
-<h3 id="method-run-">Method <code>run()</code><a class="anchor" aria-label="anchor" href="#method-run-"></a></h3>
+<p></p><hr><a id="method-EplusJob-run"></a><div class="section">
+<h3 id="eplusjob-run-"><code>EplusJob$run()</code><a class="anchor" aria-label="anchor" href="#eplusjob-run-"></a></h3>
 <p>Run simulation</p><div class="section">
 <h4 id="usage-3">Usage<a class="anchor" aria-label="anchor" href="#usage-3"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span></span>
@@ -302,11 +280,10 @@ job$path("epw")
 <span>  force <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  echo <span class="op">=</span> <span class="va">wait</span>,</span>
 <span>  copy_external <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  readvars <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  readvars <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  backend <span class="op">=</span> <span class="st">"cli"</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-2">Arguments<a class="anchor" aria-label="anchor" href="#arguments-2"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>epw</code></dt>
 <dd><p>A path to an <code>.epw</code> file or an <a href="Epw.html">Epw</a> object. <code>epw</code> can
@@ -316,33 +293,28 @@ Note this needs EnergyPlus v8.3 and later, and at least one
 the <code>epw</code> input used when creating this <code>EplusJob</code> object will
 be used.</p></dd>
 
-
-<dt><code>dir</code></dt>
+      <dt><code>dir</code></dt>
 <dd><p>The directory to save the simulation results. If <code>NULL</code>,
 the input <code>idf</code> folder will be used. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>wait</code></dt>
+      <dt><code>wait</code></dt>
 <dd><p>If <code>TRUE</code>, R will hang on and wait for the simulation to
 complete. EnergyPlus standard output (stdout) and error
 (stderr) is printed to R console. If <code>FALSE</code>, simulation will
 be run in a background process.  Default: <code>TRUE</code>.</p></dd>
 
-
-<dt><code>force</code></dt>
+      <dt><code>force</code></dt>
 <dd><p>Only applicable when the last job runs with <code>wait</code>
 equals to <code>FALSE</code> and is still running. If <code>TRUE</code>, current
 running job is forced to stop and a new one will start.
 Default: <code>FALSE</code>.</p></dd>
 
-
-<dt><code>echo</code></dt>
+      <dt><code>echo</code></dt>
 <dd><p>Only applicable when <code>wait</code> is <code>TRUE</code>. Whether to show
 standard output and error from EnergyPlus. Default: same as
 <code>wait</code>.</p></dd>
 
-
-<dt><code>copy_external</code></dt>
+      <dt><code>copy_external</code></dt>
 <dd><p>If <code>TRUE</code>, the external files that current <code>Idf</code>
 object depends on will also be copied into the simulation
 output directory. The values of file paths in the Idf will be
@@ -350,18 +322,31 @@ changed automatically. This ensures that the output directory
 will have all files needed for the model to run. Default is
 <code>FALSE</code>.</p></dd>
 
-
-<dt><code>readvars</code></dt>
+      <dt><code>readvars</code></dt>
 <dd><p>If <code>TRUE</code>, the <code>ReadVarESO</code> post-processor will run
 to generate CSV files from the ESO output. Since those CSV
 files are never used when extracting simulation data in eplusr,
 setting it to <code>FALSE</code> can speed up the simulation if there are
 hundreds of output variables or meters. Default: <code>TRUE</code>.</p></dd>
 
+      <dt><code>backend</code></dt>
+<dd><p>Simulation engine: <code>"cli"</code> (default), experimental <code>"api"</code>,
+or an initialization <code>function(api, state)</code> which selects the API engine.
+The API backend supports stock EnergyPlus 9.4 through 26.2 and creates a fresh R process
+for each engine run. Preprocessing and result collection use the same pipeline.
+A function is executed once in the engine worker
+before simulation. Register requests and callbacks using the supplied managed
+objects. Capture serializable lexical configuration in a self-contained closure;
+Live API objects and native pointers cannot be transferred. The return value is ignored.
+Controller failures and worker interrupts yield failed
+results with condition metadata; an explicit stop yields a stopped result.
+Inspect API identity and stop metadata with <code>$status()</code> (the <code>job_status</code>
+table for group jobs). Job orchestration may use additional R processes.
+Foreground caller conditions update the job status before being rethrown.</p></dd>
+
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-2">Details<a class="anchor" aria-label="anchor" href="#details-2"></a></h4>
 <p><code>$run()</code> runs the simulation using input IDF and EPW file. If <code>wait</code>
 is <code>FALSE</code>, the job is run in the background. You can get updated job
@@ -371,78 +356,62 @@ the <code>EplusJob</code> object.</p>
 <p>Parameter <code>epw</code> can be used to reset the EPW file to use for
 simulation. If not given, the <code>epw</code> input used when creating
 this <code>EplusJob</code> object will be used.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-3">Returns<a class="anchor" aria-label="anchor" href="#returns-3"></a></h4>
 <p>The <code>EplusJob</code> object itself, invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-3">Examples<a class="anchor" aria-label="anchor" href="#examples-3"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# only run design day
-job$run(NULL)
-
-# specify output directory
-job$run(dir = tempdir())
-
-# run in the background
-job$run(wait = TRUE)
-# see job status
-job$status()
-
-# force to kill background job before running the new one
-job$run(force = TRUE)
-
-# do not show anything in the console
-job$run(echo = FALSE)
-
-# copy external files used in the model to simulation output directory
-job$run(copy_external = TRUE)
-
-# run simulation without generating CSV files from ESO output
-job$run(epw, dir = tempdir(), readvars = FALSE)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># only run design day</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span><span class="cn">NULL</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># specify output directory</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span>dir <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># run in the background</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span>wait <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="co"># see job status</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">status</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># force to kill background job before running the new one</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span>force <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># do not show anything in the console</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span>echo <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># copy external files used in the model to simulation output directory</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span>copy_external <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># run simulation without generating CSV files from ESO output</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span><span class="va">epw</span>, dir <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, readvars <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-kill"></a><div class="section">
-<h3 id="method-kill-">Method <code>kill()</code><a class="anchor" aria-label="anchor" href="#method-kill-"></a></h3>
+<p></p><hr><a id="method-EplusJob-kill"></a><div class="section">
+<h3 id="eplusjob-kill-"><code>EplusJob$kill()</code><a class="anchor" aria-label="anchor" href="#eplusjob-kill-"></a></h3>
 <p>Kill current running job</p><div class="section">
 <h4 id="usage-4">Usage<a class="anchor" aria-label="anchor" href="#usage-4"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">kill</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-3">Details<a class="anchor" aria-label="anchor" href="#details-3"></a></h4>
 <p><code>$kill()</code> kills the background EnergyPlus process if possible. It
 only works when simulation runs in non-waiting mode.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-4">Returns<a class="anchor" aria-label="anchor" href="#returns-4"></a></h4>
 <p>A single logical value of <code>TRUE</code> or <code>FALSE</code>, invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-4">Examples<a class="anchor" aria-label="anchor" href="#examples-4"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-job$kill()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">job</span><span class="op">$</span><span class="fu">kill</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-status"></a><div class="section">
-<h3 id="method-status-">Method <code>status()</code><a class="anchor" aria-label="anchor" href="#method-status-"></a></h3>
+<p></p><hr><a id="method-EplusJob-status"></a><div class="section">
+<h3 id="eplusjob-status-"><code>EplusJob$status()</code><a class="anchor" aria-label="anchor" href="#eplusjob-status-"></a></h3>
 <p>Get the job status</p><div class="section">
 <h4 id="usage-5">Usage<a class="anchor" aria-label="anchor" href="#usage-5"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">status</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-4">Details<a class="anchor" aria-label="anchor" href="#details-4"></a></h4>
 <p><code>$status()</code> returns a named list of values that indicates the status of the
 job:</p><ul><li><p><code>run_before</code>: <code>TRUE</code> if the job has been run before. <code>FALSE</code> otherwise.</p></li>
@@ -454,30 +423,24 @@ simulation. <code>FALSE</code> otherwise. <code>NA</code> if the job has not bee
 otherwise. <code>NA</code> if the job has not been run yet.</p></li>
 <li><p><code>changed_after</code>: <code>TRUE</code> if the IDF file has been changed since last
 simulation. <code>FALSE</code> otherwise. <code>NA</code> if the job has not been run yet.</p></li>
-</ul></div>
-
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="returns-5">Returns<a class="anchor" aria-label="anchor" href="#returns-5"></a></h4>
-<p>A named list of 5 elements.</p>
-</div>
-<div class="section">
+<p>A named list of 5 elements. Finished API runs also include <code>backend</code>
+and <code>api</code>, with the engine identity, phase, stop reason and error metadata.</p>
+</div><p></p><div class="section">
 <h4 id="examples-5">Examples<a class="anchor" aria-label="anchor" href="#examples-5"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-job$status()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">job</span><span class="op">$</span><span class="fu">status</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-errors"></a><div class="section">
-<h3 id="method-errors-">Method <code>errors()</code><a class="anchor" aria-label="anchor" href="#method-errors-"></a></h3>
+<p></p><hr><a id="method-EplusJob-errors"></a><div class="section">
+<h3 id="eplusjob-errors-"><code>EplusJob$errors()</code><a class="anchor" aria-label="anchor" href="#eplusjob-errors-"></a></h3>
 <p>Read simulation errors</p><div class="section">
 <h4 id="usage-6">Usage<a class="anchor" aria-label="anchor" href="#usage-6"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">errors</span><span class="op">(</span>info <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-3">Arguments<a class="anchor" aria-label="anchor" href="#arguments-3"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>info</code></dt>
 <dd><p>If <code>FALSE</code>, only warnings and errors are printed.
@@ -485,72 +448,55 @@ Default: <code>FALSE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-5">Details<a class="anchor" aria-label="anchor" href="#details-5"></a></h4>
 <p>$errors() returns an <a href="read_err.html">ErrFile</a> object which contains all
 contents of the simulation error file (<code>.err</code>). If <code>info</code> is <code>FALSE</code>,
 only warnings and errors are printed.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-6">Returns<a class="anchor" aria-label="anchor" href="#returns-6"></a></h4>
 <p>An <a href="read_err.html">ErrFile</a> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-6">Examples<a class="anchor" aria-label="anchor" href="#examples-6"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-job$errors()
-
-# show all information
-job$errors(info = TRUE)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">job</span><span class="op">$</span><span class="fu">errors</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># show all information</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">errors</span><span class="op">(</span>info <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-output_dir"></a><div class="section">
-<h3 id="method-output-dir-">Method <code>output_dir()</code><a class="anchor" aria-label="anchor" href="#method-output-dir-"></a></h3>
+<p></p><hr><a id="method-EplusJob-output_dir"></a><div class="section">
+<h3 id="eplusjob-output-dir-"><code>EplusJob$output_dir()</code><a class="anchor" aria-label="anchor" href="#eplusjob-output-dir-"></a></h3>
 <p>Get simulation output directory</p><div class="section">
 <h4 id="usage-7">Usage<a class="anchor" aria-label="anchor" href="#usage-7"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">output_dir</span><span class="op">(</span>open <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>open</code></dt>
 <dd><p>If <code>TRUE</code>, the output directory will be opened.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-6">Details<a class="anchor" aria-label="anchor" href="#details-6"></a></h4>
 <p><code>$output_dir()</code> returns the output directory of simulation results.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-7">Examples<a class="anchor" aria-label="anchor" href="#examples-7"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-job$output_dir()
-
-# Below will open output directory
-# job$output_dir(open = TRUE)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">job</span><span class="op">$</span><span class="fu">output_dir</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># Below will open output directory</span></span>
+<span><span class="co"># job$output_dir(open = TRUE)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-list_files"></a><div class="section">
-<h3 id="method-list-files-">Method <code>list_files()</code><a class="anchor" aria-label="anchor" href="#method-list-files-"></a></h3>
+<p></p><hr><a id="method-EplusJob-list_files"></a><div class="section">
+<h3 id="eplusjob-list-files-"><code>EplusJob$list_files()</code><a class="anchor" aria-label="anchor" href="#eplusjob-list-files-"></a></h3>
 <p>List all output files in current simulation</p><div class="section">
 <h4 id="usage-8">Usage<a class="anchor" aria-label="anchor" href="#usage-8"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">list_files</span><span class="op">(</span>simplify <span class="op">=</span> <span class="cn">FALSE</span>, full <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>simplify</code></dt>
 <dd><p>If <code>TRUE</code>, a character vector of EnergyPlus input
@@ -559,223 +505,170 @@ full named list of all possible input and output types is given. <code>NA</code>
 is returned if no input or output files are found for that type.
 Default: <code>FALSE</code>.</p></dd>
 
-
-<dt><code>full</code></dt>
+      <dt><code>full</code></dt>
 <dd><p>If <code>TRUE</code>, the full file paths in the output directory
 are returned. Otherwise, only the file names are returned. Default:
 <code>FALSE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-7">Details<a class="anchor" aria-label="anchor" href="#details-7"></a></h4>
 <p><code>$list_files()</code> returns all input and output files for current
 EnergyPlus simulation.</p>
 <p>Description of all possible outputs from EnergyPlus can be found in
 EnergyPlus documentation "Output Details and Examples".</p>
 <p>Below gives a brief summary on the meaning of elements in the
-returned list.</p><table class="table table"><tr><td>#</td><td>Element</td><td>Description</td></tr><tr><td>1</td><td><code>ads</code></td><td>EnergyPlus AirflowNetwork related output</td></tr><tr><td>2</td><td><code>audit</code></td><td>EnergyPlus inputs echo</td></tr><tr><td>3</td><td><code>bnd</code></td><td>EnergyPlus branch node details</td></tr><tr><td>4</td><td><code>bsmt_audit</code></td><td>Basement input Echo</td></tr><tr><td>5</td><td><code>bsmt_csv</code></td><td>Basement CSV output</td></tr><tr><td>6</td><td><code>bsmt_idf</code></td><td>Basement IDF output</td></tr><tr><td>7</td><td><code>bsmt_out</code></td><td>Basement Output</td></tr><tr><td>8</td><td><code>cbor</code></td><td>Energyplus CBOR binary output introduced since v9.5</td></tr><tr><td>9</td><td><code>dbg</code></td><td>Energyplus debug output</td></tr><tr><td>10</td><td><code>delight</code></td><td>EnergyPlus DElight simulation inputs and outputs</td></tr><tr><td>11</td><td><code>dfs</code></td><td>EnergyPlus daylighting factor for exterior windows</td></tr><tr><td>12</td><td><code>dxf</code></td><td>EnergyPlus surface drawing output</td></tr><tr><td>13</td><td><code>edd</code></td><td>EnergyPlus EMS report</td></tr><tr><td>14</td><td><code>eio</code></td><td>EnergyPlus standard and optional reports</td></tr><tr><td>15</td><td><code>end</code></td><td>EnergyPlus simulation status in one line</td></tr><tr><td>16</td><td><code>epjson</code></td><td>EnergyPlus epJSON input converted from IDF</td></tr><tr><td>17</td><td><code>epmdet</code></td><td>EPMacro inputs echo</td></tr><tr><td>18</td><td><code>epmidf</code></td><td>EPMacro IDF output</td></tr><tr><td>19</td><td><code>epw</code></td><td>EnergyPlus Weather File input</td></tr><tr><td>20</td><td><code>err</code></td><td>EnergyPlus error summary</td></tr><tr><td>21</td><td><code>eso</code></td><td>EnergyPlus standard output</td></tr><tr><td>22</td><td><code>experr</code></td><td>ExpandObjects error summary</td></tr><tr><td>23</td><td><code>expidf</code></td><td>ExpandObjects IDF output</td></tr><tr><td>24</td><td><code>glhe</code></td><td>EnergyPlus ground heat exchange file</td></tr><tr><td>25</td><td><code>idf</code></td><td>EnergyPlus IDF input</td></tr><tr><td>26</td><td><code>imf</code></td><td>EPMacro IMF input</td></tr><tr><td>27</td><td><code>iperr</code></td><td>convertESOMTR error summary</td></tr><tr><td>28</td><td><code>ipeso</code></td><td>convertESOMTR standard output in IP units</td></tr><tr><td>29</td><td><code>ipmtr</code></td><td>convertESOMTR meter output in IP units</td></tr><tr><td>30</td><td><code>json</code></td><td>EnergyPlus JSON time series output introduced since v9.5</td></tr><tr><td>31</td><td><code>log</code></td><td>EnergyPlus log output</td></tr><tr><td>32</td><td><code>map</code></td><td>EnergyPlus daylighting intensity map output</td></tr><tr><td>33</td><td><code>mdd</code></td><td>EnergyPlus meter list</td></tr><tr><td>34</td><td><code>meter</code></td><td>EnergyPlus meter CSV output</td></tr><tr><td>35</td><td><code>msgpack</code></td><td>EnergyPlus MessagePack binary output introduced since v9.5</td></tr><tr><td>36</td><td><code>mtd</code></td><td>EnergyPlus meter details</td></tr><tr><td>37</td><td><code>mtr</code></td><td>EnergyPlus meter output</td></tr><tr><td>38</td><td><code>perflog</code></td><td>EnergyPlus log for `PerformancePrecisionTradeoffs</td></tr><tr><td>39</td><td><code>rdd</code></td><td>EnergyPlus report variable names</td></tr><tr><td>40</td><td><code>rvaudit</code></td><td>ReadVarsESO input echo</td></tr><tr><td>41</td><td><code>sci</code></td><td>EnergyPlus cost benefit calculation information</td></tr><tr><td>42</td><td><code>screen</code></td><td>EnergyPlus window screen transmittance map output</td></tr><tr><td>43</td><td><code>shading</code></td><td>EnergyPlus surface shading CSV output</td></tr><tr><td>44</td><td><code>shd</code></td><td>EnergyPlus surface shading combination report</td></tr><tr><td>45</td><td><code>slab_ger</code></td><td>Slab error summary</td></tr><tr><td>46</td><td><code>slab_gtp</code></td><td>Slab ground temperature output</td></tr><tr><td>47</td><td><code>slab_out</code></td><td>Slab IDF output</td></tr><tr><td>48</td><td><code>sln</code></td><td>EnergyPlus <code>Output:Surfaces:List, Lines</code> output</td></tr><tr><td>49</td><td><code>sqlite</code></td><td>EnergyPlus SQLite output</td></tr><tr><td>50</td><td><code>sqlite_err</code></td><td>EnergyPlus SQLite error summary</td></tr><tr><td>51</td><td><code>ssz</code></td><td>EnergyPlus system sizing outputs in CSV, TAB or TXT format</td></tr><tr><td>52</td><td><code>svg</code></td><td>HVAC-Diagram HVAC diagram output</td></tr><tr><td>53</td><td><code>table</code></td><td>EnergyPlus tabular outputs in CSV, TAB, TXT, HTM, or XML format</td></tr><tr><td>54</td><td><code>variable</code></td><td>EnergyPlus report variable CSV output</td></tr><tr><td>55</td><td><code>wrl</code></td><td>EnergyPlus <code>Output:Surfaces:List, VRML</code> output</td></tr><tr><td>56</td><td><code>zsz</code></td><td>EnergyPlus system sizing outputs in CSV, TAB or TXT format</td></tr><tr><td>57</td><td><code>resource</code></td><td>External file resources used for the simulation, e.g. <code>Schedule:File</code></td></tr></table></div>
-
-<div class="section">
+returned list.</p><table class="table table"><tr><td>#</td><td>Element</td><td>Description</td></tr><tr><td>1</td><td><code>ads</code></td><td>EnergyPlus AirflowNetwork related output</td></tr><tr><td>2</td><td><code>audit</code></td><td>EnergyPlus inputs echo</td></tr><tr><td>3</td><td><code>bnd</code></td><td>EnergyPlus branch node details</td></tr><tr><td>4</td><td><code>bsmt_audit</code></td><td>Basement input Echo</td></tr><tr><td>5</td><td><code>bsmt_csv</code></td><td>Basement CSV output</td></tr><tr><td>6</td><td><code>bsmt_idf</code></td><td>Basement IDF output</td></tr><tr><td>7</td><td><code>bsmt_out</code></td><td>Basement Output</td></tr><tr><td>8</td><td><code>cbor</code></td><td>Energyplus CBOR binary output introduced since v9.5</td></tr><tr><td>9</td><td><code>dbg</code></td><td>Energyplus debug output</td></tr><tr><td>10</td><td><code>delight</code></td><td>EnergyPlus DElight simulation inputs and outputs</td></tr><tr><td>11</td><td><code>dfs</code></td><td>EnergyPlus daylighting factor for exterior windows</td></tr><tr><td>12</td><td><code>dxf</code></td><td>EnergyPlus surface drawing output</td></tr><tr><td>13</td><td><code>edd</code></td><td>EnergyPlus EMS report</td></tr><tr><td>14</td><td><code>eio</code></td><td>EnergyPlus standard and optional reports</td></tr><tr><td>15</td><td><code>end</code></td><td>EnergyPlus simulation status in one line</td></tr><tr><td>16</td><td><code>epjson</code></td><td>EnergyPlus epJSON input converted from IDF</td></tr><tr><td>17</td><td><code>epmdet</code></td><td>EPMacro inputs echo</td></tr><tr><td>18</td><td><code>epmidf</code></td><td>EPMacro IDF output</td></tr><tr><td>19</td><td><code>epw</code></td><td>EnergyPlus Weather File input</td></tr><tr><td>20</td><td><code>err</code></td><td>EnergyPlus error summary</td></tr><tr><td>21</td><td><code>eso</code></td><td>EnergyPlus standard output</td></tr><tr><td>22</td><td><code>experr</code></td><td>ExpandObjects error summary</td></tr><tr><td>23</td><td><code>expidf</code></td><td>ExpandObjects IDF output</td></tr><tr><td>24</td><td><code>glhe</code></td><td>EnergyPlus ground heat exchange file</td></tr><tr><td>25</td><td><code>idf</code></td><td>EnergyPlus IDF input</td></tr><tr><td>26</td><td><code>imf</code></td><td>EPMacro IMF input</td></tr><tr><td>27</td><td><code>iperr</code></td><td>convertESOMTR error summary</td></tr><tr><td>28</td><td><code>ipeso</code></td><td>convertESOMTR standard output in IP units</td></tr><tr><td>29</td><td><code>ipmtr</code></td><td>convertESOMTR meter output in IP units</td></tr><tr><td>30</td><td><code>json</code></td><td>EnergyPlus JSON time series output introduced since v9.5</td></tr><tr><td>31</td><td><code>log</code></td><td>EnergyPlus log output</td></tr><tr><td>32</td><td><code>map</code></td><td>EnergyPlus daylighting intensity map output</td></tr><tr><td>33</td><td><code>mdd</code></td><td>EnergyPlus meter list</td></tr><tr><td>34</td><td><code>meter</code></td><td>EnergyPlus meter CSV output</td></tr><tr><td>35</td><td><code>msgpack</code></td><td>EnergyPlus MessagePack binary output introduced since v9.5</td></tr><tr><td>36</td><td><code>mtd</code></td><td>EnergyPlus meter details</td></tr><tr><td>37</td><td><code>mtr</code></td><td>EnergyPlus meter output</td></tr><tr><td>38</td><td><code>perflog</code></td><td>EnergyPlus log for `PerformancePrecisionTradeoffs</td></tr><tr><td>39</td><td><code>rdd</code></td><td>EnergyPlus report variable names</td></tr><tr><td>40</td><td><code>rvaudit</code></td><td>ReadVarsESO input echo</td></tr><tr><td>41</td><td><code>sci</code></td><td>EnergyPlus cost benefit calculation information</td></tr><tr><td>42</td><td><code>screen</code></td><td>EnergyPlus window screen transmittance map output</td></tr><tr><td>43</td><td><code>shading</code></td><td>EnergyPlus surface shading CSV output</td></tr><tr><td>44</td><td><code>shd</code></td><td>EnergyPlus surface shading combination report</td></tr><tr><td>45</td><td><code>slab_ger</code></td><td>Slab error summary</td></tr><tr><td>46</td><td><code>slab_gtp</code></td><td>Slab ground temperature output</td></tr><tr><td>47</td><td><code>slab_out</code></td><td>Slab IDF output</td></tr><tr><td>48</td><td><code>sln</code></td><td>EnergyPlus <code>Output:Surfaces:List, Lines</code> output</td></tr><tr><td>49</td><td><code>sqlite</code></td><td>EnergyPlus SQLite output</td></tr><tr><td>50</td><td><code>sqlite_err</code></td><td>EnergyPlus SQLite error summary</td></tr><tr><td>51</td><td><code>ssz</code></td><td>EnergyPlus system sizing outputs in CSV, TAB or TXT format</td></tr><tr><td>52</td><td><code>svg</code></td><td>HVAC-Diagram HVAC diagram output</td></tr><tr><td>53</td><td><code>table</code></td><td>EnergyPlus tabular outputs in CSV, TAB, TXT, HTM, or XML format</td></tr><tr><td>54</td><td><code>variable</code></td><td>EnergyPlus report variable CSV output</td></tr><tr><td>55</td><td><code>wrl</code></td><td>EnergyPlus <code>Output:Surfaces:List, VRML</code> output</td></tr><tr><td>56</td><td><code>zsz</code></td><td>EnergyPlus system sizing outputs in CSV, TAB or TXT format</td></tr><tr><td>57</td><td><code>resource</code></td><td>External file resources used for the simulation, e.g. <code>Schedule:File</code></td></tr></table><p></p>
+</div><p></p><div class="section">
 <h4 id="returns-7">Returns<a class="anchor" aria-label="anchor" href="#returns-7"></a></h4>
 <p>If <code>FALSE</code>, a character vector. Otherwise, a named list.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-8">Examples<a class="anchor" aria-label="anchor" href="#examples-8"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# list all files in the output directory
-job$list_files(simplify = TRUE)
-
-# get a full list of all possible inputs and outputs even though they
-# may not exist for current simulation
-job$list_files()
-
-# return the full paths instead of just file names
-job$locate_output(full = TRUE)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># list all files in the output directory</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">list_files</span><span class="op">(</span>simplify <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get a full list of all possible inputs and outputs even though they</span></span>
+<span><span class="co"># may not exist for current simulation</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">list_files</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># return the full paths instead of just file names</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">locate_output</span><span class="op">(</span>full <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-locate_output"></a><div class="section">
-<h3 id="method-locate-output-">Method <code>locate_output()</code><a class="anchor" aria-label="anchor" href="#method-locate-output-"></a></h3>
+<p></p><hr><a id="method-EplusJob-locate_output"></a><div class="section">
+<h3 id="eplusjob-locate-output-"><code>EplusJob$locate_output()</code><a class="anchor" aria-label="anchor" href="#eplusjob-locate-output-"></a></h3>
 <p>Get path of output file</p><div class="section">
 <h4 id="usage-9">Usage<a class="anchor" aria-label="anchor" href="#usage-9"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">locate_output</span><span class="op">(</span>suffix <span class="op">=</span> <span class="st">".err"</span>, strict <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>suffix</code></dt>
 <dd><p>A string that indicates the file extension of
 simulation output. Default: <code>".err"</code>.</p></dd>
 
-
-<dt><code>strict</code></dt>
+      <dt><code>strict</code></dt>
 <dd><p>If <code>TRUE</code>, it will check if the simulation was
 terminated, is still running or the file exists or not.
 Default: <code>TRUE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-8">Details<a class="anchor" aria-label="anchor" href="#details-8"></a></h4>
 <p><code>$locate_output()</code> returns the path of a single output file specified
 by file suffix.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-9">Examples<a class="anchor" aria-label="anchor" href="#examples-9"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# get the file path of the error file
-job$locate_output(".err", strict = FALSE)
-
-# can use to detect if certain output file exists
-job$locate_output(".expidf", strict = TRUE)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># get the file path of the error file</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">locate_output</span><span class="op">(</span><span class="st">".err"</span>, strict <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># can use to detect if certain output file exists</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">locate_output</span><span class="op">(</span><span class="st">".expidf"</span>, strict <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-read_rdd"></a><div class="section">
-<h3 id="method-read-rdd-">Method <code><a href="rdd.html">read_rdd()</a></code><a class="anchor" aria-label="anchor" href="#method-read-rdd-"></a></h3>
+<p></p><hr><a id="method-EplusJob-read_rdd"></a><div class="section">
+<h3 id="eplusjob-read-rdd-"><code>EplusJob$read_rdd()</code><a class="anchor" aria-label="anchor" href="#eplusjob-read-rdd-"></a></h3>
 <p>Read Report Data Dictionary (RDD) file</p><div class="section">
 <h4 id="usage-10">Usage<a class="anchor" aria-label="anchor" href="#usage-10"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">read_rdd</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-9">Details<a class="anchor" aria-label="anchor" href="#details-9"></a></h4>
 <p><code>$read_rdd()</code> return the core data of Report Data Dictionary (RDD)
 file. For details, please see <code><a href="rdd.html">read_rdd()</a></code>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-8">Returns<a class="anchor" aria-label="anchor" href="#returns-8"></a></h4>
 <p>An <a href="rdd.html">RddFile</a> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-10">Examples<a class="anchor" aria-label="anchor" href="#examples-10"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-job$read_rdd()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">job</span><span class="op">$</span><span class="fu">read_rdd</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-read_mdd"></a><div class="section">
-<h3 id="method-read-mdd-">Method <code><a href="rdd.html">read_mdd()</a></code><a class="anchor" aria-label="anchor" href="#method-read-mdd-"></a></h3>
+<p></p><hr><a id="method-EplusJob-read_mdd"></a><div class="section">
+<h3 id="eplusjob-read-mdd-"><code>EplusJob$read_mdd()</code><a class="anchor" aria-label="anchor" href="#eplusjob-read-mdd-"></a></h3>
 <p>Read Report Data Dictionary (RDD) file</p><div class="section">
 <h4 id="usage-11">Usage<a class="anchor" aria-label="anchor" href="#usage-11"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">read_mdd</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-10">Details<a class="anchor" aria-label="anchor" href="#details-10"></a></h4>
 <p><code>$read_mdd()</code> return the core data of Meter Data Dictionary (MDD)
 file. For details, please see <code><a href="rdd.html">read_mdd()</a></code>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-9">Returns<a class="anchor" aria-label="anchor" href="#returns-9"></a></h4>
 <p>An <a href="rdd.html">MddFile</a> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-11">Examples<a class="anchor" aria-label="anchor" href="#examples-11"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-job$read_mdd()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">job</span><span class="op">$</span><span class="fu">read_mdd</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-list_table"></a><div class="section">
-<h3 id="method-list-table-">Method <code>list_table()</code><a class="anchor" aria-label="anchor" href="#method-list-table-"></a></h3>
+<p></p><hr><a id="method-EplusJob-list_table"></a><div class="section">
+<h3 id="eplusjob-list-table-"><code>EplusJob$list_table()</code><a class="anchor" aria-label="anchor" href="#eplusjob-list-table-"></a></h3>
 <p>List all table names in EnergyPlus SQL output</p><div class="section">
 <h4 id="usage-12">Usage<a class="anchor" aria-label="anchor" href="#usage-12"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">list_table</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-11">Details<a class="anchor" aria-label="anchor" href="#details-11"></a></h4>
 <p><code>$list_table()</code> returns all available table and view names in the
 EnergyPlus SQLite file.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-10">Returns<a class="anchor" aria-label="anchor" href="#returns-10"></a></h4>
 <p>A character vector</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-12">Examples<a class="anchor" aria-label="anchor" href="#examples-12"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-job$list_table()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">job</span><span class="op">$</span><span class="fu">list_table</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-read_table"></a><div class="section">
-<h3 id="method-read-table-">Method <code>read_table()</code><a class="anchor" aria-label="anchor" href="#method-read-table-"></a></h3>
+<p></p><hr><a id="method-EplusJob-read_table"></a><div class="section">
+<h3 id="eplusjob-read-table-"><code>EplusJob$read_table()</code><a class="anchor" aria-label="anchor" href="#eplusjob-read-table-"></a></h3>
 <p>Read a single table from EnergyPlus SQL output</p><div class="section">
 <h4 id="usage-13">Usage<a class="anchor" aria-label="anchor" href="#usage-13"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">read_table</span><span class="op">(</span><span class="va">name</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>name</code></dt>
 <dd><p>A single string specifying the name of table to read.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-12">Details<a class="anchor" aria-label="anchor" href="#details-12"></a></h4>
 <p><code>$read_table()</code> takes a valid table <code>name</code> of those from
 <a href="../../eplusr/html/EplusJob.html#method-list_table"><code>$list_table()</code></a>
 and returns that table data in a <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> format.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-11">Returns<a class="anchor" aria-label="anchor" href="#returns-11"></a></h4>
 <p>A <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code>.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-13">Examples<a class="anchor" aria-label="anchor" href="#examples-13"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# read a specific table
-job$read_table("Zones")
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># read a specific table</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">read_table</span><span class="op">(</span><span class="st">"Zones"</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-report_data_dict"></a><div class="section">
-<h3 id="method-report-data-dict-">Method <code>report_data_dict()</code><a class="anchor" aria-label="anchor" href="#method-report-data-dict-"></a></h3>
+<p></p><hr><a id="method-EplusJob-report_data_dict"></a><div class="section">
+<h3 id="eplusjob-report-data-dict-"><code>EplusJob$report_data_dict()</code><a class="anchor" aria-label="anchor" href="#eplusjob-report-data-dict-"></a></h3>
 <p>Read report data dictionary from EnergyPlus SQL output</p><div class="section">
 <h4 id="usage-14">Usage<a class="anchor" aria-label="anchor" href="#usage-14"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">report_data_dict</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-13">Details<a class="anchor" aria-label="anchor" href="#details-13"></a></h4>
 <p><code>$report_data_dict()</code> returns a <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> which
 contains all information about report data.</p>
 <p>For details on the meaning of each columns, please see "2.20.2.1
 ReportDataDictionary Table" in EnergyPlus "Output Details and
 Examples" documentation.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-12">Returns<a class="anchor" aria-label="anchor" href="#returns-12"></a></h4>
 <p>A <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> of 10 columns:</p><ul><li><p><code>report_data_dictionary_index</code>: The integer used to link the
 dictionary data to the variable data. Mainly useful when joining
@@ -790,19 +683,16 @@ different tables</p></li>
 <li><p><code>schedule_name</code>: Name the the schedule that controls reporting
 frequency.</p></li>
 <li><p><code>units</code>: The data units</p></li>
-</ul></div>
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="examples-14">Examples<a class="anchor" aria-label="anchor" href="#examples-14"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-job$report_data_dict()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">job</span><span class="op">$</span><span class="fu">report_data_dict</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-report_data"></a><div class="section">
-<h3 id="method-report-data-">Method <code>report_data()</code><a class="anchor" aria-label="anchor" href="#method-report-data-"></a></h3>
+<p></p><hr><a id="method-EplusJob-report_data"></a><div class="section">
+<h3 id="eplusjob-report-data-"><code>EplusJob$report_data()</code><a class="anchor" aria-label="anchor" href="#eplusjob-report-data-"></a></h3>
 <p>Read report data</p><div class="section">
 <h4 id="usage-15">Usage<a class="anchor" aria-label="anchor" href="#usage-15"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span></span>
@@ -823,9 +713,7 @@ job$report_data_dict()
 <span>  day_type <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  environment_name <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-8">Arguments<a class="anchor" aria-label="anchor" href="#arguments-8"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>key_value</code></dt>
 <dd><p>A character vector to identify key values of the
@@ -837,8 +725,7 @@ current simulation output can be obtained using
 <a href="../../eplusr/html/EplusSql.html#method-report_data_dict"><code>$report_data_dict()</code></a>.
 Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>name</code></dt>
+      <dt><code>name</code></dt>
 <dd><p>A character vector to identify names of the data. If
 <code>NULL</code>, all names of that variable will be returned. If
 <code>key_value</code> is a data.frame, <code>name</code> is ignored. All available
@@ -846,43 +733,36 @@ Default: <code>NULL</code>.</p></dd>
 <a href="../../eplusr/html/EplusSql.html#method-report_data_dict"><code>$report_data_dict()</code></a>.
 Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>year</code></dt>
+      <dt><code>year</code></dt>
 <dd><p>Year of the date time in column <code>datetime</code>. If <code>NULL</code>, it
 will calculate a year value that meets the start day of week
 restriction for each environment. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>tz</code></dt>
+      <dt><code>tz</code></dt>
 <dd><p>Time zone of date time in column <code>datetime</code>. Default:
 <code>"UTC"</code>.</p></dd>
 
-
-<dt><code>case</code></dt>
+      <dt><code>case</code></dt>
 <dd><p>If not <code>NULL</code>, a character column will be added indicates
 the case of this simulation. If <code>"auto"</code>, the name of the IDF
 file without extension is used.</p></dd>
 
-
-<dt><code>all</code></dt>
+      <dt><code>all</code></dt>
 <dd><p>If <code>TRUE</code>, extra columns are also included in the returned
 <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code>.</p></dd>
 
-
-<dt><code>wide</code></dt>
+      <dt><code>wide</code></dt>
 <dd><p>If <code>TRUE</code>, the output is formatted in the same way as
 standard EnergyPlus csv output file.</p></dd>
 
-
-<dt><code>period</code></dt>
+      <dt><code>period</code></dt>
 <dd><p>A Date or POSIXt vector used to specify which time
 period to return. The year value does not matter and only
 month, day, hour and minute value will be used when
 subsetting. If <code>NULL</code>, all time period of data is returned.
 Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>month, day, hour, minute</code></dt>
+      <dt><code>month, day, hour, minute</code></dt>
 <dd><p>Each is an integer vector for month,
 day, hour, minute subsetting of <code>datetime</code> column when
 querying on the SQL database. If <code>NULL</code>, no subsetting is
@@ -891,14 +771,12 @@ performed on those components. All possible <code>month</code>, <code>day</code>
 <a href="../../eplusr/html/EplusSql.html#method-read_table"><code>$read_table("Time")</code></a>.
 Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>interval</code></dt>
+      <dt><code>interval</code></dt>
 <dd><p>An integer vector used to specify which interval
 length of report to extract. If <code>NULL</code>, all interval will be
 used. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>simulation_days</code></dt>
+      <dt><code>simulation_days</code></dt>
 <dd><p>An integer vector to specify which simulation
 day data to extract. Note that this number resets after warmup
 and at the beginning of an environment period. All possible
@@ -906,8 +784,7 @@ and at the beginning of an environment period. All possible
 <a href="../../eplusr/html/EplusSql.html#method-read_table"><code>$read_table("Time")</code></a>.
 If <code>NULL</code>, all simulation days will be used. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>day_type</code></dt>
+      <dt><code>day_type</code></dt>
 <dd><p>A character vector to specify which day type of data
 to extract. All possible day types are: <code>Sunday</code>, <code>Monday</code>,
 <code>Tuesday</code>, <code>Wednesday</code>, <code>Thursday</code>, <code>Friday</code>, <code>Saturday</code>,
@@ -916,8 +793,7 @@ and <code>CustomDay2</code>. All possible values for current simulation
 output can be obtained using
 <a href="../../eplusr/html/EplusSql.html#method-read_table"><code>$read_table("Time")</code></a>.</p></dd>
 
-
-<dt><code>environment_name</code></dt>
+      <dt><code>environment_name</code></dt>
 <dd><p>A character vector to specify which
 environment data to extract. If <code>NULL</code>, all environment data
 are returned. Default: <code>NULL</code>. All possible
@@ -927,8 +803,7 @@ obtained using:</p>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-14">Details<a class="anchor" aria-label="anchor" href="#details-14"></a></h4>
 <p><code>$report_data()</code> extracts the report data in a
 <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> using key values, variable names and other
@@ -992,57 +867,51 @@ and date time components are also returned, including:
 <code>datetime</code>, <code>month</code>, <code>day</code>, <code>hour</code>, <code>minute</code>, <code>day_type</code>.</p>
 <p>For convenience, input character arguments matching in
 <code>$report_data()</code> are <strong>case-insensitive</strong>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-13">Returns<a class="anchor" aria-label="anchor" href="#returns-13"></a></h4>
 <p>A <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code>.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-15">Examples<a class="anchor" aria-label="anchor" href="#examples-15"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# read all report data
-job$report_data()
-
-# specify output variables using report data dictionary
-dict &lt;- job$report_data_dict()
-job$report_data(dict[units == "C"])
-
-# specify output variables using 'key_value' and 'name'
-job$report_data("environment", "site outdoor air drybulb temperature")
-
-# explicitly specify year value and time zone
-job$report_data(dict[1], year = 2020, tz = "Etc/GMT+8")
-
-# explicitly specify case name
-job$report_data(dict[1], case = "example")
-
-# get all possible columns
-job$report_data(dict[1], all = TRUE)
-
-# return in a format that is similar as EnergyPlus CSV output
-job$report_data(dict[1], wide = TRUE)
-
-# return in a format that is similar as EnergyPlus CSV output with
-# extra columns
-job$report_data(dict[1], wide = TRUE, all = TRUE)
-
-# only get data at the working hour on the first Monday
-job$report_data(dict[1], hour = 8:18, day_type = "monday", simulation_days = 1:7)
-
-# only get specified run period data
-job$read_table("EnvironmentPeriods") # possible environment name
-job$report_data(dict[1], environment_name = "San Francisco Intl Ap CA USA TMY3 WMO#=724940")
-# can also be done using 'environment_period_index' column
-job$report_data(dict[1], all = TRUE)[environment_period_index == 3L]
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># read all report data</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># specify output variables using report data dictionary</span></span>
+<span><span class="va">dict</span> <span class="op">&lt;-</span> <span class="va">job</span><span class="op">$</span><span class="fu">report_data_dict</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span><span class="va">dict</span><span class="op">[</span><span class="va">units</span> <span class="op">==</span> <span class="st">"C"</span><span class="op">]</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># specify output variables using 'key_value' and 'name'</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span><span class="st">"environment"</span>, <span class="st">"site outdoor air drybulb temperature"</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># explicitly specify year value and time zone</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span><span class="va">dict</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span>, year <span class="op">=</span> <span class="fl">2020</span>, tz <span class="op">=</span> <span class="st">"Etc/GMT+8"</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># explicitly specify case name</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span><span class="va">dict</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span>, case <span class="op">=</span> <span class="st">"example"</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get all possible columns</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span><span class="va">dict</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span>, all <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># return in a format that is similar as EnergyPlus CSV output</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span><span class="va">dict</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span>, wide <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># return in a format that is similar as EnergyPlus CSV output with</span></span>
+<span><span class="co"># extra columns</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span><span class="va">dict</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span>, wide <span class="op">=</span> <span class="cn">TRUE</span>, all <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># only get data at the working hour on the first Monday</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span><span class="va">dict</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span>, hour <span class="op">=</span> <span class="fl">8</span><span class="op">:</span><span class="fl">18</span>, day_type <span class="op">=</span> <span class="st">"monday"</span>, simulation_days <span class="op">=</span> <span class="fl">1</span><span class="op">:</span><span class="fl">7</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># only get specified run period data</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">read_table</span><span class="op">(</span><span class="st">"EnvironmentPeriods"</span><span class="op">)</span> <span class="co"># possible environment name</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span><span class="va">dict</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span>, environment_name <span class="op">=</span> <span class="st">"San Francisco Intl Ap CA USA TMY3 WMO#=724940"</span><span class="op">)</span></span>
+<span><span class="co"># can also be done using 'environment_period_index' column</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">report_data</span><span class="op">(</span><span class="va">dict</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span>, all <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span><span class="op">[</span><span class="va">environment_period_index</span> <span class="op">==</span> <span class="fl">3L</span><span class="op">]</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-tabular_data"></a><div class="section">
-<h3 id="method-tabular-data-">Method <code>tabular_data()</code><a class="anchor" aria-label="anchor" href="#method-tabular-data-"></a></h3>
+<p></p><hr><a id="method-EplusJob-tabular_data"></a><div class="section">
+<h3 id="eplusjob-tabular-data-"><code>EplusJob$tabular_data()</code><a class="anchor" aria-label="anchor" href="#eplusjob-tabular-data-"></a></h3>
 <p>Read tabular data</p><div class="section">
 <h4 id="usage-16">Usage<a class="anchor" aria-label="anchor" href="#usage-16"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">tabular_data</span><span class="op">(</span></span>
@@ -1054,9 +923,7 @@ job$report_data(dict[1], all = TRUE)[environment_period_index == 3L]
 <span>  wide <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  string_value <span class="op">=</span> <span class="op">!</span><span class="va">wide</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-9">Arguments<a class="anchor" aria-label="anchor" href="#arguments-9"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>report_name, report_for, table_name, column_name, row_name</code></dt>
 <dd><p>Each is
@@ -1064,14 +931,12 @@ a character vector for subsetting when querying the SQL
 database.  For the meaning of each argument, please see the
 description above.</p></dd>
 
-
-<dt><code>wide</code></dt>
+      <dt><code>wide</code></dt>
 <dd><p>If <code>TRUE</code>, each table will be converted into the similar
 format as it is shown in EnergyPlus HTML output file. Default:
 <code>FALSE</code>.</p></dd>
 
-
-<dt><code>string_value</code></dt>
+      <dt><code>string_value</code></dt>
 <dd><p>Only applicable when <code>wide</code> is <code>TRUE</code>. If
 <code>string_value</code> is <code>FALSE</code>, instead of keeping all values as
 characters, values in possible numeric columns are converted
@@ -1082,8 +947,7 @@ numeric columns indicate column that:</p><ul><li><p>columns that have associated
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-15">Details<a class="anchor" aria-label="anchor" href="#details-15"></a></h4>
 <p><code>$tabular_data()</code> extracts the tabular data in a
 <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> using report, table, column and row name
@@ -1099,51 +963,43 @@ specifications. The returned <code><a href="https://rdrr.io/pkg/data.table/man/d
 <li><p><code>value</code>: The value of the record <strong>in string format</strong> by default</p></li>
 </ul><p>For convenience, input character arguments matching in
 <code>$tabular_data()</code> are <strong>case-insensitive</strong>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-14">Returns<a class="anchor" aria-label="anchor" href="#returns-14"></a></h4>
 <p>A <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> with 8 columns (when <code>wide</code> is
 <code>FALSE</code>) or a named list of <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code>s where the
 names are the combination of <code>report_name</code>, <code>report_for</code> and
 <code>table_name</code>.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-16">Examples<a class="anchor" aria-label="anchor" href="#examples-16"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# read all tabular data
-job$tabular_data()
-
-# explicitly specify data you want
-str(job$tabular_data(
-    report_name = "AnnualBuildingUtilityPerformanceSummary",
-    table_name = "Site and Source Energy",
-    column_name = "Total Energy",
-    row_name = "Total Site Energy"
-))
-
-# get tabular data in wide format and coerce numeric values
-str(job$tabular_data(
-    report_name = "AnnualBuildingUtilityPerformanceSummary",
-    table_name = "Site and Source Energy",
-    column_name = "Total Energy",
-    row_name = "Total Site Energy",
-    wide = TRUE, string_value = FALSE
-))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># read all tabular data</span></span>
+<span><span class="va">job</span><span class="op">$</span><span class="fu">tabular_data</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># explicitly specify data you want</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">job</span><span class="op">$</span><span class="fu">tabular_data</span><span class="op">(</span></span>
+<span>    report_name <span class="op">=</span> <span class="st">"AnnualBuildingUtilityPerformanceSummary"</span>,</span>
+<span>    table_name <span class="op">=</span> <span class="st">"Site and Source Energy"</span>,</span>
+<span>    column_name <span class="op">=</span> <span class="st">"Total Energy"</span>,</span>
+<span>    row_name <span class="op">=</span> <span class="st">"Total Site Energy"</span></span>
+<span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># get tabular data in wide format and coerce numeric values</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">job</span><span class="op">$</span><span class="fu">tabular_data</span><span class="op">(</span></span>
+<span>    report_name <span class="op">=</span> <span class="st">"AnnualBuildingUtilityPerformanceSummary"</span>,</span>
+<span>    table_name <span class="op">=</span> <span class="st">"Site and Source Energy"</span>,</span>
+<span>    column_name <span class="op">=</span> <span class="st">"Total Energy"</span>,</span>
+<span>    row_name <span class="op">=</span> <span class="st">"Total Site Energy"</span>,</span>
+<span>    wide <span class="op">=</span> <span class="cn">TRUE</span>, string_value <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-EplusJob-print"></a><div class="section">
-<h3 id="method-print-">Method <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code><a class="anchor" aria-label="anchor" href="#method-print-"></a></h3>
+<p></p><hr><a id="method-EplusJob-print"></a><div class="section">
+<h3 id="eplusjob-print-"><code>EplusJob$print()</code><a class="anchor" aria-label="anchor" href="#eplusjob-print-"></a></h3>
 <p>Print <code>EplusSql</code> object</p><div class="section">
 <h4 id="usage-17">Usage<a class="anchor" aria-label="anchor" href="#usage-17"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">EplusJob</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-16">Details<a class="anchor" aria-label="anchor" href="#details-16"></a></h4>
 <p><code>$print()</code> shows the core information of this <code>EplusJob</code> object,
 including the path of model and weather, the version and path of
@@ -1151,23 +1007,16 @@ EnergyPlus used to run simulations, and the simulation job status.</p>
 <p><code>$print()</code> is quite useful to get the simulation status, especially
 when <code>wait</code> is <code>FALSE</code> in <code>$run()</code>. The job status will be updated
 and printed whenever <code>$print()</code> is called.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-15">Returns<a class="anchor" aria-label="anchor" href="#returns-15"></a></h4>
 <p>The <code>EplusSql</code> object itself, invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-17">Examples<a class="anchor" aria-label="anchor" href="#examples-17"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-job$print()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">job</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
-
 </div>
+
 
     </div>
 
@@ -1175,7 +1024,7 @@ job$print()
     <h2>Examples</h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$new`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$new()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1195,7 +1044,7 @@ job$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$version`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$version()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1204,7 +1053,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$path`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$path()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1215,7 +1064,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$run`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$run()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1245,7 +1094,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$kill`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$kill()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1254,7 +1103,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$status`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$status()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1263,7 +1112,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$errors`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$errors()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1275,7 +1124,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$output_dir`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$output_dir()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1287,7 +1136,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$list_files`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$list_files()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1304,7 +1153,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$locate_output`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$locate_output()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1317,7 +1166,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$read_rdd`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$read_rdd()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1326,7 +1175,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$read_mdd`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$read_mdd()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1335,7 +1184,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$list_table`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$list_table()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1344,7 +1193,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$read_table`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$read_table()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1354,7 +1203,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$report_data_dict`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$report_data_dict()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1363,7 +1212,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$report_data`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$report_data()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1405,7 +1254,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$tabular_data`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$tabular_data()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1432,7 +1281,7 @@ job$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `EplusJob$print`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `EplusJob$print()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>

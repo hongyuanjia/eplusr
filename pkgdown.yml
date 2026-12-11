@@ -2,6 +2,7 @@ pandoc: 3.8.3
 pkgdown: 2.2.1
 pkgdown_sha: ~
 articles:
+  api: api.html
   eplusr: eplusr.html
   epw: epw.html
   faq: faq.html
@@ -10,7 +11,7 @@ articles:
   param: param.html
   schedule: schedule.html
   transition: transition.html
-last_built: 2026-12-10T23:43Z
+last_built: 2026-12-11T04:14Z
 urls:
   reference: https://hongyuanjia.github.io/eplusr/reference
   article: https://hongyuanjia.github.io/eplusr/articles

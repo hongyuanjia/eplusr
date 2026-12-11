@@ -53,6 +53,9 @@
       <a href="../articles/param.html">Parametric simulations</a>
     </li>
     <li>
+      <a href="../articles/api.html">EnergyPlus library API, live sessions and R plugins</a>
+    </li>
+    <li>
       <a href="../articles/transition.html">Update IDF version</a>
     </li>
     <li>
@@ -113,7 +116,8 @@
 <span>  expand_obj <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  wait <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  echo <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  eplus <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  eplus <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  backend <span class="op">=</span> <span class="st">"cli"</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">run_multi</span><span class="op">(</span></span>
@@ -125,7 +129,8 @@
 <span>  expand_obj <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  wait <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  echo <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  eplus <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  eplus <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  backend <span class="op">=</span> <span class="st">"cli"</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -196,16 +201,36 @@ is the default, the version of EnergyPlus to use is determined by the
 version of input model. For <code>run_multi()</code>, <code>eplus</code>, if not <code>NULL</code>,
 should have the same length as <code>model</code>.</p></dd>
 
+
+<dt id="arg-backend">backend<a class="anchor" aria-label="anchor" href="#arg-backend"></a></dt>
+<dd><p>Simulation engine: <code>"cli"</code> (default), experimental <code>"api"</code>,
+or an initialization <code>function(api, state)</code> which selects the API engine.
+The API backend supports stock EnergyPlus 9.4 through 26.2 and creates a fresh R process
+for each engine run. Preprocessing and result collection use the same pipeline.
+A function is executed once in the engine worker
+before simulation. Register requests and callbacks using the supplied managed
+objects. Capture serializable lexical configuration in a self-contained closure;
+Live API objects and native pointers cannot be transferred. The return value is ignored.
+Controller failures and worker interrupts yield failed
+results with condition metadata; an explicit stop yields a stopped result.
+Results record the resolved <code>"cli"</code> or <code>"api"</code> backend; API results also carry
+<code>$api</code> metadata. Existing CLI result fields
+remain available. Job orchestration may use additional R processes.</p></dd>
+
 </dl></div>
     <div id="value">
     <h2>Value</h2>
 
-<ul><li><p>For <code>run_idf()</code>, if <code>wait</code> is <code>TRUE</code>, a named list of 11 elements:</p></li>
-</ul><table class="table table"><tr><td>No.</td><td>Column</td><td>Type</td><td>Description</td></tr><tr><td>1</td><td><code>idf</code></td><td><code>character(1)</code></td><td>Full path of input IDF file</td></tr><tr><td>2</td><td><code>epw</code></td><td><code>character(1)</code> or <code>NULL</code></td><td>Full path of input EPW file</td></tr><tr><td>3</td><td><code>version</code></td><td><code>character(1)</code></td><td>Version of called EnergyPlus</td></tr><tr><td>4</td><td><code>exit_status</code></td><td><code>integer(1)</code> or <code>NULL</code></td><td>Exit status of EnergyPlus. <code>NULL</code> if terminated or <code>wait</code> is <code>FALSE</code></td></tr><tr><td>5</td><td><code>start_time</code></td><td><code>POSIXct(1)</code></td><td>Start of time of simulation</td></tr><tr><td>6</td><td><code>end_time</code></td><td><code>POSIXct(1)</code> or <code>NULL</code></td><td>End of time of simulation. <code>NULL</code> if <code>wait</code> is <code>FALSE</code></td></tr><tr><td>7</td><td><code>output_dir</code></td><td><code>character(1)</code></td><td>Full path of simulation output directory</td></tr><tr><td>8</td><td><code>energyplus</code></td><td><code>character(1)</code></td><td>Full path of called EnergyPlus executable</td></tr><tr><td>9</td><td><code>stdout</code></td><td><code>character(1)</code> or <code>NULL</code></td><td>Standard output of EnergyPlus during simulation</td></tr><tr><td>10</td><td><code>stderr</code></td><td><code>character(1)</code> or <code>NULL</code></td><td>Standard error of EnergyPlus during simulation</td></tr><tr><td>11</td><td><code>process</code></td><td><a href="https://callr.r-lib.org/reference/r_bg.html" class="external-link">r_process</a></td><td>A process object which called EnergyPlus and ran the simulation</td></tr></table><p>If <code>wait</code> is <code>FALSE</code>, the <a href="https://callr.r-lib.org/reference/r_bg.html" class="external-link">R process</a> is directly returned.
+<ul><li><p>For <code>run_idf()</code>, if <code>wait</code> is <code>TRUE</code>, a named list containing:</p></li>
+</ul><table class="table table"><tr><td>No.</td><td>Column</td><td>Type</td><td>Description</td></tr><tr><td>1</td><td><code>idf</code></td><td><code>character(1)</code></td><td>Full path of input IDF file</td></tr><tr><td>2</td><td><code>epw</code></td><td><code>character(1)</code> or <code>NULL</code></td><td>Full path of input EPW file</td></tr><tr><td>3</td><td><code>version</code></td><td><code>character(1)</code></td><td>Version of called EnergyPlus</td></tr><tr><td>4</td><td><code>exit_status</code></td><td><code>integer(1)</code> or <code>NULL</code></td><td>Exit status of EnergyPlus. <code>NULL</code> if terminated or <code>wait</code> is <code>FALSE</code></td></tr><tr><td>5</td><td><code>start_time</code></td><td><code>POSIXct(1)</code></td><td>Start of time of simulation</td></tr><tr><td>6</td><td><code>end_time</code></td><td><code>POSIXct(1)</code> or <code>NULL</code></td><td>End of time of simulation. <code>NULL</code> if <code>wait</code> is <code>FALSE</code></td></tr><tr><td>7</td><td><code>output_dir</code></td><td><code>character(1)</code></td><td>Full path of simulation output directory</td></tr><tr><td>8</td><td><code>energyplus</code></td><td><code>character(1)</code></td><td>Full path of called EnergyPlus executable</td></tr><tr><td>9</td><td><code>stdout</code></td><td><code>character(1)</code> or <code>NULL</code></td><td>Standard output of EnergyPlus during simulation</td></tr><tr><td>10</td><td><code>stderr</code></td><td><code>character(1)</code> or <code>NULL</code></td><td>Standard error of EnergyPlus during simulation</td></tr><tr><td>11</td><td><code>process</code></td><td><a href="https://callr.r-lib.org/reference/r_bg.html" class="external-link">r_process</a></td><td>A process object which called EnergyPlus and ran the simulation</td></tr><tr><td>12</td><td><code>backend</code></td><td><code>character(1)</code></td><td>Resolved engine name, <code>"cli"</code> or <code>"api"</code></td></tr></table><p>If <code>wait</code> is <code>FALSE</code>, the <a href="https://callr.r-lib.org/reference/r_bg.html" class="external-link">R process</a> is directly returned.
 You can get the results by calling <code>result &lt;- proc$get_result()</code> (<code>proc</code> is
 the returned process). Please note that in this case, <code>result$process</code> will
-always be <code>NULL</code>. But you can easily assign it by running <code>result$process &lt;- proc</code></p><ul><li><p>For <code>rum_multi()</code>, if <code>wait</code> is TRUE, a
-<a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a> of 12 columns:</p><table class="table table"><tr><td>No.</td><td>Column</td><td>Type</td><td>Description</td></tr><tr><td>1</td><td><code>index</code></td><td><code>integer</code></td><td>Index of simulation</td></tr><tr><td>2</td><td><code>status</code></td><td><code>character</code></td><td>Simulation status</td></tr><tr><td>3</td><td><code>idf</code></td><td><code>character</code></td><td>Full path of input IDF file</td></tr><tr><td>4</td><td><code>epw</code></td><td><code>character</code></td><td>Full path of input EPW file. <code>NA</code> for design-day-only simulation</td></tr><tr><td>5</td><td><code>version</code></td><td><code>character</code></td><td>Version of EnergyPlus</td></tr><tr><td>6</td><td><code>exit_status</code></td><td><code>integer</code></td><td>Exit status of EnergyPlus. <code>NA</code> if terminated</td></tr><tr><td>7</td><td><code>start_time</code></td><td><code>POSIXct</code></td><td>Start of time of simulation</td></tr><tr><td>8</td><td><code>end_time</code></td><td><code>POSIXct</code></td><td>End of time of simulation.</td></tr><tr><td>9</td><td><code>output_dir</code></td><td><code>character</code></td><td>Full path of simulation output directory</td></tr><tr><td>10</td><td><code>energyplus</code></td><td><code>character</code></td><td>Full path of called EnergyPlus executable</td></tr><tr><td>11</td><td><code>stdout</code></td><td><code>list</code></td><td>Standard output of EnergyPlus during simulation</td></tr><tr><td>12</td><td><code>stderr</code></td><td><code>list</code></td><td>Standard error of EnergyPlus during simulation</td></tr></table><p>For column <code>status</code>, there are 4 possible values:</p><ul><li><p><code>"completed"</code>: the simulation job is completed successfully</p></li>
+always be <code>NULL</code>. But you can easily assign it by running <code>result$process &lt;- proc</code></p><ul><li><p>For <code>run_multi()</code>, if <code>wait</code> is TRUE, a
+<a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a> containing:</p><table class="table table"><tr><td>No.</td><td>Column</td><td>Type</td><td>Description</td></tr><tr><td>1</td><td><code>index</code></td><td><code>integer</code></td><td>Index of simulation</td></tr><tr><td>2</td><td><code>status</code></td><td><code>character</code></td><td>Simulation status</td></tr><tr><td>3</td><td><code>idf</code></td><td><code>character</code></td><td>Full path of input IDF file</td></tr><tr><td>4</td><td><code>epw</code></td><td><code>character</code></td><td>Full path of input EPW file. <code>NA</code> for design-day-only simulation</td></tr><tr><td>5</td><td><code>version</code></td><td><code>character</code></td><td>Version of EnergyPlus</td></tr><tr><td>6</td><td><code>exit_status</code></td><td><code>integer</code></td><td>Exit status of EnergyPlus. <code>NA</code> if terminated</td></tr><tr><td>7</td><td><code>start_time</code></td><td><code>POSIXct</code></td><td>Start of time of simulation</td></tr><tr><td>8</td><td><code>end_time</code></td><td><code>POSIXct</code></td><td>End of time of simulation.</td></tr><tr><td>9</td><td><code>output_dir</code></td><td><code>character</code></td><td>Full path of simulation output directory</td></tr><tr><td>10</td><td><code>energyplus</code></td><td><code>character</code></td><td>Full path of called EnergyPlus executable</td></tr><tr><td>11</td><td><code>stdout</code></td><td><code>list</code></td><td>Standard output of EnergyPlus during simulation</td></tr><tr><td>12</td><td><code>stderr</code></td><td><code>list</code></td><td>Standard error of EnergyPlus during simulation</td></tr><tr><td>13</td><td><code>backend</code></td><td><code>character</code></td><td>Resolved engine name, <code>"cli"</code> or <code>"api"</code></td></tr></table><p>Both result forms also include API outcome metadata as <code>api</code> when the
+API engine is selected.</p>
+<p>For column <code>status</code>, there are 5 possible values:</p><ul><li><p><code>"completed"</code>: the simulation job is completed successfully</p></li>
+<li><p><code>"stopped"</code>: the simulation was stopped early by an API callback/controller
+with partial finalized outputs</p></li>
 <li><p><code>"failed"</code>: the simulation job ended with error</p></li>
 <li><p><code>"terminated"</code>: the simulation job started but was terminated</p></li>
 <li><p><code>"cancelled"</code>: the simulation job was cancelled, i.e. did not start at all</p></li>

@@ -71,6 +71,9 @@
       <a href="../articles/param.html">Parametric simulations</a>
     </li>
     <li>
+      <a href="../articles/api.html">EnergyPlus library API, live sessions and R plugins</a>
+    </li>
+    <li>
       <a href="../articles/transition.html">Update IDF version</a>
     </li>
     <li>
@@ -124,7 +127,7 @@
                         <h4 data-toc-skip class="author">Hongyuan
 Jia</h4>
             
-            <h4 data-toc-skip class="date">2026-12-10</h4>
+            <h4 data-toc-skip class="date">2026-12-11</h4>
       
       <small class="dont-index">Source: <a href="https://github.com/hongyuanjia/eplusr/blob/master/vignettes/transition.Rmd" class="external-link"><code>vignettes/transition.Rmd</code></a></small>
       <div class="hidden name"><code>transition.Rmd</code></div>
@@ -444,7 +447,12 @@ process</p>
 <span><span class="co">#&gt; [9.5.0 --&gt; 9.6.0] SUCCEEDED.</span></span>
 <span><span class="co">#&gt; IDD v9.6.0 has not been parsed before. Try to locate 'Energy+.idd' in</span></span>
 <span><span class="co">#&gt; EnergyPlus v9.6.0 installation folder '/usr/local/EnergyPlus-9-6-0'.</span></span>
-<span><span class="co">#&gt; IDD file found: '/home/runner/.local/EnergyPlus-9-6-0/Energy+.idd'.</span></span>
+<span><span class="co">#&gt; Failed to locate 'Energy+.idd' because EnergyPlus v9.6.0 is not available.</span></span>
+<span><span class="co">#&gt; Try to locate 'V9-6-0-Energy+.idd' in EnergyPlus v26.2.0 IDFVersionUpdater</span></span>
+<span><span class="co">#&gt; folder '/home/runner/.local/EnergyPlus-26-2-0/PreProcess/IDFVersionUpdater'.</span></span>
+<span><span class="co">#&gt; --&gt; Succeeded</span></span>
+<span><span class="co">#&gt; IDD file found:</span></span>
+<span><span class="co">#&gt; '/home/runner/.local/EnergyPlus-26-2-0/PreProcess/IDFVersionUpdater/V9-6-0-Energy+.idd'.</span></span>
 <span><span class="co">#&gt; Start parsing...</span></span>
 <span><span class="co">#&gt; Parsing completed.</span></span>
 <span><span class="co">#&gt; IDFVersionUpdater:</span></span>
@@ -491,7 +499,7 @@ process</p>
 <span><span class="co">#&gt; Start parsing...</span></span>
 <span><span class="co">#&gt; Parsing completed.</span></span>
 <span><span class="co">#&gt;    user  system elapsed </span></span>
-<span><span class="co">#&gt; 428.629   4.422 430.736</span></span></code></pre></div>
+<span><span class="co">#&gt; 222.317   5.505 225.819</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="introduce-transition">Introduce <code>transition()</code><a class="anchor" aria-label="anchor" href="#introduce-transition"></a>
@@ -542,8 +550,8 @@ argument <code>save</code> to control whether to save the resultant
 <span><span class="co">#&gt; From Ver: 22.2.0 Toward Ver: 23.1.0</span></span>
 <span><span class="co">#&gt; [22.2.0 --&gt; 23.1.0] SUCCEEDED.</span></span>
 <span><span class="co">#&gt;    user  system elapsed </span></span>
-<span><span class="co">#&gt;   2.925   0.007   2.474</span></span></code></pre></div>
-<p>It is about 174.1 times faster.</p>
+<span><span class="co">#&gt;   1.144   0.018   0.875</span></span></code></pre></div>
+<p>It is about 258.1 times faster.</p>
 <p>Fast is always good. The most important thing is to ensure that
 <code><a href="../reference/transition.html">transition()</a></code> can provide reasonable results. Here we
 compare the results.</p>

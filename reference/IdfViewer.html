@@ -54,6 +54,9 @@ simulation results to the geometries."><meta property="og:image" content="https:
       <a href="../articles/param.html">Parametric simulations</a>
     </li>
     <li>
+      <a href="../articles/api.html">EnergyPlus library API, live sessions and R plugins</a>
+    </li>
+    <li>
       <a href="../articles/transition.html">Update IDF version</a>
     </li>
     <li>
@@ -136,8 +139,7 @@ path to an IDF file or an <a href="Idf.html">Idf</a> object. In this case, an
 
 <div class="section">
 <h3 id="public-methods">Public methods<a class="anchor" aria-label="anchor" href="#public-methods"></a></h3>
-
-<ul><li><p><a href="#method-IdfViewer-new"><code>IdfViewer$new()</code></a></p></li>
+<p></p><ul><li><p><a href="#method-IdfViewer-initialize"><code>IdfViewer$new()</code></a></p></li>
 <li><p><a href="#method-IdfViewer-parent"><code>IdfViewer$parent()</code></a></p></li>
 <li><p><a href="#method-IdfViewer-geometry"><code>IdfViewer$geometry()</code></a></p></li>
 <li><p><a href="#method-IdfViewer-device"><code>IdfViewer$device()</code></a></p></li>
@@ -155,14 +157,12 @@ path to an IDF file or an <a href="Idf.html">Idf</a> object. In this case, an
 <li><p><a href="#method-IdfViewer-close"><code>IdfViewer$close()</code></a></p></li>
 <li><p><a href="#method-IdfViewer-snapshot"><code>IdfViewer$snapshot()</code></a></p></li>
 <li><p><a href="#method-IdfViewer-print"><code>IdfViewer$print()</code></a></p></li>
-</ul></div><p></p><hr><a id="method-IdfViewer-new"></a><div class="section">
-<h3 id="method-new-">Method <code>new()</code><a class="anchor" aria-label="anchor" href="#method-new-"></a></h3>
+</ul></div><p></p><hr><a id="method-IdfViewer-initialize"></a><div class="section">
+<h3 id="idfviewer-new-"><code>IdfViewer$new()</code><a class="anchor" aria-label="anchor" href="#idfviewer-new-"></a></h3>
 <p>Create an <code>IdfViewer</code> object</p><div class="section">
 <h4 id="usage">Usage<a class="anchor" aria-label="anchor" href="#usage"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va"><a href="../reference/IdfViewer.html">IdfViewer</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">geometry</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments">Arguments<a class="anchor" aria-label="anchor" href="#arguments"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>geometry</code></dt>
 <dd><p>An <a href="IdfGeometry.html">IdfGeometry</a> object. <code>geometry</code> can also be a
@@ -171,116 +171,89 @@ path to an IDF file or an <a href="Idf.html">Idf</a> object. In this case, an
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns">Returns<a class="anchor" aria-label="anchor" href="#returns"></a></h4>
 <p>An <code>IdfViewer</code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples">Examples<a class="anchor" aria-label="anchor" href="#examples"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# example model shipped with eplusr from EnergyPlus v8.8
-path_idf &lt;- system.file("extdata/1ZoneUncontrolled.idf", package = "eplusr") # v8.8
-
-# create from an Idf object
-idf &lt;- read_idf(path_idf, use_idd(8.8, "auto"))
-viewer &lt;- idf_viewer(idf)
-viewer &lt;- IdfViewer$new(idf)
-
-# create from an IDF file
-viewer &lt;- idf_viewer(path_idf)
-viewer &lt;- IdfViewer$new(path_idf)
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># example model shipped with eplusr from EnergyPlus v8.8</span></span>
+<span><span class="va">path_idf</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"extdata/1ZoneUncontrolled.idf"</span>, package <span class="op">=</span> <span class="st">"eplusr"</span><span class="op">)</span> <span class="co"># v8.8</span></span>
+<span></span>
+<span><span class="co"># create from an Idf object</span></span>
+<span><span class="va">idf</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/read_idf.html">read_idf</a></span><span class="op">(</span><span class="va">path_idf</span>, <span class="fu"><a href="../reference/use_idd.html">use_idd</a></span><span class="op">(</span><span class="fl">8.8</span>, <span class="st">"auto"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">viewer</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/IdfViewer.html">idf_viewer</a></span><span class="op">(</span><span class="va">idf</span><span class="op">)</span></span>
+<span><span class="va">viewer</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/IdfViewer.html">IdfViewer</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">idf</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># create from an IDF file</span></span>
+<span><span class="va">viewer</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/IdfViewer.html">idf_viewer</a></span><span class="op">(</span><span class="va">path_idf</span><span class="op">)</span></span>
+<span><span class="va">viewer</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/IdfViewer.html">IdfViewer</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">path_idf</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-parent"></a><div class="section">
-<h3 id="method-parent-">Method <code>parent()</code><a class="anchor" aria-label="anchor" href="#method-parent-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-parent"></a><div class="section">
+<h3 id="idfviewer-parent-"><code>IdfViewer$parent()</code><a class="anchor" aria-label="anchor" href="#idfviewer-parent-"></a></h3>
 <p>Get parent <a href="Idf.html">Idf</a> object</p><div class="section">
 <h4 id="usage-1">Usage<a class="anchor" aria-label="anchor" href="#usage-1"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">parent</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h4>
 <p><code>$parent()</code> returns the parent <a href="Idf.html">Idf</a> object of current <code>IdfGeometry</code>
 object.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-1">Returns<a class="anchor" aria-label="anchor" href="#returns-1"></a></h4>
 <p>An <a href="Idf.html">Idf</a> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-1">Examples<a class="anchor" aria-label="anchor" href="#examples-1"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$parent()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">parent</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-geometry"></a><div class="section">
-<h3 id="method-geometry-">Method <code>geometry()</code><a class="anchor" aria-label="anchor" href="#method-geometry-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-geometry"></a><div class="section">
+<h3 id="idfviewer-geometry-"><code>IdfViewer$geometry()</code><a class="anchor" aria-label="anchor" href="#idfviewer-geometry-"></a></h3>
 <p>Get parent <a href="IdfGeometry.html">IdfGeometry</a> object</p><div class="section">
 <h4 id="usage-2">Usage<a class="anchor" aria-label="anchor" href="#usage-2"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">geometry</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-1">Details<a class="anchor" aria-label="anchor" href="#details-1"></a></h4>
 <p><code>$geometry()</code> returns the parent <a href="IdfGeometry.html">IdfGeometry</a> object.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-2">Returns<a class="anchor" aria-label="anchor" href="#returns-2"></a></h4>
 <p>An <a href="IdfGeometry.html">IdfGeometry</a> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-2">Examples<a class="anchor" aria-label="anchor" href="#examples-2"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$geometry()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">geometry</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-device"></a><div class="section">
-<h3 id="method-device-">Method <code>device()</code><a class="anchor" aria-label="anchor" href="#method-device-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-device"></a><div class="section">
+<h3 id="idfviewer-device-"><code>IdfViewer$device()</code><a class="anchor" aria-label="anchor" href="#idfviewer-device-"></a></h3>
 <p>Get Rgl device ID</p><div class="section">
 <h4 id="usage-3">Usage<a class="anchor" aria-label="anchor" href="#usage-3"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">device</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-2">Details<a class="anchor" aria-label="anchor" href="#details-2"></a></h4>
 <p>If Rgl is used, the Rgl device ID is returned. If WebGL is
 used, the <code>elementID</code> is returned. If no viewer has been open, <code>NULL</code>
 is returned.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-3">Returns<a class="anchor" aria-label="anchor" href="#returns-3"></a></h4>
 <p>A number or <code>NULL</code></p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-3">Examples<a class="anchor" aria-label="anchor" href="#examples-3"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$device()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">device</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-background"></a><div class="section">
-<h3 id="method-background-">Method <code>background()</code><a class="anchor" aria-label="anchor" href="#method-background-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-background"></a><div class="section">
+<h3 id="idfviewer-background-"><code>IdfViewer$background()</code><a class="anchor" aria-label="anchor" href="#idfviewer-background-"></a></h3>
 <p>Set the background color of the scene</p><div class="section">
 <h4 id="usage-4">Usage<a class="anchor" aria-label="anchor" href="#usage-4"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">background</span><span class="op">(</span>color <span class="op">=</span> <span class="st">"white"</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-1">Arguments<a class="anchor" aria-label="anchor" href="#arguments-1"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>color</code></dt>
 <dd><p>A single string giving the background color. Default:
@@ -288,18 +261,15 @@ viewer$device()
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-4">Examples<a class="anchor" aria-label="anchor" href="#examples-4"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$background("blue")
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">background</span><span class="op">(</span><span class="st">"blue"</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-viewpoint"></a><div class="section">
-<h3 id="method-viewpoint-">Method <code>viewpoint()</code><a class="anchor" aria-label="anchor" href="#method-viewpoint-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-viewpoint"></a><div class="section">
+<h3 id="idfviewer-viewpoint-"><code>IdfViewer$viewpoint()</code><a class="anchor" aria-label="anchor" href="#idfviewer-viewpoint-"></a></h3>
 <p>Set the viewpoint orientation of the scene</p><div class="section">
 <h4 id="usage-5">Usage<a class="anchor" aria-label="anchor" href="#usage-5"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">viewpoint</span><span class="op">(</span></span>
@@ -310,9 +280,7 @@ viewer$background("blue")
 <span>  zoom <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  scale <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-2">Arguments<a class="anchor" aria-label="anchor" href="#arguments-2"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>look_at</code></dt>
 <dd><p>A single string indicating a standard view. If
@@ -320,53 +288,43 @@ specified, <code>theta</code> and <code>phi</code> will be ignored. Should be
 one of <code>c("top", "bottom", "left", "right", "front", "back", "iso")</code>. <code>look_at</code> will be ignored if any of <code>theta</code> and <code>phi</code>
 is specified. Default: <code>iso</code> (i.e. isometric).</p></dd>
 
-
-<dt><code>theta</code></dt>
+      <dt><code>theta</code></dt>
 <dd><p>Theta in polar coordinates. If <code>NULL</code>, no changes will
 be made to current scene. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>phi</code></dt>
+      <dt><code>phi</code></dt>
 <dd><p>Phi in polar coordinates. If <code>NULL</code>, no changes will be
 made to current scene. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>fov</code></dt>
+      <dt><code>fov</code></dt>
 <dd><p>Field-of-view angle in degrees. If <code>0</code>, a parallel or
 orthogonal projection is used. If <code>NULL</code>, no changes will
 be made to current scene. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>zoom</code></dt>
+      <dt><code>zoom</code></dt>
 <dd><p>Zoom factor. If <code>NULL</code>, no changes will be made to
 current scene. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>scale</code></dt>
+      <dt><code>scale</code></dt>
 <dd><p>A numeric vector of length 3 giving the rescaling to
 apply to each axis. If <code>NULL</code>, no changes will be made to
 current scene. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-5">Examples<a class="anchor" aria-label="anchor" href="#examples-5"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$viewpoint()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">viewpoint</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-win_size"></a><div class="section">
-<h3 id="method-win-size-">Method <code>win_size()</code><a class="anchor" aria-label="anchor" href="#method-win-size-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-win_size"></a><div class="section">
+<h3 id="idfviewer-win-size-"><code>IdfViewer$win_size()</code><a class="anchor" aria-label="anchor" href="#idfviewer-win-size-"></a></h3>
 <p>Set the window size</p><div class="section">
 <h4 id="usage-6">Usage<a class="anchor" aria-label="anchor" href="#usage-6"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">win_size</span><span class="op">(</span>left <span class="op">=</span> <span class="fl">0</span>, top <span class="op">=</span> <span class="fl">0</span>, right <span class="op">=</span> <span class="fl">600</span>, bottom <span class="op">=</span> <span class="fl">600</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-3">Arguments<a class="anchor" aria-label="anchor" href="#arguments-3"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>left, top, right, bottom</code></dt>
 <dd><p>A single number indicating the pixels of
@@ -375,18 +333,15 @@ the displayed window. Defaults: <code>0</code> (<code>left</code>), <code>0</cod
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-6">Examples<a class="anchor" aria-label="anchor" href="#examples-6"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$win_size(0, 0, 400, 500)
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">win_size</span><span class="op">(</span><span class="fl">0</span>, <span class="fl">0</span>, <span class="fl">400</span>, <span class="fl">500</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-mouse_mode"></a><div class="section">
-<h3 id="method-mouse-mode-">Method <code>mouse_mode()</code><a class="anchor" aria-label="anchor" href="#method-mouse-mode-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-mouse_mode"></a><div class="section">
+<h3 id="idfviewer-mouse-mode-"><code>IdfViewer$mouse_mode()</code><a class="anchor" aria-label="anchor" href="#idfviewer-mouse-mode-"></a></h3>
 <p>Set the handlers of mouse control</p><div class="section">
 <h4 id="usage-7">Usage<a class="anchor" aria-label="anchor" href="#usage-7"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">mouse_mode</span><span class="op">(</span></span>
@@ -395,9 +350,7 @@ viewer$win_size(0, 0, 400, 500)
 <span>  middle <span class="op">=</span> <span class="st">"fov"</span>,</span>
 <span>  wheel <span class="op">=</span> <span class="st">"pull"</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>left, right, middle</code></dt>
 <dd><p>Refer to the buttons on a three button
@@ -405,28 +358,23 @@ mouse, or simulations of them on other mice. Defaults:
 <code>"trackball"</code> (<code>left</code>), <code>"pan"</code> (<code>right</code>) and <code>"fov"</code>
 (<code>middle</code>).</p></dd>
 
-
-<dt><code>wheel</code></dt>
+      <dt><code>wheel</code></dt>
 <dd><p>Refer to the mouse wheel. Default: <code>"pull"</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-3">Details<a class="anchor" aria-label="anchor" href="#details-3"></a></h4>
-<p>Possible values are:</p><table class="table table"><tr><td>Mode</td><td>Description</td></tr><tr><td>"none"</td><td>No action</td></tr><tr><td>"trackball"</td><td>The mouse acts as a virtual trackball. Clicking and dragging rotates the scene</td></tr><tr><td>"xAxis", "yAxis", "zAxis"</td><td>Like "trackball", but restricted to rotation about one axis</td></tr><tr><td>"polar"</td><td>The mouse affects rotations by controlling polar coordinates directly</td></tr><tr><td>"zoom"</td><td>The mouse zooms the display</td></tr><tr><td>"fov"</td><td>The mouse affects perspective by changing the field of view</td></tr><tr><td>"pull"</td><td>Rotating the mouse wheel towards the user “ pulls the scene closer”</td></tr><tr><td>"push"</td><td>The same rotation “pushes the scene away”</td></tr><tr><td>"pan"</td><td>Pan the camera view vertically or horizontally</td></tr></table></div>
-
-<div class="section">
+<p>Possible values are:</p><table class="table table"><tr><td>Mode</td><td>Description</td></tr><tr><td>"none"</td><td>No action</td></tr><tr><td>"trackball"</td><td>The mouse acts as a virtual trackball. Clicking and dragging rotates the scene</td></tr><tr><td>"xAxis", "yAxis", "zAxis"</td><td>Like "trackball", but restricted to rotation about one axis</td></tr><tr><td>"polar"</td><td>The mouse affects rotations by controlling polar coordinates directly</td></tr><tr><td>"zoom"</td><td>The mouse zooms the display</td></tr><tr><td>"fov"</td><td>The mouse affects perspective by changing the field of view</td></tr><tr><td>"pull"</td><td>Rotating the mouse wheel towards the user “ pulls the scene closer”</td></tr><tr><td>"push"</td><td>The same rotation “pushes the scene away”</td></tr><tr><td>"pan"</td><td>Pan the camera view vertically or horizontally</td></tr></table><p></p>
+</div><p></p><div class="section">
 <h4 id="examples-7">Examples<a class="anchor" aria-label="anchor" href="#examples-7"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$mouse_mode()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">mouse_mode</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-axis"></a><div class="section">
-<h3 id="method-axis-">Method <code><a href="https://rdrr.io/r/graphics/axis.html" class="external-link">axis()</a></code><a class="anchor" aria-label="anchor" href="#method-axis-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-axis"></a><div class="section">
+<h3 id="idfviewer-axis-"><code>IdfViewer$axis()</code><a class="anchor" aria-label="anchor" href="#idfviewer-axis-"></a></h3>
 <p>Toggle axis in the scene</p><div class="section">
 <h4 id="usage-8">Usage<a class="anchor" aria-label="anchor" href="#usage-8"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">axis</span><span class="op">(</span></span>
@@ -436,156 +384,120 @@ viewer$mouse_mode()
 <span>  color <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"red"</span>, <span class="st">"green"</span>, <span class="st">"blue"</span>, <span class="st">"orange"</span><span class="op">)</span>,</span>
 <span>  alpha <span class="op">=</span> <span class="fl">1</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>add</code></dt>
 <dd><p>If <code>TRUE</code>, axis is added to the scene. If <code>FALSE</code>, axis is
 removed in the scene.</p></dd>
 
-
-<dt><code>expand</code></dt>
+      <dt><code>expand</code></dt>
 <dd><p>A single number giving the factor to expand based on
 the largest X, Y and Z coordinate values. Default: <code>2.0</code>.</p></dd>
 
-
-<dt><code>width</code></dt>
+      <dt><code>width</code></dt>
 <dd><p>A number giving the line width of axis. <code>width * 2</code> is
 used for the true north axis. Default: <code>1.5</code>.</p></dd>
 
-
-<dt><code>color</code></dt>
+      <dt><code>color</code></dt>
 <dd><p>A character of length 4 giving the color of X, Y, Z and
 true north axis. Default: <code>c("red", "green", "blue", "orange")</code>.</p></dd>
 
-
-<dt><code>alpha</code></dt>
+      <dt><code>alpha</code></dt>
 <dd><p>A number giving the alpha value of axis. Default: <code>1.0</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-4">Details<a class="anchor" aria-label="anchor" href="#details-4"></a></h4>
 <p><code>$axis()</code> adds or removes X, Y and Z axis in the scene.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-4">Returns<a class="anchor" aria-label="anchor" href="#returns-4"></a></h4>
 <p>A single logical value as <code>add</code>.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-8">Examples<a class="anchor" aria-label="anchor" href="#examples-8"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$axis()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">axis</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-ground"></a><div class="section">
-<h3 id="method-ground-">Method <code>ground()</code><a class="anchor" aria-label="anchor" href="#method-ground-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-ground"></a><div class="section">
+<h3 id="idfviewer-ground-"><code>IdfViewer$ground()</code><a class="anchor" aria-label="anchor" href="#idfviewer-ground-"></a></h3>
 <p>Toggle ground in the scene</p><div class="section">
 <h4 id="usage-9">Usage<a class="anchor" aria-label="anchor" href="#usage-9"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">ground</span><span class="op">(</span>add <span class="op">=</span> <span class="cn">TRUE</span>, expand <span class="op">=</span> <span class="fl">1.02</span>, color <span class="op">=</span> <span class="st">"#EDEDEB"</span>, alpha <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>add</code></dt>
 <dd><p>If <code>TRUE</code>, ground is added to the scene. If <code>FALSE</code>,
 ground is removed in the scene.</p></dd>
 
-
-<dt><code>expand</code></dt>
+      <dt><code>expand</code></dt>
 <dd><p>A single number giving the factor to expand based on
 the largest X, Y and Z coordinate values. Default: <code>1.02</code>.</p></dd>
 
-
-<dt><code>color</code></dt>
+      <dt><code>color</code></dt>
 <dd><p>A string giving the color of ground. Default: <code>#EDEDEB</code>.</p></dd>
 
-
-<dt><code>alpha</code></dt>
+      <dt><code>alpha</code></dt>
 <dd><p>A number giving the alpha value of ground. Default: <code>1.0</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-5">Details<a class="anchor" aria-label="anchor" href="#details-5"></a></h4>
 <p><code>$ground()</code> adds or removes ground in the scene.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-5">Returns<a class="anchor" aria-label="anchor" href="#returns-5"></a></h4>
 <p>A single logical value as <code>add</code>.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-9">Examples<a class="anchor" aria-label="anchor" href="#examples-9"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$ground()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">ground</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-wireframe"></a><div class="section">
-<h3 id="method-wireframe-">Method <code>wireframe()</code><a class="anchor" aria-label="anchor" href="#method-wireframe-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-wireframe"></a><div class="section">
+<h3 id="idfviewer-wireframe-"><code>IdfViewer$wireframe()</code><a class="anchor" aria-label="anchor" href="#idfviewer-wireframe-"></a></h3>
 <p>Toggle wireframe</p><div class="section">
 <h4 id="usage-10">Usage<a class="anchor" aria-label="anchor" href="#usage-10"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">wireframe</span><span class="op">(</span>add <span class="op">=</span> <span class="cn">TRUE</span>, width <span class="op">=</span> <span class="fl">1.5</span>, color <span class="op">=</span> <span class="st">"black"</span>, alpha <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>add</code></dt>
 <dd><p>If <code>TRUE</code>, wireframe is turned on. If <code>FALSE</code>, wireframe
 is turned off. Default: <code>TRUE</code>.</p></dd>
 
-
-<dt><code>width</code></dt>
+      <dt><code>width</code></dt>
 <dd><p>A number giving the line width of axis. Default: <code>1.5</code>.</p></dd>
 
-
-<dt><code>color</code></dt>
+      <dt><code>color</code></dt>
 <dd><p>A character of length 3 giving the color of X, Y and Z
 axis. Default: <code>c("red", "green", "blue")</code>.</p></dd>
 
-
-<dt><code>alpha</code></dt>
+      <dt><code>alpha</code></dt>
 <dd><p>A number giving the alpha value of axis. Default: <code>1.0</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-6">Details<a class="anchor" aria-label="anchor" href="#details-6"></a></h4>
 <p><code>$wireframe()</code> turns on/off wireframes.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-6">Returns<a class="anchor" aria-label="anchor" href="#returns-6"></a></h4>
 <p>A single logical value as <code>add</code>.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-10">Examples<a class="anchor" aria-label="anchor" href="#examples-10"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$wireframe()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">wireframe</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-x_ray"></a><div class="section">
-<h3 id="method-x-ray-">Method <code>x_ray()</code><a class="anchor" aria-label="anchor" href="#method-x-ray-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-x_ray"></a><div class="section">
+<h3 id="idfviewer-x-ray-"><code>IdfViewer$x_ray()</code><a class="anchor" aria-label="anchor" href="#idfviewer-x-ray-"></a></h3>
 <p>Toggle X-ray face style</p><div class="section">
 <h4 id="usage-11">Usage<a class="anchor" aria-label="anchor" href="#usage-11"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">x_ray</span><span class="op">(</span>on <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-8">Arguments<a class="anchor" aria-label="anchor" href="#arguments-8"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>on</code></dt>
 <dd><p>If <code>TRUE</code>, X-ray is turned on. If <code>FALSE</code>, X-ray is turned
@@ -593,33 +505,25 @@ off. Default: <code>TRUE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-7">Details<a class="anchor" aria-label="anchor" href="#details-7"></a></h4>
 <p><code>$x_ray()</code> turns on/off X-ray face style.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-7">Returns<a class="anchor" aria-label="anchor" href="#returns-7"></a></h4>
 <p>A single logical value as <code>on</code>.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-11">Examples<a class="anchor" aria-label="anchor" href="#examples-11"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$x_ray()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">x_ray</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-render_by"></a><div class="section">
-<h3 id="method-render-by-">Method <code>render_by()</code><a class="anchor" aria-label="anchor" href="#method-render-by-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-render_by"></a><div class="section">
+<h3 id="idfviewer-render-by-"><code>IdfViewer$render_by()</code><a class="anchor" aria-label="anchor" href="#idfviewer-render-by-"></a></h3>
 <p>Set render style</p><div class="section">
 <h4 id="usage-12">Usage<a class="anchor" aria-label="anchor" href="#usage-12"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">render_by</span><span class="op">(</span>type <span class="op">=</span> <span class="st">"surface_type"</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-9">Arguments<a class="anchor" aria-label="anchor" href="#arguments-9"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>type</code></dt>
 <dd><p>A single string giving the render style. Should be one
@@ -639,27 +543,21 @@ inside face will be rendered as red.</p></li>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-8">Details<a class="anchor" aria-label="anchor" href="#details-8"></a></h4>
 <p><code>$render_by()</code> sets the render style of geometries.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-8">Returns<a class="anchor" aria-label="anchor" href="#returns-8"></a></h4>
 <p>A same value as <code>style</code>.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-12">Examples<a class="anchor" aria-label="anchor" href="#examples-12"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$render_by()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">render_by</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-show"></a><div class="section">
-<h3 id="method-show-">Method <code>show()</code><a class="anchor" aria-label="anchor" href="#method-show-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-show"></a><div class="section">
+<h3 id="idfviewer-show-"><code>IdfViewer$show()</code><a class="anchor" aria-label="anchor" href="#idfviewer-show-"></a></h3>
 <p>Show <a href="Idf.html">Idf</a> geometry</p><div class="section">
 <h4 id="usage-13">Usage<a class="anchor" aria-label="anchor" href="#usage-13"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">show</span><span class="op">(</span></span>
@@ -671,9 +569,7 @@ viewer$render_by()
 <span>  dayl_color <span class="op">=</span> <span class="st">"red"</span>,</span>
 <span>  dayl_size <span class="op">=</span> <span class="fl">5</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-10">Arguments<a class="anchor" aria-label="anchor" href="#arguments-10"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>type</code></dt>
 <dd><p>A character vector of geometry components to show. If
@@ -688,111 +584,89 @@ a subset of following:</p><ul><li><p><code>"floor"</code></p></li>
 <li><p><code>"daylighting"</code></p></li>
 </ul></dd>
 
-
-<dt><code>zone</code></dt>
+      <dt><code>zone</code></dt>
 <dd><p>A character vector of names or an integer vector of IDs
 of zones in current <a href="Idf.html">Idf</a> to show. If <code>NULL</code>, no subsetting is
 performed.</p></dd>
 
-
-<dt><code>space</code></dt>
+      <dt><code>space</code></dt>
 <dd><p>A character vector of names or an integer vector of IDs
 of spaces in current <a href="Idf.html">Idf</a> to show. If <code>NULL</code>, no subsetting is
 performed.</p></dd>
 
-
-<dt><code>surface</code></dt>
+      <dt><code>surface</code></dt>
 <dd><p>A character vector of names or an integer vector of IDs
 of surfaces in current <a href="Idf.html">Idf</a> to show. If <code>NULL</code>, no subsetting
 is performed.</p></dd>
 
-
-<dt><code>width</code></dt>
+      <dt><code>width</code></dt>
 <dd><p>The line width for the geometry components. Default:
 <code>1.5</code>.</p></dd>
 
-
-<dt><code>dayl_color, dayl_size</code></dt>
+      <dt><code>dayl_color, dayl_size</code></dt>
 <dd><p>The color and size of daylighting
 reference points. Defaults: <code>"red"</code> (<code>dayl_color</code>) and <code>5</code>
 (<code>dayl_size</code>).</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-9">Returns<a class="anchor" aria-label="anchor" href="#returns-9"></a></h4>
 <p>The <code>IdfViewer</code> itself, invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-13">Examples<a class="anchor" aria-label="anchor" href="#examples-13"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$show()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">show</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-focus"></a><div class="section">
-<h3 id="method-focus-">Method <code>focus()</code><a class="anchor" aria-label="anchor" href="#method-focus-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-focus"></a><div class="section">
+<h3 id="idfviewer-focus-"><code>IdfViewer$focus()</code><a class="anchor" aria-label="anchor" href="#idfviewer-focus-"></a></h3>
 <p>Bring the scene window to the top</p><div class="section">
 <h4 id="usage-14">Usage<a class="anchor" aria-label="anchor" href="#usage-14"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">focus</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-14">Examples<a class="anchor" aria-label="anchor" href="#examples-14"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$top()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">top</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-close"></a><div class="section">
-<h3 id="method-close-">Method <code><a href="https://rdrr.io/r/base/connections.html" class="external-link">close()</a></code><a class="anchor" aria-label="anchor" href="#method-close-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-close"></a><div class="section">
+<h3 id="idfviewer-close-"><code>IdfViewer$close()</code><a class="anchor" aria-label="anchor" href="#idfviewer-close-"></a></h3>
 <p>Close the scene window</p><div class="section">
 <h4 id="usage-15">Usage<a class="anchor" aria-label="anchor" href="#usage-15"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">close</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-15">Examples<a class="anchor" aria-label="anchor" href="#examples-15"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$close()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">close</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-snapshot"></a><div class="section">
-<h3 id="method-snapshot-">Method <code>snapshot()</code><a class="anchor" aria-label="anchor" href="#method-snapshot-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-snapshot"></a><div class="section">
+<h3 id="idfviewer-snapshot-"><code>IdfViewer$snapshot()</code><a class="anchor" aria-label="anchor" href="#idfviewer-snapshot-"></a></h3>
 <p>Capture and save current rgl view as an image</p><div class="section">
 <h4 id="usage-16">Usage<a class="anchor" aria-label="anchor" href="#usage-16"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">snapshot</span><span class="op">(</span><span class="va">filename</span>, webshot <span class="op">=</span> <span class="cn">FALSE</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-11">Arguments<a class="anchor" aria-label="anchor" href="#arguments-11"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>filename</code></dt>
 <dd><p>A single string specifying the file name. Current
 supported formats are <code>png</code>, <code>pdf</code>, <code>svg</code>, <code>ps</code>, <code>eps</code>, <code>tex</code>
 and <code>pgf</code>.</p></dd>
 
-
-<dt><code>webshot</code></dt>
+      <dt><code>webshot</code></dt>
 <dd><p>Whether to use the 'webshot2' package to take the
 snapshot. For more details, please see <code><a href="https://dmurdoch.github.io/rgl/dev/reference/snapshot.html" class="external-link">rgl::snapshot3d()</a></code>.
 Default: <code>FALSE</code>.</p></dd>
 
-
-<dt><code>...</code></dt>
+      <dt><code>...</code></dt>
 <dd><p>Arguments to pass to <code><a href="https://rstudio.github.io/webshot2/reference/webshot.html" class="external-link">webshot2::webshot()</a></code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-9">Details<a class="anchor" aria-label="anchor" href="#details-9"></a></h4>
 <p><code>$snapshot()</code> captures the current rgl view and saves it as an image
 file to disk using <code><a href="https://dmurdoch.github.io/rgl/dev/reference/snapshot.html" class="external-link">rgl::snapshot3d()</a></code> and <code><a href="https://dmurdoch.github.io/rgl/dev/reference/postscript.html" class="external-link">rgl::rgl.postscript()</a></code>.
@@ -801,44 +675,32 @@ NULL device, PNG exports require <code>webshot = TRUE</code>, the 'webshot2'
 package, and a Chrome browser. Unavailable backends or failed
 exports raise an error. An existing destination is replaced only
 after a successful export.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-10">Returns<a class="anchor" aria-label="anchor" href="#returns-10"></a></h4>
 <p>A single string of the file path.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-16">Examples<a class="anchor" aria-label="anchor" href="#examples-16"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$show()
-viewer$snapshot(tempfile(fileext = ".png"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">show</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="va">viewer</span><span class="op">$</span><span class="fu">snapshot</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span>fileext <span class="op">=</span> <span class="st">".png"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-IdfViewer-print"></a><div class="section">
-<h3 id="method-print-">Method <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code><a class="anchor" aria-label="anchor" href="#method-print-"></a></h3>
+<p></p><hr><a id="method-IdfViewer-print"></a><div class="section">
+<h3 id="idfviewer-print-"><code>IdfViewer$print()</code><a class="anchor" aria-label="anchor" href="#idfviewer-print-"></a></h3>
 <p>Print an <code>IdfViewer</code> object</p><div class="section">
 <h4 id="usage-17">Usage<a class="anchor" aria-label="anchor" href="#usage-17"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">IdfViewer</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-11">Returns<a class="anchor" aria-label="anchor" href="#returns-11"></a></h4>
 <p>The <code>IdfViewer</code> itself, invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-17">Examples<a class="anchor" aria-label="anchor" href="#examples-17"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-viewer$print()
-}
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">viewer</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
-
 </div>
+
 
     </div>
 
@@ -846,7 +708,7 @@ viewer$print()
     <h2>Examples</h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$new`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$new()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -864,7 +726,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$parent`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$parent()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -872,7 +734,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$geometry`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$geometry()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -880,7 +742,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$device`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$device()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -888,7 +750,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$background`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$background()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -896,7 +758,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$viewpoint`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$viewpoint()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -904,7 +766,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$win_size`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$win_size()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -912,7 +774,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$mouse_mode`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$mouse_mode()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -920,7 +782,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$axis`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$axis()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -928,7 +790,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$ground`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$ground()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -936,7 +798,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$wireframe`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$wireframe()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -944,7 +806,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$x_ray`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$x_ray()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -952,7 +814,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$render_by`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$render_by()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -960,7 +822,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$show`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$show()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -968,7 +830,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$focus`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$focus()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -976,7 +838,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$close`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$close()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -984,7 +846,7 @@ viewer$print()
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$snapshot`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$snapshot()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -994,7 +856,7 @@ viewer$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `IdfViewer$print`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `IdfViewer$print()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>

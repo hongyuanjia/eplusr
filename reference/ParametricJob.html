@@ -56,6 +56,9 @@ For details on ParametricJob, please see ParametricJob class."><meta property="o
       <a href="../articles/param.html">Parametric simulations</a>
     </li>
     <li>
+      <a href="../articles/api.html">EnergyPlus library API, live sessions and R plugins</a>
+    </li>
+    <li>
       <a href="../articles/transition.html">Update IDF version</a>
     </li>
     <li>
@@ -150,15 +153,14 @@ if it does not exists, like <a href="Idf.html">Idf</a> class does.</p>
     </div>
     <div id="super-class">
     <h2>Super class</h2>
-    <p><code><a href="EplusGroupJob.html">eplusr::EplusGroupJob</a></code> -&gt; <code>ParametricJob</code></p>
+    <p><code><a href="EplusGroupJob.html">EplusGroupJob</a></code> -&gt; <code>ParametricJob</code></p>
     </div>
     <div id="methods">
     <h2>Methods</h2>
 
 <div class="section">
 <h3 id="public-methods">Public methods<a class="anchor" aria-label="anchor" href="#public-methods"></a></h3>
-
-<ul><li><p><a href="#method-ParametricJob-new"><code>ParametricJob$new()</code></a></p></li>
+<p></p><ul><li><p><a href="#method-ParametricJob-initialize"><code>ParametricJob$new()</code></a></p></li>
 <li><p><a href="#method-ParametricJob-version"><code>ParametricJob$version()</code></a></p></li>
 <li><p><a href="#method-ParametricJob-seed"><code>ParametricJob$seed()</code></a></p></li>
 <li><p><a href="#method-ParametricJob-weather"><code>ParametricJob$weather()</code></a></p></li>
@@ -170,33 +172,30 @@ if it does not exists, like <a href="Idf.html">Idf</a> class does.</p>
 <li><p><a href="#method-ParametricJob-save"><code>ParametricJob$save()</code></a></p></li>
 <li><p><a href="#method-ParametricJob-run"><code>ParametricJob$run()</code></a></p></li>
 <li><p><a href="#method-ParametricJob-print"><code>ParametricJob$print()</code></a></p></li>
-</ul></div><p><details><summary>Inherited methods</summary><ul><li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="errors"><a href="EplusGroupJob.html#method-errors"><code>eplusr::EplusGroupJob$errors()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="kill"><a href="EplusGroupJob.html#method-kill"><code>eplusr::EplusGroupJob$kill()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="list_files"><a href="EplusGroupJob.html#method-list_files"><code>eplusr::EplusGroupJob$list_files()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="list_table"><a href="EplusGroupJob.html#method-list_table"><code>eplusr::EplusGroupJob$list_table()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="locate_output"><a href="EplusGroupJob.html#method-locate_output"><code>eplusr::EplusGroupJob$locate_output()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="output_dir"><a href="EplusGroupJob.html#method-output_dir"><code>eplusr::EplusGroupJob$output_dir()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_mdd"><a href="EplusGroupJob.html#method-read_mdd"><code>eplusr::EplusGroupJob$read_mdd()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_rdd"><a href="EplusGroupJob.html#method-read_rdd"><code>eplusr::EplusGroupJob$read_rdd()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_table"><a href="EplusGroupJob.html#method-read_table"><code>eplusr::EplusGroupJob$read_table()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="report_data"><a href="EplusGroupJob.html#method-report_data"><code>eplusr::EplusGroupJob$report_data()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="report_data_dict"><a href="EplusGroupJob.html#method-report_data_dict"><code>eplusr::EplusGroupJob$report_data_dict()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="status"><a href="EplusGroupJob.html#method-status"><code>eplusr::EplusGroupJob$status()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="tabular_data"><a href="EplusGroupJob.html#method-tabular_data"><code>eplusr::EplusGroupJob$tabular_data()</code></a></span></li>
-</ul></details></p><hr><a id="method-ParametricJob-new"></a><div class="section">
-<h3 id="method-new-">Method <code>new()</code><a class="anchor" aria-label="anchor" href="#method-new-"></a></h3>
+</ul></div><p><details><summary>Inherited methods</summary><ul><li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="errors"><a href="EplusGroupJob.html#method-errors"><code>EplusGroupJob$errors()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="kill"><a href="EplusGroupJob.html#method-kill"><code>EplusGroupJob$kill()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="list_files"><a href="EplusGroupJob.html#method-list_files"><code>EplusGroupJob$list_files()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="list_table"><a href="EplusGroupJob.html#method-list_table"><code>EplusGroupJob$list_table()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="locate_output"><a href="EplusGroupJob.html#method-locate_output"><code>EplusGroupJob$locate_output()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="output_dir"><a href="EplusGroupJob.html#method-output_dir"><code>EplusGroupJob$output_dir()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_mdd"><a href="EplusGroupJob.html#method-read_mdd"><code>EplusGroupJob$read_mdd()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_rdd"><a href="EplusGroupJob.html#method-read_rdd"><code>EplusGroupJob$read_rdd()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_table"><a href="EplusGroupJob.html#method-read_table"><code>EplusGroupJob$read_table()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="report_data"><a href="EplusGroupJob.html#method-report_data"><code>EplusGroupJob$report_data()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="report_data_dict"><a href="EplusGroupJob.html#method-report_data_dict"><code>EplusGroupJob$report_data_dict()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="status"><a href="EplusGroupJob.html#method-status"><code>EplusGroupJob$status()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="tabular_data"><a href="EplusGroupJob.html#method-tabular_data"><code>EplusGroupJob$tabular_data()</code></a></span></li>
+</ul></details></p><hr><a id="method-ParametricJob-initialize"></a><div class="section">
+<h3 id="parametricjob-new-"><code>ParametricJob$new()</code><a class="anchor" aria-label="anchor" href="#parametricjob-new-"></a></h3>
 <p>Create a <code>ParametricJob</code> object</p><div class="section">
 <h4 id="usage">Usage<a class="anchor" aria-label="anchor" href="#usage"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va"><a href="../reference/ParametricJob.html">ParametricJob</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">idf</span>, <span class="va">epw</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments">Arguments<a class="anchor" aria-label="anchor" href="#arguments"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>idf</code></dt>
 <dd><p>Path to EnergyPlus IDF file or an <code>Idf</code> object.</p></dd>
 
-
-<dt><code>epw</code></dt>
+      <dt><code>epw</code></dt>
 <dd><p>Path to EnergyPlus EPW file or an <code>Epw</code> object. <code>epw</code> can
 also be <code>NULL</code> which will force design-day-only simulation
 when <code>$run()</code> method is called. Note this needs at least one
@@ -204,65 +203,50 @@ when <code>$run()</code> method is called. Note this needs at least one
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns">Returns<a class="anchor" aria-label="anchor" href="#returns"></a></h4>
 <p>A <code>ParametricJob</code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples">Examples<a class="anchor" aria-label="anchor" href="#examples"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-if (is_avail_eplus("8.8")) {
-     path_idf &lt;- path_eplus_example("8.8", "5Zone_Transformer.idf")
-     path_epw &lt;- path_eplus_weather("8.8", "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
-
-    # create from an IDF and an EPW
-    param &lt;- param_job(path_idf, path_epw)
-    param &lt;- ParametricJob$new(path_idf, path_epw)
-
-    # create from an Idf and an Epw object
-    param_job(read_idf(path_idf), read_epw(path_epw))
-}
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="kw">if</span> <span class="op">(</span><span class="fu"><a href="../reference/use_eplus.html">is_avail_eplus</a></span><span class="op">(</span><span class="st">"8.8"</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
+<span>     <span class="va">path_idf</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/path_eplus.html">path_eplus_example</a></span><span class="op">(</span><span class="st">"8.8"</span>, <span class="st">"5Zone_Transformer.idf"</span><span class="op">)</span></span>
+<span>     <span class="va">path_epw</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/path_eplus.html">path_eplus_weather</a></span><span class="op">(</span><span class="st">"8.8"</span>, <span class="st">"USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"</span><span class="op">)</span></span>
+<span></span>
+<span>    <span class="co"># create from an IDF and an EPW</span></span>
+<span>    <span class="va">param</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/ParametricJob.html">param_job</a></span><span class="op">(</span><span class="va">path_idf</span>, <span class="va">path_epw</span><span class="op">)</span></span>
+<span>    <span class="va">param</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/ParametricJob.html">ParametricJob</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">path_idf</span>, <span class="va">path_epw</span><span class="op">)</span></span>
+<span></span>
+<span>    <span class="co"># create from an Idf and an Epw object</span></span>
+<span>    <span class="fu"><a href="../reference/ParametricJob.html">param_job</a></span><span class="op">(</span><span class="fu"><a href="../reference/read_idf.html">read_idf</a></span><span class="op">(</span><span class="va">path_idf</span><span class="op">)</span>, <span class="fu"><a href="../reference/read_epw.html">read_epw</a></span><span class="op">(</span><span class="va">path_epw</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="op">}</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-ParametricJob-version"></a><div class="section">
-<h3 id="method-version-">Method <code><a href="https://rdrr.io/r/base/Version.html" class="external-link">version()</a></code><a class="anchor" aria-label="anchor" href="#method-version-"></a></h3>
+<p></p><hr><a id="method-ParametricJob-version"></a><div class="section">
+<h3 id="parametricjob-version-"><code>ParametricJob$version()</code><a class="anchor" aria-label="anchor" href="#parametricjob-version-"></a></h3>
 <p>Get the version of seed IDF</p><div class="section">
 <h4 id="usage-1">Usage<a class="anchor" aria-label="anchor" href="#usage-1"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">ParametricJob</span><span class="op">$</span><span class="fu">version</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h4>
 <p><code>$version()</code> returns the version of input seed <a href="Idf.html">Idf</a> object.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-1">Returns<a class="anchor" aria-label="anchor" href="#returns-1"></a></h4>
 <p>A <code><a href="https://rdrr.io/r/base/numeric_version.html" class="external-link">base::numeric_version()</a></code> object.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-1">Examples<a class="anchor" aria-label="anchor" href="#examples-1"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-param$version()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">param</span><span class="op">$</span><span class="fu">version</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-ParametricJob-seed"></a><div class="section">
-<h3 id="method-seed-">Method <code>seed()</code><a class="anchor" aria-label="anchor" href="#method-seed-"></a></h3>
+<p></p><hr><a id="method-ParametricJob-seed"></a><div class="section">
+<h3 id="parametricjob-seed-"><code>ParametricJob$seed()</code><a class="anchor" aria-label="anchor" href="#parametricjob-seed-"></a></h3>
 <p>Get or replace the seed <a href="Idf.html">Idf</a> object</p><div class="section">
 <h4 id="usage-2">Usage<a class="anchor" aria-label="anchor" href="#usage-2"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">ParametricJob</span><span class="op">$</span><span class="fu">seed</span><span class="op">(</span><span class="va">new</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-1">Arguments<a class="anchor" aria-label="anchor" href="#arguments-1"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>new</code></dt>
 <dd><p>A path to an EnergyPlus IDF file or an <a href="Idf.html">Idf</a> object used
@@ -271,56 +255,41 @@ returned.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-1">Details<a class="anchor" aria-label="anchor" href="#details-1"></a></h4>
 <p><code>$seed()</code> returns the parsed input seed <a href="Idf.html">Idf</a> object. <code>$seed(new)</code>
 replaces the seed model. If parametric models have already been
 generated, they become stale and cannot be run or saved until
 <code>$param()</code> or <code>$apply_measure()</code> is called again.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-2">Examples<a class="anchor" aria-label="anchor" href="#examples-2"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-param$seed()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">param</span><span class="op">$</span><span class="fu">seed</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-ParametricJob-weather"></a><div class="section">
-<h3 id="method-weather-">Method <code>weather()</code><a class="anchor" aria-label="anchor" href="#method-weather-"></a></h3>
+<p></p><hr><a id="method-ParametricJob-weather"></a><div class="section">
+<h3 id="parametricjob-weather-"><code>ParametricJob$weather()</code><a class="anchor" aria-label="anchor" href="#parametricjob-weather-"></a></h3>
 <p>Get the <a href="Epw.html">Epw</a> object</p><div class="section">
 <h4 id="usage-3">Usage<a class="anchor" aria-label="anchor" href="#usage-3"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">ParametricJob</span><span class="op">$</span><span class="fu">weather</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-2">Details<a class="anchor" aria-label="anchor" href="#details-2"></a></h4>
 <p><code>$weather()</code> returns the input <a href="Epw.html">Epw</a> object. If no <a href="Epw.html">Epw</a> is provided
 when creating the <code>ParametricJob</code> object, <code>NULL</code> is returned.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-3">Examples<a class="anchor" aria-label="anchor" href="#examples-3"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-param$weather()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">param</span><span class="op">$</span><span class="fu">weather</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-ParametricJob-weathers"></a><div class="section">
-<h3 id="method-weathers-">Method <code>weathers()</code><a class="anchor" aria-label="anchor" href="#method-weathers-"></a></h3>
+<p></p><hr><a id="method-ParametricJob-weathers"></a><div class="section">
+<h3 id="parametricjob-weathers-"><code>ParametricJob$weathers()</code><a class="anchor" aria-label="anchor" href="#parametricjob-weathers-"></a></h3>
 <p>Get or set weather cases</p><div class="section">
 <h4 id="usage-4">Usage<a class="anchor" aria-label="anchor" href="#usage-4"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">ParametricJob</span><span class="op">$</span><span class="fu">weathers</span><span class="op">(</span><span class="va">epws</span>, names <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-2">Arguments<a class="anchor" aria-label="anchor" href="#arguments-2"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>epws</code></dt>
 <dd><p>A path, a character vector of paths, an <a href="Epw.html">Epw</a> object, or a
@@ -328,67 +297,54 @@ list of paths and <a href="Epw.html">Epw</a> objects. <code>NULL</code> or <code
 design-day-only weather cases. If missing, the current weather case
 table is returned.</p></dd>
 
-
-<dt><code>names</code></dt>
+      <dt><code>names</code></dt>
 <dd><p>Optional weather case names. If <code>NULL</code>, names are taken
 from <code>epws</code>, file names, or <code>"design_day"</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-3">Details<a class="anchor" aria-label="anchor" href="#details-3"></a></h4>
 <p><code>$weathers()</code> returns the current weather case table. <code>$weathers(epws)</code>
 replaces the weather cases and rebuilds the actual run cases used by
 <code>$run()</code>, <code>$save()</code> and <code>$cases(type = "run")</code>. Existing generated
 parametric models are kept.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-2">Returns<a class="anchor" aria-label="anchor" href="#returns-2"></a></h4>
 <p>If <code>epws</code> is missing, a <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code>. Otherwise,
 the modified <code>ParametricJob</code> object invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-4">Examples<a class="anchor" aria-label="anchor" href="#examples-4"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-param$weathers()
-param$weathers(c(sf = "USA_CA_San.Francisco.epw", golden = "USA_CO_Golden.epw"))
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">param</span><span class="op">$</span><span class="fu">weathers</span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="va">param</span><span class="op">$</span><span class="fu">weathers</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>sf <span class="op">=</span> <span class="st">"USA_CA_San.Francisco.epw"</span>, golden <span class="op">=</span> <span class="st">"USA_CO_Golden.epw"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-ParametricJob-param"></a><div class="section">
-<h3 id="method-param-">Method <code>param()</code><a class="anchor" aria-label="anchor" href="#method-param-"></a></h3>
+<p></p><hr><a id="method-ParametricJob-param"></a><div class="section">
+<h3 id="parametricjob-param-"><code>ParametricJob$param()</code><a class="anchor" aria-label="anchor" href="#parametricjob-param-"></a></h3>
 <p>Set parameters for parametric simulations</p><div class="section">
 <h4 id="usage-5">Usage<a class="anchor" aria-label="anchor" href="#usage-5"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">ParametricJob</span><span class="op">$</span><span class="fu">param</span><span class="op">(</span><span class="va">...</span>, .names <span class="op">=</span> <span class="cn">NULL</span>, .cross <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-3">Arguments<a class="anchor" aria-label="anchor" href="#arguments-3"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>...</code></dt>
 <dd><p>Lists of parameter definitions. Please see above on the
 syntax.</p></dd>
 
-
-<dt><code>.names</code></dt>
+      <dt><code>.names</code></dt>
 <dd><p>A character vector of the parameter names. If <code>NULL</code>,
 the parameter will be named in format <code>param_X</code>, where
 <code>X</code> is the index of parameter. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>.cross</code></dt>
+      <dt><code>.cross</code></dt>
 <dd><p>If <code>TRUE</code>, all combinations of parameter values will be
 used to create models. If <code>FALSE</code>, each parameter should have
 the same length of values. Default: <code>FALSE</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-4">Details<a class="anchor" aria-label="anchor" href="#details-4"></a></h4>
 <p><code>$param()</code> takes parameter definitions in list format, which is
 similar to <a href="Idf.html">Idf$set()</a> except that each field is not assigned
@@ -423,85 +379,73 @@ levels being 0.1 to 1.0 W/m-K with a 0.1 W/m-K step.</p></li>
 <span id="cb1-5"><a href="#cb1-5" tabindex="-1"></a>        <span class="at">Conductivity =</span> <span class="fu">seq</span>(<span class="fl">0.1</span>, <span class="fl">1.0</span>, <span class="fl">0.1</span>)</span>
 <span id="cb1-6"><a href="#cb1-6" tabindex="-1"></a>    )</span>
 <span id="cb1-7"><a href="#cb1-7" tabindex="-1"></a>)</span></code></pre><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-3">Returns<a class="anchor" aria-label="anchor" href="#returns-3"></a></h4>
 <p>The modified <code>ParametricJob</code> object invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-5">Examples<a class="anchor" aria-label="anchor" href="#examples-5"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-
-param$param(
-    Material := .(
-        Thickness = seq(0.1, 1, length.out = 3),
-        Conductivity = seq(0.1, 0.6, length.out = 3)
-    ),
-   "Supply Fan 1" = .(fan_total_efficiency = c(0.1, 0.5, 0.8))
-)
-
-# specify parameter values
-param$param(
-    Material := .(
-        Thickness = seq(0.1, 1, length.out = 3),
-        Conductivity = seq(0.1, 0.6, length.out = 3)
-     ),
-    "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
-    .names = c("thickness", "conduct", "fan_eff")
-)
-
-# each parameter should have the same length of values
-try(
-param$param(
-    Material := list(Thickness = c(0.1, 0.2)),
-    "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8))
-)
-)
-
-# use all combinations of parameters
-param$param(
-    Material := list(
-        Thickness = seq(0.1, 1, length.out = 3),
-        Conductivity = seq(0.1, 0.6, length.out = 3)
-    ),
-    "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
-    .cross = TRUE
-)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">param</span><span class="op">$</span><span class="fu">param</span><span class="op">(</span></span>
+<span>    <span class="va">Material</span> <span class="op">:=</span> <span class="fu">.</span><span class="op">(</span></span>
+<span>        Thickness <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">1</span>, length.out <span class="op">=</span> <span class="fl">3</span><span class="op">)</span>,</span>
+<span>        Conductivity <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.6</span>, length.out <span class="op">=</span> <span class="fl">3</span><span class="op">)</span></span>
+<span>    <span class="op">)</span>,</span>
+<span>   <span class="st">"Supply Fan 1"</span> <span class="op">=</span> <span class="fu">.</span><span class="op">(</span>fan_total_efficiency <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.5</span>, <span class="fl">0.8</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># specify parameter values</span></span>
+<span><span class="va">param</span><span class="op">$</span><span class="fu">param</span><span class="op">(</span></span>
+<span>    <span class="va">Material</span> <span class="op">:=</span> <span class="fu">.</span><span class="op">(</span></span>
+<span>        Thickness <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">1</span>, length.out <span class="op">=</span> <span class="fl">3</span><span class="op">)</span>,</span>
+<span>        Conductivity <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.6</span>, length.out <span class="op">=</span> <span class="fl">3</span><span class="op">)</span></span>
+<span>     <span class="op">)</span>,</span>
+<span>    <span class="st">"Supply Fan 1"</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>fan_total_efficiency <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.5</span>, <span class="fl">0.8</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>    .names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"thickness"</span>, <span class="st">"conduct"</span>, <span class="st">"fan_eff"</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># each parameter should have the same length of values</span></span>
+<span><span class="kw"><a href="https://rdrr.io/r/base/try.html" class="external-link">try</a></span><span class="op">(</span></span>
+<span><span class="va">param</span><span class="op">$</span><span class="fu">param</span><span class="op">(</span></span>
+<span>    <span class="va">Material</span> <span class="op">:=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>Thickness <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.2</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>    <span class="st">"Supply Fan 1"</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>fan_total_efficiency <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.5</span>, <span class="fl">0.8</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># use all combinations of parameters</span></span>
+<span><span class="va">param</span><span class="op">$</span><span class="fu">param</span><span class="op">(</span></span>
+<span>    <span class="va">Material</span> <span class="op">:=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
+<span>        Thickness <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">1</span>, length.out <span class="op">=</span> <span class="fl">3</span><span class="op">)</span>,</span>
+<span>        Conductivity <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.6</span>, length.out <span class="op">=</span> <span class="fl">3</span><span class="op">)</span></span>
+<span>    <span class="op">)</span>,</span>
+<span>    <span class="st">"Supply Fan 1"</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>fan_total_efficiency <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.5</span>, <span class="fl">0.8</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>    .cross <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-ParametricJob-apply_measure"></a><div class="section">
-<h3 id="method-apply-measure-">Method <code>apply_measure()</code><a class="anchor" aria-label="anchor" href="#method-apply-measure-"></a></h3>
+<p></p><hr><a id="method-ParametricJob-apply_measure"></a><div class="section">
+<h3 id="parametricjob-apply-measure-"><code>ParametricJob$apply_measure()</code><a class="anchor" aria-label="anchor" href="#parametricjob-apply-measure-"></a></h3>
 <p>Create parametric models</p><div class="section">
 <h4 id="usage-6">Usage<a class="anchor" aria-label="anchor" href="#usage-6"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">ParametricJob</span><span class="op">$</span><span class="fu">apply_measure</span><span class="op">(</span><span class="va">measure</span>, <span class="va">...</span>, .names <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>measure</code></dt>
 <dd><p>A function that takes an <code>Idf</code> and other arguments as
 input and returns an <a href="Idf.html">Idf</a> object as output.</p></dd>
 
-
-<dt><code>...</code></dt>
+      <dt><code>...</code></dt>
 <dd><p>Arguments <strong>except first <code>Idf</code> argument</strong> that are passed
 to that <code>measure</code>.</p></dd>
 
-
-<dt><code>.names</code></dt>
+      <dt><code>.names</code></dt>
 <dd><p>A character vector of the names of parametric <code>Idf</code>s.
 If <code>NULL</code>, the new <code>Idf</code>s will be named in format
 <code>measure_name + number</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-5">Details<a class="anchor" aria-label="anchor" href="#details-5"></a></h4>
 <p><code>$apply_measure()</code> allows to apply a measure to an <a href="Idf.html">Idf</a> and creates
 parametric models for analysis. Basically, a measure is just a
@@ -510,68 +454,60 @@ returns a modified <a href="Idf.html">Idf</a> object as output. Use <code>...</c
 different arguments, <strong>except for the first <code>Idf</code> argument</strong>, to that
 measure. Under the hook, <code><a href="https://rdrr.io/r/base/mapply.html" class="external-link">base::mapply()</a></code> is used to create multiple
 <a href="Idf.html">Idf</a>s according to the input values.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-4">Returns<a class="anchor" aria-label="anchor" href="#returns-4"></a></h4>
 <p>The modified <code>ParametricJob</code> object itself, invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-6">Examples<a class="anchor" aria-label="anchor" href="#examples-6"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# create a measure to change the orientation of the building
-rotate_building &lt;- function(idf, degree = 0L) {
-    if (!idf$is_valid_class("Building")) {
-       stop("Input model does not have a Building object")
-    }
-
-    if (degree &gt; 360 || degree &lt; -360 ) {
-        stop("Input degree should in range [-360, 360]")
-    }
-
-    cur &lt;- idf$Building$North_Axis
-
-    new &lt;- cur + degree
-
-    if (new &gt; 360) {
-        new &lt;- new %% 360
-        warning("Calculated new north axis is greater than 360. ",
-            "Final north axis will be ", new
-        )
-    } else if (new &lt; -360) {
-        new &lt;- new %% -360
-        warning("Calculated new north axis is smaller than -360. ",
-            "Final north axis will be ", new
-        )
-    }
-
-    idf$Building$North_Axis &lt;- new
-
-    idf
-}
-
-# apply measure
-# this will create 12 models
-param$apply_measure(rotate_building, degree = seq(30, 360, 30))
-
-# apply measure with new names specified
-param$apply_measure(rotate_building, degree = seq(30, 360, 30),
-    .names = paste0("rotate_", seq(30, 360, 30))
-)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># create a measure to change the orientation of the building</span></span>
+<span><span class="va">rotate_building</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">idf</span>, <span class="va">degree</span> <span class="op">=</span> <span class="fl">0L</span><span class="op">)</span> <span class="op">{</span></span>
+<span>    <span class="kw">if</span> <span class="op">(</span><span class="op">!</span><span class="va">idf</span><span class="op">$</span><span class="fu">is_valid_class</span><span class="op">(</span><span class="st">"Building"</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
+<span>       <span class="kw"><a href="https://rdrr.io/r/base/stop.html" class="external-link">stop</a></span><span class="op">(</span><span class="st">"Input model does not have a Building object"</span><span class="op">)</span></span>
+<span>    <span class="op">}</span></span>
+<span></span>
+<span>    <span class="kw">if</span> <span class="op">(</span><span class="va">degree</span> <span class="op">&gt;</span> <span class="fl">360</span> <span class="op">||</span> <span class="va">degree</span> <span class="op">&lt;</span> <span class="op">-</span><span class="fl">360</span> <span class="op">)</span> <span class="op">{</span></span>
+<span>        <span class="kw"><a href="https://rdrr.io/r/base/stop.html" class="external-link">stop</a></span><span class="op">(</span><span class="st">"Input degree should in range [-360, 360]"</span><span class="op">)</span></span>
+<span>    <span class="op">}</span></span>
+<span></span>
+<span>    <span class="va">cur</span> <span class="op">&lt;-</span> <span class="va">idf</span><span class="op">$</span><span class="va">Building</span><span class="op">$</span><span class="va">North_Axis</span></span>
+<span></span>
+<span>    <span class="va">new</span> <span class="op">&lt;-</span> <span class="va">cur</span> <span class="op">+</span> <span class="va">degree</span></span>
+<span></span>
+<span>    <span class="kw">if</span> <span class="op">(</span><span class="va">new</span> <span class="op">&gt;</span> <span class="fl">360</span><span class="op">)</span> <span class="op">{</span></span>
+<span>        <span class="va">new</span> <span class="op">&lt;-</span> <span class="va">new</span> <span class="op"><a href="https://rdrr.io/r/base/Arithmetic.html" class="external-link">%%</a></span> <span class="fl">360</span></span>
+<span>        <span class="kw"><a href="https://rdrr.io/r/base/warning.html" class="external-link">warning</a></span><span class="op">(</span><span class="st">"Calculated new north axis is greater than 360. "</span>,</span>
+<span>            <span class="st">"Final north axis will be "</span>, <span class="va">new</span></span>
+<span>        <span class="op">)</span></span>
+<span>    <span class="op">}</span> <span class="kw">else</span> <span class="kw">if</span> <span class="op">(</span><span class="va">new</span> <span class="op">&lt;</span> <span class="op">-</span><span class="fl">360</span><span class="op">)</span> <span class="op">{</span></span>
+<span>        <span class="va">new</span> <span class="op">&lt;-</span> <span class="va">new</span> <span class="op"><a href="https://rdrr.io/r/base/Arithmetic.html" class="external-link">%%</a></span> <span class="op">-</span><span class="fl">360</span></span>
+<span>        <span class="kw"><a href="https://rdrr.io/r/base/warning.html" class="external-link">warning</a></span><span class="op">(</span><span class="st">"Calculated new north axis is smaller than -360. "</span>,</span>
+<span>            <span class="st">"Final north axis will be "</span>, <span class="va">new</span></span>
+<span>        <span class="op">)</span></span>
+<span>    <span class="op">}</span></span>
+<span></span>
+<span>    <span class="va">idf</span><span class="op">$</span><span class="va">Building</span><span class="op">$</span><span class="va">North_Axis</span> <span class="op">&lt;-</span> <span class="va">new</span></span>
+<span></span>
+<span>    <span class="va">idf</span></span>
+<span><span class="op">}</span></span>
+<span></span>
+<span><span class="co"># apply measure</span></span>
+<span><span class="co"># this will create 12 models</span></span>
+<span><span class="va">param</span><span class="op">$</span><span class="fu">apply_measure</span><span class="op">(</span><span class="va">rotate_building</span>, degree <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">30</span>, <span class="fl">360</span>, <span class="fl">30</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># apply measure with new names specified</span></span>
+<span><span class="va">param</span><span class="op">$</span><span class="fu">apply_measure</span><span class="op">(</span><span class="va">rotate_building</span>, degree <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">30</span>, <span class="fl">360</span>, <span class="fl">30</span><span class="op">)</span>,</span>
+<span>    .names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"rotate_"</span>, <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq</a></span><span class="op">(</span><span class="fl">30</span>, <span class="fl">360</span>, <span class="fl">30</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-ParametricJob-models"></a><div class="section">
-<h3 id="method-models-">Method <code>models()</code><a class="anchor" aria-label="anchor" href="#method-models-"></a></h3>
+<p></p><hr><a id="method-ParametricJob-models"></a><div class="section">
+<h3 id="parametricjob-models-"><code>ParametricJob$models()</code><a class="anchor" aria-label="anchor" href="#parametricjob-models-"></a></h3>
 <p>Get created parametric <a href="Idf.html">Idf</a> objects</p><div class="section">
 <h4 id="usage-7">Usage<a class="anchor" aria-label="anchor" href="#usage-7"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">ParametricJob</span><span class="op">$</span><span class="fu">models</span><span class="op">(</span>names <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>names</code></dt>
 <dd><p>A character vector of new names for parametric models.
@@ -582,8 +518,7 @@ returned. Default: <code>NULL</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-6">Details<a class="anchor" aria-label="anchor" href="#details-6"></a></h4>
 <p><code>$models()</code> returns a list of parametric models generated using input
 <a href="Idf.html">Idf</a> object and
@@ -595,26 +530,19 @@ If no measure has been applied, <code>NULL</code> is returned. Returned <a href=
 objects are detached copies of the internally stored prepared
 snapshots. Modifying them will not change the models that are used
 for <code>$run()</code> or <code>$save()</code>.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-7">Examples<a class="anchor" aria-label="anchor" href="#examples-7"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-param$models()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">param</span><span class="op">$</span><span class="fu">models</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-ParametricJob-cases"></a><div class="section">
-<h3 id="method-cases-">Method <code>cases()</code><a class="anchor" aria-label="anchor" href="#method-cases-"></a></h3>
+<p></p><hr><a id="method-ParametricJob-cases"></a><div class="section">
+<h3 id="parametricjob-cases-"><code>ParametricJob$cases()</code><a class="anchor" aria-label="anchor" href="#parametricjob-cases-"></a></h3>
 <p>Get a summary of parametric or run cases</p><div class="section">
 <h4 id="usage-8">Usage<a class="anchor" aria-label="anchor" href="#usage-8"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">ParametricJob</span><span class="op">$</span><span class="fu">cases</span><span class="op">(</span>type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"model"</span>, <span class="st">"run"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>type</code></dt>
 <dd><p><code>"model"</code> returns parameter model cases and preserves the
@@ -623,8 +551,7 @@ cases. Default: <code>"model"</code>.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-7">Details<a class="anchor" aria-label="anchor" href="#details-7"></a></h4>
 <p><code>$cases()</code> returns a <a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a> giving a
 summary of parametric models and parameter values. With
@@ -646,46 +573,37 @@ the measure functions.</p></li>
 <li><p><code>weather_case</code>: Character type. The names of weather cases</p></li>
 <li><p><code>epw</code>: Character type. The paths of weather files. <code>NA</code> means
 design-day-only simulation.</p></li>
-</ul></div>
-
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="returns-5">Returns<a class="anchor" aria-label="anchor" href="#returns-5"></a></h4>
 <p>If no corresponding cases exist, <code>NULL</code> is returned.
 Otherwise, a <a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table</a>.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-8">Examples<a class="anchor" aria-label="anchor" href="#examples-8"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-param$cases()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">param</span><span class="op">$</span><span class="fu">cases</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-ParametricJob-save"></a><div class="section">
-<h3 id="method-save-">Method <code><a href="https://rdrr.io/r/base/save.html" class="external-link">save()</a></code><a class="anchor" aria-label="anchor" href="#method-save-"></a></h3>
+<p></p><hr><a id="method-ParametricJob-save"></a><div class="section">
+<h3 id="parametricjob-save-"><code>ParametricJob$save()</code><a class="anchor" aria-label="anchor" href="#parametricjob-save-"></a></h3>
 <p>Save parametric models</p><div class="section">
 <h4 id="usage-9">Usage<a class="anchor" aria-label="anchor" href="#usage-9"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">ParametricJob</span><span class="op">$</span><span class="fu">save</span><span class="op">(</span>dir <span class="op">=</span> <span class="cn">NULL</span>, separate <span class="op">=</span> <span class="cn">TRUE</span>, copy_external <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>dir</code></dt>
 <dd><p>The parent output directory for models to be saved. If
 <code>NULL</code>, the directory of the seed model will be used. Default:
 <code>NULL</code>.</p></dd>
 
-
-<dt><code>separate</code></dt>
+      <dt><code>separate</code></dt>
 <dd><p>If <code>TRUE</code>, all models are saved in a separate folder
 with each model's name under specified directory. If <code>FALSE</code>,
 all models are saved in the specified directory. Default:
 <code>TRUE</code>.</p></dd>
 
-
-<dt><code>copy_external</code></dt>
+      <dt><code>copy_external</code></dt>
 <dd><p>Only applicable when <code>separate</code> is <code>TRUE</code>. If
 <code>TRUE</code>, the external files that every <code>Idf</code> object depends on
 will also be copied into the saving directory. The values of
@@ -693,34 +611,28 @@ file paths in the Idf will be changed automatically.</p></dd>
 
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-8">Details<a class="anchor" aria-label="anchor" href="#details-8"></a></h4>
 <p><code>$save()</code> saves all parametric models in specified folder. An error
 will be issued if no measure has been applied.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-6">Returns<a class="anchor" aria-label="anchor" href="#returns-6"></a></h4>
 <p>A <code><a href="https://rdrr.io/pkg/data.table/man/data.table.html" class="external-link">data.table::data.table()</a></code> with two columns:</p><ul><li><p>model: The path of saved parametric model files.</p></li>
 <li><p>weather: The path of saved weather files.</p></li>
-</ul></div>
-<div class="section">
+</ul><p></p>
+</div><p></p><div class="section">
 <h4 id="examples-9">Examples<a class="anchor" aria-label="anchor" href="#examples-9"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# save all parametric models with each model in a separate folder
-param$save(tempdir())
-
-# save all parametric models with all models in the same folder
-param$save(tempdir(), separate = FALSE)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># save all parametric models with each model in a separate folder</span></span>
+<span><span class="va">param</span><span class="op">$</span><span class="fu">save</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># save all parametric models with all models in the same folder</span></span>
+<span><span class="va">param</span><span class="op">$</span><span class="fu">save</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, separate <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-ParametricJob-run"></a><div class="section">
-<h3 id="method-run-">Method <code>run()</code><a class="anchor" aria-label="anchor" href="#method-run-"></a></h3>
+<p></p><hr><a id="method-ParametricJob-run"></a><div class="section">
+<h3 id="parametricjob-run-"><code>ParametricJob$run()</code><a class="anchor" aria-label="anchor" href="#parametricjob-run-"></a></h3>
 <p>Run parametric simulations</p><div class="section">
 <h4 id="usage-10">Usage<a class="anchor" aria-label="anchor" href="#usage-10"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">ParametricJob</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span></span>
@@ -730,11 +642,10 @@ param$save(tempdir(), separate = FALSE)
 <span>  copy_external <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  echo <span class="op">=</span> <span class="va">wait</span>,</span>
 <span>  separate <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  readvars <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  readvars <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  backend <span class="op">=</span> <span class="st">"cli"</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="arguments-8">Arguments<a class="anchor" aria-label="anchor" href="#arguments-8"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>dir</code></dt>
 <dd><p>The parent output directory for specified simulations.
@@ -742,21 +653,18 @@ Outputs of each simulation are placed in a separate folder
 under the parent directory. If <code>NULL</code>, the directory of the
 seed model will be used. Default: <code>NULL</code>.</p></dd>
 
-
-<dt><code>wait</code></dt>
+      <dt><code>wait</code></dt>
 <dd><p>If <code>TRUE</code>, R will hang on and wait all EnergyPlus
 simulations finish. If <code>FALSE</code>, all EnergyPlus simulations are
 run in the background.  Default: <code>TRUE</code>.</p></dd>
 
-
-<dt><code>force</code></dt>
+      <dt><code>force</code></dt>
 <dd><p>Only applicable when the last simulation runs with
 <code>wait</code> equals to <code>FALSE</code> and is still running. If <code>TRUE</code>,
 current running job is forced to stop and a new one will
 start. Default: <code>FALSE</code>.</p></dd>
 
-
-<dt><code>copy_external</code></dt>
+      <dt><code>copy_external</code></dt>
 <dd><p>If <code>TRUE</code>, the external files that current <code>Idf</code>
 object depends on will also be copied into the simulation
 output directory. The values of file paths in the Idf will be
@@ -765,66 +673,69 @@ is supported.  This ensures that the output directory will
 have all files needed for the model to run. Default is
 <code>FALSE</code>.</p></dd>
 
-
-<dt><code>echo</code></dt>
+      <dt><code>echo</code></dt>
 <dd><p>Only applicable when <code>wait</code> is <code>TRUE</code>. Whether to
 simulation status. Default: same as <code>wait</code>.</p></dd>
 
-
-<dt><code>separate</code></dt>
+      <dt><code>separate</code></dt>
 <dd><p>If <code>TRUE</code>, all models are saved in a separate folder
 with each model's name under <code>dir</code> when simulation. If <code>FALSE</code>,
 all models are saved in <code>dir</code> when simulation. Default:
 <code>TRUE</code>.</p></dd>
 
-
-<dt><code>readvars</code></dt>
+      <dt><code>readvars</code></dt>
 <dd><p>If <code>TRUE</code>, the <code>ReadVarESO</code> post-processor will run
 to generate CSV files from the ESO output. Since those CSV
 files are never used when extracting simulation data in eplusr,
 setting it to <code>FALSE</code> can speed up the simulation if there are
 hundreds of output variables or meters. Default: <code>TRUE</code>.</p></dd>
 
+      <dt><code>backend</code></dt>
+<dd><p>Simulation engine: <code>"cli"</code> (default), experimental <code>"api"</code>,
+or an initialization <code>function(api, state)</code> which selects the API engine.
+The API backend supports stock EnergyPlus 9.4 through 26.2 and creates a fresh R process
+for each engine run. Preprocessing and result collection use the same pipeline.
+A function is executed once in the engine worker
+before simulation. Register requests and callbacks using the supplied managed
+objects. Capture serializable lexical configuration in a self-contained closure;
+Live API objects and native pointers cannot be transferred. The return value is ignored.
+Controller failures and worker interrupts yield failed
+results with condition metadata; an explicit stop yields a stopped result.
+Inspect API identity and stop metadata with <code>$status()</code> (the <code>job_status</code>
+table for group jobs). Job orchestration may use additional R processes.
+Foreground caller conditions update the job status before being rethrown.</p></dd>
+
 
 </dl><p></p></div>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-9">Details<a class="anchor" aria-label="anchor" href="#details-9"></a></h4>
 <p><code>$run()</code> runs all parametric simulations in parallel. The number of
 parallel EnergyPlus process can be controlled by
 <code>eplusr_option("num_parallel")</code>. If <code>wait</code> is FALSE, then the job
 will be run in the background. You can get updated job status by just
 printing the <code>ParametricJob</code> object.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-7">Returns<a class="anchor" aria-label="anchor" href="#returns-7"></a></h4>
 <p>The <code>ParametricJob</code> object itself, invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-10">Examples<a class="anchor" aria-label="anchor" href="#examples-10"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-# run parametric simulations
-param$run(wait = TRUE, echo = FALSE)
-
-# run in background
-param$run(wait = FALSE)
-# get detailed job status by printing
-print(param)
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="co"># run parametric simulations</span></span>
+<span><span class="va">param</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span>wait <span class="op">=</span> <span class="cn">TRUE</span>, echo <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># run in background</span></span>
+<span><span class="va">param</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span>wait <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<span><span class="co"># get detailed job status by printing</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">param</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
+</div>
 
-</div><p></p><hr><a id="method-ParametricJob-print"></a><div class="section">
-<h3 id="method-print-">Method <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code><a class="anchor" aria-label="anchor" href="#method-print-"></a></h3>
+<p></p><hr><a id="method-ParametricJob-print"></a><div class="section">
+<h3 id="parametricjob-print-"><code>ParametricJob$print()</code><a class="anchor" aria-label="anchor" href="#parametricjob-print-"></a></h3>
 <p>Print <code>ParametricJob</code> object</p><div class="section">
 <h4 id="usage-11">Usage<a class="anchor" aria-label="anchor" href="#usage-11"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">ParametricJob</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="details-10">Details<a class="anchor" aria-label="anchor" href="#details-10"></a></h4>
 <p><code>$print()</code> shows the core information of this <code>ParametricJob</code>,
 including the path of IDFs and EPWs and also the simulation job
@@ -832,26 +743,19 @@ status.</p>
 <p><code>$print()</code> is quite useful to get the simulation status, especially
 when <code>wait</code> is <code>FALSE</code> in <code>$run()</code>. The job status will be updated
 and printed whenever <code>$print()</code> is called.</p>
-</div>
-
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="returns-8">Returns<a class="anchor" aria-label="anchor" href="#returns-8"></a></h4>
 <p>The <code>ParametricJob</code> object itself, invisibly.</p>
-</div>
-<div class="section">
+</div><p></p><div class="section">
 <h4 id="examples-11">Examples<a class="anchor" aria-label="anchor" href="#examples-11"></a></h4>
-<p></p><div class="r example copy"><div class="sourceCode"><pre><code>\dontrun{
-param$print()
-
-Sys.sleep(10)
-param$print()
-}
-
-</code></pre></div><p></p></div>
+<p></p><div class="r example copy"><div class="sourceCode"><pre><code><span><span class="va">param</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/Sys.sleep.html" class="external-link">Sys.sleep</a></span><span class="op">(</span><span class="fl">10</span><span class="op">)</span></span>
+<span><span class="va">param</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
-
 </div>
+
 
     </div>
 
@@ -859,7 +763,7 @@ param$print()
     <h2>Examples</h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$new`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$new()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -878,7 +782,7 @@ param$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$version`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$version()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -887,7 +791,7 @@ param$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$seed`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$seed()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -896,7 +800,7 @@ param$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$weather`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$weather()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -905,7 +809,7 @@ param$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$weathers`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$weathers()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -915,7 +819,7 @@ param$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$param`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$param()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -959,7 +863,7 @@ param$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$apply_measure`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$apply_measure()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1006,7 +910,7 @@ param$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$models`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$models()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1015,7 +919,7 @@ param$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$cases`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$cases()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1024,7 +928,7 @@ param$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$save`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$save()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1037,7 +941,7 @@ param$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$run`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$run()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
@@ -1052,7 +956,7 @@ param$print()
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
-<span class="r-in"><span><span class="co">## Method `ParametricJob$print`</span></span></span>
+<span class="r-in"><span><span class="co">## Method `ParametricJob$print()`</span></span></span>
 <span class="r-in"><span><span class="co">## ------------------------------------------------</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>

@@ -71,6 +71,9 @@
       <a href="../articles/param.html">Parametric simulations</a>
     </li>
     <li>
+      <a href="../articles/api.html">EnergyPlus library API, live sessions and R plugins</a>
+    </li>
+    <li>
       <a href="../articles/transition.html">Update IDF version</a>
     </li>
     <li>
@@ -124,7 +127,7 @@
                         <h4 data-toc-skip class="author">Hongyuan
 Jia</h4>
             
-            <h4 data-toc-skip class="date">2026-12-10</h4>
+            <h4 data-toc-skip class="date">2026-12-11</h4>
       
       <small class="dont-index">Source: <a href="https://github.com/hongyuanjia/eplusr/blob/master/vignettes/job.Rmd" class="external-link"><code>vignettes/job.Rmd</code></a></small>
       <div class="hidden name"><code>job.Rmd</code></div>
@@ -176,9 +179,9 @@ the <code>weather</code> argument to <code>NULL</code>.</p>
 <span><span class="co">#&gt; 'SimpleAndTabular' in order to create SQLite output file.</span></span>
 <span><span class="co">#&gt; ExpandObjects Started.</span></span>
 <span><span class="co">#&gt; No expanded file generated.</span></span>
-<span><span class="co">#&gt; ExpandObjects Completed Successfully-- 0 Warning; 0 Severe Errors; Time:     0.019</span></span>
+<span><span class="co">#&gt; ExpandObjects Completed Successfully-- 0 Warning; 0 Severe Errors; Time:     0.020</span></span>
 <span><span class="co">#&gt; EnergyPlus Starting</span></span>
-<span><span class="co">#&gt; EnergyPlus, Version 26.2.0-4bd7a1f26f, YMD=2026.12.10 23:44</span></span>
+<span><span class="co">#&gt; EnergyPlus, Version 26.2.0-4bd7a1f26f, YMD=2026.12.11 04:16</span></span>
 <span><span class="co">#&gt; Initializing Response Factors</span></span>
 <span><span class="co">#&gt; Calculating CTFs for "ROOF-1"</span></span>
 <span><span class="co">#&gt; Calculating CTFs for "WALL-1"</span></span>
@@ -195,7 +198,7 @@ the <code>weather</code> argument to <code>NULL</code>.</p>
 <span><span class="co">#&gt;  • Version: '&lt;&lt; Not specified &gt;&gt;'</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Version: '26.2.0'</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Path: '/home/runner/.local/EnergyPlus-26-2-0'</span></span>
-<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-10 23:44:46.462957' and completed successfully after 0.7 secs.</span></span></span></code></pre></div>
+<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-11 04:16:32.794186' and completed successfully after 0.77 secs.</span></span></span></code></pre></div>
 <p><code>job</code> prints the path of model and weather, the version
 and path of EnergyPlus used to run simulations, and the simulation job
 status.</p>
@@ -208,7 +211,7 @@ status.</p>
 <span><span class="co">#&gt;  • Version: '&lt;&lt; Not specified &gt;&gt;'</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Version: '26.2.0'</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Path: '/home/runner/.local/EnergyPlus-26-2-0'</span></span>
-<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-10 23:44:46.462957' and completed successfully after 0.7 secs.</span></span></span></code></pre></div>
+<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-11 04:16:32.794186' and completed successfully after 0.77 secs.</span></span></span></code></pre></div>
 </div>
 <div class="section level3">
 <h3 id="run-simulation-in-the-background">Run simulation in the background<a class="anchor" aria-label="anchor" href="#run-simulation-in-the-background"></a>
@@ -228,7 +231,7 @@ the <code>EplusJob</code> object or using the
 <span><span class="co">#&gt;  • Version: '/home/runner/.local/EnergyPlus-26-2-0/WeatherData/USA_CA_San.Franc…</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Version: '26.2.0'</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Path: '/home/runner/.local/EnergyPlus-26-2-0'</span></span>
-<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-10 23:44:47.481823' and is still running...</span></span></span>
+<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-11 04:16:33.842674' and is still running...</span></span></span>
 <span></span>
 <span><span class="va">job</span><span class="op">$</span><span class="fu">status</span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="co">#&gt; $run_before</span></span>
@@ -255,7 +258,7 @@ the <code>EplusJob</code> object or using the
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">job</span><span class="op">$</span><span class="fu">errors</span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="co">#&gt; ══ EnergyPlus Error File ═══════════════════════════════════════════════════════</span></span>
 <span><span class="co">#&gt;   * EnergyPlus version: 26.2.0 (4bd7a1f26f)</span></span>
-<span><span class="co">#&gt;   * Simulation started: 2026-12-10 23:44:00</span></span>
+<span><span class="co">#&gt;   * Simulation started: 2026-12-11 04:16:00</span></span>
 <span><span class="co">#&gt;   * Terminated: FALSE</span></span>
 <span><span class="co">#&gt;   * Successful: TRUE</span></span>
 <span><span class="co">#&gt;   * Warning[W]: 2</span></span>
