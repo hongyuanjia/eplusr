@@ -32,7 +32,7 @@ outputs.
 \examples{
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$new`
+## Method `EplusGroupJob$new()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -53,7 +53,7 @@ if (is_avail_eplus(8.8)) {
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$run`
+## Method `EplusGroupJob$run()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -80,7 +80,7 @@ group$run(copy_external = TRUE, echo = FALSE)
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$kill`
+## Method `EplusGroupJob$kill()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -89,7 +89,7 @@ group$kill()
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$status`
+## Method `EplusGroupJob$status()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -98,7 +98,7 @@ group$status()
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$errors`
+## Method `EplusGroupJob$errors()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -110,7 +110,7 @@ group$errors(info = TRUE)
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$output_dir`
+## Method `EplusGroupJob$output_dir()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -123,7 +123,7 @@ group$output_dir(c(1, 4))
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$list_files`
+## Method `EplusGroupJob$list_files()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -140,7 +140,7 @@ group$locate_output(full = TRUE)
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$locate_output`
+## Method `EplusGroupJob$locate_output()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -153,7 +153,7 @@ group$locate_output(c(1, 4), ".expidf", strict = TRUE)
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$list_table`
+## Method `EplusGroupJob$list_table()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -162,7 +162,7 @@ group$list_table(c(1, 4))
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$read_table`
+## Method `EplusGroupJob$read_table()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -172,7 +172,7 @@ group$read_table(c(1, 4), "Zones")
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$read_rdd`
+## Method `EplusGroupJob$read_rdd()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -181,7 +181,7 @@ group$read_rdd(c(1, 4))
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$read_mdd`
+## Method `EplusGroupJob$read_mdd()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -190,7 +190,7 @@ group$read_mdd(c(1, 4))
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$report_data_dict`
+## Method `EplusGroupJob$report_data_dict()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -199,7 +199,7 @@ group$report_data_dict(c(1, 4))
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$report_data`
+## Method `EplusGroupJob$report_data()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -232,7 +232,7 @@ group$report_data(c(1, 4), dict[1], hour = 8:18, day_type = "monday", simulation
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$tabular_data`
+## Method `EplusGroupJob$tabular_data()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -259,7 +259,7 @@ str(group$tabular_data(c(1, 4),
 
 
 ## ------------------------------------------------
-## Method `EplusGroupJob$print`
+## Method `EplusGroupJob$print()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -275,58 +275,57 @@ Hongyuan Jia
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-EplusGroupJob-new}{\code{EplusGroupJob$new()}}
-\item \href{#method-EplusGroupJob-run}{\code{EplusGroupJob$run()}}
-\item \href{#method-EplusGroupJob-kill}{\code{EplusGroupJob$kill()}}
-\item \href{#method-EplusGroupJob-status}{\code{EplusGroupJob$status()}}
-\item \href{#method-EplusGroupJob-errors}{\code{EplusGroupJob$errors()}}
-\item \href{#method-EplusGroupJob-output_dir}{\code{EplusGroupJob$output_dir()}}
-\item \href{#method-EplusGroupJob-list_files}{\code{EplusGroupJob$list_files()}}
-\item \href{#method-EplusGroupJob-locate_output}{\code{EplusGroupJob$locate_output()}}
-\item \href{#method-EplusGroupJob-list_table}{\code{EplusGroupJob$list_table()}}
-\item \href{#method-EplusGroupJob-read_table}{\code{EplusGroupJob$read_table()}}
-\item \href{#method-EplusGroupJob-read_rdd}{\code{EplusGroupJob$read_rdd()}}
-\item \href{#method-EplusGroupJob-read_mdd}{\code{EplusGroupJob$read_mdd()}}
-\item \href{#method-EplusGroupJob-report_data_dict}{\code{EplusGroupJob$report_data_dict()}}
-\item \href{#method-EplusGroupJob-report_data}{\code{EplusGroupJob$report_data()}}
-\item \href{#method-EplusGroupJob-tabular_data}{\code{EplusGroupJob$tabular_data()}}
-\item \href{#method-EplusGroupJob-print}{\code{EplusGroupJob$print()}}
-}
+  \itemize{
+    \item \href{#method-EplusGroupJob-initialize}{\code{EplusGroupJob$new()}}
+    \item \href{#method-EplusGroupJob-run}{\code{EplusGroupJob$run()}}
+    \item \href{#method-EplusGroupJob-kill}{\code{EplusGroupJob$kill()}}
+    \item \href{#method-EplusGroupJob-status}{\code{EplusGroupJob$status()}}
+    \item \href{#method-EplusGroupJob-errors}{\code{EplusGroupJob$errors()}}
+    \item \href{#method-EplusGroupJob-output_dir}{\code{EplusGroupJob$output_dir()}}
+    \item \href{#method-EplusGroupJob-list_files}{\code{EplusGroupJob$list_files()}}
+    \item \href{#method-EplusGroupJob-locate_output}{\code{EplusGroupJob$locate_output()}}
+    \item \href{#method-EplusGroupJob-list_table}{\code{EplusGroupJob$list_table()}}
+    \item \href{#method-EplusGroupJob-read_table}{\code{EplusGroupJob$read_table()}}
+    \item \href{#method-EplusGroupJob-read_rdd}{\code{EplusGroupJob$read_rdd()}}
+    \item \href{#method-EplusGroupJob-read_mdd}{\code{EplusGroupJob$read_mdd()}}
+    \item \href{#method-EplusGroupJob-report_data_dict}{\code{EplusGroupJob$report_data_dict()}}
+    \item \href{#method-EplusGroupJob-report_data}{\code{EplusGroupJob$report_data()}}
+    \item \href{#method-EplusGroupJob-tabular_data}{\code{EplusGroupJob$tabular_data()}}
+    \item \href{#method-EplusGroupJob-print}{\code{EplusGroupJob$print()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-EplusGroupJob-new"></a>}}
-\if{latex}{\out{\hypertarget{method-EplusGroupJob-new}{}}}
-\subsection{Method \code{new()}}{
-Create an \code{EplusGroupJob} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$new(idfs, epws)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{idfs}}{Paths to EnergyPlus IDF files or a list of IDF files and
+\if{html}{\out{<a id="method-EplusGroupJob-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-EplusGroupJob-initialize}{}}}
+\subsection{\code{EplusGroupJob$new()}}{
+  Create an \code{EplusGroupJob} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$new(idfs, epws)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{idfs}}{Paths to EnergyPlus IDF files or a list of IDF files and
 \link{Idf} objects. If only one IDF supplied, it will be used for
 simulations with all EPWs.}
-
-\item{\code{epws}}{Paths to EnergyPlus EPW files or a list of EPW files and
+      \item{\code{epws}}{Paths to EnergyPlus EPW files or a list of EPW files and
 \link{Epw} objects. Each element in the list can be \code{NULL}, which
 will force design-day-only simulation. Note this needs at
 least one \code{Sizing:DesignDay} object exists in that \link{Idf}. If
 \code{epws} is \code{NULL}, design-day-only simulation will be conducted
 for all input models. If only one EPW supplied, it will be
 used for simulations with all IDFs.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-An \code{EplusGroupJob} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-if (is_avail_eplus(8.8)) {
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    An \code{EplusGroupJob} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{if (is_avail_eplus(8.8)) {
     dir <- eplus_config(8.8)$dir
     path_idfs <- list.files(file.path(dir, "ExampleFiles"), "\\\\.idf",
         full.names = TRUE)[1:5]
@@ -340,84 +339,88 @@ if (is_avail_eplus(8.8)) {
     group_job(lapply(path_idfs, read_idf), lapply(path_epws, read_epw))
 }
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-run"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-run}{}}}
-\subsection{Method \code{run()}}{
-Run grouped simulations
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$run(
+\subsection{\code{EplusGroupJob$run()}}{
+  Run grouped simulations
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$run(
   dir = NULL,
   wait = TRUE,
   force = FALSE,
   copy_external = FALSE,
   echo = wait,
   separate = TRUE,
-  readvars = TRUE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{dir}}{The parent output directory for specified simulations.
+  readvars = TRUE,
+  backend = "cli"
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{dir}}{The parent output directory for specified simulations.
 Outputs of each simulation are placed in a separate folder
 under the parent directory.}
-
-\item{\code{wait}}{If \code{TRUE}, R will hang on and wait all EnergyPlus
+      \item{\code{wait}}{If \code{TRUE}, R will hang on and wait all EnergyPlus
 simulations finish. If \code{FALSE}, all EnergyPlus simulations are
 run in the background.  Default: \code{TRUE}.}
-
-\item{\code{force}}{Only applicable when the last simulation runs with
+      \item{\code{force}}{Only applicable when the last simulation runs with
 \code{wait} equals to \code{FALSE} and is still running. If \code{TRUE},
 current running job is forced to stop and a new one will
 start. Default: \code{FALSE}.}
-
-\item{\code{copy_external}}{If \code{TRUE}, the external files that current \code{Idf}
+      \item{\code{copy_external}}{If \code{TRUE}, the external files that current \code{Idf}
 object depends on will also be copied into the simulation
 output directory. The values of file paths in the Idf will be
 changed automatically. This ensures that the output directory
 will have all files needed for the model to run. Default is
 \code{FALSE}.}
-
-\item{\code{echo}}{Only applicable when \code{wait} is \code{TRUE}. Whether to
+      \item{\code{echo}}{Only applicable when \code{wait} is \code{TRUE}. Whether to
 simulation status. Default: same as \code{wait}.}
-
-\item{\code{separate}}{If \code{TRUE}, all models are saved in a separate folder
+      \item{\code{separate}}{If \code{TRUE}, all models are saved in a separate folder
 with each model's name under \code{dir} when simulation. If \code{FALSE},
 all models are saved in \code{dir} when simulation. Default:
 \code{TRUE}.}
-
-\item{\code{readvars}}{If \code{TRUE}, the \code{ReadVarESO} post-processor will run
+      \item{\code{readvars}}{If \code{TRUE}, the \code{ReadVarESO} post-processor will run
 to generate CSV files from the ESO output. Since those CSV
 files are never used when extracting simulation data in eplusr,
 setting it to \code{FALSE} can speed up the simulation if there are
 hundreds of output variables or meters. Default: \code{TRUE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$run()} runs all grouped simulations in parallel. The number of
+      \item{\code{backend}}{Simulation engine: \code{"cli"} (default), experimental \code{"api"},
+or an initialization \verb{function(api, state)} which selects the API engine.
+The API backend supports stock EnergyPlus 9.4 through 26.2 and creates a fresh R process
+for each engine run. Preprocessing and result collection use the same pipeline.
+A function is executed once in the engine worker
+before simulation. Register requests and callbacks using the supplied managed
+objects. Capture serializable lexical configuration in a self-contained closure;
+Live API objects and native pointers cannot be transferred. The return value is ignored.
+Controller failures and worker interrupts yield failed
+results with condition metadata; an explicit stop yields a stopped result.
+Inspect API identity and stop metadata with \verb{$status()} (the \code{job_status}
+table for group jobs). Job orchestration may use additional R processes.
+Foreground caller conditions update the job status before being rethrown.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$run()} runs all grouped simulations in parallel. The number of
 parallel EnergyPlus process can be controlled by
 \code{eplusr_option("num_parallel")}. If \code{wait} is FALSE, then the job
 will be run in the background. You can get updated job status by just
 printing the \code{EplusGroupJob} object.
-}
-
-\subsection{Returns}{
-The \code{EplusGroupJob} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# only run design day
+  }
+  \subsection{Returns}{
+    The \code{EplusGroupJob} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# only run design day
 group$run(NULL)
 
 # do not show anything in the console
@@ -437,54 +440,48 @@ group$run(force = TRUE, echo = FALSE)
 # copy external files used in the model to simulation output directory
 group$run(copy_external = TRUE, echo = FALSE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-kill"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-kill}{}}}
-\subsection{Method \code{kill()}}{
-Kill current running jobs
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$kill()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$kill()} kills all background EnergyPlus processes that are current
+\subsection{\code{EplusGroupJob$kill()}}{
+  Kill current running jobs
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$kill()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$kill()} kills all background EnergyPlus processes that are current
 running if possible. It only works when simulations run in
 non-waiting mode.
+  }
+  \subsection{Returns}{
+    A single logical value of \code{TRUE} or \code{FALSE}, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{group$kill()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single logical value of \code{TRUE} or \code{FALSE}, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-group$kill()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-status"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-status}{}}}
-\subsection{Method \code{status()}}{
-Get the group job status
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$status()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$status()} returns a named list of values indicates the status of the job:
+\subsection{\code{EplusGroupJob$status()}}{
+  Get the group job status
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$status()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$status()} returns a named list of values indicates the status of the job:
 \itemize{
 \item \code{run_before}: \code{TRUE} if the job has been run before. \code{FALSE} otherwise.
 \item \code{alive}: \code{TRUE} if the job is still running in the background. \code{FALSE}
@@ -508,140 +505,125 @@ with 4 columns is returned:
 assigned.
 }
 }
+  }
+  \subsection{Returns}{
+    A named list of 6 elements.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{group$status()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A named list of 6 elements.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-group$status()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-errors"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-errors}{}}}
-\subsection{Method \code{errors()}}{
-Read group simulation errors
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$errors(which = NULL, info = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of the indexes or a character vector
+\subsection{\code{EplusGroupJob$errors()}}{
+  Read group simulation errors
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$errors(which = NULL, info = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of the indexes or a character vector
 or names of parametric simulations. If \code{NULL}, results of all
 parametric simulations are returned. Default: \code{NULL}.}
-
-\item{\code{info}}{If \code{FALSE}, only warnings and errors are printed.
+      \item{\code{info}}{If \code{FALSE}, only warnings and errors are printed.
 Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-$errors() returns a list of \link[=read_err]{ErrFile} objects which
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    $errors() returns a list of \link[=read_err]{ErrFile} objects which
 contain all contents of the simulation error files (\code{.err}). If
 \code{info} is \code{FALSE}, only warnings and errors are printed.
-}
-
-\subsection{Returns}{
-A list of \link[=read_err]{ErrFile} objects.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-group$errors()
+  }
+  \subsection{Returns}{
+    A list of \link[=read_err]{ErrFile} objects.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{group$errors()
 
 # show all information
 group$errors(info = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-output_dir"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-output_dir}{}}}
-\subsection{Method \code{output_dir()}}{
-Get simulation output directory
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$output_dir(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of the indexes or a character vector
+\subsection{\code{EplusGroupJob$output_dir()}}{
+  Get simulation output directory
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$output_dir(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of the indexes or a character vector
 or names of parametric simulations. If \code{NULL}, results of all
 parametric simulations are returned. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$output_dir()} returns the output directory of simulation results.
-}
-
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get output directories of all simulations
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$output_dir()} returns the output directory of simulation results.
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get output directories of all simulations
 group$output_dir()
 
 # get output directories of specified simulations
 group$output_dir(c(1, 4))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-list_files"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-list_files}{}}}
-\subsection{Method \code{list_files()}}{
-List all output files in simulations
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$list_files(which = NULL, simplify = FALSE, full = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of the indexes or a character vector
+\subsection{\code{EplusGroupJob$list_files()}}{
+  List all output files in simulations
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$list_files(which = NULL, simplify = FALSE, full = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of the indexes or a character vector
 or names of parametric simulations. If \code{NULL}, results of all
 parametric simulations are returned. Default: \code{NULL}.}
-
-\item{\code{simplify}}{If \code{TRUE}, a list of character vectors of EnergyPlus
+      \item{\code{simplify}}{If \code{TRUE}, a list of character vectors of EnergyPlus
 input and output file names in the output directory for each
 simulation is given. If \code{FALSE}, a
 \link[data.table:data.table]{data.table} giving all possible input and
 output types is given. \code{NA} is returned if no input or output files
 are found for that type. Default: \code{FALSE}.}
-
-\item{\code{full}}{If \code{TRUE}, the full file paths in the output directory
+      \item{\code{full}}{If \code{TRUE}, the full file paths in the output directory
 are returned. Otherwise, only the file names are returned. Default:
 \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$list_files()} returns all input and output files for the grouped
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$list_files()} returns all input and output files for the grouped
 EnergyPlus simulations.
 
 Description of all possible outputs from EnergyPlus can be found in
@@ -708,10 +690,9 @@ returned list.\tabular{lll}{
    56 \tab \code{zsz} \tab EnergyPlus system sizing outputs in CSV, TAB or TXT format \cr
    57 \tab \code{resource} \tab External file resources used for the simulation, e.g. \code{Schedule:File} \cr
 }
-}
-
-\subsection{Returns}{
-If simplify is \code{TRUE}, a list. Otherwise, a
+  }
+  \subsection{Returns}{
+    If simplify is \code{TRUE}, a list. Otherwise, a
 \link[data.table:data.table]{data.table} of 3 columns:
 \itemize{
 \item \code{index}: Integer type. Simulation indices.
@@ -720,11 +701,10 @@ the meaning
 \item \code{file}: List type. File names if \code{full} is \code{FALSE}. Full file paths
 if \code{full} is \code{TRUE}
 }
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# list all files in the output directory
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# list all files in the output directory
 group$list_files(simplify = TRUE)
 
 # get a data.table that contains a full list of all possible inputs
@@ -734,123 +714,110 @@ group$list_files()
 # return the full paths instead of just file names
 group$locate_output(full = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-locate_output"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-locate_output}{}}}
-\subsection{Method \code{locate_output()}}{
-Get paths of output file
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$locate_output(which = NULL, suffix = ".err", strict = TRUE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of the indexes or a character vector
+\subsection{\code{EplusGroupJob$locate_output()}}{
+  Get paths of output file
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$locate_output(which = NULL, suffix = ".err", strict = TRUE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of the indexes or a character vector
 or names of parametric simulations. If \code{NULL}, results of all
 parametric simulations are returned. Default: \code{NULL}.}
-
-\item{\code{suffix}}{A string that indicates the file extension of
+      \item{\code{suffix}}{A string that indicates the file extension of
 simulation output. Default: \code{".err"}.}
-
-\item{\code{strict}}{If \code{TRUE}, it will check if the simulation was
+      \item{\code{strict}}{If \code{TRUE}, it will check if the simulation was
 terminated, is still running or the file exists or not.
 Default: \code{TRUE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$locate_output()} returns the path of a single output file of specified
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$locate_output()} returns the path of a single output file of specified
 simulations.
-}
-
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get the file path of the error file
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get the file path of the error file
 group$locate_output(c(1, 4), ".err", strict = FALSE)
 
 # can detect if certain output file exists
 group$locate_output(c(1, 4), ".expidf", strict = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-list_table"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-list_table}{}}}
-\subsection{Method \code{list_table()}}{
-List all table names in EnergyPlus SQL outputs
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$list_table(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of the indexes or a character vector
+\subsection{\code{EplusGroupJob$list_table()}}{
+  List all table names in EnergyPlus SQL outputs
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$list_table(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of the indexes or a character vector
 or names of parametric simulations. If \code{NULL}, results of all
 parametric simulations are returned. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$list_table()} returns a list of character vectors that contain all
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$list_table()} returns a list of character vectors that contain all
 available table and view names in the EnergyPlus SQLite files for
 group simulations. The list is named using IDF names.
+  }
+  \subsection{Returns}{
+    A named list of character vectors.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{group$list_table(c(1, 4))
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A named list of character vectors.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-group$list_table(c(1, 4))
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-read_table"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-read_table}{}}}
-\subsection{Method \code{read_table()}}{
-Read the same table from EnergyPlus SQL outputs
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$read_table(which = NULL, name)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of the indexes or a character vector
+\subsection{\code{EplusGroupJob$read_table()}}{
+  Read the same table from EnergyPlus SQL outputs
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$read_table(which = NULL, name)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of the indexes or a character vector
 or names of parametric simulations. If \code{NULL}, results of all
 parametric simulations are returned. Default: \code{NULL}.}
-
-\item{\code{name}}{A single string specifying the name of table to read.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$read_table()} takes a simulation index and a valid table \code{name} of
+      \item{\code{name}}{A single string specifying the name of table to read.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$read_table()} takes a simulation index and a valid table \code{name} of
 those from
 \href{../../eplusr/html/EplusGroupJob.html#method-list_table}{\code{$list_table()}}
 and returns that table data in a \code{\link[data.table:data.table]{data.table::data.table()}} format.
@@ -858,137 +825,124 @@ The two column will always be \code{index} and \code{case} which can be used to
 distinguish output from different simulations. \code{index} contains the
 indices of simulated models and \code{case} contains the model names
 without extensions.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# read a specific table
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# read a specific table
 group$read_table(c(1, 4), "Zones")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-read_rdd"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-read_rdd}{}}}
-\subsection{Method \code{read_rdd()}}{
-Read Report Data Dictionary (RDD) files
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$read_rdd(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of the indexes or a character vector
+\subsection{\code{EplusGroupJob$read_rdd()}}{
+  Read Report Data Dictionary (RDD) files
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$read_rdd(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of the indexes or a character vector
 or names of parametric simulations. If \code{NULL}, results of all
 parametric simulations are returned. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$read_rdd()} return the core data of Report Data Dictionary (RDD)
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$read_rdd()} return the core data of Report Data Dictionary (RDD)
 files. For details, please see \code{\link[=read_rdd]{read_rdd()}}.
 The two column will always be \code{index} and \code{case} which can be used to
 distinguish output from different simulations. \code{index} contains the
 indices of simulated models and \code{case} contains the model names
 without extensions.
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{group$read_rdd(c(1, 4))
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-group$read_rdd(c(1, 4))
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-read_mdd"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-read_mdd}{}}}
-\subsection{Method \code{read_mdd()}}{
-Read Meter Data Dictionary (MDD) files
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$read_mdd(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of the indexes or a character vector
+\subsection{\code{EplusGroupJob$read_mdd()}}{
+  Read Meter Data Dictionary (MDD) files
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$read_mdd(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of the indexes or a character vector
 or names of parametric simulations. If \code{NULL}, results of all
 parametric simulations are returned. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$read_mdd()} return the core data of Meter Data Dictionary (MDD)
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$read_mdd()} return the core data of Meter Data Dictionary (MDD)
 files. For details, please see \code{\link[=read_mdd]{read_mdd()}}.
 The two column will always be \code{index} and \code{case} which can be used to
 distinguish output from different simulations. \code{index} contains the
 indices of simulated models and \code{case} contains the model names
 without extensions.
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{group$read_mdd(c(1, 4))
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-group$read_mdd(c(1, 4))
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-report_data_dict"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-report_data_dict}{}}}
-\subsection{Method \code{report_data_dict()}}{
-Read report data dictionary from EnergyPlus SQL outputs
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$report_data_dict(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of the indexes or a character vector
+\subsection{\code{EplusGroupJob$report_data_dict()}}{
+  Read report data dictionary from EnergyPlus SQL outputs
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$report_data_dict(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of the indexes or a character vector
 or names of parametric simulations. If \code{NULL}, results of all
 parametric simulations are returned. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$report_data_dict()} returns a \code{\link[data.table:data.table]{data.table::data.table()}} which
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$report_data_dict()} returns a \code{\link[data.table:data.table]{data.table::data.table()}} which
 contains all information about report data.
 
 For details on the meaning of each columns, please see "2.20.2.1
 ReportDataDictionary Table" in EnergyPlus "Output Details and
 Examples" documentation.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}} of 10 columns:
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}} of 10 columns:
 \itemize{
 \item \code{index}: The index of simulated model. This column can be used
 to distinguish output from different simulations
@@ -1008,26 +962,23 @@ different tables
 frequency.
 \item \code{units}: The data units
 }
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{group$report_data_dict(c(1, 4))
 }
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-group$report_data_dict(c(1, 4))
-}
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-report_data"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-report_data}{}}}
-\subsection{Method \code{report_data()}}{
-Read report data
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$report_data(
+\subsection{\code{EplusGroupJob$report_data()}}{
+  Read report data
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$report_data(
   which = NULL,
   key_value = NULL,
   name = NULL,
@@ -1044,17 +995,16 @@ Read report data
   simulation_days = NULL,
   day_type = NULL,
   environment_name = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of the indexes or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of the indexes or a character vector
 or names of parametric simulations. If \code{NULL}, results of all
 parametric simulations are returned. Default: \code{NULL}.}
-
-\item{\code{key_value}}{A character vector to identify key values of the
+      \item{\code{key_value}}{A character vector to identify key values of the
 data. If \code{NULL}, all keys of that variable will be returned.
 \code{key_value} can also be data.frame that contains \code{key_value}
 and \code{name} columns. In this case, \code{name} argument in
@@ -1062,53 +1012,43 @@ and \code{name} columns. In this case, \code{name} argument in
 current simulation output can be obtained using
 \href{../../eplusr/html/EplusGroupJob.html#method-report_data_dict}{\code{$report_data_dict()}}.
 Default: \code{NULL}.}
-
-\item{\code{name}}{A character vector to identify names of the data. If
+      \item{\code{name}}{A character vector to identify names of the data. If
 \code{NULL}, all names of that variable will be returned. If
 \code{key_value} is a data.frame, \code{name} is ignored. All available
 \code{name} for current simulation output can be obtained using
 \href{../../eplusr/html/EplusGroupJob.html#method-report_data_dict}{\code{$report_data_dict()}}.
 Default: \code{NULL}.}
-
-\item{\code{year}}{Year of the date time in column \code{datetime}. If \code{NULL}, it
+      \item{\code{year}}{Year of the date time in column \code{datetime}. If \code{NULL}, it
 will calculate a year value that meets the start day of week
 restriction for each environment. Default: \code{NULL}.}
-
-\item{\code{tz}}{Time zone of date time in column \code{datetime}. Default:
+      \item{\code{tz}}{Time zone of date time in column \code{datetime}. Default:
 \code{"UTC"}.}
-
-\item{\code{all}}{If \code{TRUE}, extra columns are also included in the returned
+      \item{\code{all}}{If \code{TRUE}, extra columns are also included in the returned
 \code{\link[data.table:data.table]{data.table::data.table()}}.}
-
-\item{\code{wide}}{If \code{TRUE}, the output is formatted in the same way as
+      \item{\code{wide}}{If \code{TRUE}, the output is formatted in the same way as
 standard EnergyPlus csv output file.}
-
-\item{\code{period}}{A Date or POSIXt vector used to specify which time
+      \item{\code{period}}{A Date or POSIXt vector used to specify which time
 period to return. The year value does not matter and only
 month, day, hour and minute value will be used when
 subsetting. If \code{NULL}, all time period of data is returned.
 Default: \code{NULL}.}
-
-\item{\code{month, day, hour, minute}}{Each is an integer vector for month,
+      \item{\code{month, day, hour, minute}}{Each is an integer vector for month,
 day, hour, minute subsetting of \code{datetime} column when
 querying on the SQL database. If \code{NULL}, no subsetting is
 performed on those components. All possible \code{month}, \code{day},
 \code{hour} and \code{minute} can be obtained using
 \href{../../eplusr/html/EplusGroupJob.html#method-read_table}{\code{$read_table(NULL, "Time")}}.
 Default: \code{NULL}.}
-
-\item{\code{interval}}{An integer vector used to specify which interval
+      \item{\code{interval}}{An integer vector used to specify which interval
 length of report to extract. If \code{NULL}, all interval will be
 used. Default: \code{NULL}.}
-
-\item{\code{simulation_days}}{An integer vector to specify which simulation
+      \item{\code{simulation_days}}{An integer vector to specify which simulation
 day data to extract. Note that this number resets after warmup
 and at the beginning of an environment period. All possible
 \code{simulation_days} can be obtained using
 \href{../../eplusr/html/EplusGroupJob.html#method-read_table}{\code{$read_table(NULL, "Time")}}.
 If \code{NULL}, all simulation days will be used. Default: \code{NULL}.}
-
-\item{\code{day_type}}{A character vector to specify which day type of data
+      \item{\code{day_type}}{A character vector to specify which day type of data
 to extract. All possible day types are: \code{Sunday}, \code{Monday},
 \code{Tuesday}, \code{Wednesday}, \code{Thursday}, \code{Friday}, \code{Saturday},
 \code{Holiday}, \code{SummerDesignDay}, \code{WinterDesignDay}, \code{CustomDay1},
@@ -1124,8 +1064,7 @@ A few grouped options are also provided:
 \item \code{"SpecialDay"}: Equivalent to \code{"DesignDay"} plus \code{"CustomDay"}
 \item \code{"NormalDay"}: Equivalent to \code{"Weekday"} and \code{"Weekend"} plus \code{"Holiday"}
 }}
-
-\item{\code{environment_name}}{A character vector to specify which
+      \item{\code{environment_name}}{A character vector to specify which
 environment data to extract. If \code{NULL}, all environment data
 are returned. Default: \code{NULL}. All possible
 \code{environment_name} for current simulation output can be
@@ -1133,15 +1072,14 @@ obtained using:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{$read_table(NULL, "EnvironmentPeriods")
 }\if{html}{\out{</div>}}}
-
-\item{\code{case}}{If not \code{NULL}, a character column will be added indicates
+      \item{\code{case}}{If not \code{NULL}, a character column will be added indicates
 the case of this simulation. If \code{"auto"}, the name of the IDF
 file without extension is used.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$report_data()} extracts the report data in a
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$report_data()} extracts the report data in a
 \code{\link[data.table:data.table]{data.table::data.table()}} using key values, variable names and other
 specifications.
 
@@ -1220,15 +1158,13 @@ and date time components are also returned, including:
 
 For convenience, input character arguments matching in
 \verb{$report_data()} are \strong{case-insensitive}.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# read report data
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# read report data
 group$report_data(c(1, 4))
 
 # specify output variables using report data dictionary
@@ -1254,20 +1190,18 @@ group$report_data(c(1, 4), dict[1], wide = TRUE, all = TRUE)
 # only get data at the working hour on the first Monday
 group$report_data(c(1, 4), dict[1], hour = 8:18, day_type = "monday", simulation_days = 1:7)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-tabular_data"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-tabular_data}{}}}
-\subsection{Method \code{tabular_data()}}{
-Read tabular data
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$tabular_data(
+\subsection{\code{EplusGroupJob$tabular_data()}}{
+  Read tabular data
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$tabular_data(
   which = NULL,
   report_name = NULL,
   report_for = NULL,
@@ -1276,26 +1210,23 @@ Read tabular data
   row_name = NULL,
   wide = FALSE,
   string_value = !wide
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of the indexes or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of the indexes or a character vector
 or names of parametric simulations. If \code{NULL}, results of all
 parametric simulations are returned. Default: \code{NULL}.}
-
-\item{\code{report_name, report_for, table_name, column_name, row_name}}{Each is
+      \item{\code{report_name, report_for, table_name, column_name, row_name}}{Each is
 a character vector for subsetting when querying the SQL
 database.  For the meaning of each argument, please see the
 description above.}
-
-\item{\code{wide}}{If \code{TRUE}, each table will be converted into the similar
+      \item{\code{wide}}{If \code{TRUE}, each table will be converted into the similar
 format as it is shown in EnergyPlus HTML output file. Default:
 \code{FALSE}.}
-
-\item{\code{string_value}}{Only applicable when \code{wide} is \code{TRUE}. If
+      \item{\code{string_value}}{Only applicable when \code{wide} is \code{TRUE}. If
 \code{string_value} is \code{FALSE}, instead of keeping all values as
 characters, values in possible numeric columns are converted
 into numbers. Default: the opposite of \code{wide}. Possible
@@ -1304,11 +1235,11 @@ numeric columns indicate column that:
 \item columns that have associated units
 \item columns that contents numbers
 }}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$tabular_data()} extracts the tabular data in a
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$tabular_data()} extracts the tabular data in a
 \code{\link[data.table:data.table]{data.table::data.table()}} using report, table, column and row name
 specifications. The returned \code{\link[data.table:data.table]{data.table::data.table()}} has
 9 columns:
@@ -1329,18 +1260,16 @@ output from different simulations
 
 For convenience, input character arguments matching in
 \verb{$tabular_data()} are \strong{case-insensitive}.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}} with 9 columns (when \code{wide} is
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}} with 9 columns (when \code{wide} is
 \code{FALSE}) or a named list of \code{\link[data.table:data.table]{data.table::data.table()}}s where the
 names are the combination of \code{report_name}, \code{report_for} and
 \code{table_name}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# read all tabular data
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# read all tabular data
 group$tabular_data(c(1, 4))
 
 # explicitly specify data you want
@@ -1360,44 +1289,37 @@ str(group$tabular_data(c(1, 4),
     wide = TRUE, string_value = FALSE
 ))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-EplusGroupJob-print"></a>}}
 \if{latex}{\out{\hypertarget{method-EplusGroupJob-print}{}}}
-\subsection{Method \code{print()}}{
-Print \code{EplusGroupJob} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{EplusGroupJob$print()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$print()} shows the core information of this \code{EplusGroupJob}, including the
+\subsection{\code{EplusGroupJob$print()}}{
+  Print \code{EplusGroupJob} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{EplusGroupJob$print()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$print()} shows the core information of this \code{EplusGroupJob}, including the
 path of IDFs and EPWs and also the simulation job status.
 
 \verb{$print()} is quite useful to get the simulation status, especially when
 \code{wait} is \code{FALSE} in \verb{$run()}. The job status will be updated and printed
 whenever \verb{$print()} is called.
+  }
+  \subsection{Returns}{
+    The \code{EplusGroupJob} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{group$print()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-The \code{EplusGroupJob} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-group$print()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 }

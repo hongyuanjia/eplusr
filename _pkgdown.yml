@@ -34,6 +34,8 @@ navbar:
         href: articles/job.html
       - text: "Parametric simulations"
         href: articles/param.html
+      - text: "EnergyPlus library API, live sessions and R plugins"
+        href: articles/api.html
       - text: "Update IDF version"
         href: articles/transition.html
       - text: "Work with weather files"
@@ -123,6 +125,13 @@ reference:
       - path_eplus_example
       - path_eplus_weather
       - path_eplus_dataset
+
+  - title: EnergyPlus library API
+    contents:
+      - eplus_api
+      - eplus_session
+      - eplus_plugin
+      - export_eplus_plugin
 
   - title: Job
     desc: Run EnergyPlus and collect outputs

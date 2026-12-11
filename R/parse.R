@@ -206,8 +206,9 @@ parse_idf_file <- function(path, idd = NULL, ref = TRUE, encoding = "unknown") {
 
     idf_ver <- get_idf_ver(idf_dt)
 
+    # Inline model text has no file extension and must not enter OS path-length checks.
     is_ddy <- is.character(path) && length(path) == 1L &&
-        !stri_detect_fixed(path, "\n") && has_ext(path, "ddy")
+        !stri_detect_regex(path, "[\r\n]") && has_ext(path, "ddy")
     if (is_ddy) {
         idd <- withCallingHandlers(get_idd_from_ver(idf_ver, idd),
             eplusr_warning = function(w) invokeRestart("muffleWarning")

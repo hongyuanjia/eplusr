@@ -52,7 +52,7 @@ four tables:
 \examples{
 
 ## ------------------------------------------------
-## Method `Idd$new`
+## Method `Idd$new()`
 ## ------------------------------------------------
 
 \dontrun{Idd$new(file.path(eplus_config(8.8)$dir, "Energy+.idd"))
@@ -63,7 +63,7 @@ idd <- use_idd(8.8, download = "auto")
 
 
 ## ------------------------------------------------
-## Method `Idd$version`
+## Method `Idd$version()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -73,7 +73,7 @@ idd$version()
 
 
 ## ------------------------------------------------
-## Method `Idd$build`
+## Method `Idd$build()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -83,7 +83,7 @@ idd$build()
 
 
 ## ------------------------------------------------
-## Method `Idd$path`
+## Method `Idd$path()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -93,7 +93,7 @@ idd$path()
 
 
 ## ------------------------------------------------
-## Method `Idd$group_name`
+## Method `Idd$group_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -103,7 +103,7 @@ idd$group_name()
 
 
 ## ------------------------------------------------
-## Method `Idd$from_group`
+## Method `Idd$from_group()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -112,7 +112,7 @@ idd$from_group(c("Version", "Schedule:Compact"))
 
 
 ## ------------------------------------------------
-## Method `Idd$class_name`
+## Method `Idd$class_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -128,7 +128,7 @@ idd$class_name(by_group = TRUE)
 
 
 ## ------------------------------------------------
-## Method `Idd$required_class_name`
+## Method `Idd$required_class_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -137,7 +137,7 @@ idd$required_class_name()
 
 
 ## ------------------------------------------------
-## Method `Idd$unique_class_name`
+## Method `Idd$unique_class_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -146,7 +146,7 @@ idd$unique_class_name()
 
 
 ## ------------------------------------------------
-## Method `Idd$extensible_class_name`
+## Method `Idd$extensible_class_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -155,7 +155,7 @@ idd$extensible_class_name()
 
 
 ## ------------------------------------------------
-## Method `Idd$group_index`
+## Method `Idd$group_index()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -164,7 +164,7 @@ idd$group_index()
 
 
 ## ------------------------------------------------
-## Method `Idd$class_index`
+## Method `Idd$class_index()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -173,7 +173,7 @@ idd$class_index()
 
 
 ## ------------------------------------------------
-## Method `Idd$is_valid_group`
+## Method `Idd$is_valid_group()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -182,7 +182,7 @@ idd$is_valid_group(c("Schedules", "Compliance Objects"))
 
 
 ## ------------------------------------------------
-## Method `Idd$is_valid_class`
+## Method `Idd$is_valid_class()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -191,7 +191,7 @@ idd$is_valid_class(c("Building", "ShadowCalculation"))
 
 
 ## ------------------------------------------------
-## Method `Idd$object`
+## Method `Idd$object()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -202,7 +202,7 @@ idd$object("Building")
 
 
 ## ------------------------------------------------
-## Method `Idd$objects`
+## Method `Idd$objects()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -213,7 +213,7 @@ idd$objects(c("Version", "Material"))
 
 
 ## ------------------------------------------------
-## Method `Idd$object_relation`
+## Method `Idd$object_relation()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -226,7 +226,7 @@ idd$object_relation("Construction", "ref_by")
 
 
 ## ------------------------------------------------
-## Method `Idd$objects_in_relation`
+## Method `Idd$objects_in_relation()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -239,7 +239,7 @@ idd$objects_in_relation("Construction", "ref_by")
 
 
 ## ------------------------------------------------
-## Method `Idd$objects_in_group`
+## Method `Idd$objects_in_group()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -249,7 +249,7 @@ idd$objects_in_group("Schedules")
 
 
 ## ------------------------------------------------
-## Method `Idd$to_table`
+## Method `Idd$to_table()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -262,7 +262,7 @@ idd$to_table(c("Construction", "Material"))
 
 
 ## ------------------------------------------------
-## Method `Idd$to_string`
+## Method `Idd$to_string()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -278,7 +278,7 @@ idd$to_string(c("Material", "Construction"), leading = 0, sep_at = 0, sep_each =
 
 
 ## ------------------------------------------------
-## Method `Idd$print`
+## Method `Idd$print()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -299,270 +299,244 @@ Hongyuan Jia
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-Idd-new}{\code{Idd$new()}}
-\item \href{#method-Idd-version}{\code{Idd$version()}}
-\item \href{#method-Idd-build}{\code{Idd$build()}}
-\item \href{#method-Idd-path}{\code{Idd$path()}}
-\item \href{#method-Idd-group_name}{\code{Idd$group_name()}}
-\item \href{#method-Idd-from_group}{\code{Idd$from_group()}}
-\item \href{#method-Idd-class_name}{\code{Idd$class_name()}}
-\item \href{#method-Idd-required_class_name}{\code{Idd$required_class_name()}}
-\item \href{#method-Idd-unique_class_name}{\code{Idd$unique_class_name()}}
-\item \href{#method-Idd-extensible_class_name}{\code{Idd$extensible_class_name()}}
-\item \href{#method-Idd-group_index}{\code{Idd$group_index()}}
-\item \href{#method-Idd-class_index}{\code{Idd$class_index()}}
-\item \href{#method-Idd-is_valid_group}{\code{Idd$is_valid_group()}}
-\item \href{#method-Idd-is_valid_class}{\code{Idd$is_valid_class()}}
-\item \href{#method-Idd-object}{\code{Idd$object()}}
-\item \href{#method-Idd-objects}{\code{Idd$objects()}}
-\item \href{#method-Idd-object_relation}{\code{Idd$object_relation()}}
-\item \href{#method-Idd-objects_in_relation}{\code{Idd$objects_in_relation()}}
-\item \href{#method-Idd-objects_in_group}{\code{Idd$objects_in_group()}}
-\item \href{#method-Idd-to_table}{\code{Idd$to_table()}}
-\item \href{#method-Idd-to_string}{\code{Idd$to_string()}}
-\item \href{#method-Idd-print}{\code{Idd$print()}}
-}
+  \itemize{
+    \item \href{#method-Idd-initialize}{\code{Idd$new()}}
+    \item \href{#method-Idd-version}{\code{Idd$version()}}
+    \item \href{#method-Idd-build}{\code{Idd$build()}}
+    \item \href{#method-Idd-path}{\code{Idd$path()}}
+    \item \href{#method-Idd-group_name}{\code{Idd$group_name()}}
+    \item \href{#method-Idd-from_group}{\code{Idd$from_group()}}
+    \item \href{#method-Idd-class_name}{\code{Idd$class_name()}}
+    \item \href{#method-Idd-required_class_name}{\code{Idd$required_class_name()}}
+    \item \href{#method-Idd-unique_class_name}{\code{Idd$unique_class_name()}}
+    \item \href{#method-Idd-extensible_class_name}{\code{Idd$extensible_class_name()}}
+    \item \href{#method-Idd-group_index}{\code{Idd$group_index()}}
+    \item \href{#method-Idd-class_index}{\code{Idd$class_index()}}
+    \item \href{#method-Idd-is_valid_group}{\code{Idd$is_valid_group()}}
+    \item \href{#method-Idd-is_valid_class}{\code{Idd$is_valid_class()}}
+    \item \href{#method-Idd-object}{\code{Idd$object()}}
+    \item \href{#method-Idd-objects}{\code{Idd$objects()}}
+    \item \href{#method-Idd-object_relation}{\code{Idd$object_relation()}}
+    \item \href{#method-Idd-objects_in_relation}{\code{Idd$objects_in_relation()}}
+    \item \href{#method-Idd-objects_in_group}{\code{Idd$objects_in_group()}}
+    \item \href{#method-Idd-to_table}{\code{Idd$to_table()}}
+    \item \href{#method-Idd-to_string}{\code{Idd$to_string()}}
+    \item \href{#method-Idd-print}{\code{Idd$print()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-Idd-new"></a>}}
-\if{latex}{\out{\hypertarget{method-Idd-new}{}}}
-\subsection{Method \code{new()}}{
-Create an \code{Idd} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$new(path, encoding = "unknown")}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{path}}{Either a path, a connection, or literal data (either a single
+\if{html}{\out{<a id="method-Idd-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-Idd-initialize}{}}}
+\subsection{\code{Idd$new()}}{
+  Create an \code{Idd} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$new(path, encoding = "unknown")}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{path}}{Either a path, a connection, or literal data (either a single
 string or a raw vector) to an EnergyPlus Input Data Dictionary
 (IDD). If a file path, that file usually has a extension
 \code{.idd}.}
-
-\item{\code{encoding}}{The file encoding of input IDD. Should be one of
+      \item{\code{encoding}}{The file encoding of input IDD. Should be one of
 \code{"unknown"}, \verb{"Latin-1" and }"UTF-8"\verb{. The default is }"unknown"` which means that the file is encoded in the native
 encoding.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-It takes an EnergyPlus Input Data Dictionary (IDD) as input and
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    It takes an EnergyPlus Input Data Dictionary (IDD) as input and
 returns an \code{Idd} object.
 
 It is suggested to use helper \code{\link[=use_idd]{use_idd()}} which supports to directly
 take a valid IDD version as input and search automatically the
 corresponding file path.
-}
-
-\subsection{Returns}{
-An \code{Idd} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{Idd$new(file.path(eplus_config(8.8)$dir, "Energy+.idd"))
+  }
+  \subsection{Returns}{
+    An \code{Idd} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{Idd$new(file.path(eplus_config(8.8)$dir, "Energy+.idd"))
 
 # Preferable way
 idd <- use_idd(8.8, download = "auto")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-version"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-version}{}}}
-\subsection{Method \code{version()}}{
-Get the version of current \code{Idd}
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$version()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$version()} returns the version of current \code{Idd} in a
+\subsection{\code{Idd$version()}}{
+  Get the version of current \code{Idd}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$version()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$version()} returns the version of current \code{Idd} in a
 \code{\link[base:numeric_version]{base::numeric_version()}} format. This makes it easy to direction
 compare versions of different \code{Idd}s, e.g. \code{idd$version() > 8.6} or
 \code{idd1$version() > idd2$version()}.
-}
-
-\subsection{Returns}{
-A \code{\link[base:numeric_version]{base::numeric_version()}} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get version
+  }
+  \subsection{Returns}{
+    A \code{\link[base:numeric_version]{base::numeric_version()}} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get version
 idd$version()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-build"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-build}{}}}
-\subsection{Method \code{build()}}{
-Get the build tag of current \code{Idd}
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$build()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$build()} returns the build tag of current \code{Idd}. If no build tag is
+\subsection{\code{Idd$build()}}{
+  Get the build tag of current \code{Idd}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$build()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$build()} returns the build tag of current \code{Idd}. If no build tag is
 found, \code{NA} is returned.
-}
-
-\subsection{Returns}{
-A \code{\link[base:numeric_version]{base::numeric_version()}} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get build tag
+  }
+  \subsection{Returns}{
+    A \code{\link[base:numeric_version]{base::numeric_version()}} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get build tag
 idd$build()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-path"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-path}{}}}
-\subsection{Method \code{path()}}{
-Get the file path of current \code{Idd}
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$path()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$path()} returns the full path of current \code{Idd} or \code{NULL} if the
+\subsection{\code{Idd$path()}}{
+  Get the file path of current \code{Idd}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$path()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$path()} returns the full path of current \code{Idd} or \code{NULL} if the
 \code{Idd} object is created using a character vector and not saved
 locally.
-}
-
-\subsection{Returns}{
-\code{NULL} or a single string.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get path
+  }
+  \subsection{Returns}{
+    \code{NULL} or a single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get path
 idd$path()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-group_name"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-group_name}{}}}
-\subsection{Method \code{group_name()}}{
-Get names of groups
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$group_name()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$group_name()} returns names of groups current \code{Idd} contains.
-}
-
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get names of all groups Idf contains
+\subsection{\code{Idd$group_name()}}{
+  Get names of groups
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$group_name()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$group_name()} returns names of groups current \code{Idd} contains.
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get names of all groups Idf contains
 idd$group_name()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-from_group"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-from_group}{}}}
-\subsection{Method \code{from_group()}}{
-Get the name of group that specified class belongs to
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$from_group(class)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{class}}{A character vector of valid class names in current
+\subsection{\code{Idd$from_group()}}{
+  Get the name of group that specified class belongs to
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$from_group(class)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{class}}{A character vector of valid class names in current
 \code{Idd}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$from_group()} returns the name of group that specified class
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$from_group()} returns the name of group that specified class
 belongs to.
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{idd$from_group(c("Version", "Schedule:Compact"))
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-idd$from_group(c("Version", "Schedule:Compact"))
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-class_name"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-class_name}{}}}
-\subsection{Method \code{class_name()}}{
-Get names of classes
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$class_name(index = NULL, by_group = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{index}}{An integer vector of class indices.}
-
-\item{\code{by_group}}{If \code{TRUE}, a list is returned which separates class
+\subsection{\code{Idd$class_name()}}{
+  Get names of classes
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$class_name(index = NULL, by_group = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{index}}{An integer vector of class indices.}
+      \item{\code{by_group}}{If \code{TRUE}, a list is returned which separates class
 names by the group they belong to. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$class_name()} returns names of classes current \code{Idd} contains
-}
-
-\subsection{Returns}{
-A character vector if \code{by_group} is \code{FALSE} and a list of
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$class_name()} returns names of classes current \code{Idd} contains
+  }
+  \subsection{Returns}{
+    A character vector if \code{by_group} is \code{FALSE} and a list of
 character vectors when \code{by_group} is \code{TRUE}.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get names of the 10th to 20th class
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get names of the 10th to 20th class
 idd$class_name(10:20)
 
 # get names of all classes in Idf
@@ -571,390 +545,347 @@ idd$class_name()
 # get names of all classes grouped by group names in Idf
 idd$class_name(by_group = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-required_class_name"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-required_class_name}{}}}
-\subsection{Method \code{required_class_name()}}{
-Get the names of required classes
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$required_class_name()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$required_class_name()} returns the names of required classes in
+\subsection{\code{Idd$required_class_name()}}{
+  Get the names of required classes
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$required_class_name()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$required_class_name()} returns the names of required classes in
 current \code{Idd}. "Require" means that for any \link{Idf} there should be at
 least one object.
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{idd$required_class_name()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-idd$required_class_name()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-unique_class_name"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-unique_class_name}{}}}
-\subsection{Method \code{unique_class_name()}}{
-Get the names of unique-object classes
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$unique_class_name()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$unique_class_name()} returns the names of unique-object classes in
+\subsection{\code{Idd$unique_class_name()}}{
+  Get the names of unique-object classes
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$unique_class_name()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$unique_class_name()} returns the names of unique-object classes in
 current \code{Idd}. "Unique-object" means that for any \link{Idf} there should
 be at most one object in those classes.
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{idd$unique_class_name()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-idd$unique_class_name()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-extensible_class_name"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-extensible_class_name}{}}}
-\subsection{Method \code{extensible_class_name()}}{
-Get the names of classes with extensible fields
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$extensible_class_name()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$extensible_class_name()} returns the names of classes with
+\subsection{\code{Idd$extensible_class_name()}}{
+  Get the names of classes with extensible fields
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$extensible_class_name()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$extensible_class_name()} returns the names of classes with
 extensible fields in current \code{Idd}. "Extensible fields" indicate
 fields that can be added dynamically, such like the X, Y and Z
 vertices of a building surface.
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{idd$extensible_class_name()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-idd$extensible_class_name()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-group_index"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-group_index}{}}}
-\subsection{Method \code{group_index()}}{
-Get the indices of specified groups
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$group_index(group = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{group}}{A character vector of valid group names.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$group_index()} returns the indices of specified groups in
+\subsection{\code{Idd$group_index()}}{
+  Get the indices of specified groups
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$group_index(group = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{group}}{A character vector of valid group names.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$group_index()} returns the indices of specified groups in
 current \code{Idd}. A group index is just an integer indicating its
 appearance order in the \code{Idd}.
+  }
+  \subsection{Returns}{
+    An integer vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{idd$group_index()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-An integer vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-idd$group_index()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-class_index"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-class_index}{}}}
-\subsection{Method \code{class_index()}}{
-Get the indices of specified classes
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$class_index(class = NULL, by_group = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{class}}{A character vector of valid class names.}
-
-\item{\code{by_group}}{If \code{TRUE}, a list is returned which separates class
+\subsection{\code{Idd$class_index()}}{
+  Get the indices of specified classes
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$class_index(class = NULL, by_group = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{class}}{A character vector of valid class names.}
+      \item{\code{by_group}}{If \code{TRUE}, a list is returned which separates class
 names by the group they belong to. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$class_index()} returns the indices of specified classes in
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$class_index()} returns the indices of specified classes in
 current \code{Idd}. A class index is just an integer indicating its
 appearance order in the \code{Idd}.
+  }
+  \subsection{Returns}{
+    An integer vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{idd$class_index()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-An integer vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-idd$class_index()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-is_valid_group"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-is_valid_group}{}}}
-\subsection{Method \code{is_valid_group()}}{
-Check if elements in input character vector are valid group names.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$is_valid_group(group)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{group}}{A character vector to check.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_valid_group()} returns \code{TRUE}s if given character vector
+\subsection{\code{Idd$is_valid_group()}}{
+  Check if elements in input character vector are valid group names.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$is_valid_group(group)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{group}}{A character vector to check.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_valid_group()} returns \code{TRUE}s if given character vector
 contains valid group names in the context of current \code{Idd}, and
 \code{FALSE}s otherwise.
 
 Note that case-sensitive matching is performed, which means that
 \code{"Location and Climate"} is a valid group name but \code{"location and climate"} is not.
-}
-
-\subsection{Returns}{
-A logical vector with the same length as input character
+  }
+  \subsection{Returns}{
+    A logical vector with the same length as input character
 vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{idd$is_valid_group(c("Schedules", "Compliance Objects"))
 }
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-idd$is_valid_group(c("Schedules", "Compliance Objects"))
-}
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-is_valid_class"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-is_valid_class}{}}}
-\subsection{Method \code{is_valid_class()}}{
-Check if elements in input character vector are valid class names.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$is_valid_class(class)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{class}}{A character vector to check.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_valid_class()} returns \code{TRUE}s if given character vector
+\subsection{\code{Idd$is_valid_class()}}{
+  Check if elements in input character vector are valid class names.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$is_valid_class(class)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{class}}{A character vector to check.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_valid_class()} returns \code{TRUE}s if given character vector
 contains valid class names in the context of current \code{Idd}, and
 \code{FALSE}s otherwise.
 
 Class name matching is \strong{case-insensitive}. For convenience,
 underscore-style class names are also allowed, e.g. \code{Site_Location}
 is equivalent to \code{Site:Location}.
-}
-
-\subsection{Returns}{
-A logical vector with the same length as input character
+  }
+  \subsection{Returns}{
+    A logical vector with the same length as input character
 vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{idd$is_valid_class(c("Building", "ShadowCalculation"))
 }
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-idd$is_valid_class(c("Building", "ShadowCalculation"))
-}
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-object"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-object}{}}}
-\subsection{Method \code{object()}}{
-Extract an \link{IddObject} object using class index or name.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$object(class)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{class}}{A single integer specifying the class index or a single
+\subsection{\code{Idd$object()}}{
+  Extract an \link{IddObject} object using class index or name.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$object(class)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{class}}{A single integer specifying the class index or a single
 string specifying the class name.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$object()} returns an \link{IddObject} object specified by a class ID
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$object()} returns an \link{IddObject} object specified by a class ID
 or name.
 
 Class name matching is \strong{case-insensitive}. For convenience,
 underscore-style names are allowed, e.g.
 \code{Site_Location} is equivalent to \code{Site:Location}.
-}
-
-\subsection{Returns}{
-An \link{IddObject} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-idd$object(3)
+  }
+  \subsection{Returns}{
+    An \link{IddObject} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{idd$object(3)
 
 idd$object("Building")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-objects"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-objects}{}}}
-\subsection{Method \code{objects()}}{
-Extract multiple \link{IddObject} objects using class indices or names.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$objects(class)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{class}}{An integer vector specifying class indices or a character
+\subsection{\code{Idd$objects()}}{
+  Extract multiple \link{IddObject} objects using class indices or names.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$objects(class)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{class}}{An integer vector specifying class indices or a character
 vector specifying class names.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$objects()} returns a named list of \link{IddObject} objects using class
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$objects()} returns a named list of \link{IddObject} objects using class
 indices or names. The returned list is named using class names.
 
 Class name matching is \strong{case-insensitive}. For convenience,
 underscore-style names are allowed, e.g.
 \code{Site_Location} is equivalent to \code{Site:Location}.
-}
-
-\subsection{Returns}{
-A named list of \link{IddObject} objects.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-idd$objects(c(3,10))
+  }
+  \subsection{Returns}{
+    A named list of \link{IddObject} objects.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{idd$objects(c(3,10))
 
 idd$objects(c("Version", "Material"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-object_relation"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-object_relation}{}}}
-\subsection{Method \code{object_relation()}}{
-Extract the relationship between class fields.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$object_relation(
+\subsection{\code{Idd$object_relation()}}{
+  Extract the relationship between class fields.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$object_relation(
   which,
   direction = c("all", "ref_to", "ref_by"),
   class = NULL,
   group = NULL,
   depth = 0L
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{A single integer specifying the class index or a single
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{A single integer specifying the class index or a single
 string specifying the class name.}
-
-\item{\code{direction}}{The relation direction to extract. Should be one of
+      \item{\code{direction}}{The relation direction to extract. Should be one of
 \code{"all"}, \code{"ref_to"} or \code{"ref_by"}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{depth}}{If > 0, the relation is searched recursively. A
+      \item{\code{depth}}{If > 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. If \code{NULL},
 all possible recursive relations are returned. Default: \code{0}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-Many fields in \link{Idd} can be referred by others. For example, the
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    Many fields in \link{Idd} can be referred by others. For example, the
 \verb{Outside Layer} and other fields in \code{Construction} class refer to the
 \code{Name} field in \code{Material} class and other material related classes.
 Here it means that the \verb{Outside Layer} field \strong{refers to} the \code{Name}
@@ -988,75 +919,67 @@ This means that the value of field \verb{Outside Layer} in class
 class \code{Material:InfraredTransparent} and etc. All those classes can
 be further easily extracted using \verb{$objects_in_relation()} method
 described below.
-}
-
-\subsection{Returns}{
-An \code{IddRelation} object, which is a list of 3
+  }
+  \subsection{Returns}{
+    An \code{IddRelation} object, which is a list of 3
 \code{\link[data.table:data.table]{data.table::data.table()}}s named \code{ref_to} and \code{ref_by}.
 Each \code{\link[data.table:data.table]{data.table::data.table()}} contains 12 columns.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# check each construction layer's possible references
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# check each construction layer's possible references
 idd$object_relation("Construction", "ref_to")
 
 # check where construction being used
 idd$object_relation("Construction", "ref_by")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-objects_in_relation"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-objects_in_relation}{}}}
-\subsection{Method \code{objects_in_relation()}}{
-Extract multiple \link{IddObject} objects referencing each others.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$objects_in_relation(
+\subsection{\code{Idd$objects_in_relation()}}{
+  Extract multiple \link{IddObject} objects referencing each others.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$objects_in_relation(
   which,
   direction = c("ref_to", "ref_by"),
   class = NULL,
   group = NULL,
   depth = 0L
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{A single integer specifying the class index or a single
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{A single integer specifying the class index or a single
 string specifying the class name.}
-
-\item{\code{direction}}{The relation direction to extract. Should be either
+      \item{\code{direction}}{The relation direction to extract. Should be either
 \code{"ref_to"} or \code{"ref_by"}.}
-
-\item{\code{class}}{A character vector of valid class names in the
+      \item{\code{class}}{A character vector of valid class names in the
 current Idd. It is used to restrict the classes to be
 returned. If \code{NULL}, all possible classes are considered and
 corresponding \link{IddObject} objects are returned if
 relationships are found. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of valid group names in the
+      \item{\code{group}}{A character vector of valid group names in the
 current Idd. It is used to restrict the groups to be
 returned. If \code{NULL}, all possible groups are considered and
 corresponding \link{IddObject} objects are returned if
 relationships are found. Default: \code{NULL}.}
-
-\item{\code{depth}}{If > 0, the relation is searched recursively. A
+      \item{\code{depth}}{If > 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. If \code{NULL},
 all possible recursive relations are returned. Default: \code{0}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$objects_in_relation()} returns a named list of \link{IddObject} objects
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$objects_in_relation()} returns a named list of \link{IddObject} objects
 that have specified relationship with given class. The first element of
 returned list is always the specified class itself. If that
 class does not have specified relationship with other classes, a list
@@ -1069,86 +992,77 @@ to field values in class \code{Construction}. Similarly,
 \code{idd$objects_in_relation("Construction", "ref_to")} will return a
 named list of an \link{IddObject} object named \code{Construction} and also all
 other \link{IddObject} objects that \code{Construction} can refer to.
-}
-
-\subsection{Returns}{
-An named list of \link{IddObject} objects.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get class Construction and all classes that it can refer to
+  }
+  \subsection{Returns}{
+    An named list of \link{IddObject} objects.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get class Construction and all classes that it can refer to
 idd$objects_in_relation("Construction", "ref_to")
 
 # get class Construction and all classes that refer to it
 idd$objects_in_relation("Construction", "ref_by")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-objects_in_group"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-objects_in_group}{}}}
-\subsection{Method \code{objects_in_group()}}{
-Extract all \link{IddObject} objects in one group.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$objects_in_group(group)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{group}}{A single string of valid group name for current \code{Idd}
+\subsection{\code{Idd$objects_in_group()}}{
+  Extract all \link{IddObject} objects in one group.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$objects_in_group(group)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{group}}{A single string of valid group name for current \code{Idd}
 object.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$objects_in_group()} returns a named list of all \link{IddObject} objects
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$objects_in_group()} returns a named list of all \link{IddObject} objects
 in specified group. The returned list is named using class names.
-}
-
-\subsection{Returns}{
-A named list of \link{IddObject} objects.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get all classes in Schedules group
+  }
+  \subsection{Returns}{
+    A named list of \link{IddObject} objects.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get all classes in Schedules group
 idd$objects_in_group("Schedules")
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-to_table"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-to_table}{}}}
-\subsection{Method \code{to_table()}}{
-Format \code{Idd} classes as a data.frame
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$to_table(class, all = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{class}}{A character vector of class names.}
-
-\item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for
+\subsection{\code{Idd$to_table()}}{
+  Format \code{Idd} classes as a data.frame
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$to_table(class, all = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{class}}{A character vector of class names.}
+      \item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for
 specified class will be returned. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$to_table()} returns a \link[data.table:data.table]{data.table} that
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$to_table()} returns a \link[data.table:data.table]{data.table} that
 contains basic data of specified classes.
 The returned \link[data.table:data.table]{data.table} has 3 columns:
 \itemize{
@@ -1156,77 +1070,66 @@ The returned \link[data.table:data.table]{data.table} has 3 columns:
 \item \code{index}: Integer type. Field indexes.
 \item \code{field}: Character type. Field names.
 }
-}
-
-\subsection{Returns}{
-A \link[data.table:data.table]{data.table} with 3 columns.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# extract data of class Material
+  }
+  \subsection{Returns}{
+    A \link[data.table:data.table]{data.table} with 3 columns.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# extract data of class Material
 idd$to_table(class = "Material")
 
 # extract multiple class data
 idd$to_table(c("Construction", "Material"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-to_string"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-to_string}{}}}
-\subsection{Method \code{to_string()}}{
-Format \code{Idf} classes as a character vector
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$to_string(
+\subsection{\code{Idd$to_string()}}{
+  Format \code{Idf} classes as a character vector
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$to_string(
   class,
   leading = 4L,
   sep_at = 29L,
   sep_each = 0L,
   all = FALSE,
   field = TRUE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{class}}{A character vector of class names.}
-
-\item{\code{leading}}{Leading spaces added to each field. Default: \code{4L}.}
-
-\item{\code{sep_at}}{The character width to separate value string and field
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{class}}{A character vector of class names.}
+      \item{\code{leading}}{Leading spaces added to each field. Default: \code{4L}.}
+      \item{\code{sep_at}}{The character width to separate value string and field
 string. Default: \code{29L} which is the same as IDF Editor.}
-
-\item{\code{sep_each}}{A single integer of how many empty strings to insert
+      \item{\code{sep_each}}{A single integer of how many empty strings to insert
 between different classes. Default: \code{0}.}
-
-\item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for
+      \item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for
 specified class will be returned. Default: \code{FALSE}.}
-
-\item{\code{field}}{If \code{FALSE}, field names will not be included as comments.
+      \item{\code{field}}{If \code{FALSE}, field names will not be included as comments.
 Default: \code{TRUE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$to_string()} returns the text format of specified classes. The
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$to_string()} returns the text format of specified classes. The
 returned character vector can be pasted into an IDF file as empty
 objects of specified classes.
-}
-
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get text format of class Material
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get text format of class Material
 head(idd$to_string(class = "Material"))
 
 # get text format of multiple class
@@ -1235,40 +1138,33 @@ idd$to_string(c("Material", "Construction"))
 # tweak output formatting
 idd$to_string(c("Material", "Construction"), leading = 0, sep_at = 0, sep_each = 5)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Idd-print"></a>}}
 \if{latex}{\out{\hypertarget{method-Idd-print}{}}}
-\subsection{Method \code{print()}}{
-Print \code{Idd} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Idd$print()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$print()} prints the \code{Idd} object giving the information of version,
+\subsection{\code{Idd$print()}}{
+  Print \code{Idd} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Idd$print()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$print()} prints the \code{Idd} object giving the information of version,
 build tag and total class numbers.
+  }
+  \subsection{Returns}{
+    The \code{Idd} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{idd$print()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-The \code{Idd} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-idd$print()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 }

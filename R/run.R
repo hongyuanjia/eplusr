@@ -416,9 +416,19 @@ copy_energyplus_idd <- function(eplus, output_dir, idd = NULL, name = "Energy+.i
     idd
 }
 
-run_command <- function(command, args = NULL, wd, wait = TRUE, echo = TRUE,
-                        post_callback = NULL, post_name = NULL,
-                        exit_msg = NULL, exit_callback = NULL, call_r = FALSE) {
+run_command <- function(
+    command,
+    args = NULL,
+    wd,
+    wait = TRUE,
+    echo = TRUE,
+    post_callback = NULL,
+    post_name = NULL,
+    exit_msg = NULL,
+    exit_callback = NULL,
+    call_r = FALSE,
+    kill_tree = FALSE
+) {
     assert_flag(wait)
     assert_flag(echo)
     assert_string(post_name, null.ok = TRUE)
@@ -426,6 +436,7 @@ run_command <- function(command, args = NULL, wd, wait = TRUE, echo = TRUE,
     assert_function(post_callback, null.ok = TRUE)
     assert_function(exit_callback, null.ok = TRUE)
     assert_flag(call_r)
+    assert_flag(kill_tree)
     if (!call_r) assert_character(args, null.ok = TRUE)
 
     start_time <- current()
@@ -471,7 +482,8 @@ run_command <- function(command, args = NULL, wd, wait = TRUE, echo = TRUE,
             wd = wd, cleanup = TRUE, cleanup_tree = TRUE,
             windows_verbatim_args = FALSE,
             stdout = std_out, stderr = std_err, post_process = post_fun,
-            package = TRUE
+            package = TRUE,
+            supervise = kill_tree
         )
     } else {
         proc <- processx::process$new(command = command, args = args,
@@ -492,22 +504,29 @@ run_command <- function(command, args = NULL, wd, wait = TRUE, echo = TRUE,
             end_time = NULL
         )
     } else {
-        # nocov start
+        # Reap API descendants before a foreground condition leaves the caller's stack.
         callback <- function() {
             if (!proc$is_alive()) return(NULL)
 
-            k <- tryCatch(proc$kill(), error = function(e) FALSE)
+            k <- if (kill_tree) {
+                run__api_kill(proc)
+            } else {
+                # nocov start
+                tryCatch(proc$kill(), error = function(e) FALSE)
+                # nocov end
+            }
 
+            # nocov start
             if (!is.null(exit_callback)) exit_callback(command, args)
 
             if (k && !is.null(exit_msg)) {
                 cli::cat_line(exit_msg, col = "white", background_col = "red")
             }
+            # nocov end
         }
 
-        # kill the process when  exits
+        # kill the process when exits
         on.exit(callback(), add = TRUE)
-        # nocov end
 
         stdout <- c()
         stderr <- c()
@@ -964,11 +983,52 @@ Slab <- function(model, weather,
 #' @rdname energyplus
 #' @keywords internal
 #' @export
-EnergyPlus <- function(model, weather, output_dir = NULL,
-                       output_prefix = NULL, output_suffix = c("C", "L", "D"),
-                       wait = TRUE, echo = TRUE,
-                       annual = FALSE, design_day = FALSE,
-                       idd = NULL, eplus = NULL) {
+EnergyPlus <- function(
+    model,
+    weather,
+    output_dir = NULL,
+    output_prefix = NULL,
+    output_suffix = c("C", "L", "D"),
+    wait = TRUE,
+    echo = TRUE,
+    annual = FALSE,
+    design_day = FALSE,
+    idd = NULL,
+    eplus = NULL,
+    backend = "cli"
+) {
+    configuration <- run__backend(backend)
+    backend <- configuration$engine
+    api_setup <- configuration$setup
+    if (backend == "api" && !wait) {
+        # Orchestration returns a normal R process; live API objects stay in its engine child.
+        runner <- run_command(
+            function(...) {
+                result <- EnergyPlus(..., wait = TRUE)
+                result$run$process <- NULL
+                result
+            },
+            list(
+                model = model,
+                weather = weather,
+                output_dir = output_dir,
+                output_prefix = output_prefix,
+                output_suffix = output_suffix,
+                echo = echo,
+                annual = annual,
+                design_day = design_day,
+                idd = idd,
+                eplus = eplus,
+                backend = api_setup %||% backend
+            ),
+            wd = tempdir(),
+            wait = FALSE,
+            echo = echo,
+            call_r = TRUE,
+            kill_tree = TRUE
+        )
+        return(list(file = NULL, run = runner, backend = backend))
+    }
     assert_flag(annual)
     assert_flag(design_day)
     output_suffix <- match.arg(output_suffix)
@@ -981,6 +1041,9 @@ EnergyPlus <- function(model, weather, output_dir = NULL,
     )
 
     eplus_ver <- get_ver_from_eplus_path(dirname(cmd$energyplus))
+    if (backend == "api") {
+        run__api_version(eplus_ver)
+    }
     # just for test purpose
     legacy <- getOption("eplusr.eplus_legacy", eplus_ver < "8.3")
 
@@ -1099,15 +1162,25 @@ EnergyPlus <- function(model, weather, output_dir = NULL,
     post_callback <- NULL
     if (!wait) post_callback <- file_callback
 
-    run <- run_command(cmd$exectuable, args, wd = dirname(cmd$idf), wait = wait, echo = echo,
-        post_callback = post_callback, post_name = "file",
-        exit_msg = interrupted_msg("EnergyPlus", cmd$model, cmd$weather)
-    )
+    run <- if (backend == "api") {
+        run__api_command(
+            dirname(cmd$energyplus),
+            args,
+            dirname(cmd$idf),
+            echo,
+            api_setup
+        )
+    } else {
+        run_command(cmd$exectuable, args, wd = dirname(cmd$idf), wait = wait, echo = echo,
+            post_callback = post_callback, post_name = "file",
+            exit_msg = interrupted_msg("EnergyPlus", cmd$model, cmd$weather)
+        )
+    }
 
     file <- NULL
     if (wait) file <- file_callback()
 
-    list(file = file, run = run)
+    list(file = file, run = run, backend = backend)
 }
 
 #' @rdname energyplus
@@ -1461,17 +1534,32 @@ HVAC_Diagram <- function(bnd, output_dir = NULL, output_prefix = NULL,
 #' Any external file dependencies that EnergyPlus will use for simulation. If
 #' not `NULL`, files will be copied to the output directory. Default: `NULL`.
 #'
+#' @param backend Simulation engine: `"cli"` (default), experimental `"api"`,
+#'   or an initialization `function(api, state)` which selects the API engine.
+#'   The API backend supports stock EnergyPlus 9.4 through 26.2 and creates a fresh R process
+#'   for each engine run. Preprocessing and result collection use the same pipeline.
+#'   A function is executed once in the engine worker
+#'   before simulation. Register requests and callbacks using the supplied managed
+#'   objects. Capture serializable lexical configuration in a self-contained closure;
+#'   Live API objects and native pointers cannot be transferred. The return value is ignored.
+#'   Controller failures and worker interrupts yield failed
+#'   results with condition metadata; an explicit stop yields a stopped result.
+#'   Results record the resolved `"cli"` or `"api"` backend; API results also carry
+#'   `$api` metadata. Existing CLI result fields
+#'   remain available. Job orchestration may use additional R processes.
+#'
 #' @keywords internal
 #' @return
 #'
-#' Functions except for `energyplus()` return a list of two elements:
+#' Functions except for `energyplus()` return a list containing:
 #'
 #' - `file`: a named list of full paths of output files
 #' - `run`: a named list of outputs from the process.
+#'   `EnergyPlus()` also returns `backend`, the resolved engine name.
 #'
-#' `energyplus()` returns a list of 7 elements:
+#' `energyplus()` returns a list containing:
 #'
-#' - `ver`: EnergyPlus [version][numeric_version()] used
+#' - `version`: EnergyPlus [version][numeric_version()] used
 #' - `energyplus`: EnergyPlus installation directory
 #' - `start_time`: a [POSIXct()] giving the local time when the simulation
 #'   starts
@@ -1480,14 +1568,19 @@ HVAC_Diagram <- function(bnd, output_dir = NULL, output_prefix = NULL,
 #' - `file`: a named list of relative paths of output files under `output_dir`
 #' - `run`: a [data.table][data.table::data.table()] of each outputs from the
 #'   all called processes
+#' - `backend`: the resolved engine name, `"cli"` or `"api"`
+#' - `api`: native identity and outcome metadata, present only for the API engine
 #'
 #' @export
 energyplus <- function(
     model, weather, output_dir = NULL, output_prefix = NULL, output_suffix = c("C", "L", "D"),
     epmacro = TRUE, expand_obj = TRUE, annual = FALSE, design_day = FALSE,
     eso_to_ip = FALSE, readvars = TRUE, echo = TRUE, wait = TRUE,
-    idd = NULL, eplus = NULL, resources = NULL
+    idd = NULL, eplus = NULL, resources = NULL, backend = "cli"
 ) {
+    configuration <- run__backend(backend)
+    backend <- configuration$engine
+    api_setup <- configuration$setup
     assert_flag(wait)
 
     if (wait) {
@@ -1496,7 +1589,8 @@ energyplus <- function(
             epmacro = epmacro, expand_obj = expand_obj,
             annual = annual, design_day = design_day,
             eso_to_ip = eso_to_ip, readvars = readvars,
-            echo = echo, idd = idd, eplus = eplus, resources = resources
+            echo = echo, idd = idd, eplus = eplus, resources = resources,
+            backend = api_setup %||% backend
         )
     } else {
         run_command(
@@ -1507,9 +1601,11 @@ energyplus <- function(
                 epmacro = epmacro, expand_obj = expand_obj,
                 annual = annual, design_day = design_day,
                 eso_to_ip = eso_to_ip, readvars = readvars,
-                echo = echo, idd = idd, eplus = eplus, resources = resources
+                echo = echo, idd = idd, eplus = eplus, resources = resources,
+                backend = api_setup %||% backend
             ),
-            wd = tempdir(), call_r = TRUE, wait = FALSE
+            wd = tempdir(), call_r = TRUE, wait = FALSE,
+            kill_tree = backend == "api"
         )$process
     }
 }
@@ -1587,8 +1683,11 @@ ep_pipeline_init <- function(
     model, weather, output_dir = NULL, output_prefix = NULL, output_suffix = c("C", "L", "D"),
     epmacro = TRUE, expand_obj = TRUE, annual = FALSE, design_day = FALSE,
     eso_to_ip = FALSE, readvars = TRUE, echo = TRUE, idd = NULL, eplus = NULL,
-    resources = NULL, adapter = default_sim_runner_adapter()
+    resources = NULL, adapter = default_sim_runner_adapter(), backend = "cli"
 ) {
+    configuration <- run__backend(backend)
+    backend <- configuration$engine
+    api_setup <- configuration$setup
     assert_flag(epmacro)
     assert_flag(expand_obj)
     assert_flag(eso_to_ip)
@@ -1607,6 +1706,9 @@ ep_pipeline_init <- function(
 
     # get EnergyPlus executable version
     eplus_ver <- adapter$eplus_version(cmd$energyplus)
+    if (backend == "api") {
+        run__api_version(eplus_ver)
+    }
 
     # run simulation in a temporary simulation directory
     # NOTE: Copy input files to a temporary folder inside the specified output
@@ -1636,6 +1738,8 @@ ep_pipeline_init <- function(
     pipe$readvars <- readvars
     pipe$echo <- echo
     pipe$idd <- idd
+    pipe$backend <- backend
+    pipe$api_setup <- api_setup
     pipe$cleaned <- FALSE
     pipe$completed <- FALSE
     pipe$active_stage <- NULL
@@ -1806,16 +1910,30 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
             list(action = "run", res = res)
         },
         EnergyPlus = {
-            res <- adapter$EnergyPlus(
-                model = pipe$cmd$idf,
-                weather = pipe$cmd$epw,
-                output_dir = pipe$cmd$sim_dir,
-                output_prefix = pipe$cmd$output_prefix,
-                output_suffix = pipe$output_suffix,
-                wait = wait, echo = pipe$echo,
-                annual = pipe$annual, design_day = pipe$design_day,
-                idd = pipe$idd, eplus = pipe$eplus_ver
-            )
+            res <- if (identical(pipe$backend, "api")) {
+                adapter$EnergyPlus(
+                    model = pipe$cmd$idf,
+                    weather = pipe$cmd$epw,
+                    output_dir = pipe$cmd$sim_dir,
+                    output_prefix = pipe$cmd$output_prefix,
+                    output_suffix = pipe$output_suffix,
+                    wait = wait, echo = pipe$echo,
+                    annual = pipe$annual, design_day = pipe$design_day,
+                    idd = pipe$idd, eplus = pipe$eplus_ver,
+                    backend = pipe$api_setup %||% pipe$backend
+                )
+            } else {
+                adapter$EnergyPlus(
+                    model = pipe$cmd$idf,
+                    weather = pipe$cmd$epw,
+                    output_dir = pipe$cmd$sim_dir,
+                    output_prefix = pipe$cmd$output_prefix,
+                    output_suffix = pipe$output_suffix,
+                    wait = wait, echo = pipe$echo,
+                    annual = pipe$annual, design_day = pipe$design_day,
+                    idd = pipe$idd, eplus = pipe$eplus_ver
+                )
+            }
             list(action = "run", res = res)
         },
         convertESOMTR = {
@@ -1889,12 +2007,29 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
 ep_pipeline_collect_stage <- function(pipe) {
     res <- pipe$active_res
     proc <- res$run$process
+    is_api_eplus <- identical(pipe$backend, "api") && identical(pipe$active_stage, "EnergyPlus")
     if (!is.null(proc)) {
         poll_closed <- FALSE
         on.exit(if (!poll_closed) sim_proc_close_poll(proc), add = TRUE)
         if (is.function(proc$wait)) proc$wait()
         exit_status <- if (is.function(proc$get_exit_status)) proc$get_exit_status() else 0L
-        post <- if (is.function(proc$get_result)) proc$get_result() else NULL
+        post <- if (is_api_eplus && is.function(proc$get_result)) {
+            out <- tryCatch(proc$get_result(), error = function(condition) {
+                run__api_failure(condition, pipe$cmd$output_dir, pipe$cmd$epw)
+            })
+            if (is.null(out)) {
+                out <- run__api_failure(
+                    simpleError("EnergyPlus API worker exited without returning lifecycle metadata."),
+                    pipe$cmd$output_dir,
+                    pipe$cmd$epw
+                )
+            }
+            out
+        } else if (is.function(proc$get_result)) {
+            proc$get_result()
+        } else {
+            NULL
+        }
         sim_proc_close_poll(proc)
         poll_closed <- TRUE
         res$run$process <- NULL
@@ -1909,6 +2044,17 @@ ep_pipeline_collect_stage <- function(pipe) {
             res$run["stdout"] <- list(post$run$stdout)
             res$run["stderr"] <- list(post$run$stderr)
             res$run["end_time"] <- list(post$run$end_time %||% current())
+        }
+        if (is_api_eplus) {
+            post_exit <- post$run$exit_status %||% post$exit_status
+            if (!is.null(post_exit)) {
+                exit_status <- post_exit
+            }
+            post_api <- post$run$api %||% post$api
+            if (!is.null(post_api)) {
+                res$run$api <- post_api
+            }
+            res$backend <- "api"
         }
     }
     res$run["exit_status"] <- list(exit_status)
@@ -2014,6 +2160,9 @@ ep_pipeline_apply_stage_result <- function(pipe, stage, res) {
                 if (length(f) == 1L && is.na(f)) return(f)
                 file_rename_if_exist(pipe$path_sim(f), pipe$path_out(f))
             })
+            if (is.null(res$file$eso)) res$file$eso <- NA_character_
+            if (is.null(res$file$mtr)) res$file$mtr <- NA_character_
+            if (is.null(res$file$bnd)) res$file$bnd <- NA_character_
 
             if (pipe$eso_to_ip || pipe$readvars) {
                 res$file$eso <- file_rename_if_exist(res$file$eso, pipe$path_sim("eplusout.eso"))
@@ -2160,7 +2309,7 @@ ep_pipeline_finalize <- function(pipe) {
 
     ep_pipeline_cleanup(pipe)
 
-    pipe$result <- list(
+    result <- list(
         version = pipe$eplus_ver,
         energyplus = normalizePath(dirname(pipe$cmd$energyplus), mustWork = FALSE),
         start_time = pipe$start_time,
@@ -2168,8 +2317,21 @@ ep_pipeline_finalize <- function(pipe) {
         exit_status = exit_status,
         output_dir = pipe$cmd$output_dir,
         file = file,
-        run = run
+        run = run,
+        backend = pipe$backend %||% "cli"
     )
+    if (identical(pipe$backend, "api")) {
+        result$api <- if (!is.null(pipe$res_eplus) && !is.null(pipe$res_eplus$run$api)) {
+            pipe$res_eplus$run$api
+        } else {
+            run__api_failure(
+                simpleError("EnergyPlus preprocessing failed before starting the API engine."),
+                pipe$cmd$output_dir,
+                pipe$cmd$epw
+            )$api
+        }
+    }
+    pipe$result <- result
     pipe$completed <- TRUE
     invisible(pipe)
 }
@@ -2203,7 +2365,8 @@ ep_pipeline_advance <- function(pipe, adapter, wait = FALSE) {
 run_energyplus <- function(
     model, weather, output_dir = NULL, output_prefix = NULL, output_suffix = c("C", "L", "D"),
     epmacro = TRUE, expand_obj = TRUE, annual = FALSE, design_day = FALSE,
-    eso_to_ip = FALSE, readvars = TRUE, echo = TRUE, idd = NULL, eplus = NULL, resources = NULL
+    eso_to_ip = FALSE, readvars = TRUE, echo = TRUE, idd = NULL, eplus = NULL, resources = NULL,
+    backend = "cli"
 ) {
     adapter <- default_sim_runner_adapter()
     pipe <- ep_pipeline_init(
@@ -2213,7 +2376,8 @@ run_energyplus <- function(
         annual = annual, design_day = design_day,
         eso_to_ip = eso_to_ip, readvars = readvars,
         echo = echo, idd = idd, eplus = eplus,
-        resources = resources, adapter = adapter
+        resources = resources, adapter = adapter,
+        backend = backend
     )
     on.exit(ep_pipeline_cleanup(pipe), add = TRUE)
 
@@ -2287,7 +2451,11 @@ kill_all_sims <- function(state) {
     if (length(is_running)) {
         # kill all running simulation process trees cleanly
         for (i in is_running) {
-            sim_proc_kill(state$jobs$process[[i]])
+            if (identical(state$options$backend, "api")) {
+                run__api_kill(state$jobs$process[[i]])
+            } else {
+                sim_proc_kill(state$jobs$process[[i]])
+            }
         }
 
         # change status
@@ -2377,7 +2545,13 @@ ep_sim_record_completion <- function(state, idx, pipe) {
     if (is.null(exit_status) || is.na(exit_status)) exit_status <- 0L
     exit_status <- as.integer(exit_status)
 
-    status_val <- if (exit_status == 0L) "completed" else "failed"
+    status_val <- if (identical(res$api$phase, "stopped")) {
+        "stopped"
+    } else if (exit_status == 0L) {
+        "completed"
+    } else {
+        "failed"
+    }
 
     sim_proc_close_poll(state$jobs$process[[idx]])
     set(state$jobs, idx, "process", list(list(NULL)))
@@ -2492,7 +2666,8 @@ do_sim <- function(state) {
             idd = idd,
             eplus = state$jobs$energyplus_exe[[i]],
             resources = state$jobs$resources[[i]],
-            adapter = adapter
+            adapter = adapter,
+            backend = state$options$api_setup %||% state$options$backend %||% "cli"
         )
         state$pipelines[[i]] <- pipe
 
@@ -2532,7 +2707,7 @@ get_sim_status_string <- function(type, index, model, weather, exit_code = NULL)
 }
 
 are_all_completed <- function(state) {
-    all(state$jobs$status %chin% c("completed", "failed"))
+    all(state$jobs$status %chin% c("completed", "failed", "stopped"))
 }
 
 pre_job_inputs <- function(model, weather, output_dir, design_day = FALSE, annual = FALSE, eplus = NULL) {
@@ -2643,6 +2818,20 @@ pre_job_inputs <- function(model, weather, output_dir, design_day = FALSE, annua
 #'        `model`. Note that `design_day` and `annual` cannot be all `TRUE` at
 #'        the same time. Default: `FALSE`.
 #'
+#' @param backend Simulation engine: `"cli"` (default), experimental `"api"`,
+#'   or an initialization `function(api, state)` which selects the API engine.
+#'   The API backend supports stock EnergyPlus 9.4 through 26.2 and creates a fresh R process
+#'   for each engine run. Preprocessing and result collection use the same pipeline.
+#'   A function is executed once in the engine worker
+#'   before simulation. Register requests and callbacks using the supplied managed
+#'   objects. Capture serializable lexical configuration in a self-contained closure;
+#'   Live API objects and native pointers cannot be transferred. The return value is ignored.
+#'   Controller failures and worker interrupts yield failed
+#'   results with condition metadata; an explicit stop yields a stopped result.
+#'   Results record the resolved `"cli"` or `"api"` backend; API results also carry
+#'   `$api` metadata. Existing CLI result fields
+#'   remain available. Job orchestration may use additional R processes.
+#'
 #' @param expand_obj Whether to run ExpandObjects preprocessor before simulation.
 #'        Default: TRUE.
 #'
@@ -2675,7 +2864,7 @@ pre_job_inputs <- function(model, weather, output_dir, design_day = FALSE, annua
 #'
 #' @return
 #'
-#' * For `run_idf()`, if `wait` is `TRUE`, a named list of 11 elements:
+#' * For `run_idf()`, if `wait` is `TRUE`, a named list containing:
 #'
 #' | No.  | Column        | Type                      | Description                                                          |
 #' | ---: | -----         | -----                     | -----                                                                |
@@ -2690,6 +2879,7 @@ pre_job_inputs <- function(model, weather, output_dir, design_day = FALSE, annua
 #' | 9    | `stdout`      | `character(1)` or `NULL`  | Standard output of EnergyPlus during simulation                      |
 #' | 10   | `stderr`      | `character(1)` or `NULL`  | Standard error of EnergyPlus during simulation                       |
 #' | 11   | `process`     | [r_process][callr::r_bg()] | A process object which called EnergyPlus and ran the simulation      |
+#' | 12   | `backend`     | `character(1)`            | Resolved engine name, `"cli"` or `"api"`                            |
 #'
 #'   If `wait` is `FALSE`, the [R process][callr::r_bg()] is directly returned.
 #'   You can get the results by calling `result <- proc$get_result()` (`proc` is
@@ -2697,8 +2887,8 @@ pre_job_inputs <- function(model, weather, output_dir, design_day = FALSE, annua
 #'   always be `NULL`. But you can easily assign it by running `result$process
 #'   <- proc`
 #'
-#' * For `rum_multi()`, if `wait` is TRUE, a
-#'   [data.table][data.table::data.table()] of 12 columns:
+#' * For `run_multi()`, if `wait` is TRUE, a
+#'   [data.table][data.table::data.table()] containing:
 #'
 #'   | No.  | Column        | Type        | Description                                                      |
 #'   | ---: | -----         | -----       | -----                                                            |
@@ -2714,9 +2904,15 @@ pre_job_inputs <- function(model, weather, output_dir, design_day = FALSE, annua
 #'   | 10   | `energyplus`  | `character` | Full path of called EnergyPlus executable                        |
 #'   | 11   | `stdout`      | `list`      | Standard output of EnergyPlus during simulation                  |
 #'   | 12   | `stderr`      | `list`      | Standard error of EnergyPlus during simulation                   |
+#'   | 13   | `backend`     | `character` | Resolved engine name, `"cli"` or `"api"`                         |
 #'
-#'   For column `status`, there are 4 possible values:
+#'   Both result forms also include API outcome metadata as `api` when the
+#'   API engine is selected.
+#'
+#'   For column `status`, there are 5 possible values:
 #'   - `"completed"`: the simulation job is completed successfully
+#'   - `"stopped"`: the simulation was stopped early by an API callback/controller
+#'     with partial finalized outputs
 #'   - `"failed"`: the simulation job ended with error
 #'   - `"terminated"`: the simulation job started but was terminated
 #'   - `"cancelled"`: the simulation job was cancelled, i.e. did not start at all
@@ -2766,8 +2962,21 @@ pre_job_inputs <- function(model, weather, output_dir, design_day = FALSE, annua
 #' interface to run EnergyPlus simulations and collect outputs.
 #' @author Hongyuan Jia
 #' @export
-run_idf <- function(model, weather, output_dir, design_day = FALSE,
-                    annual = FALSE, expand_obj = TRUE, wait = TRUE, echo = TRUE, eplus = NULL) {
+run_idf <- function(
+    model,
+    weather,
+    output_dir,
+    design_day = FALSE,
+    annual = FALSE,
+    expand_obj = TRUE,
+    wait = TRUE,
+    echo = TRUE,
+    eplus = NULL,
+    backend = "cli"
+) {
+    configuration <- run__backend(backend)
+    backend <- configuration$engine
+    api_setup <- configuration$setup
     assert_flag(wait)
 
     if (is.null(weather)) design_day <- TRUE
@@ -2795,20 +3004,26 @@ run_idf <- function(model, weather, output_dir, design_day = FALSE,
         out$stdout <- unlist(res$run$stdout)
         # in case there is no stderr message
         out["stderr"] <- list(unlist(res$run$stderr))
+        out$backend <- res$backend
+        if (identical(res$backend, "api")) {
+            out$api <- res$api
+        }
         out
     }
 
     proc <- run_command(
-        function(model, weather, output_dir, annual, design_day, echo, eplus, post_fun) {
+        function(model, weather, output_dir, annual, design_day, echo, eplus, post_fun, expand_obj, backend) {
             post_fun(energyplus(model = model, weather = weather, output_dir = output_dir,
-                annual = annual, design_day = design_day, echo = echo, eplus = eplus
+                annual = annual, design_day = design_day, echo = echo, eplus = eplus,
+                expand_obj = expand_obj, backend = backend
             ))
         },
         list(model = model, weather = weather, output_dir = output_dir,
             annual = annual, design_day = design_day, echo = echo, eplus = eplus,
-            post_fun = post_fun
+            post_fun = post_fun, expand_obj = expand_obj, backend = api_setup %||% backend
         ),
-        wd = tempdir(), call_r = TRUE, wait = wait
+        wd = tempdir(), call_r = TRUE, wait = wait,
+        kill_tree = backend == "api"
     )
 
     if (!wait) return(proc$process)
@@ -2820,8 +3035,21 @@ run_idf <- function(model, weather, output_dir, design_day = FALSE,
 
 #' @export
 #' @rdname run_model
-run_multi <- function(model, weather, output_dir, design_day = FALSE,
-                      annual = FALSE, expand_obj = TRUE, wait = TRUE, echo = TRUE, eplus = NULL) {
+run_multi <- function(
+    model,
+    weather,
+    output_dir,
+    design_day = FALSE,
+    annual = FALSE,
+    expand_obj = TRUE,
+    wait = TRUE,
+    echo = TRUE,
+    eplus = NULL,
+    backend = "cli"
+) {
+    configuration <- run__backend(backend)
+    backend <- configuration$engine
+    api_setup <- configuration$setup
     # for weather, NA here means design-day-simulation
     assert_flag(expand_obj)
     assert_flag(wait)
@@ -2830,7 +3058,8 @@ run_multi <- function(model, weather, output_dir, design_day = FALSE,
     jobs <- pre_job_inputs(model, weather, output_dir, design_day, annual, eplus)
     set(jobs, NULL, "resources", list())
     options <- list(num_parallel = eplusr_option("num_parallel"), echo = echo,
-        expand_obj = expand_obj, readvars = TRUE)
+        expand_obj = expand_obj, readvars = TRUE,
+        backend = backend, api_setup = api_setup)
     state <- list(jobs = jobs, options = options)
 
     if (wait) {
@@ -2841,7 +3070,8 @@ run_multi <- function(model, weather, output_dir, design_day = FALSE,
         callr::r_bg(
             function(state) post_process_sim_state(run_sim_event_loop(state)),
             args = list(state = state), package = TRUE,
-            cleanup = TRUE, cleanup_tree = TRUE
+            cleanup = TRUE, cleanup_tree = TRUE,
+            supervise = backend == "api"
         )
     }
 }
@@ -2872,9 +3102,640 @@ post_process_sim_state <- function(state) {
     cols <- c("index", "status", "idf", "epw", "version", "exit_status",
         "start_time", "end_time", "output_dir", "energyplus", "stdout", "stderr")
 
+    # Batch results retain a scalar engine label, never the initializer closure.
+    set(jobs, NULL, "backend", state$options$backend %||% "cli")
+    cols <- c(cols, "backend")
+    if (identical(state$options$backend, "api")) {
+        set(jobs, NULL, "api", lapply(jobs$result, "[[", "api"))
+        cols <- c(cols, "api")
+    }
+
     set(jobs, NULL, setdiff(names(jobs), cols), NULL)
     setcolorder(jobs, cols)
     jobs
 }
 
 # vim: set fdm=marker:
+
+# Resolve the public selector once, keeping engine identity separate from frozen worker setup.
+run__backend <- function(backend) {
+    if (is.function(backend)) {
+        # Validate before freezing so live native resources never enter the worker payload.
+        run__check_setup(backend)
+        return(list(engine = "api", setup = run__prepare_setup(backend)))
+    }
+    if (
+        !is.character(backend) ||
+            length(backend) != 1L ||
+            is.na(backend) ||
+            !backend %in% c("cli", "api")
+    ) {
+        abort(
+            "'backend' must be 'cli', 'api', or an initialization function(api, state).",
+            "backend"
+        )
+    }
+    list(engine = backend, setup = NULL)
+}
+
+# Inspect captured configuration while leaving namespace references and data.table selfrefs portable.
+run__check_setup <- function(setup) {
+    seen <- list()
+    functions <- list()
+    # Follow the serialized object graph, recording cycles before visiting dependencies.
+    inspect <- function(object) {
+        if (
+            inherits(
+                object,
+                c(
+                    "EnergyPlusAPI",
+                    "EnergyPlusState",
+                    "EnergyPlusHandle",
+                    "EnergyPlusFunctional",
+                    "EnergyPlusSession",
+                    "EnergyPlusPluginContext",
+                    "connection"
+                )
+            ) ||
+                typeof(object) %in% c("externalptr", "weakref")
+        ) {
+            abort(
+                "Create API objects and native handles inside the 'backend' initialization function; live objects cannot be transferred to a worker.",
+                "backend"
+            )
+        }
+        if (is.function(object)) {
+            if (any(vlapply(functions, function(x) identical(x, object)))) {
+                return(invisible(NULL))
+            }
+            functions[[length(functions) + 1L]] <<- object
+            env <- environment(object)
+            if (is.null(env) || isNamespace(env) || identical(env, baseenv())) {
+                return(invisible(NULL))
+            }
+            # Inspect free variables, not unrelated jobs or pointers in the surrounding caller frame.
+            for (name in run__setup_globals(object)) {
+                if (exists(name, env, inherits = TRUE)) {
+                    inspect(get(name, env, inherits = TRUE))
+                }
+            }
+        } else if (is.environment(object)) {
+            if (
+                isNamespace(object) ||
+                    identical(object, globalenv()) ||
+                    identical(object, baseenv()) ||
+                    identical(object, emptyenv()) ||
+                    any(vlapply(seen, function(x) identical(x, object)))
+            ) {
+                return(invisible(NULL))
+            }
+            seen[[length(seen) + 1L]] <<- object
+            for (name in ls(object, all.names = TRUE)) {
+                inspect(get(name, object, inherits = FALSE))
+            }
+            # Ordinary environment parents are serialized too; special named environments are not.
+            inspect(parent.env(object))
+        } else if (is.list(object)) {
+            for (value in object) {
+                inspect(value)
+            }
+        }
+        # data.table repairs its internal self-reference when deserialized; it is not a user native handle.
+        for (attribute in attributes(object)[setdiff(
+            names(attributes(object)),
+            ".internal.selfref"
+        )]) {
+            inspect(attribute)
+        }
+        invisible(NULL)
+    }
+    inspect(setup)
+}
+
+# Keep the experimental ABI gate independent of normal CLI installation discovery.
+run__api_version <- function(version) {
+    tryCatch(
+        api_profile__select(as.character(standardize_ver(version))),
+        eplusr_api_error = function(e) abort(conditionMessage(e), "api_version")
+    )
+    invisible(NULL)
+}
+
+# Own exactly one engine lifecycle inside a fresh process; only plain result metadata leaves it.
+run__api_engine <- function(directory, args, api_setup = NULL) {
+    # This marker is scoped to the package-owned engine worker, never inherited through environment variables.
+    worker_pid <- api__running$worker_pid
+    api__running$worker_pid <- Sys.getpid()
+    on.exit(api__running$worker_pid <- worker_pid, add = TRUE)
+    api <- NULL
+    state <- NULL
+    stage <- "load"
+    metadata <- list(
+        version = NA_character_,
+        api_version = NA_character_,
+        library = NA_character_,
+        pid = Sys.getpid(),
+        phase = "failed",
+        stop_reason = NULL,
+        native_exit_status = NA_integer_,
+        error = NULL
+    )
+    code <- 1L
+    on.exit(if (!is.null(api)) try(api$close(), silent = TRUE), add = TRUE)
+    # Preserve failure diagnostics while leaving quarantined native ownership to process exit.
+    capture <- function(condition) {
+        metadata$error <<- list(
+            class = class(condition),
+            message = conditionMessage(condition)
+        )
+        metadata$stop_reason <<- if (inherits(condition, "interrupt")) {
+            "interrupt"
+        } else {
+            paste0(stage, "_error")
+        }
+        if (!is.null(state)) {
+            status <- api$state_manager$status(state)
+            metadata$state_phase <<- status$phase
+            if (length(status$plugins)) {
+                metadata$plugins <<- status$plugins
+            }
+            metadata$phase <<- if (identical(status$phase, "quarantined")) {
+                "quarantined"
+            } else {
+                "failed"
+            }
+            metadata$native_exit_status <<- status$exit_code %||% NA_integer_
+            if (
+                isTRUE(
+                    status$stop_reason %in%
+                        c(
+                            "callback_error",
+                            "plugin_initialize_error",
+                            "plugin_finalize_error"
+                        )
+                ) &&
+                    !inherits(condition, "interrupt")
+            ) {
+                metadata$stop_reason <<- status$stop_reason
+            }
+        }
+        code <<- if (inherits(condition, "interrupt")) 130L else 1L
+        invisible(NULL)
+    }
+    tryCatch(
+        {
+            api <- eplus_api(directory)
+            info <- api$info()
+            metadata[names(info)[names(info) %in% names(metadata)]] <- info[
+                names(info) %in% names(metadata)
+            ]
+            state <- api$state_manager$new_state()
+            api$runtime$set_console_output_status(state, TRUE)
+            # Every zone boundary enters R so an OS interrupt can request an orderly native stop.
+            api__host_callback(
+                api,
+                state,
+                "callback_begin_zone_timestep_before_init_heat_balance",
+                function(s) invisible(NULL)
+            )
+            stage <- "setup"
+            if (!is.null(api_setup)) {
+                setup_result <- api_setup(api, state)
+                # A package-owned session bridge sends its final snapshot after the cleanup handler.
+                # Ordinary user setup return values remain ignored.
+                if (inherits(setup_result, "EnergyPlusSessionBridge")) {
+                    on.exit(setup_result$finish(metadata), add = TRUE)
+                }
+            }
+            stage <- "engine"
+            code <- api$runtime$run_energyplus(state, args)
+            status <- api$state_manager$status(state)
+            metadata$phase <- status$phase
+            metadata$stop_reason <- status$stop_reason
+            metadata$native_exit_status <- code
+            if (length(status$plugins)) {
+                metadata$plugins <- status$plugins
+            }
+            # A stopped simulation has partial finalized results and must not report full completion.
+            if (identical(status$phase, "stopped")) code <- 1L
+        },
+        error = capture,
+        interrupt = capture
+    )
+    # Preserve the session command reason alongside the underlying native stop reason.
+    if (
+        exists("setup_result", inherits = FALSE) &&
+            inherits(setup_result, "EnergyPlusSessionBridge")
+    ) {
+        metadata <- setup_result$metadata(metadata)
+    }
+    list(exit_status = code, api = metadata)
+}
+
+# Capture native stdout/stderr through process pipes rather than accumulating callback messages in RAM.
+run__api_command <- function(directory, args, wd, echo, api_setup) {
+    run <- run_command(
+        function(directory, args, api_setup) {
+            run__api_engine(directory, args, api_setup)
+        },
+        list(directory = directory, args = args, api_setup = api_setup),
+        wd = wd,
+        wait = TRUE,
+        echo = echo,
+        call_r = TRUE,
+        kill_tree = TRUE
+    )
+    result <- tryCatch(run$process$get_result(), error = function(condition) {
+        run__api_failure(condition, wd, NULL)
+    })
+    # Native helper options can exit(0) before callr writes a lifecycle result.
+    if (is.null(result)) {
+        result <- run__api_failure(
+            simpleError(
+                "EnergyPlus API worker exited without returning lifecycle metadata."
+            ),
+            wd,
+            NULL
+        )
+    }
+    run$exit_status <- result$exit_status
+    run$api <- result$api
+    if (!is.null(result$api$error)) {
+        run$stderr <- c(run$stderr, result$api$error$message)
+    }
+    run
+}
+
+# Include replacement-assignment reads that codetools treats as local bindings.
+run__setup_globals <- function(fun) {
+    # Analyze one lexical scope at a time, so worker-created locals do not capture caller siblings.
+    scope <- function(parameters, expression, outer = character()) {
+        locals <- parameters
+        roots <- character()
+        children <- list()
+        # First collect whole-variable bindings; nested functions define separate scopes.
+        declarations <- function(node) {
+            if (!is.call(node)) {
+                return(invisible(NULL))
+            }
+            operator <- if (is.symbol(node[[1L]])) {
+                as.character(node[[1L]])
+            } else {
+                ""
+            }
+            if (
+                operator %in% c("function", "quote", "substitute", "expression")
+            ) {
+                return(invisible(NULL))
+            }
+            if (operator %in% c("<-", "=") && is.symbol(node[[2L]])) {
+                locals <<- c(locals, as.character(node[[2L]]))
+            }
+            if (operator == "for") {
+                locals <<- c(locals, as.character(node[[2L]]))
+            }
+            for (index in seq_along(node)[-1L]) {
+                if (!identical(node[[index]], quote(expr = ))) {
+                    declarations(node[[index]])
+                }
+            }
+            invisible(NULL)
+        }
+        declarations(expression)
+        # Replacement assignment reads its root object before updating the local binding.
+        references <- function(node) {
+            if (!is.call(node)) {
+                return(invisible(NULL))
+            }
+            operator <- if (is.symbol(node[[1L]])) {
+                as.character(node[[1L]])
+            } else {
+                ""
+            }
+            if (operator %in% c("quote", "substitute", "expression")) {
+                return(invisible(NULL))
+            }
+            if (operator == "function") {
+                children[[length(children) + 1L]] <<- node
+                return(invisible(NULL))
+            }
+            if (operator %in% c("<-", "=", "<<-") && is.call(node[[2L]])) {
+                root <- node[[2L]]
+                while (is.call(root) && length(root) >= 2L) {
+                    root <- root[[2L]]
+                }
+                if (is.symbol(root)) roots <<- c(roots, as.character(root))
+            }
+            for (index in seq_along(node)[-1L]) {
+                if (!identical(node[[index]], quote(expr = ))) {
+                    references(node[[index]])
+                }
+            }
+            invisible(NULL)
+        }
+        references(expression)
+        result <- setdiff(roots, c(locals, outer))
+        for (child in children) {
+            result <- c(
+                result,
+                scope(names(child[[2L]]), child[[3L]], c(outer, locals))
+            )
+        }
+        unique(result)
+    }
+    unique(c(
+        codetools::findGlobals(fun, merge = TRUE),
+        scope(names(formals(fun)), body(fun))
+    ))
+}
+
+# Freeze each controller's lexical dependencies so callr does not serialize its entire caller frame.
+run__prepare_setup <- function(setup) {
+    if (is.null(setup)) {
+        return(NULL)
+    }
+    originals <- list()
+    copies <- list()
+    populated <- list()
+    pending <- list()
+    bindings <- list()
+    scheduled <- new.env(parent = emptyenv())
+    # Reuse each lexical frame, copying only referenced bindings rather than the caller's whole frame.
+    scope <- function(env) {
+        if (
+            identical(env, baseenv()) ||
+                identical(env, emptyenv()) ||
+                isNamespace(env)
+        ) {
+            return(env)
+        }
+        index <- which(vlapply(originals, function(x) identical(x, env)))
+        if (length(index)) {
+            return(copies[[index[1L]]])
+        }
+        copy <- new.env(parent = baseenv())
+        originals[[length(originals) + 1L]] <<- env
+        copies[[length(copies) + 1L]] <<- copy
+        parent.env(copy) <- scope(parent.env(env))
+        copy
+    }
+    # Locate the actual binding owner so closures in sibling frames share inherited mutable state too.
+    binding_owner <- function(name, env) {
+        while (!exists(name, env, inherits = FALSE)) {
+            env <- parent.env(env)
+        }
+        env
+    }
+    # Freeze metadata dependencies too; data.table alone owns and repairs its native self-reference.
+    freeze_attributes <- function(value) {
+        result <- attributes(value)
+        for (name in setdiff(names(result), ".internal.selfref")) {
+            result[[name]] <- freeze(result[[name]])
+        }
+        result
+    }
+    # Freeze lexical dependencies throughout ordinary containers while preserving cycles and aliases.
+    freeze <- function(value) {
+        if (is.function(value)) {
+            env <- environment(value)
+            if (is.null(env) || isNamespace(env) || identical(env, baseenv())) {
+                return(value)
+            }
+            index <- which(vlapply(originals, function(x) identical(x, value)))
+            if (length(index)) {
+                return(copies[[index[1L]]])
+            }
+            copy <- value
+            environment(copy) <- scope(env)
+            # Memoize before recursing into helper containers and mutually recursive functions.
+            originals[[length(originals) + 1L]] <<- value
+            copies[[length(copies) + 1L]] <<- copy
+            copy_index <- length(copies)
+            # Register the closure before visiting metadata, which may refer back to its lexical frame.
+            attributes(copy) <- freeze_attributes(value)
+            copies[[copy_index]] <<- copy
+            for (name in run__setup_globals(value)) {
+                if (exists(name, env, inherits = TRUE)) {
+                    owner <- binding_owner(name, env)
+                    if (isNamespace(owner) || identical(owner, baseenv())) {
+                        next
+                    }
+                    target <- scope(owner)
+                    key <- paste(
+                        which(vlapply(originals, function(x) {
+                            identical(x, owner)
+                        }))[[1L]],
+                        name
+                    )
+                    # Defer binding installation until every closure has its final attribute graph.
+                    if (
+                        !exists(name, target, inherits = FALSE) &&
+                            !exists(key, scheduled, inherits = FALSE)
+                    ) {
+                        assign(key, TRUE, scheduled)
+                        bindings[[length(bindings) + 1L]] <<- list(
+                            owner = owner,
+                            name = name,
+                            target = target
+                        )
+                    }
+                }
+            }
+            return(copy)
+        }
+        if (is.environment(value)) {
+            if (
+                isNamespace(value) ||
+                    identical(value, globalenv()) ||
+                    identical(value, baseenv()) ||
+                    identical(value, emptyenv())
+            ) {
+                return(value)
+            }
+            copy <- scope(value)
+            if (any(vlapply(populated, function(x) identical(x, value)))) {
+                return(copy)
+            }
+            # Queue full fields until closures have their final attributes, retaining metadata cycles safely.
+            populated[[length(populated) + 1L]] <<- value
+            pending[[length(pending) + 1L]] <<- value
+            return(copy)
+        }
+        if (is.list(value)) {
+            copy <- lapply(value, freeze)
+            attributes(copy) <- freeze_attributes(value)
+            return(copy)
+        }
+        attributes(value) <- freeze_attributes(value)
+        value
+    }
+    # Install lexical dependencies only after recursive closure metadata has finished freezing.
+    populate_binding <- function(binding) {
+        if (exists(binding$name, binding$target, inherits = FALSE)) {
+            return(invisible(NULL))
+        }
+        if (bindingIsActive(binding$name, binding$owner)) {
+            fun <- activeBindingFunction(binding$name, binding$owner)
+            run__check_setup(fun)
+            makeActiveBinding(binding$name, freeze(fun), binding$target)
+        } else {
+            assign(
+                binding$name,
+                freeze(get(binding$name, binding$owner, inherits = FALSE)),
+                binding$target
+            )
+        }
+        invisible(NULL)
+    }
+    # Fill mutable environment shells after immutable closure copies are fully memoized.
+    populate <- function(value) {
+        copy <- scope(value)
+        for (name in ls(value, all.names = TRUE)) {
+            if (bindingIsActive(name, value)) {
+                binding <- activeBindingFunction(name, value)
+                run__check_setup(binding)
+                if (!exists(name, copy, inherits = FALSE)) {
+                    makeActiveBinding(name, freeze(binding), copy)
+                }
+            } else {
+                assign(
+                    name,
+                    freeze(get(name, value, inherits = FALSE)),
+                    envir = copy
+                )
+            }
+            if (bindingIsLocked(name, value)) lockBinding(name, copy)
+        }
+        # Keep the lazy global-frame snapshot: the live global environment is not portable.
+        if (!identical(parent.env(value), globalenv())) {
+            parent.env(copy) <- freeze(parent.env(value))
+        }
+        attributes(copy) <- freeze_attributes(value)
+        if (environmentIsLocked(value)) {
+            lockEnvironment(copy, bindings = FALSE)
+        }
+        invisible(NULL)
+    }
+    result <- freeze(setup)
+    while (length(bindings) || length(pending)) {
+        if (length(bindings)) {
+            binding <- bindings[[1L]]
+            bindings[[1L]] <- NULL
+            populate_binding(binding)
+        } else {
+            value <- pending[[1L]]
+            pending[[1L]] <- NULL
+            populate(value)
+        }
+    }
+    result
+}
+
+# Report an unavailable pipeline result without inventing native identity or cleanup outcomes.
+run__api_failure <- function(
+    condition,
+    output_dir,
+    weather,
+    terminated = FALSE
+) {
+    # OS interrupt conditions can have no message; retain a usable diagnostic and list-column value.
+    message <- conditionMessage(condition)
+    if (!length(message) || !nzchar(message[[1L]])) {
+        message <- if (inherits(condition, "interrupt")) {
+            "Simulation interrupted."
+        } else {
+            "Simulation pipeline failed."
+        }
+    }
+    list(
+        exit_status = 1L,
+        output_dir = output_dir,
+        backend = "api",
+        file = list(
+            epw = if (is.null(weather) || is.na(weather)) {
+                NA_character_
+            } else {
+                basename(weather)
+            }
+        ),
+        run = list(stdout = NULL, stderr = message),
+        api = list(
+            version = NA_character_,
+            api_version = NA_character_,
+            library = NA_character_,
+            pid = NA_integer_,
+            native_exit_status = NA_integer_,
+            phase = if (terminated) "terminated" else "failed",
+            stop_reason = if (terminated) {
+                "process_terminated"
+            } else {
+                "worker_error"
+            },
+            error = list(
+                class = class(condition),
+                message = message
+            )
+        )
+    )
+}
+
+# Convert a dead API pipeline into a failed result while retaining successful metadata verbatim.
+run__api_collect <- function(process, output_dir, weather, terminated = FALSE) {
+    tryCatch(process$get_result(), error = function(condition) {
+        run__api_failure(condition, output_dir, weather, terminated)
+    })
+}
+
+# A killed group cannot recover completed case results; retain inputs and mark completion unknown.
+run__api_failed_state <- function(state, condition, terminated = FALSE) {
+    jobs <- copy(state$jobs)
+    results <- Map(
+        function(directory, weather) {
+            run__api_failure(condition, directory, weather, terminated)
+        },
+        jobs$output_dir,
+        jobs$weather
+    )
+    set(jobs, NULL, "result", results)
+    set(jobs, NULL, "status", if (terminated) "terminated" else "failed")
+    set(jobs, NULL, "exit_status", 1L)
+    set(jobs, NULL, "stdout", list(lapply(results, function(x) x$run$stdout)))
+    set(jobs, NULL, "stderr", list(lapply(results, function(x) x$run$stderr)))
+    set(jobs, NULL, "start_time", as.POSIXct(NA))
+    set(jobs, NULL, "end_time", current())
+    state$jobs <- jobs
+    state
+}
+
+# Share the bounded tree shutdown across jobs, groups and foreground command cleanup.
+run__api_kill <- function(process) {
+    tryCatch(
+        {
+            # Retain descendant identities before signalling, while their parent is still present.
+            descendants <- tryCatch(
+                ps::ps_children(
+                    ps::ps_handle(process$get_pid()),
+                    recursive = TRUE
+                ),
+                no_such_process = function(condition) list(),
+                zombie_process = function(condition) list()
+            )
+            process$kill_tree()
+            deadline <- proc.time()[["elapsed"]] + 2
+            process$wait(1000)
+            # Verify the same captured identities directly: OS wait notifications can fail after exit.
+            # This also detects exited but unreaped descendants within the existing total waiting budget.
+            alive <- function() {
+                any(vapply(descendants, ps::ps_is_running, logical(1L)))
+            }
+            while (alive() && proc.time()[["elapsed"]] < deadline) {
+                Sys.sleep(min(
+                    0.01,
+                    max(0, deadline - proc.time()[["elapsed"]])
+                ))
+            }
+            !process$is_alive() && !alive()
+        },
+        error = function(condition) FALSE
+    )
+}

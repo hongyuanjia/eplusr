@@ -2,10 +2,59 @@
 
 ## New features
 
+* Add an experimental EnergyPlus library API (`eplus_api()`) supporting stock
+  EnergyPlus `9.4` through `26.2` through unified `state_manager`, `functional`,
+  `runtime`, and `exchange` interfaces with capability checking, version-aware
+  metadata normalization, and callback error/interrupt safety. Ordinary IDF and
+  CLI workflows keep `rdyncall` optional; EnergyPlus `9.4` runs inside isolated
+  workers (#651, #656).
+
+* Add a `backend` argument (`"cli"`, `"api"`, or a worker `function(api, state)`
+  initializer) to `Idf$run()`, `EplusJob$run()`, `EplusGroupJob$run()`,
+  `ParametricJob$run()`, `run_idf()`, and `run_multi()`, reusing existing
+  preprocessors, output layout, and SQLite output collection (#653).
+
+* Add interactive live simulation sessions (`eplus_session()`) with zone-step
+  advancement, pause/resume, nonblocking snapshots (`sample_every`), and
+  worker-isolated replay predictions (`$predict()`) for comparing candidate
+  control strategies without advancing the paused session (#654, #665, #666).
+
+* Add host R plugins (`eplus_plugin()`) with independent per-binding state,
+  ordered lifecycle hooks, and bounded R-managed trend histories (indexed reads,
+  average/min/max/sum, and time-based slope direction) without requiring
+  `PythonPlugin` declarations, plus `export_eplus_plugin()` for stock
+  EnergyPlus `26.1`/`26.2` executables (#663, #664, #684).
+
 * Add a lazy `IdfObjects` collection for methods that return multiple
   `IdfObject`s, with S3 indexing (`[`, `[[`, `$`, `length()`, `names()`,
   `as.list()`) and collection-level printing, validation, and extraction
-  helpers (#627).
+  helpers (#627, #670).
+
+## Performance
+
+* Replace per-case `callr` wrapper processes in `run_multi()`, `EplusGroupJob`,
+  and `ParametricJob` with an event-driven `processx` multi-stage pipeline and
+  `O(N)` case materialization (#676).
+
+* Accelerate multi-case SQLite and tabular output extraction via a single
+  DuckDB session, unified output resolution, `ReportData` dictionary pushdown,
+  and faster `.err`, `.rdd`, and `.mdd` parsing (#674, #677).
+
+* Accelerate IDF/IDD parsing, querying, modification, validation, geometry
+  extraction, serialization, and parametric case generation using `collapse`,
+  copy-on-write state storage, incremental validation, direct batch patching,
+  and opt-in IDD caching (#668, #669, #671, #672, #673, #675, #678, #679).
+
+## Bug fixes
+
+* `run_idf()` now forwards `expand_obj` to `energyplus()` instead of always
+  using the default value (#684).
+
+* Avoid OS filename path-length warnings when reading long inline IDF strings
+  containing line breaks (#684).
+
+* Preserve per-case resource list slots in `JobModelStore$materialize_cases()`
+  when a case has no external file dependencies (#684).
 
 # eplusr 0.18.0
 

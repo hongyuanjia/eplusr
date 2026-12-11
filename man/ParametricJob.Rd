@@ -36,7 +36,7 @@ if it does not exists, like \link{Idf} class does.
 \examples{
 
 ## ------------------------------------------------
-## Method `ParametricJob$new`
+## Method `ParametricJob$new()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -55,7 +55,7 @@ if (is_avail_eplus("8.8")) {
 
 
 ## ------------------------------------------------
-## Method `ParametricJob$version`
+## Method `ParametricJob$version()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -64,7 +64,7 @@ param$version()
 
 
 ## ------------------------------------------------
-## Method `ParametricJob$seed`
+## Method `ParametricJob$seed()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -73,7 +73,7 @@ param$seed()
 
 
 ## ------------------------------------------------
-## Method `ParametricJob$weather`
+## Method `ParametricJob$weather()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -82,7 +82,7 @@ param$weather()
 
 
 ## ------------------------------------------------
-## Method `ParametricJob$weathers`
+## Method `ParametricJob$weathers()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -92,7 +92,7 @@ param$weathers(c(sf = "USA_CA_San.Francisco.epw", golden = "USA_CO_Golden.epw"))
 
 
 ## ------------------------------------------------
-## Method `ParametricJob$param`
+## Method `ParametricJob$param()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -136,7 +136,7 @@ param$param(
 
 
 ## ------------------------------------------------
-## Method `ParametricJob$apply_measure`
+## Method `ParametricJob$apply_measure()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -183,7 +183,7 @@ param$apply_measure(rotate_building, degree = seq(30, 360, 30),
 
 
 ## ------------------------------------------------
-## Method `ParametricJob$models`
+## Method `ParametricJob$models()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -192,7 +192,7 @@ param$models()
 
 
 ## ------------------------------------------------
-## Method `ParametricJob$cases`
+## Method `ParametricJob$cases()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -201,7 +201,7 @@ param$cases()
 
 
 ## ------------------------------------------------
-## Method `ParametricJob$save`
+## Method `ParametricJob$save()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -214,7 +214,7 @@ param$save(tempdir(), separate = FALSE)
 
 
 ## ------------------------------------------------
-## Method `ParametricJob$run`
+## Method `ParametricJob$run()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -229,7 +229,7 @@ print(param)
 
 
 ## ------------------------------------------------
-## Method `ParametricJob$print`
+## Method `ParametricJob$print()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -247,72 +247,69 @@ param$print()
 Hongyuan Jia
 }
 \section{Super class}{
-\code{\link[eplusr:EplusGroupJob]{eplusr::EplusGroupJob}} -> \code{ParametricJob}
+\code{\link[eplusr:EplusGroupJob]{EplusGroupJob}} -> \code{ParametricJob}
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-ParametricJob-new}{\code{ParametricJob$new()}}
-\item \href{#method-ParametricJob-version}{\code{ParametricJob$version()}}
-\item \href{#method-ParametricJob-seed}{\code{ParametricJob$seed()}}
-\item \href{#method-ParametricJob-weather}{\code{ParametricJob$weather()}}
-\item \href{#method-ParametricJob-weathers}{\code{ParametricJob$weathers()}}
-\item \href{#method-ParametricJob-param}{\code{ParametricJob$param()}}
-\item \href{#method-ParametricJob-apply_measure}{\code{ParametricJob$apply_measure()}}
-\item \href{#method-ParametricJob-models}{\code{ParametricJob$models()}}
-\item \href{#method-ParametricJob-cases}{\code{ParametricJob$cases()}}
-\item \href{#method-ParametricJob-save}{\code{ParametricJob$save()}}
-\item \href{#method-ParametricJob-run}{\code{ParametricJob$run()}}
-\item \href{#method-ParametricJob-print}{\code{ParametricJob$print()}}
+  \itemize{
+    \item \href{#method-ParametricJob-initialize}{\code{ParametricJob$new()}}
+    \item \href{#method-ParametricJob-version}{\code{ParametricJob$version()}}
+    \item \href{#method-ParametricJob-seed}{\code{ParametricJob$seed()}}
+    \item \href{#method-ParametricJob-weather}{\code{ParametricJob$weather()}}
+    \item \href{#method-ParametricJob-weathers}{\code{ParametricJob$weathers()}}
+    \item \href{#method-ParametricJob-param}{\code{ParametricJob$param()}}
+    \item \href{#method-ParametricJob-apply_measure}{\code{ParametricJob$apply_measure()}}
+    \item \href{#method-ParametricJob-models}{\code{ParametricJob$models()}}
+    \item \href{#method-ParametricJob-cases}{\code{ParametricJob$cases()}}
+    \item \href{#method-ParametricJob-save}{\code{ParametricJob$save()}}
+    \item \href{#method-ParametricJob-run}{\code{ParametricJob$run()}}
+    \item \href{#method-ParametricJob-print}{\code{ParametricJob$print()}}
+  }
 }
-}
-\if{html}{\out{
-<details><summary>Inherited methods</summary>
+\if{html}{\out{<details><summary>Inherited methods</summary>
 <ul>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="errors"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-errors'><code>eplusr::EplusGroupJob$errors()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="kill"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-kill'><code>eplusr::EplusGroupJob$kill()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="list_files"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-list_files'><code>eplusr::EplusGroupJob$list_files()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="list_table"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-list_table'><code>eplusr::EplusGroupJob$list_table()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="locate_output"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-locate_output'><code>eplusr::EplusGroupJob$locate_output()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="output_dir"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-output_dir'><code>eplusr::EplusGroupJob$output_dir()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_mdd"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-read_mdd'><code>eplusr::EplusGroupJob$read_mdd()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_rdd"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-read_rdd'><code>eplusr::EplusGroupJob$read_rdd()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_table"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-read_table'><code>eplusr::EplusGroupJob$read_table()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="report_data"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-report_data'><code>eplusr::EplusGroupJob$report_data()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="report_data_dict"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-report_data_dict'><code>eplusr::EplusGroupJob$report_data_dict()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="status"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-status'><code>eplusr::EplusGroupJob$status()</code></a></span></li>
-<li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="tabular_data"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-tabular_data'><code>eplusr::EplusGroupJob$tabular_data()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="errors"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-errors'><code>EplusGroupJob$errors()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="kill"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-kill'><code>EplusGroupJob$kill()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="list_files"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-list_files'><code>EplusGroupJob$list_files()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="list_table"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-list_table'><code>EplusGroupJob$list_table()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="locate_output"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-locate_output'><code>EplusGroupJob$locate_output()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="output_dir"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-output_dir'><code>EplusGroupJob$output_dir()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_mdd"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-read_mdd'><code>EplusGroupJob$read_mdd()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_rdd"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-read_rdd'><code>EplusGroupJob$read_rdd()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="read_table"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-read_table'><code>EplusGroupJob$read_table()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="report_data"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-report_data'><code>EplusGroupJob$report_data()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="report_data_dict"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-report_data_dict'><code>EplusGroupJob$report_data_dict()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="status"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-status'><code>EplusGroupJob$status()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="eplusr" data-topic="EplusGroupJob" data-id="tabular_data"><a href='../../eplusr/html/EplusGroupJob.html#method-EplusGroupJob-tabular_data'><code>EplusGroupJob$tabular_data()</code></a></span></li>
 </ul>
-</details>
-}}
+</details>}}
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-ParametricJob-new"></a>}}
-\if{latex}{\out{\hypertarget{method-ParametricJob-new}{}}}
-\subsection{Method \code{new()}}{
-Create a \code{ParametricJob} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$new(idf, epw)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{idf}}{Path to EnergyPlus IDF file or an \code{Idf} object.}
-
-\item{\code{epw}}{Path to EnergyPlus EPW file or an \code{Epw} object. \code{epw} can
+\if{html}{\out{<a id="method-ParametricJob-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-ParametricJob-initialize}{}}}
+\subsection{\code{ParametricJob$new()}}{
+  Create a \code{ParametricJob} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$new(idf, epw)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{idf}}{Path to EnergyPlus IDF file or an \code{Idf} object.}
+      \item{\code{epw}}{Path to EnergyPlus EPW file or an \code{Epw} object. \code{epw} can
 also be \code{NULL} which will force design-day-only simulation
 when \verb{$run()} method is called. Note this needs at least one
 \code{Sizing:DesignDay} object exists in the \link{Idf}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A \code{ParametricJob} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-if (is_avail_eplus("8.8")) {
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A \code{ParametricJob} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{if (is_avail_eplus("8.8")) {
      path_idf <- path_eplus_example("8.8", "5Zone_Transformer.idf")
      path_epw <- path_eplus_weather("8.8", "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
 
@@ -324,177 +321,156 @@ if (is_avail_eplus("8.8")) {
     param_job(read_idf(path_idf), read_epw(path_epw))
 }
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ParametricJob-version"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-version}{}}}
-\subsection{Method \code{version()}}{
-Get the version of seed IDF
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$version()}\if{html}{\out{</div>}}
+\subsection{\code{ParametricJob$version()}}{
+  Get the version of seed IDF
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$version()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$version()} returns the version of input seed \link{Idf} object.
+  }
+  \subsection{Returns}{
+    A \code{\link[base:numeric_version]{base::numeric_version()}} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{param$version()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Details}{
-\verb{$version()} returns the version of input seed \link{Idf} object.
-}
-
-\subsection{Returns}{
-A \code{\link[base:numeric_version]{base::numeric_version()}} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-param$version()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ParametricJob-seed"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-seed}{}}}
-\subsection{Method \code{seed()}}{
-Get or replace the seed \link{Idf} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$seed(new)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{new}}{A path to an EnergyPlus IDF file or an \link{Idf} object used
+\subsection{\code{ParametricJob$seed()}}{
+  Get or replace the seed \link{Idf} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$seed(new)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{new}}{A path to an EnergyPlus IDF file or an \link{Idf} object used
 to replace the current seed. If missing, the current seed is
 returned.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$seed()} returns the parsed input seed \link{Idf} object. \verb{$seed(new)}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$seed()} returns the parsed input seed \link{Idf} object. \verb{$seed(new)}
 replaces the seed model. If parametric models have already been
 generated, they become stale and cannot be run or saved until
 \verb{$param()} or \verb{$apply_measure()} is called again.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{param$seed()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-param$seed()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ParametricJob-weather"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-weather}{}}}
-\subsection{Method \code{weather()}}{
-Get the \link{Epw} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$weather()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$weather()} returns the input \link{Epw} object. If no \link{Epw} is provided
+\subsection{\code{ParametricJob$weather()}}{
+  Get the \link{Epw} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$weather()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$weather()} returns the input \link{Epw} object. If no \link{Epw} is provided
 when creating the \code{ParametricJob} object, \code{NULL} is returned.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{param$weather()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-param$weather()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ParametricJob-weathers"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-weathers}{}}}
-\subsection{Method \code{weathers()}}{
-Get or set weather cases
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$weathers(epws, names = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{epws}}{A path, a character vector of paths, an \link{Epw} object, or a
+\subsection{\code{ParametricJob$weathers()}}{
+  Get or set weather cases
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$weathers(epws, names = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{epws}}{A path, a character vector of paths, an \link{Epw} object, or a
 list of paths and \link{Epw} objects. \code{NULL} or \code{NA} entries indicate
 design-day-only weather cases. If missing, the current weather case
 table is returned.}
-
-\item{\code{names}}{Optional weather case names. If \code{NULL}, names are taken
+      \item{\code{names}}{Optional weather case names. If \code{NULL}, names are taken
 from \code{epws}, file names, or \code{"design_day"}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$weathers()} returns the current weather case table. \verb{$weathers(epws)}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$weathers()} returns the current weather case table. \verb{$weathers(epws)}
 replaces the weather cases and rebuilds the actual run cases used by
 \verb{$run()}, \verb{$save()} and \verb{$cases(type = "run")}. Existing generated
 parametric models are kept.
-}
-
-\subsection{Returns}{
-If \code{epws} is missing, a \code{\link[data.table:data.table]{data.table::data.table()}}. Otherwise,
+  }
+  \subsection{Returns}{
+    If \code{epws} is missing, a \code{\link[data.table:data.table]{data.table::data.table()}}. Otherwise,
 the modified \code{ParametricJob} object invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-param$weathers()
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{param$weathers()
 param$weathers(c(sf = "USA_CA_San.Francisco.epw", golden = "USA_CO_Golden.epw"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ParametricJob-param"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-param}{}}}
-\subsection{Method \code{param()}}{
-Set parameters for parametric simulations
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$param(..., .names = NULL, .cross = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{...}}{Lists of parameter definitions. Please see above on the
+\subsection{\code{ParametricJob$param()}}{
+  Set parameters for parametric simulations
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$param(..., .names = NULL, .cross = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{...}}{Lists of parameter definitions. Please see above on the
 syntax.}
-
-\item{\code{.names}}{A character vector of the parameter names. If \code{NULL},
+      \item{\code{.names}}{A character vector of the parameter names. If \code{NULL},
 the parameter will be named in format \code{param_X}, where
 \code{X} is the index of parameter. Default: \code{NULL}.}
-
-\item{\code{.cross}}{If \code{TRUE}, all combinations of parameter values will be
+      \item{\code{.cross}}{If \code{TRUE}, all combinations of parameter values will be
 used to create models. If \code{FALSE}, each parameter should have
 the same length of values. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$param()} takes parameter definitions in list format, which is
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$param()} takes parameter definitions in list format, which is
 similar to \link[=Idf]{Idf$set()} except that each field is not assigned
 with a single value, but a vector of any length, indicating the
 levels of each parameter.
@@ -537,16 +513,13 @@ levels being 0.1 to 1.0 W/m-K with a 0.1 W/m-K step.
     )
 )
 }\if{html}{\out{</div>}}
-}
-
-\subsection{Returns}{
-The modified \code{ParametricJob} object invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-
-param$param(
+  }
+  \subsection{Returns}{
+    The modified \code{ParametricJob} object invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{param$param(
     Material := .(
         Thickness = seq(0.1, 1, length.out = 3),
         Conductivity = seq(0.1, 0.6, length.out = 3)
@@ -582,54 +555,48 @@ param$param(
     .cross = TRUE
 )
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ParametricJob-apply_measure"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-apply_measure}{}}}
-\subsection{Method \code{apply_measure()}}{
-Create parametric models
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$apply_measure(measure, ..., .names = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{measure}}{A function that takes an \code{Idf} and other arguments as
+\subsection{\code{ParametricJob$apply_measure()}}{
+  Create parametric models
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$apply_measure(measure, ..., .names = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{measure}}{A function that takes an \code{Idf} and other arguments as
 input and returns an \link{Idf} object as output.}
-
-\item{\code{...}}{Arguments \strong{except first \code{Idf} argument} that are passed
+      \item{\code{...}}{Arguments \strong{except first \code{Idf} argument} that are passed
 to that \code{measure}.}
-
-\item{\code{.names}}{A character vector of the names of parametric \code{Idf}s.
+      \item{\code{.names}}{A character vector of the names of parametric \code{Idf}s.
 If \code{NULL}, the new \code{Idf}s will be named in format
 \code{measure_name + number}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$apply_measure()} allows to apply a measure to an \link{Idf} and creates
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$apply_measure()} allows to apply a measure to an \link{Idf} and creates
 parametric models for analysis. Basically, a measure is just a
 function that takes an \link{Idf} object and other argument input, argument
 returns a modified \link{Idf} object as output. Use \code{...} to supply
 different arguments, \strong{except for the first \code{Idf} argument}, to that
 measure. Under the hook, \code{\link[base:mapply]{base::mapply()}} is used to create multiple
 \link{Idf}s according to the input values.
-}
-
-\subsection{Returns}{
-The modified \code{ParametricJob} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# create a measure to change the orientation of the building
+  }
+  \subsection{Returns}{
+    The modified \code{ParametricJob} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# create a measure to change the orientation of the building
 rotate_building <- function(idf, degree = 0L) {
     if (!idf$is_valid_class("Building")) {
        stop("Input model does not have a Building object")
@@ -669,35 +636,33 @@ param$apply_measure(rotate_building, degree = seq(30, 360, 30),
     .names = paste0("rotate_", seq(30, 360, 30))
 )
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ParametricJob-models"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-models}{}}}
-\subsection{Method \code{models()}}{
-Get created parametric \link{Idf} objects
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$models(names = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{names}}{A character vector of new names for parametric models.
+\subsection{\code{ParametricJob$models()}}{
+  Get created parametric \link{Idf} objects
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$models(names = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{names}}{A character vector of new names for parametric models.
 If a single string, it will be used as a prefix and all models
 will be named in pattern \code{names_X}, where \code{X} is the model
 index. If \code{NULL}, existing parametric models are directly
 returned. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$models()} returns a list of parametric models generated using input
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$models()} returns a list of parametric models generated using input
 \link{Idf} object and
 \href{../../eplusr/html/ParametricJob.html#method-apply_measure}{\code{$apply_measure()}}
 method. Model names are assigned in the same way as the \code{.names}
@@ -707,40 +672,36 @@ If no measure has been applied, \code{NULL} is returned. Returned \link{Idf}
 objects are detached copies of the internally stored prepared
 snapshots. Modifying them will not change the models that are used
 for \verb{$run()} or \verb{$save()}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{param$models()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-param$models()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ParametricJob-cases"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-cases}{}}}
-\subsection{Method \code{cases()}}{
-Get a summary of parametric or run cases
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$cases(type = c("model", "run"))}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{type}}{\code{"model"} returns parameter model cases and preserves the
+\subsection{\code{ParametricJob$cases()}}{
+  Get a summary of parametric or run cases
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$cases(type = c("model", "run"))}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{type}}{\code{"model"} returns parameter model cases and preserves the
 historical \verb{$cases()} behavior. \code{"run"} returns the actual simulation
 cases. Default: \code{"model"}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$cases()} returns a \link[data.table:data.table]{data.table} giving a
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$cases()} returns a \link[data.table:data.table]{data.table} giving a
 summary of parametric models and parameter values. With
 \code{type = "run"}, it returns the actual simulation case table created
 from parametric model cases and weather cases.
@@ -768,153 +729,149 @@ The run case \code{data.table} has the following columns:
 \item \code{epw}: Character type. The paths of weather files. \code{NA} means
 design-day-only simulation.
 }
-}
-
-\subsection{Returns}{
-If no corresponding cases exist, \code{NULL} is returned.
+  }
+  \subsection{Returns}{
+    If no corresponding cases exist, \code{NULL} is returned.
 Otherwise, a \link[data.table:data.table]{data.table}.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{param$cases()
 }
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-param$cases()
-}
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ParametricJob-save"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-save}{}}}
-\subsection{Method \code{save()}}{
-Save parametric models
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$save(dir = NULL, separate = TRUE, copy_external = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{dir}}{The parent output directory for models to be saved. If
+\subsection{\code{ParametricJob$save()}}{
+  Save parametric models
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$save(dir = NULL, separate = TRUE, copy_external = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{dir}}{The parent output directory for models to be saved. If
 \code{NULL}, the directory of the seed model will be used. Default:
 \code{NULL}.}
-
-\item{\code{separate}}{If \code{TRUE}, all models are saved in a separate folder
+      \item{\code{separate}}{If \code{TRUE}, all models are saved in a separate folder
 with each model's name under specified directory. If \code{FALSE},
 all models are saved in the specified directory. Default:
 \code{TRUE}.}
-
-\item{\code{copy_external}}{Only applicable when \code{separate} is \code{TRUE}. If
+      \item{\code{copy_external}}{Only applicable when \code{separate} is \code{TRUE}. If
 \code{TRUE}, the external files that every \code{Idf} object depends on
 will also be copied into the saving directory. The values of
 file paths in the Idf will be changed automatically.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$save()} saves all parametric models in specified folder. An error
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$save()} saves all parametric models in specified folder. An error
 will be issued if no measure has been applied.
-}
-
-\subsection{Returns}{
-A \code{\link[data.table:data.table]{data.table::data.table()}} with two columns:
+  }
+  \subsection{Returns}{
+    A \code{\link[data.table:data.table]{data.table::data.table()}} with two columns:
 \itemize{
 \item model: The path of saved parametric model files.
 \item weather: The path of saved weather files.
 }
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# save all parametric models with each model in a separate folder
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# save all parametric models with each model in a separate folder
 param$save(tempdir())
 
 # save all parametric models with all models in the same folder
 param$save(tempdir(), separate = FALSE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ParametricJob-run"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-run}{}}}
-\subsection{Method \code{run()}}{
-Run parametric simulations
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$run(
+\subsection{\code{ParametricJob$run()}}{
+  Run parametric simulations
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$run(
   dir = NULL,
   wait = TRUE,
   force = FALSE,
   copy_external = FALSE,
   echo = wait,
   separate = TRUE,
-  readvars = TRUE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{dir}}{The parent output directory for specified simulations.
+  readvars = TRUE,
+  backend = "cli"
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{dir}}{The parent output directory for specified simulations.
 Outputs of each simulation are placed in a separate folder
 under the parent directory. If \code{NULL}, the directory of the
 seed model will be used. Default: \code{NULL}.}
-
-\item{\code{wait}}{If \code{TRUE}, R will hang on and wait all EnergyPlus
+      \item{\code{wait}}{If \code{TRUE}, R will hang on and wait all EnergyPlus
 simulations finish. If \code{FALSE}, all EnergyPlus simulations are
 run in the background.  Default: \code{TRUE}.}
-
-\item{\code{force}}{Only applicable when the last simulation runs with
+      \item{\code{force}}{Only applicable when the last simulation runs with
 \code{wait} equals to \code{FALSE} and is still running. If \code{TRUE},
 current running job is forced to stop and a new one will
 start. Default: \code{FALSE}.}
-
-\item{\code{copy_external}}{If \code{TRUE}, the external files that current \code{Idf}
+      \item{\code{copy_external}}{If \code{TRUE}, the external files that current \code{Idf}
 object depends on will also be copied into the simulation
 output directory. The values of file paths in the Idf will be
 changed automatically. Currently, only \code{Schedule:File} class
 is supported.  This ensures that the output directory will
 have all files needed for the model to run. Default is
 \code{FALSE}.}
-
-\item{\code{echo}}{Only applicable when \code{wait} is \code{TRUE}. Whether to
+      \item{\code{echo}}{Only applicable when \code{wait} is \code{TRUE}. Whether to
 simulation status. Default: same as \code{wait}.}
-
-\item{\code{separate}}{If \code{TRUE}, all models are saved in a separate folder
+      \item{\code{separate}}{If \code{TRUE}, all models are saved in a separate folder
 with each model's name under \code{dir} when simulation. If \code{FALSE},
 all models are saved in \code{dir} when simulation. Default:
 \code{TRUE}.}
-
-\item{\code{readvars}}{If \code{TRUE}, the \code{ReadVarESO} post-processor will run
+      \item{\code{readvars}}{If \code{TRUE}, the \code{ReadVarESO} post-processor will run
 to generate CSV files from the ESO output. Since those CSV
 files are never used when extracting simulation data in eplusr,
 setting it to \code{FALSE} can speed up the simulation if there are
 hundreds of output variables or meters. Default: \code{TRUE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$run()} runs all parametric simulations in parallel. The number of
+      \item{\code{backend}}{Simulation engine: \code{"cli"} (default), experimental \code{"api"},
+or an initialization \verb{function(api, state)} which selects the API engine.
+The API backend supports stock EnergyPlus 9.4 through 26.2 and creates a fresh R process
+for each engine run. Preprocessing and result collection use the same pipeline.
+A function is executed once in the engine worker
+before simulation. Register requests and callbacks using the supplied managed
+objects. Capture serializable lexical configuration in a self-contained closure;
+Live API objects and native pointers cannot be transferred. The return value is ignored.
+Controller failures and worker interrupts yield failed
+results with condition metadata; an explicit stop yields a stopped result.
+Inspect API identity and stop metadata with \verb{$status()} (the \code{job_status}
+table for group jobs). Job orchestration may use additional R processes.
+Foreground caller conditions update the job status before being rethrown.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$run()} runs all parametric simulations in parallel. The number of
 parallel EnergyPlus process can be controlled by
 \code{eplusr_option("num_parallel")}. If \code{wait} is FALSE, then the job
 will be run in the background. You can get updated job status by just
 printing the \code{ParametricJob} object.
-}
-
-\subsection{Returns}{
-The \code{ParametricJob} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# run parametric simulations
+  }
+  \subsection{Returns}{
+    The \code{ParametricJob} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# run parametric simulations
 param$run(wait = TRUE, echo = FALSE)
 
 # run in background
@@ -922,48 +879,41 @@ param$run(wait = FALSE)
 # get detailed job status by printing
 print(param)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ParametricJob-print"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-print}{}}}
-\subsection{Method \code{print()}}{
-Print \code{ParametricJob} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ParametricJob$print()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$print()} shows the core information of this \code{ParametricJob},
+\subsection{\code{ParametricJob$print()}}{
+  Print \code{ParametricJob} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ParametricJob$print()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$print()} shows the core information of this \code{ParametricJob},
 including the path of IDFs and EPWs and also the simulation job
 status.
 
 \verb{$print()} is quite useful to get the simulation status, especially
 when \code{wait} is \code{FALSE} in \verb{$run()}. The job status will be updated
 and printed whenever \verb{$print()} is called.
-}
-
-\subsection{Returns}{
-The \code{ParametricJob} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-param$print()
+  }
+  \subsection{Returns}{
+    The \code{ParametricJob} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{param$print()
 
 Sys.sleep(10)
 param$print()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 }

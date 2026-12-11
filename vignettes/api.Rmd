@@ -1,0 +1,905 @@
+---
+title: "EnergyPlus library API, live sessions and R plugins"
+author: "Hongyuan Jia"
+date: "`r Sys.Date()`"
+output:
+  rmarkdown::html_vignette:
+    df_print: "paged"
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{EnergyPlus library API, live sessions and R plugins}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE,
+    comment = "#>",
+    screenshot.force = FALSE,
+    fig.align = "center",
+    fig.width = 8,
+    fig.height = 5.5
+)
+
+# the default output hook
+hook_output <- knitr::knit_hooks$get("output")
+knitr::knit_hooks$set(output = function(x, options) {
+    if (!is.null(n <- options$out.lines)) {
+        x <- unlist(strsplit(x, "\n", fixed = TRUE))
+        if (length(x) > n) {
+            # truncate the output
+            x <- c(head(x, n), "....", "")
+        } else {
+            x <- c(x, "")
+        }
+        x <- paste(x, collapse = "\n") # paste first n lines together
+    }
+    hook_output(x, options)
+})
+
+options(crayon.enabled = FALSE)
+options(data.table.print.class = TRUE)
+
+library(eplusr)
+library(data.table)
+library(ggplot2)
+
+# Evaluate live examples only when a supported stock EnergyPlus release and a
+# compatible rdyncall build are available in this environment.
+supported_vers <- numeric_version(c(
+    "9.5.0", "9.6.0", "22.1.0", "22.2.0", "23.1.0", "23.2.0",
+    "24.1.0", "24.2.0", "25.1.0", "25.2.0", "26.1.0", "26.2.0"
+))
+avail <- avail_eplus()
+api_vers <- avail[vapply(avail, function(v) any(v == supported_vers), logical(1L))]
+eplus_ver <- if (length(api_vers)) max(api_vers) else NULL
+
+has_api <- FALSE
+# Check installation without loading rdyncall beforehand; eplus_api() loads it
+# after running its callback-safety probe.
+if (!is.null(eplus_ver) && nzchar(system.file(package = "rdyncall"))) {
+    probe <- tryCatch(
+        {
+            api <- eplus_api(eplus_ver)
+            api$close()
+            TRUE
+        },
+        error = function(e) FALSE
+    )
+    has_api <- isTRUE(probe)
+}
+
+has_export <- isTRUE(has_api && !is.null(eplus_ver) && eplus_ver >= "26.1.0")
+
+knitr::opts_chunk$set(eval = has_api)
+```
+
+In a standard eplusr workflow (`backend = "cli"`), EnergyPlus runs as a
+black-box executable from start to finish and you inspect outputs afterward.
+With eplusr's experimental **EnergyPlus library API**, R loads the EnergyPlus
+shared library (`libenergyplusapi` / `EnergyPlusAPI.dll`) via
+[rdyncall](https://github.com/hongyuanjia/rdyncall) so you can interact with
+the engine *before* and *during* simulation:
+
+- **Thermophysical calculations** — evaluate EnergyPlus's psychrometric and
+  fluid property routines directly in R without launching a simulation
+  (`eplus_api()`).
+- **Custom runtime control** — implement rule-based, weather-responsive,
+  demand-response, or trend-aware control strategies directly in R without
+  writing EnergyPlus EMS or `PythonPlugin` boilerplate (`backend` and
+  `eplus_plugin()`).
+- **Interactive co-simulation and live plotting** — step, pause, resume, plot
+  trajectories step by step with Base R graphics, or couple EnergyPlus with
+  external controllers and reinforcement-learning loops (`eplus_session()`).
+- **What-if branch evaluation** — fork isolated replay branches from a paused
+  simulation to test candidate control actions before committing to one
+  (`session$predict()`), useful for demand-response dispatch, scheduling,
+  controller debugging, or look-ahead control (e.g., MPC).
+- **Executable plugin deployment** — export R hooks so the unmodified stock
+  EnergyPlus `26.1`/`26.2` CLI executable runs them directly
+  (`export_eplus_plugin()`).
+
+---
+
+# Requirements and version support
+
+Ordinary IDF editing and CLI simulations do **not** require `rdyncall`. Do not
+call `library(rdyncall)` beforehand; let `eplus_api()` load `rdyncall` on
+demand after running its callback-safety probe.
+
+- **Supported stock releases:** EnergyPlus `9.4` through `26.2` on matching
+  64-bit R and EnergyPlus architectures.
+- **Release `9.4`:** Supported through isolated package-owned workers
+  (`backend = "api"` and `eplus_session()`), not direct `eplus_api("9.4")`.
+- **Executable export (`export_eplus_plugin()`):** Restricted to stock
+  EnergyPlus `26.1` and `26.2`.
+
+| Releases | API discovery / calendar year | API data units |
+| :--- | :--- | :--- |
+| `9.4`–`23.1` | unavailable / unavailable | unavailable |
+| `23.2`–`24.1` | managed normalized copy / native | `NA` |
+| `24.2`–`26.2` | managed normalized copy / native | native normalized units |
+
+---
+
+# Standalone psychrometrics with `eplus_api()`
+
+`eplus_api()` mirrors EnergyPlus's official Python API groups
+(`state_manager`, `functional`, `runtime`, `exchange`), always passing an
+explicit managed `state` argument. Even without an IDF model, the `functional`
+group exposes EnergyPlus's native psychrometric, glycol, and refrigerant
+routines.
+
+Below we evaluate moist-air **humidity ratio** (`humidity_ratio_c(state, Tdb,
+RH, P)`) and **specific enthalpy** (`enthalpy_b(state, Tdb, RH, P)`) across a
+grid of dry-bulb temperatures (`0–35 °C`) and relative humidity levels
+(`20%–100%`) at standard atmospheric pressure (`101.325 kPa`).
+
+```{r psychrometrics-plot}
+# Open the managed library interface and create one native state
+api <- eplus_api(eplus_ver)
+api$info()[c("version", "api_version")]
+
+state <- api$state_manager$new_state()
+psych <- api$functional$psychrometrics(state)
+
+# Build a temperature x relative-humidity grid at standard sea-level pressure
+grid <- CJ(dry_bulb = seq(0, 35, by = 1), rh = c(0.2, 0.4, 0.6, 0.8, 1.0))
+
+# Use enthalpy_b(Tdb, RH, P) and humidity_ratio_c(Tdb, RH, P) from EnergyPlus
+grid[, `:=`(
+    humidity_g_kg = mapply(
+        function(t, r) psych$humidity_ratio_c(state, t, r, 101325) * 1000,
+        dry_bulb, rh
+    ),
+    enthalpy_kj = mapply(
+        function(t, r) psych$enthalpy_b(state, t, r, 101325) / 1000,
+        dry_bulb, rh
+    ),
+    rh_label = factor(paste0(rh * 100, "% RH"), levels = paste0(c(20, 40, 60, 80, 100), "% RH"))
+)]
+
+# Always release the native state and close the API when finished
+api$state_manager$delete_state(state)
+api$close()
+
+# Plot moist-air enthalpy curves across relative humidity levels
+ggplot(grid, aes(x = dry_bulb, y = enthalpy_kj, color = rh_label)) +
+    geom_line(linewidth = 0.95) +
+    labs(
+        title = "Moist-Air Specific Enthalpy via EnergyPlus Functional API (101.325 kPa)",
+        x = "Dry-Bulb Temperature (°C)",
+        y = "Specific Enthalpy (kJ/kg dry air)",
+        color = "Relative Humidity"
+    ) +
+    theme_minimal() +
+    theme(legend.position = "bottom")
+```
+
+You can also inspect `api$methods()` to verify exact parameter names and see
+which operations are native, managed adapters, or unavailable on the selected
+EnergyPlus version.
+
+---
+
+# Case study: Pre-heating and demand-response control with `eplus_plugin()`
+
+A practical reason to use the library API is testing dynamic control strategies
+that react to live sensor history. In this case study we compare a **baseline**
+constant-setpoint winter run against a **demand-response (DR) controller** that
+combines three rules:
+
+1. **Pre-heating (`14:00–16:59`, `22.5 °C`)** — raise the setpoint before the
+   evening peak to charge the zone's thermal mass;
+2. **Peak-hour setback (`17:00–19:59`, `18.0 °C`)** — shed heating load during
+   utility peak hours; and
+3. **Trend-guarded comfort protection** — using `eplus_plugin()`'s bounded
+   managed trend history on `Zone Mean Air Temperature`, if the rolling 1-hour
+   average drops below `19.0 °C` (`get_trend_average()`) or temperature is
+   falling faster than `-0.8 °C/h` (`get_trend_direction()`), override the
+   setback to `19.5 °C` so thermal comfort is preserved.
+
+## Build a 3-day winter test model
+
+We start from EnergyPlus's bundled `1ZoneUncontrolled.idf`, restrict the run
+period to three winter days (`Jan 1–3`) in Golden, Colorado, add an ideal-loads
+HVAC system with a controllable `Schedule:Constant` heating setpoint, and
+request zone temperature, setpoint, and ideal-loads heating rate outputs.
+
+```{r prepare-model}
+path_epw <- path_eplus_weather(eplus_ver, "USA_CO_Golden-NREL.724666_TMY3.epw")
+
+# Read the stock example model and shorten RunPeriod to 3 winter days
+idf <- read_idf(path_eplus_example(eplus_ver, "1ZoneUncontrolled.idf"))
+idf$set(
+    RunPeriod := list(
+        begin_month = 1,
+        begin_day_of_month = 1,
+        end_month = 1,
+        end_day_of_month = 3
+    )
+)
+
+# Add an ideal-loads system whose heating setpoint schedule can be actuated at runtime
+idf$add(
+    ScheduleTypeLimits = list("TempLimits", -100, 100, "Continuous", "Temperature"),
+    `Schedule:Constant` = list("Heating Setpoint", "TempLimits", 20),
+    `Schedule:Constant` = list("Cooling Setpoint", "TempLimits", 26),
+    `Schedule:Constant` = list("Thermostat Mode", NULL, 4),
+    `ThermostatSetpoint:DualSetpoint` = list("Dual Setpoint", "Heating Setpoint", "Cooling Setpoint"),
+    `ZoneControl:Thermostat` = list(
+        "Zone Thermostat", "ZONE ONE", "Thermostat Mode",
+        "ThermostatSetpoint:DualSetpoint", "Dual Setpoint"
+    ),
+    `ZoneHVAC:EquipmentConnections` = list(
+        "ZONE ONE", "Zone Equipment", "Zone Supply", NULL, "Zone Air", "Zone Return"
+    ),
+    `ZoneHVAC:EquipmentList` = list(
+        "Zone Equipment", "SequentialLoad",
+        "ZoneHVAC:IdealLoadsAirSystem", "Zone Ideal Loads", 1, 1
+    ),
+    `ZoneHVAC:IdealLoadsAirSystem` = list(
+        "Zone Ideal Loads", NULL, "Zone Supply", NULL, NULL, 50, 13, 0.0156, 0.0077, "NoLimit"
+    ),
+    # Use "*" key for system/site outputs so EnergyPlus matches the equipment/environment name
+    `Output:Variable` = list("*", "Site Outdoor Air Drybulb Temperature", "Timestep"),
+    `Output:Variable` = list("ZONE ONE", "Zone Mean Air Temperature", "Timestep"),
+    `Output:Variable` = list("ZONE ONE", "Zone Thermostat Heating Setpoint Temperature", "Timestep"),
+    `Output:Variable` = list("*", "Zone Ideal Loads Supply Air Total Heating Rate", "Timestep")
+)
+
+work_dir <- tempfile("eplusr-api-vignette-")
+dir.create(work_dir)
+path_idf <- file.path(work_dir, "controlled.idf")
+idf$save(path_idf, overwrite = TRUE)
+```
+
+## Run baseline (CLI) vs trend-aware DR plugin (API)
+
+`eplus_plugin()` wraps three pieces into a single reusable `backend` function:
+
+- `data`: ordinary R values copied into each plugin binding (here a counter of
+  comfort overrides);
+- `hooks`: named lifecycle/timestep callbacks executed inside the EnergyPlus
+  worker;
+- `trends`: R-managed bounded rolling histories that automatically commit one
+  sample at the end of every completed formal-weather zone timestep (no
+  `PythonPlugin` IDF objects required).
+
+```{r run-dr-comparison}
+# 1. Baseline run: standard CLI execution with constant 20 C heating setpoint
+job_base <- eplus_job(path_idf, path_epw)
+job_base$run(
+    dir = file.path(work_dir, "baseline"),
+    backend = "cli",
+    echo = FALSE,
+    readvars = FALSE
+)
+
+# 2. Define a reusable host R plugin with a bounded 2-hour temperature trend
+dr_plugin <- eplus_plugin(
+    # Per-binding state returned in job$status()$api$plugins after the run
+    data = list(comfort_overrides = 0L),
+    hooks = list(
+        # Runs once before simulation starts: declare any variable the plugin reads
+        initialize = function(api, state, plugin) {
+            api$exchange$request_variable(state, "Zone Mean Air Temperature", "ZONE ONE")
+        },
+        # Runs before the HVAC predictor at every system timestep (warmup skipped by default)
+        begin_system_timestep_before_predictor = function(api, state, plugin) {
+            # Wait until EnergyPlus finishes initializing its internal data exchange tables
+            if (!api$exchange$api_data_fully_ready(state)) {
+                return(invisible(NULL))
+            }
+            # Look up actuator & trend handles once and cache them in plugin$handles
+            if (is.null(plugin$handles$sp)) {
+                plugin$handles$sp <- api$exchange$get_actuator_handle(
+                    state, "Schedule:Constant", "Schedule Value", "Heating Setpoint"
+                )
+                plugin$handles$temp_trend <- api$exchange$get_trend_handle(
+                    state, "zone_temp"
+                )
+            }
+
+            hr <- api$exchange$hour(state)
+            sp <- if (hr >= 14L && hr < 17L) {
+                # Pre-heat window (14:00-16:59): charge thermal mass before peak
+                22.5
+            } else if (hr >= 17L && hr < 20L) {
+                # Peak DR window (17:00-19:59): query rolling 1-hour (4-step) mean & slope.
+                # tryCatch handles the earliest steps before 4 valid samples exist.
+                avg_1h <- tryCatch(
+                    api$exchange$get_trend_average(state, plugin$handles$temp_trend, 4L),
+                    eplusr_api_error = function(e) NA_real_
+                )
+                slope <- tryCatch(
+                    api$exchange$get_trend_direction(state, plugin$handles$temp_trend, 4L),
+                    eplusr_api_error = function(e) NA_real_
+                )
+                # Guard comfort: hold 19.5 C if too cool or cooling faster than -0.8 C/h
+                if ((!is.na(avg_1h) && avg_1h < 19.0) || (!is.na(slope) && slope < -0.8)) {
+                    plugin$data$comfort_overrides <- plugin$data$comfort_overrides + 1L
+                    19.5
+                } else {
+                    18.0
+                }
+            } else if (hr >= 22L || hr < 6L) {
+                # Night setback (22:00-05:59)
+                18.5
+            } else {
+                # Standard daytime setpoint
+                20.0
+            }
+
+            # Apply the chosen heating setpoint before EnergyPlus predicts zone loads
+            api$exchange$set_actuator_value(state, plugin$handles$sp, sp)
+        }
+    ),
+    # Managed trend: commits one sample per completed zone timestep (4 steps/h -> 8 = 2 h)
+    trends = list(
+        zone_temp = list(
+            capacity = 8L,
+            source = function(api, state, plugin) {
+                if (is.null(plugin$handles$zone_temp)) {
+                    plugin$handles$zone_temp <- api$exchange$get_variable_handle(
+                        state, "Zone Mean Air Temperature", "ZONE ONE"
+                    )
+                }
+                api$exchange$get_variable_value(state, plugin$handles$zone_temp)
+            }
+        )
+    )
+)
+
+# Run the exact same job workflow, switching only the backend argument
+job_dr <- eplus_job(path_idf, path_epw)
+job_dr$run(
+    dir = file.path(work_dir, "dr-plugin"),
+    backend = dr_plugin,
+    echo = FALSE,
+    readvars = FALSE
+)
+
+# Inspect API status and ordinary plugin summary metadata
+job_dr$status()[c("successful", "backend")]
+job_dr$status()$api$plugins[[1L]]$data
+job_dr$status()$api$plugins[[1L]]$trends$zone_temp[c("capacity", "valid_count", "total_samples")]
+```
+
+## Visualize baseline vs controlled response
+
+Both CLI and API jobs produce standard EnergyPlus SQLite databases. Remember
+to filter to `environment_name == "RUN PERIOD 1"` so sizing design days are
+excluded from the time-series plot.
+
+```{r plot-dr-comparison, fig.height = 6.8}
+vars <- c(
+    "Zone Mean Air Temperature",
+    "Zone Thermostat Heating Setpoint Temperature",
+    "Zone Ideal Loads Supply Air Total Heating Rate"
+)
+
+# Extract RunPeriod 1 only (excluding winter/summer sizing design days)
+dt_base <- job_base$report_data(name = vars, all = TRUE)[
+    environment_name == "RUN PERIOD 1"
+][, case := "Baseline (20 °C)"]
+
+dt_dr <- job_dr$report_data(name = vars, all = TRUE)[
+    environment_name == "RUN PERIOD 1"
+][, case := "DR + Trend Control"]
+
+# Focus on Jan 2-3 (48 hours after initial day-1 startup transient)
+dt_plot <- rbind(dt_base, dt_dr)[day >= 2L]
+
+# Compare peak-window (17:00-20:00) heating energy (15-min steps = 0.25 h)
+peak_summary <- dt_plot[
+    name == "Zone Ideal Loads Supply Air Total Heating Rate" &
+        hour >= 17L & hour < 20L,
+    .(peak_heating_kwh = round(sum(value) * 0.25 / 1000, 2)),
+    by = case
+]
+knitr::kable(peak_summary, col.names = c("Strategy", "Peak Heating Energy (17–20h, kWh)"))
+
+# Prepare tidy panels: (1) Zone Temperature & Setpoint, (2) Heating Power in kW
+dt_plot[, panel := factor(
+    fifelse(
+        name == "Zone Ideal Loads Supply Air Total Heating Rate",
+        "Heating Power (kW)",
+        "Zone Temperature & Setpoint (°C)"
+    ),
+    levels = c("Zone Temperature & Setpoint (°C)", "Heating Power (kW)")
+)]
+dt_plot[, plot_val := fifelse(
+    name == "Zone Ideal Loads Supply Air Total Heating Rate",
+    value / 1000,
+    value
+)]
+
+# Build shaded bands for Jan 2-3 only (subtract 1s so midnight 00:00 belongs to Jan 3)
+days <- sort(unique(as.Date(dt_plot$datetime - 1)))
+bands <- rbind(
+    data.table(
+        xmin = as.POSIXct(paste(days, "14:00:00"), tz = "UTC"),
+        xmax = as.POSIXct(paste(days, "17:00:00"), tz = "UTC"),
+        window = "Pre-heat (14–17h)"
+    ),
+    data.table(
+        xmin = as.POSIXct(paste(days, "17:00:00"), tz = "UTC"),
+        xmax = as.POSIXct(paste(days, "20:00:00"), tz = "UTC"),
+        window = "Peak DR (17–20h)"
+    )
+)
+
+ggplot() +
+    geom_rect(
+        data = bands,
+        aes(xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf, fill = window),
+        alpha = 0.16
+    ) +
+    geom_line(
+        data = dt_plot[name != "Zone Thermostat Heating Setpoint Temperature"],
+        aes(x = datetime, y = plot_val, color = case),
+        linewidth = 0.8
+    ) +
+    geom_step(
+        data = dt_plot[name == "Zone Thermostat Heating Setpoint Temperature" & case == "DR + Trend Control"],
+        aes(x = datetime, y = plot_val, linetype = "DR Setpoint"),
+        color = "#2b6cb0",
+        linewidth = 0.6,
+        alpha = 0.85
+    ) +
+    facet_wrap(~panel, ncol = 1L, scales = "free_y") +
+    scale_fill_manual(values = c("Pre-heat (14–17h)" = "#f6ad55", "Peak DR (17–20h)" = "#fc8181")) +
+    scale_color_manual(values = c("Baseline (20 °C)" = "#4a5568", "DR + Trend Control" = "#2b6cb0")) +
+    labs(
+        title = "Demand-Response Pre-Heating & Trend-Guarded Control (Jan 2–3)",
+        x = NULL,
+        y = NULL,
+        color = "Strategy",
+        fill = "Window",
+        linetype = NULL
+    ) +
+    theme_minimal() +
+    theme(
+        legend.position = "bottom",
+        legend.box = "vertical",
+        legend.margin = margin(t = 2, b = 2)
+    )
+```
+
+Notice how the DR controller pre-heats the zone from 14:00–17:00 (raising
+heating power ahead of peak), drops heating demand sharply at 17:00, and then
+triggers comfort overrides when indoor temperature nears the comfort floor —
+shifting peak heating energy out of the 17:00–20:00 window.
+
+---
+
+# Interactive stepping and live plotting with `eplus_session()`
+
+When your control logic lives *outside* EnergyPlus — for instance in a
+reinforcement-learning agent, an external optimizer, a co-simulation loop, or an
+interactive visualization — `eplus_session()` holds one live EnergyPlus worker
+paused at each completed zone timestep so R can inspect sensors, redraw a live
+plot, and send the next actuator command.
+
+For interactive live plotting, **Base R graphics (`plot()`, `lines()`,
+`polygon()`, `points()`)** are much faster and lighter than rebuilding a
+`ggplot2` object on every timestep. The script below mirrors a typical
+multi-panel live simulation monitor (as seen in EnergyPlus API live-plotting
+demos): stepping through 48 hours (`192` 15-minute steps, `Jan 2–3`) while
+streaming **8 coupled time series across 3 synchronized Base R panels**:
+
+1. **Indoor Thermal State & Control (°C)** — `Zone Mean Air Temperature`,
+   `Zone Mean Radiant Temperature` (showing thermal-mass lag), and the live
+   outdoor-air-reset heating setpoint computed in R;
+2. **HVAC Load & Cumulative Energy** — `Zone Ideal Loads Supply Air Total
+   Heating Rate` (kW, left axis) alongside running cumulative heating energy
+   integrated live in R (kWh, right axis); and
+3. **Outdoor Weather Drivers** — `Site Outdoor Air Drybulb Temperature` (°C,
+   left axis) together with direct normal and diffuse solar radiation (W/m²,
+   right axis).
+
+```{r live-plotting-base-r, eval = FALSE}
+# Restrict a cloned model to Jan 2-3 (48 hours = 192 15-minute timesteps)
+idf_2d <- idf$clone()
+idf_2d$set(RunPeriod := list(begin_month = 1, begin_day_of_month = 2, end_month = 1, end_day_of_month = 3))
+path_idf_2d <- file.path(work_dir, "jan2-3.idf")
+idf_2d$save(path_idf_2d, overwrite = TRUE)
+
+# Start a live interactive session streaming 7 EnergyPlus sensors + 1 actuator
+session <- eplus_session(
+    model = path_idf_2d,
+    weather = path_epw,
+    eplus = eplus_ver,
+    variables = list(
+        indoor   = c("Zone Mean Air Temperature", "ZONE ONE"),
+        mrt      = c("Zone Mean Radiant Temperature", "ZONE ONE"),
+        setpoint = c("Zone Thermostat Heating Setpoint Temperature", "ZONE ONE"),
+        heating  = c("Zone Ideal Loads Supply Air Total Heating Rate", "ZONE IDEAL LOADS"),
+        outdoor  = c("Site Outdoor Air Drybulb Temperature", "Environment"),
+        solar_dn = c("Site Direct Solar Radiation Rate per Area", "Environment"),
+        solar_df = c("Site Diffuse Solar Radiation Rate per Area", "Environment")
+    ),
+    actuators = list(
+        heating = c("Schedule:Constant", "Schedule Value", "Heating Setpoint")
+    )
+)
+
+# Run through warmup and pause at the first completed formal-weather zone step
+obs <- session$initialize()
+n_steps <- 192L
+xticks <- seq(0, 48, by = 6)
+xlabels <- c("Jan 2\n00:00", "06:00", "12:00", "18:00", "Jan 3\n00:00", "06:00", "12:00", "18:00", "Jan 4\n00:00")
+
+# Accumulators updated on every timestep
+elapsed_h <- indoor <- mrt <- setpoint <- heating_kw <- cum_kwh <- outdoor <- solar_dn <- solar_df <- numeric()
+total_kwh <- 0
+
+op <- par(mfrow = c(3, 1), oma = c(2.9, 0.2, 2.2, 0.2), mar = c(1.6, 4.4, 2.1, 4.4))
+for (step in seq_len(n_steps)) {
+    # 1. Read the latest live sensor values and integrate cumulative heating energy in R
+    v <- obs$values
+    h_kw <- v[["heating"]] / 1000
+    total_kwh <- total_kwh + h_kw * 0.25
+
+    elapsed_h  <- c(elapsed_h, step * 0.25)
+    indoor     <- c(indoor, v[["indoor"]])
+    mrt        <- c(mrt, v[["mrt"]])
+    setpoint   <- c(setpoint, v[["setpoint"]])
+    heating_kw <- c(heating_kw, h_kw)
+    cum_kwh    <- c(cum_kwh, total_kwh)
+    outdoor    <- c(outdoor, v[["outdoor"]])
+    solar_dn   <- c(solar_dn, v[["solar_dn"]])
+    solar_df   <- c(solar_df, v[["solar_df"]])
+
+    # 2. Panel 1: Indoor air temp, mean radiant temp (MRT), and live OAR setpoint
+    plot(NA, xlim = c(0, 48), ylim = c(15, 24), xaxt = "n", xlab = "",
+        ylab = "Temperature (°C)", main = "1. Indoor Thermal State & Live Outdoor-Air-Reset Control",
+        las = 1, bty = "l")
+    axis(1, at = xticks, labels = FALSE); abline(v = 24, col = "grey65", lty = 2)
+    lines(elapsed_h, setpoint, type = "s", col = "#dd6b20", lwd = 1.9, lty = 2)
+    lines(elapsed_h, indoor, col = "#2b6cb0", lwd = 2.2)
+    lines(elapsed_h, mrt, col = "#805ad5", lwd = 2.0)
+    points(tail(elapsed_h, 1), tail(indoor, 1), pch = 19, col = "#2b6cb0")
+    legend("bottomleft", c("Zone Air Temp", "Mean Radiant Temp (MRT)", "Heating Setpoint (OAR)"),
+        col = c("#2b6cb0", "#805ad5", "#dd6b20"), lty = c(1, 1, 2), lwd = 2, horiz = TRUE, bty = "n")
+
+    # 3. Panel 2: Ideal-loads heating power (left) + cumulative kWh (right)
+    plot(NA, xlim = c(0, 48), ylim = c(0, 9.2), xaxt = "n", xlab = "",
+        ylab = "Heating Power (kW)", col.lab = "#c53030",
+        main = sprintf("2. HVAC Heating Power & Cumulative Energy (Total: %.1f kWh)", total_kwh),
+        las = 1, bty = "n")
+    axis(1, at = xticks, labels = FALSE); axis(2, col = "#c53030", col.axis = "#c53030", las = 1)
+    box(bty = "u"); abline(v = 24, col = "grey65", lty = 2)
+    if (length(elapsed_h) >= 2L) {
+        polygon(c(elapsed_h[1], elapsed_h, tail(elapsed_h, 1)), c(0, heating_kw, 0),
+            col = adjustcolor("#fc8181", alpha.f = 0.28), border = NA)
+    }
+    lines(elapsed_h, heating_kw, col = "#c53030", lwd = 2.0)
+    par(new = TRUE)
+    plot(NA, xlim = c(0, 48), ylim = c(0, 220), axes = FALSE, xlab = "", ylab = "")
+    lines(elapsed_h, cum_kwh, col = "#2c7a7b", lwd = 2.1, lty = 2)
+    axis(4, at = seq(0, 200, by = 50), col = "#2c7a7b", col.axis = "#2c7a7b", las = 1)
+    mtext("Cumulative (kWh)", side = 4, line = 3.0, col = "#2c7a7b", cex = 0.85)
+    legend("topleft", c("Ideal Loads Heating Power (kW)", "Cumulative Heating Energy (kWh)"),
+        col = c("#c53030", "#2c7a7b"), lty = c(1, 2), lwd = 2, horiz = TRUE, bty = "n")
+
+    # 4. Panel 3: Outdoor dry-bulb (left) + direct & diffuse solar radiation (right)
+    plot(NA, xlim = c(0, 48), ylim = c(-19, 6), xaxt = "n", xlab = "",
+        ylab = "Outdoor Air (°C)", col.lab = "#1a365d",
+        main = "3. Outdoor Weather Drivers (Dry-Bulb Temp & Solar Radiation)",
+        las = 1, bty = "n")
+    axis(1, at = xticks, labels = xlabels); axis(2, at = seq(-15, 0, by = 5), col = "#1a365d", col.axis = "#1a365d", las = 1)
+    box(bty = "u"); abline(h = 0, col = "grey65", lty = 3); abline(v = 24, col = "grey65", lty = 2)
+    par(new = TRUE)
+    plot(NA, xlim = c(0, 48), ylim = c(0, 1150), axes = FALSE, xlab = "", ylab = "")
+    if (length(elapsed_h) >= 2L) {
+        polygon(c(elapsed_h[1], elapsed_h, tail(elapsed_h, 1)), c(0, solar_dn, 0),
+            col = adjustcolor("#f6ad55", alpha.f = 0.30), border = NA)
+    }
+    lines(elapsed_h, solar_dn, col = "#d69e2e", lwd = 1.9)
+    lines(elapsed_h, solar_df, col = "#b7791f", lwd = 1.7, lty = 3)
+    axis(4, at = seq(0, 900, by = 300), col = "#b7791f", col.axis = "#b7791f", las = 1)
+    mtext("Solar (W/m²)", side = 4, line = 3.0, col = "#b7791f", cex = 0.85)
+    par(new = TRUE)
+    plot(NA, xlim = c(0, 48), ylim = c(-19, 6), axes = FALSE, xlab = "", ylab = "")
+    lines(elapsed_h, outdoor, col = "#1a365d", lwd = 2.2)
+    legend("topleft", c("Outdoor Dry-Bulb (°C)", "Direct Solar (W/m²)", "Diffuse Solar (W/m²)"),
+        col = c("#1a365d", "#d69e2e", "#b7791f"), lty = c(1, 1, 3), lwd = 2, horiz = TRUE, bty = "n")
+
+    # 5. Compute outdoor-air-reset + night setback setpoint in R and step EnergyPlus forward
+    base_sp <- if (obs$hour >= 22L || obs$hour < 6L) 18.5 else 20.0
+    target_sp <- min(max(base_sp + 0.15 * (0 - v[["outdoor"]]), 18.5), 23.0)
+    if (step < n_steps) obs <- session$step(action = c(heating = target_sp), n = 1L)
+}
+par(op)
+session$close()
+```
+
+Running that exact loop produces the 48-hour live Base R simulation plot
+below — notice how midday solar gains (Panel 3) raise mean radiant temperature
+(Panel 1) and cut heating power from ~7 kW down to ~1.5 kW (Panel 2) even while
+outdoor air stays well below freezing:
+
+```{r live-session-gif, echo = FALSE, eval = TRUE, out.width = "95%"}
+knitr::include_graphics("api-live-session.gif")
+```
+
+If you instead let the simulation run continuously (`session$resume()`), you
+can still drive a live Base R plot or dashboard without pausing the worker by
+polling `session$observe(wait = FALSE)` (with snapshot cadence controlled by
+`sample_every`).
+
+---
+
+# Pre-event decision support with `session$predict()`
+
+A common operational question in building control is **pre-event what-if
+evaluation** — for example:
+
+> *At 15:00 on a cold winter afternoon, the utility announces a 1-hour heating
+> curtailment event from 17:00 to 18:00 (thermostat set back to `17 °C`). Before
+> acting on the building, how aggressively should we pre-heat between 15:00 and
+> 17:00 (`20 °C`, `22 °C`, or `24 °C`) so indoor air temperature stays above an
+> `18 °C` comfort floor throughout the curtailment?*
+
+With `record = TRUE`, `session$predict()` answers this directly from the
+**paused 15:00 state**: each candidate schedule runs in an independent worker
+that replays the recorded history up to 15:00, verifies exact boundary
+alignment, and simulates the next 3 hours (`horizon = 12L`: 2 hours of
+pre-heating + 1 hour of curtailment) — without advancing or mutating the
+primary session.
+
+```{r what-if-branches}
+# Create a recorded session on a 1-day winter run (Jan 2)
+idf_day <- idf$clone()
+idf_day$set(RunPeriod := list(begin_month = 1, begin_day_of_month = 2, end_month = 1, end_day_of_month = 2))
+path_idf_day <- file.path(work_dir, "day2.idf")
+idf_day$save(path_idf_day, overwrite = TRUE)
+
+session <- eplus_session(
+    model = path_idf_day,
+    weather = path_epw,
+    eplus = eplus_ver,
+    variables = list(
+        indoor = c("Zone Mean Air Temperature", "ZONE ONE"),
+        outdoor = c("Site Outdoor Air Drybulb Temperature", "Environment")
+    ),
+    actuators = list(
+        heating = c("Schedule:Constant", "Schedule Value", "Heating Setpoint")
+    ),
+    dir = file.path(work_dir, "session-predict"),
+    record = TRUE
+)
+
+# Run normal 20 C operation until 15:00 (step 60 = 15 hours x 4 steps/hour)
+obs_init <- session$initialize()
+obs_15h <- session$step(action = c(heating = 20), n = 59L)
+obs_15h[c("step", "hour", "time_end", "values")]
+
+# Compare three 3-hour candidate schedules (2h pre-heat + 1h curtailment at 17 C)
+make_schedule <- function(preheat_c) {
+    c(
+        rep(list(c(heating = preheat_c)), 8L), # 15:00-17:00 pre-heat
+        rep(list(c(heating = 17)), 4L)         # 17:00-18:00 DR curtailment
+    )
+}
+
+candidate_levels <- c(
+    "No pre-heat (20 → 17 °C)",
+    "Moderate (22 → 17 °C)",
+    "Strong (24 → 17 °C)"
+)
+
+prediction <- session$predict(
+    branches = stats::setNames(
+        list(make_schedule(20), make_schedule(22), make_schedule(24)),
+        candidate_levels
+    ),
+    horizon = 12L
+)
+
+# Summarize each candidate's minimum indoor temperature during 17:00-18:00 curtailment
+branch_dt <- rbindlist(lapply(names(prediction$branches), function(nm) {
+    obs_list <- prediction$branches[[nm]]$observations
+    data.table(
+        strategy = factor(nm, levels = candidate_levels),
+        step = vapply(obs_list, `[[`, integer(1L), "step"),
+        time_h = vapply(obs_list, `[[`, numeric(1L), "time_end"),
+        indoor_c = vapply(obs_list, function(x) x$values[["indoor"]], numeric(1L))
+    )
+}))
+
+branch_summary <- branch_dt[
+    time_h > 17 & time_h <= 18,
+    .(min_temp_during_dr = round(min(indoor_c), 2), meets_18c_floor = min(indoor_c) >= 18),
+    by = strategy
+]
+knitr::kable(
+    branch_summary,
+    col.names = c("Candidate Schedule", "Min Temp During 17–18h (°C)", "Meets 18 °C Floor?")
+)
+
+# Confirm the primary session is still paused at 15:00 (step 60), untouched by predict()
+identical(session$observe()$step, obs_15h$step)
+
+# Plot all three look-ahead trajectories against the 18 C comfort floor
+fork_rows <- data.table(
+    strategy = factor(candidate_levels, levels = candidate_levels),
+    step = obs_15h$step,
+    time_h = obs_15h$time_end,
+    indoor_c = obs_15h$values[["indoor"]]
+)
+plot_branches <- rbind(fork_rows, branch_dt)
+
+windows_dr <- data.table(
+    xmin = c(15, 17),
+    xmax = c(17, 18),
+    window = factor(
+        c("Pre-heat (15–17h)", "DR Curtailment (17–18h)"),
+        levels = c("Pre-heat (15–17h)", "DR Curtailment (17–18h)")
+    )
+)
+
+ggplot() +
+    geom_rect(
+        data = windows_dr,
+        aes(xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf, fill = window),
+        alpha = 0.16
+    ) +
+    geom_hline(yintercept = 18, linetype = "dashed", color = "#c53030", linewidth = 0.7) +
+    annotate("text", x = 15.08, y = 18.25, label = "18 °C Comfort Floor",
+        hjust = 0, size = 3.3, color = "#c53030") +
+    geom_line(
+        data = plot_branches,
+        aes(x = time_h, y = indoor_c, color = strategy),
+        linewidth = 1
+    ) +
+    geom_vline(xintercept = 15, linetype = "dotted", color = "grey40") +
+    scale_fill_manual(values = c("Pre-heat (15–17h)" = "#f6ad55", "DR Curtailment (17–18h)" = "#fc8181")) +
+    scale_color_manual(values = c(
+        "No pre-heat (20 → 17 °C)" = "#4a5568",
+        "Moderate (22 → 17 °C)" = "#dd6b20",
+        "Strong (24 → 17 °C)" = "#2b6cb0"
+    )) +
+    labs(
+        title = "Pre-Event What-If Evaluation via session$predict()",
+        subtitle = "Forked at 15:00 (step 60) to choose pre-heating before a 17:00–18:00 curtailment",
+        x = "Simulation Hour (Jan 2)",
+        y = "Zone Mean Air Temperature (°C)",
+        color = "Candidate",
+        fill = "Window"
+    ) +
+    theme_minimal() +
+    theme(
+        legend.position = "bottom",
+        legend.box = "vertical",
+        legend.margin = margin(t = 2, b = 2)
+    )
+
+# Only Strong (24 -> 17 C) meets the 18 C floor; apply it to the paused primary session
+obs_next <- session$step(action = c(heating = 24), n = 1L)
+obs_next[c("step", "time_end", "values")]
+
+session$close()
+```
+
+> **Note:** `predict()` performs deterministic replay in fresh workers rather
+> than native EnergyPlus C++ state cloning. Mark any plugin trend that depends
+> on non-deterministic external inputs with `replay = FALSE` so prediction
+> fails early before launching branches.
+
+---
+
+# Deploying R hooks into stock executables (`export_eplus_plugin()`)
+
+Sometimes you want to run a simulation through the **unmodified `energyplus`
+CLI executable** (for example in an existing CLI pipeline or external tool)
+while still executing R control hooks. For stock EnergyPlus `26.1` and `26.2`,
+`export_eplus_plugin()` generates a `PythonPlugin` adapter that embeds R inside
+the EnergyPlus process itself.
+
+Below we export an R plugin that overrides the heating setpoint to `21.5 °C`
+and records summary statistics, inject the returned `PythonPlugin:*` objects
+into our IDF, and run it with standard **`backend = "cli"`**:
+
+```{r export-plugin-live, eval = has_export}
+# 1. Define an eplus_plugin() (without host-managed trends) for standalone CLI execution
+cli_plugin <- eplus_plugin(
+    data = list(steps = 0L, min_temp = Inf, max_temp = -Inf),
+    hooks = list(
+        # Borrowed state inside stock EnergyPlus: look up handles once when data is ready
+        begin_system_timestep_before_predictor = function(api, state, plugin) {
+            if (!api$exchange$api_data_fully_ready(state)) {
+                return(invisible(NULL))
+            }
+            if (is.null(plugin$handles$sp)) {
+                plugin$handles$sp <- api$exchange$get_actuator_handle(
+                    state, "Schedule:Constant", "Schedule Value", "Heating Setpoint"
+                )
+            }
+            api$exchange$set_actuator_value(state, plugin$handles$sp, 21.5)
+        },
+        end_zone_timestep_after_zone_reporting = function(api, state, plugin) {
+            if (!api$exchange$api_data_fully_ready(state)) {
+                return(invisible(NULL))
+            }
+            if (is.null(plugin$handles$temp)) {
+                plugin$handles$temp <- api$exchange$get_variable_handle(
+                    state, "Zone Mean Air Temperature", "ZONE ONE"
+                )
+            }
+            t_zone <- api$exchange$get_variable_value(state, plugin$handles$temp)
+            plugin$data$steps <- plugin$data$steps + 1L
+            plugin$data$min_temp <- min(plugin$data$min_temp, t_zone)
+            plugin$data$max_temp <- max(plugin$data$max_temp, t_zone)
+        }
+    )
+)
+
+# 2. Export the adapter (.py, .json, .rds) and IDF PythonPlugin snippet
+export_dir <- file.path(work_dir, "exported-plugin")
+exported <- export_eplus_plugin(
+    plugin = cli_plugin,
+    dir = export_dir,
+    name = "r_setpoint_plugin",
+    eplus = eplus_ver
+)
+
+# Inspect the exported files and generated IDF objects
+basename(list.files(exported$directory))
+cat(exported$idf, sep = "\n")
+
+# 3. Add the PythonPlugin objects to our 1-day model and run via standard CLI backend
+idf_cli <- read_idf(path_idf_day)
+idf_cli$load(exported$idf)
+path_idf_cli <- file.path(work_dir, "with-r-plugin.idf")
+idf_cli$save(path_idf_cli, overwrite = TRUE)
+
+job_cli <- eplus_job(path_idf_cli, path_epw)
+job_cli$run(
+    dir = file.path(work_dir, "cli-plugin-run"),
+    backend = "cli",
+    echo = FALSE,
+    readvars = FALSE
+)
+
+# Confirm the job ran through the stock CLI executable
+job_cli$status()[c("successful", "terminated")]
+
+# 4. Read the JSON summary written by our R hooks inside the EnergyPlus executable
+result_files <- Sys.glob(exported$results)
+summary_json <- jsonlite::read_json(result_files[[1L]], simplifyVector = FALSE)
+summary_json$status[[1L]][c("phase", "calls", "data")]
+
+# Verify from SQLite outputs that the stock CLI executable applied our 21.5 C override
+dt_sp <- job_cli$report_data(
+    name = "Zone Thermostat Heating Setpoint Temperature",
+    all = TRUE
+)[environment_name == "RUN PERIOD 1"]
+range(dt_sp$value)
+```
+
+---
+
+# Safety and lifecycle notes
+
+- **Keep native objects inside their owning process:** Never serialize or
+  capture `EnergyPlusAPI`, `EnergyPlusState`, `EnergyPlusHandle`, or functional
+  objects across workers. Create handles inside the worker setup function or
+  plugin hooks.
+- **Let `eplus_api()` load `rdyncall`:** Do not call `library(rdyncall)` or
+  `requireNamespace("rdyncall")` before calling `eplus_api()`, so the safety
+  probe can verify the installed bridge cleanly.
+- **Native `get_trend_value()` stays disabled:** Stock EnergyPlus's native
+  trend value getter has an out-of-bounds upper-index defect and remains
+  disabled on native handles; use `eplus_plugin(trends = ...)` for safe
+  R-managed histories.
+- **Clean teardown:** Pair `eplus_api()` and `eplus_session()` calls with
+  `api$close()` / `session$close()` (or `on.exit()` inside functions) so native
+  states and worker process trees are always reaped cleanly.
+
+```{r cleanup, include = FALSE}
+unlink(work_dir, recursive = TRUE)
+```

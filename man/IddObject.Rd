@@ -48,7 +48,7 @@ correctness.
 \examples{
 
 ## ------------------------------------------------
-## Method `IddObject$new`
+## Method `IddObject$new()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -57,7 +57,7 @@ surf <- IddObject$new("BuildingSurface:Detailed", use_idd(8.8, download = "auto"
 
 
 ## ------------------------------------------------
-## Method `IddObject$version`
+## Method `IddObject$version()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -67,7 +67,7 @@ surf$version()
 
 
 ## ------------------------------------------------
-## Method `IddObject$parent`
+## Method `IddObject$parent()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -76,7 +76,7 @@ surf$parent()
 
 
 ## ------------------------------------------------
-## Method `IddObject$group_name`
+## Method `IddObject$group_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -85,7 +85,7 @@ surf$group_name()
 
 
 ## ------------------------------------------------
-## Method `IddObject$group_index`
+## Method `IddObject$group_index()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -94,7 +94,7 @@ surf$group_index()
 
 
 ## ------------------------------------------------
-## Method `IddObject$class_name`
+## Method `IddObject$class_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -103,7 +103,7 @@ surf$class_name()
 
 
 ## ------------------------------------------------
-## Method `IddObject$class_index`
+## Method `IddObject$class_index()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -112,7 +112,7 @@ surf$class_index()
 
 
 ## ------------------------------------------------
-## Method `IddObject$class_format`
+## Method `IddObject$class_format()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -121,7 +121,7 @@ surf$class_format()
 
 
 ## ------------------------------------------------
-## Method `IddObject$min_fields`
+## Method `IddObject$min_fields()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -130,7 +130,7 @@ surf$min_fields()
 
 
 ## ------------------------------------------------
-## Method `IddObject$num_fields`
+## Method `IddObject$num_fields()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -139,7 +139,7 @@ surf$num_fields()
 
 
 ## ------------------------------------------------
-## Method `IddObject$memo`
+## Method `IddObject$memo()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -148,7 +148,7 @@ surf$memo()
 
 
 ## ------------------------------------------------
-## Method `IddObject$num_extensible`
+## Method `IddObject$num_extensible()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -157,7 +157,7 @@ surf$num_extensible()
 
 
 ## ------------------------------------------------
-## Method `IddObject$first_extensible_index`
+## Method `IddObject$first_extensible_index()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -166,7 +166,7 @@ surf$first_extensible_index()
 
 
 ## ------------------------------------------------
-## Method `IddObject$extensible_group_num`
+## Method `IddObject$extensible_group_num()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -175,7 +175,7 @@ surf$extensible_group_num()
 
 
 ## ------------------------------------------------
-## Method `IddObject$add_extensible_group`
+## Method `IddObject$add_extensible_group()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -195,7 +195,7 @@ surf$extensible_group_num()
 
 
 ## ------------------------------------------------
-## Method `IddObject$del_extensible_group`
+## Method `IddObject$del_extensible_group()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -215,7 +215,7 @@ surf$extensible_group_num()
 
 
 ## ------------------------------------------------
-## Method `IddObject$has_name`
+## Method `IddObject$has_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -224,7 +224,7 @@ surf$has_name()
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_required`
+## Method `IddObject$is_required()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -233,7 +233,7 @@ surf$is_required()
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_unique`
+## Method `IddObject$is_unique()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -242,7 +242,7 @@ surf$is_unique()
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_extensible`
+## Method `IddObject$is_extensible()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -251,7 +251,7 @@ surf$is_extensible()
 
 
 ## ------------------------------------------------
-## Method `IddObject$field_name`
+## Method `IddObject$field_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -270,7 +270,7 @@ surf$field_name(unit = TRUE, in_ip = TRUE)
 
 
 ## ------------------------------------------------
-## Method `IddObject$field_index`
+## Method `IddObject$field_index()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -283,7 +283,7 @@ surf$field_index(c("number of vertices", "vertex 10 z-coordinate"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$field_type`
+## Method `IddObject$field_type()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -296,7 +296,7 @@ surf$field_type(c("name", "zone name", "vertex 10 z-coordinate"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$field_note`
+## Method `IddObject$field_note()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -309,7 +309,7 @@ surf$field_note(c("name", "zone name", "vertex 10 z-coordinate"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$field_unit`
+## Method `IddObject$field_unit()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -322,7 +322,7 @@ surf$field_unit(c("name", "zone name", "vertex 10 z-coordinate"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$field_default`
+## Method `IddObject$field_default()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -335,7 +335,7 @@ surf$field_default(c("name", "zone name", "vertex 10 z-coordinate"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$field_choice`
+## Method `IddObject$field_choice()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -348,7 +348,7 @@ surf$field_choice(c("name", "sun exposure", "wind exposure"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$field_range`
+## Method `IddObject$field_range()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -361,7 +361,7 @@ surf$field_range(c("name", "number of vertices", "vertex 10 z-coordinate"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$field_relation`
+## Method `IddObject$field_relation()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -371,7 +371,7 @@ surf$field_relation(c("name", "zone name", "vertex 10 z-coordinate"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$field_possible`
+## Method `IddObject$field_possible()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -381,7 +381,7 @@ surf$field_possible(6:10)
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_valid_field_num`
+## Method `IddObject$is_valid_field_num()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -390,7 +390,7 @@ surf$is_valid_field_num(c(10, 14, 100))
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_extensible_index`
+## Method `IddObject$is_extensible_index()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -399,7 +399,7 @@ surf$is_extensible_index(c(10, 14, 100))
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_valid_field_name`
+## Method `IddObject$is_valid_field_name()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -411,7 +411,7 @@ surf$is_valid_field_name(c("Name", "Sun_Exposure"), strict = TRUE)
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_valid_field_index`
+## Method `IddObject$is_valid_field_index()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -420,7 +420,7 @@ surf$is_valid_field_index(1:10)
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_autosizable_field`
+## Method `IddObject$is_autosizable_field()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -431,7 +431,7 @@ surf$is_autosizable_field(c("name", "sun_exposure"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_autocalculatable_field`
+## Method `IddObject$is_autocalculatable_field()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -442,7 +442,7 @@ surf$is_autocalculatable_field(c("name", "sun_exposure"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_numeric_field`
+## Method `IddObject$is_numeric_field()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -453,7 +453,7 @@ surf$is_numeric_field(c("name", "sun_exposure"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_real_field`
+## Method `IddObject$is_real_field()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -464,7 +464,7 @@ surf$is_real_field(c("name", "number of vertices"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_integer_field`
+## Method `IddObject$is_integer_field()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -475,7 +475,7 @@ surf$is_integer_field(c("name", "number of vertices"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$is_required_field`
+## Method `IddObject$is_required_field()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -486,7 +486,7 @@ surf$is_required_field(c("name", "number of vertices"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$has_ref`
+## Method `IddObject$has_ref()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -497,7 +497,7 @@ surf$has_ref(c("name", "zone name"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$has_ref_to`
+## Method `IddObject$has_ref_to()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -508,7 +508,7 @@ surf$has_ref_to(c("name", "zone name"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$has_ref_by`
+## Method `IddObject$has_ref_by()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -519,7 +519,7 @@ surf$has_ref_by(c("name", "zone name"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$outputs`
+## Method `IddObject$outputs()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -528,7 +528,7 @@ surf$outputs()
 
 
 ## ------------------------------------------------
-## Method `IddObject$to_table`
+## Method `IddObject$to_table()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -539,7 +539,7 @@ surf$to_table(TRUE)
 
 
 ## ------------------------------------------------
-## Method `IddObject$to_string`
+## Method `IddObject$to_string()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -555,7 +555,7 @@ surf$to_string(c("This", "will", "be", "comments"))
 
 
 ## ------------------------------------------------
-## Method `IddObject$print`
+## Method `IddObject$print()`
 ## ------------------------------------------------
 
 \dontrun{
@@ -573,398 +573,354 @@ Hongyuan Jia
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-IddObject-new}{\code{IddObject$new()}}
-\item \href{#method-IddObject-version}{\code{IddObject$version()}}
-\item \href{#method-IddObject-parent}{\code{IddObject$parent()}}
-\item \href{#method-IddObject-group_name}{\code{IddObject$group_name()}}
-\item \href{#method-IddObject-group_index}{\code{IddObject$group_index()}}
-\item \href{#method-IddObject-class_name}{\code{IddObject$class_name()}}
-\item \href{#method-IddObject-class_index}{\code{IddObject$class_index()}}
-\item \href{#method-IddObject-class_format}{\code{IddObject$class_format()}}
-\item \href{#method-IddObject-min_fields}{\code{IddObject$min_fields()}}
-\item \href{#method-IddObject-num_fields}{\code{IddObject$num_fields()}}
-\item \href{#method-IddObject-memo}{\code{IddObject$memo()}}
-\item \href{#method-IddObject-num_extensible}{\code{IddObject$num_extensible()}}
-\item \href{#method-IddObject-first_extensible_index}{\code{IddObject$first_extensible_index()}}
-\item \href{#method-IddObject-extensible_group_num}{\code{IddObject$extensible_group_num()}}
-\item \href{#method-IddObject-add_extensible_group}{\code{IddObject$add_extensible_group()}}
-\item \href{#method-IddObject-del_extensible_group}{\code{IddObject$del_extensible_group()}}
-\item \href{#method-IddObject-has_name}{\code{IddObject$has_name()}}
-\item \href{#method-IddObject-is_required}{\code{IddObject$is_required()}}
-\item \href{#method-IddObject-is_unique}{\code{IddObject$is_unique()}}
-\item \href{#method-IddObject-is_extensible}{\code{IddObject$is_extensible()}}
-\item \href{#method-IddObject-field_name}{\code{IddObject$field_name()}}
-\item \href{#method-IddObject-field_index}{\code{IddObject$field_index()}}
-\item \href{#method-IddObject-field_type}{\code{IddObject$field_type()}}
-\item \href{#method-IddObject-field_note}{\code{IddObject$field_note()}}
-\item \href{#method-IddObject-field_unit}{\code{IddObject$field_unit()}}
-\item \href{#method-IddObject-field_default}{\code{IddObject$field_default()}}
-\item \href{#method-IddObject-field_choice}{\code{IddObject$field_choice()}}
-\item \href{#method-IddObject-field_range}{\code{IddObject$field_range()}}
-\item \href{#method-IddObject-field_relation}{\code{IddObject$field_relation()}}
-\item \href{#method-IddObject-field_possible}{\code{IddObject$field_possible()}}
-\item \href{#method-IddObject-is_valid_field_num}{\code{IddObject$is_valid_field_num()}}
-\item \href{#method-IddObject-is_extensible_index}{\code{IddObject$is_extensible_index()}}
-\item \href{#method-IddObject-is_valid_field_name}{\code{IddObject$is_valid_field_name()}}
-\item \href{#method-IddObject-is_valid_field_index}{\code{IddObject$is_valid_field_index()}}
-\item \href{#method-IddObject-is_autosizable_field}{\code{IddObject$is_autosizable_field()}}
-\item \href{#method-IddObject-is_autocalculatable_field}{\code{IddObject$is_autocalculatable_field()}}
-\item \href{#method-IddObject-is_numeric_field}{\code{IddObject$is_numeric_field()}}
-\item \href{#method-IddObject-is_real_field}{\code{IddObject$is_real_field()}}
-\item \href{#method-IddObject-is_integer_field}{\code{IddObject$is_integer_field()}}
-\item \href{#method-IddObject-is_required_field}{\code{IddObject$is_required_field()}}
-\item \href{#method-IddObject-has_ref}{\code{IddObject$has_ref()}}
-\item \href{#method-IddObject-has_ref_to}{\code{IddObject$has_ref_to()}}
-\item \href{#method-IddObject-has_ref_by}{\code{IddObject$has_ref_by()}}
-\item \href{#method-IddObject-outputs}{\code{IddObject$outputs()}}
-\item \href{#method-IddObject-to_table}{\code{IddObject$to_table()}}
-\item \href{#method-IddObject-to_string}{\code{IddObject$to_string()}}
-\item \href{#method-IddObject-print}{\code{IddObject$print()}}
-}
+  \itemize{
+    \item \href{#method-IddObject-initialize}{\code{IddObject$new()}}
+    \item \href{#method-IddObject-version}{\code{IddObject$version()}}
+    \item \href{#method-IddObject-parent}{\code{IddObject$parent()}}
+    \item \href{#method-IddObject-group_name}{\code{IddObject$group_name()}}
+    \item \href{#method-IddObject-group_index}{\code{IddObject$group_index()}}
+    \item \href{#method-IddObject-class_name}{\code{IddObject$class_name()}}
+    \item \href{#method-IddObject-class_index}{\code{IddObject$class_index()}}
+    \item \href{#method-IddObject-class_format}{\code{IddObject$class_format()}}
+    \item \href{#method-IddObject-min_fields}{\code{IddObject$min_fields()}}
+    \item \href{#method-IddObject-num_fields}{\code{IddObject$num_fields()}}
+    \item \href{#method-IddObject-memo}{\code{IddObject$memo()}}
+    \item \href{#method-IddObject-num_extensible}{\code{IddObject$num_extensible()}}
+    \item \href{#method-IddObject-first_extensible_index}{\code{IddObject$first_extensible_index()}}
+    \item \href{#method-IddObject-extensible_group_num}{\code{IddObject$extensible_group_num()}}
+    \item \href{#method-IddObject-add_extensible_group}{\code{IddObject$add_extensible_group()}}
+    \item \href{#method-IddObject-del_extensible_group}{\code{IddObject$del_extensible_group()}}
+    \item \href{#method-IddObject-has_name}{\code{IddObject$has_name()}}
+    \item \href{#method-IddObject-is_required}{\code{IddObject$is_required()}}
+    \item \href{#method-IddObject-is_unique}{\code{IddObject$is_unique()}}
+    \item \href{#method-IddObject-is_extensible}{\code{IddObject$is_extensible()}}
+    \item \href{#method-IddObject-field_name}{\code{IddObject$field_name()}}
+    \item \href{#method-IddObject-field_index}{\code{IddObject$field_index()}}
+    \item \href{#method-IddObject-field_type}{\code{IddObject$field_type()}}
+    \item \href{#method-IddObject-field_note}{\code{IddObject$field_note()}}
+    \item \href{#method-IddObject-field_unit}{\code{IddObject$field_unit()}}
+    \item \href{#method-IddObject-field_default}{\code{IddObject$field_default()}}
+    \item \href{#method-IddObject-field_choice}{\code{IddObject$field_choice()}}
+    \item \href{#method-IddObject-field_range}{\code{IddObject$field_range()}}
+    \item \href{#method-IddObject-field_relation}{\code{IddObject$field_relation()}}
+    \item \href{#method-IddObject-field_possible}{\code{IddObject$field_possible()}}
+    \item \href{#method-IddObject-is_valid_field_num}{\code{IddObject$is_valid_field_num()}}
+    \item \href{#method-IddObject-is_extensible_index}{\code{IddObject$is_extensible_index()}}
+    \item \href{#method-IddObject-is_valid_field_name}{\code{IddObject$is_valid_field_name()}}
+    \item \href{#method-IddObject-is_valid_field_index}{\code{IddObject$is_valid_field_index()}}
+    \item \href{#method-IddObject-is_autosizable_field}{\code{IddObject$is_autosizable_field()}}
+    \item \href{#method-IddObject-is_autocalculatable_field}{\code{IddObject$is_autocalculatable_field()}}
+    \item \href{#method-IddObject-is_numeric_field}{\code{IddObject$is_numeric_field()}}
+    \item \href{#method-IddObject-is_real_field}{\code{IddObject$is_real_field()}}
+    \item \href{#method-IddObject-is_integer_field}{\code{IddObject$is_integer_field()}}
+    \item \href{#method-IddObject-is_required_field}{\code{IddObject$is_required_field()}}
+    \item \href{#method-IddObject-has_ref}{\code{IddObject$has_ref()}}
+    \item \href{#method-IddObject-has_ref_to}{\code{IddObject$has_ref_to()}}
+    \item \href{#method-IddObject-has_ref_by}{\code{IddObject$has_ref_by()}}
+    \item \href{#method-IddObject-outputs}{\code{IddObject$outputs()}}
+    \item \href{#method-IddObject-to_table}{\code{IddObject$to_table()}}
+    \item \href{#method-IddObject-to_string}{\code{IddObject$to_string()}}
+    \item \href{#method-IddObject-print}{\code{IddObject$print()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-IddObject-new"></a>}}
-\if{latex}{\out{\hypertarget{method-IddObject-new}{}}}
-\subsection{Method \code{new()}}{
-Create an \code{IddObject} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$new(class, parent)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{class}}{A single integer specifying the class index or a single
+\if{html}{\out{<a id="method-IddObject-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-IddObject-initialize}{}}}
+\subsection{\code{IddObject$new()}}{
+  Create an \code{IddObject} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$new(class, parent)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{class}}{A single integer specifying the class index or a single
 string specifying the class name.}
-
-\item{\code{parent}}{An \link{Idd} object or a valid input for \code{\link[=use_idd]{use_idd()}}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-Note that an \code{IddObject} can be created from the parent \link{Idd} object,
+      \item{\code{parent}}{An \link{Idd} object or a valid input for \code{\link[=use_idd]{use_idd()}}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    Note that an \code{IddObject} can be created from the parent \link{Idd} object,
 using \verb{$object()}, \link{idd_object} and other equivalent.
+  }
+  \subsection{Returns}{
+    An \code{IddObject} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf <- IddObject$new("BuildingSurface:Detailed", use_idd(8.8, download = "auto"))
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-An \code{IddObject} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf <- IddObject$new("BuildingSurface:Detailed", use_idd(8.8, download = "auto"))
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-version"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-version}{}}}
-\subsection{Method \code{version()}}{
-Get the version of parent \code{Idd}
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$version()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$version()} returns the version of parent \code{Idd} in a
+\subsection{\code{IddObject$version()}}{
+  Get the version of parent \code{Idd}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$version()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$version()} returns the version of parent \code{Idd} in a
 \code{\link[base:numeric_version]{base::numeric_version()}} format. This makes it easy to direction
 compare versions of different \code{IddObject}s, e.g. \code{iddobj$version() > 8.6} or
 \code{iddobj1$version() > iddobj2$version()}.
-}
-
-\subsection{Returns}{
-A \code{\link[base:numeric_version]{base::numeric_version()}} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get version
+  }
+  \subsection{Returns}{
+    A \code{\link[base:numeric_version]{base::numeric_version()}} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get version
 surf$version()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-parent"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-parent}{}}}
-\subsection{Method \code{parent()}}{
-Get parent \link{Idd}
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$parent()}\if{html}{\out{</div>}}
+\subsection{\code{IddObject$parent()}}{
+  Get parent \link{Idd}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$parent()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$parent()} returns parent \link{Idd} object.
+  }
+  \subsection{Returns}{
+    A \link{Idd} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$parent()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Details}{
-\verb{$parent()} returns parent \link{Idd} object.
-}
-
-\subsection{Returns}{
-A \link{Idd} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$parent()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-group_name"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-group_name}{}}}
-\subsection{Method \code{group_name()}}{
-Get the group name
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$group_name()}\if{html}{\out{</div>}}
+\subsection{\code{IddObject$group_name()}}{
+  Get the group name
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$group_name()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$group_name()} returns the group name of current \code{IddObject}.
+  }
+  \subsection{Returns}{
+    A single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$group_name()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Details}{
-\verb{$group_name()} returns the group name of current \code{IddObject}.
-}
-
-\subsection{Returns}{
-A single string.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$group_name()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-group_index"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-group_index}{}}}
-\subsection{Method \code{group_index()}}{
-Get the group index
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$group_index()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$group_index()} returns the group index of current \code{IddObject}. A
+\subsection{\code{IddObject$group_index()}}{
+  Get the group index
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$group_index()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$group_index()} returns the group index of current \code{IddObject}. A
 group index is just an integer indicating its appearance order in the
 \link{Idd}.
+  }
+  \subsection{Returns}{
+    A single integer.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$group_index()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single integer.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$group_index()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-class_name"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-class_name}{}}}
-\subsection{Method \code{class_name()}}{
-Get the class name of current \code{IddObject}
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$class_name()}\if{html}{\out{</div>}}
+\subsection{\code{IddObject$class_name()}}{
+  Get the class name of current \code{IddObject}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$class_name()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$class_name()} returns the class name of current \code{IddObject}.
+  }
+  \subsection{Returns}{
+    A single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$class_name()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Details}{
-\verb{$class_name()} returns the class name of current \code{IddObject}.
-}
-
-\subsection{Returns}{
-A single string.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$class_name()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-class_index"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-class_index}{}}}
-\subsection{Method \code{class_index()}}{
-Get the class index
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$class_index()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$class_index()} returns the class index of current \code{IddObject}. A
+\subsection{\code{IddObject$class_index()}}{
+  Get the class index
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$class_index()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$class_index()} returns the class index of current \code{IddObject}. A
 class index is just an integer indicating its appearance order in the
 \link{Idd}.
+  }
+  \subsection{Returns}{
+    A single integer.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$class_index()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single integer.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$class_index()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-class_format"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-class_format}{}}}
-\subsection{Method \code{class_format()}}{
-Get the class format
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$class_format()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$class_format()} returns the format of this IDD class. This format
+\subsection{\code{IddObject$class_format()}}{
+  Get the class format
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$class_format()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$class_format()} returns the format of this IDD class. This format
 indicator is currently not used by eplusr.
+  }
+  \subsection{Returns}{
+    A single character.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$class_format()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single character.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$class_format()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-min_fields"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-min_fields}{}}}
-\subsection{Method \code{min_fields()}}{
-Get the minimum field number of current class
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$min_fields()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$min_fields()} returns the minimum fields required for current class.
+\subsection{\code{IddObject$min_fields()}}{
+  Get the minimum field number of current class
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$min_fields()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$min_fields()} returns the minimum fields required for current class.
 If no required, \code{0} is returned.
+  }
+  \subsection{Returns}{
+    A single integer.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$min_fields()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single integer.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$min_fields()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-num_fields"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-num_fields}{}}}
-\subsection{Method \code{num_fields()}}{
-Get the total field number of current class
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$num_fields()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$num_fields()} returns current total number of fields in current
+\subsection{\code{IddObject$num_fields()}}{
+  Get the total field number of current class
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$num_fields()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$num_fields()} returns current total number of fields in current
 class.
+  }
+  \subsection{Returns}{
+    A single integer.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$num_fields()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single integer.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$num_fields()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-memo"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-memo}{}}}
-\subsection{Method \code{memo()}}{
-Get the memo string of current class
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$memo()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$memo()} returns memo of current class, usually a brief description
+\subsection{\code{IddObject$memo()}}{
+  Get the memo string of current class
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$memo()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$memo()} returns memo of current class, usually a brief description
 of this class.
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$memo()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$memo()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-num_extensible"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-num_extensible}{}}}
-\subsection{Method \code{num_extensible()}}{
-Get the field number of the extensible group in current class
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$num_extensible()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$num_extensible()} returns the field number of the extensible group
+\subsection{\code{IddObject$num_extensible()}}{
+  Get the field number of the extensible group in current class
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$num_extensible()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$num_extensible()} returns the field number of the extensible group
 in current class.
 
 An extensible group is a set of fields that should be treated as a
@@ -972,34 +928,30 @@ whole, such like the X, Y and Z vertices of a building surfaces. An
 extensible group should be added or deleted together.
 
 If there is no extensible group in current class, \code{0} is returned.
+  }
+  \subsection{Returns}{
+    A single integer.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$num_extensible()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single integer.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$num_extensible()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-first_extensible_index"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-first_extensible_index}{}}}
-\subsection{Method \code{first_extensible_index()}}{
-Get the minimum field number of current class
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$first_extensible_index()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$first_extensible_index()} returns the field index of first
+\subsection{\code{IddObject$first_extensible_index()}}{
+  Get the minimum field number of current class
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$first_extensible_index()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$first_extensible_index()} returns the field index of first
 extensible field in current class.
 
 An extensible group is a set of fields that should be treated as a
@@ -1007,34 +959,30 @@ whole, such like the X, Y and Z vertices of a building surfaces. An
 extensible group should be added or deleted together.
 
 If there is no extensible group in current class, \code{0} is returned.
+  }
+  \subsection{Returns}{
+    A single integer.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$first_extensible_index()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single integer.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$first_extensible_index()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-extensible_group_num"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-extensible_group_num}{}}}
-\subsection{Method \code{extensible_group_num()}}{
-Get the number of extensible groups in current class
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$extensible_group_num()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$extensible_group_num()} returns the number of extensible groups in
+\subsection{\code{IddObject$extensible_group_num()}}{
+  Get the number of extensible groups in current class
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$extensible_group_num()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$extensible_group_num()} returns the number of extensible groups in
 current class.
 
 An extensible group is a set of fields that should be treated as a
@@ -1042,42 +990,38 @@ whole, such like the X, Y and Z vertices of a building surfaces. An
 extensible group should be added or deleted together.
 
 If there is no extensible group in current class, \code{0} is returned.
+  }
+  \subsection{Returns}{
+    A single integer.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$extensible_group_num()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single integer.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$extensible_group_num()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-add_extensible_group"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-add_extensible_group}{}}}
-\subsection{Method \code{add_extensible_group()}}{
-Add extensible groups in current class
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$add_extensible_group(num = 1L)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{num}}{An integer indicating the number of extensible groups to
+\subsection{\code{IddObject$add_extensible_group()}}{
+  Add extensible groups in current class
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$add_extensible_group(num = 1L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{num}}{An integer indicating the number of extensible groups to
 be added.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$add_extensible_groups()} adds extensible groups in this class.
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$add_extensible_groups()} adds extensible groups in this class.
 
 An extensible group is a set of fields that should be treated as a
 whole, such like the X, Y and Z vertices of a building surfaces. An
@@ -1085,15 +1029,13 @@ extensible group should be added or deleted together.
 
 An error will be issued if current class contains no extensible
 group.
-}
-
-\subsection{Returns}{
-The modified \code{IddObject} itself.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# field number before adding
+  }
+  \subsection{Returns}{
+    The modified \code{IddObject} itself.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# field number before adding
 surf$num_fields()
 # extensible group number before adding
 surf$extensible_group_num()
@@ -1106,32 +1048,30 @@ surf$num_fields()
 # extensible group number after adding
 surf$extensible_group_num()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-del_extensible_group"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-del_extensible_group}{}}}
-\subsection{Method \code{del_extensible_group()}}{
-Delete extensible groups in current class
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$del_extensible_group(num = 1L)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{num}}{An integer indicating the number of extensible groups to
+\subsection{\code{IddObject$del_extensible_group()}}{
+  Delete extensible groups in current class
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$del_extensible_group(num = 1L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{num}}{An integer indicating the number of extensible groups to
 be deleted.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$del_extensible_groups()} deletes extensible groups in this class.
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$del_extensible_groups()} deletes extensible groups in this class.
 
 An extensible group is a set of fields that should be treated as a
 whole, such like the X, Y and Z vertices of a building surfaces. An
@@ -1139,15 +1079,13 @@ extensible group should be added or deleted together.
 
 An error will be issued if current class contains no extensible
 group.
-}
-
-\subsection{Returns}{
-The modified \code{IddObject} itself.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# field number before deleting
+  }
+  \subsection{Returns}{
+    The modified \code{IddObject} itself.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# field number before deleting
 surf$num_fields()
 # extensible group number before deleting
 surf$extensible_group_num()
@@ -1160,182 +1098,160 @@ surf$num_fields()
 # extensible group number after deleting
 surf$extensible_group_num()
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-has_name"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-has_name}{}}}
-\subsection{Method \code{has_name()}}{
-Check if current class has name attribute
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$has_name()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$has_name()} return \code{TRUE} if current class has name attribute, and
+\subsection{\code{IddObject$has_name()}}{
+  Check if current class has name attribute
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$has_name()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$has_name()} return \code{TRUE} if current class has name attribute, and
 \code{FALSE} otherwise.
 
 A class with name attribute means that objects in this class can have
 names.
+  }
+  \subsection{Returns}{
+    A single logical value (\code{TRUE} or \code{FALSE}).
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$has_name()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single logical value (\code{TRUE} or \code{FALSE}).
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$has_name()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_required"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_required}{}}}
-\subsection{Method \code{is_required()}}{
-Check if current class is required
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_required()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$is_required()} returns \code{TRUE} if current class is required and
+\subsection{\code{IddObject$is_required()}}{
+  Check if current class is required
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_required()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_required()} returns \code{TRUE} if current class is required and
 \code{FALSE} otherwise.
 
 A required class means that for any model, there should be at least
 one object in this class. One example is \code{Building} class.
+  }
+  \subsection{Returns}{
+    A single logical value (\code{TRUE} or \code{FALSE}).
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_required()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single logical value (\code{TRUE} or \code{FALSE}).
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_required()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_unique"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_unique}{}}}
-\subsection{Method \code{is_unique()}}{
-Check if current class is unique
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_unique()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$is_unique()} returns \code{TRUE} if current class is unique and
+\subsection{\code{IddObject$is_unique()}}{
+  Check if current class is unique
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_unique()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_unique()} returns \code{TRUE} if current class is unique and
 \code{FALSE} otherwise.
 
 A unique class means that for any model, there should be at most
 one object in this class. One example is \code{Building} class.
+  }
+  \subsection{Returns}{
+    A single logical value (\code{TRUE} or \code{FALSE}).
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_unique()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single logical value (\code{TRUE} or \code{FALSE}).
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_unique()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_extensible"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_extensible}{}}}
-\subsection{Method \code{is_extensible()}}{
-Check if current class is extensible
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_extensible()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$is_extensible()} returns \code{TRUE} if current class is extensible and
+\subsection{\code{IddObject$is_extensible()}}{
+  Check if current class is extensible
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_extensible()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_extensible()} returns \code{TRUE} if current class is extensible and
 \code{FALSE} otherwise.
 
 A extensible class means that for there are curtain number of fields
 in this class that can be dynamically added or deleted, such like the
 X, Y and Z vertices of a building surface.
+  }
+  \subsection{Returns}{
+    A single logical value (\code{TRUE} or \code{FALSE}).
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_extensible()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A single logical value (\code{TRUE} or \code{FALSE}).
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_extensible()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-field_name"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-field_name}{}}}
-\subsection{Method \code{field_name()}}{
-Get field names
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$field_name(
+\subsection{\code{IddObject$field_name()}}{
+  Get field names
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$field_name(
   index = NULL,
   unit = FALSE,
   in_ip = eplusr_option("view_in_ip")
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{index}}{An integer vector of field indices. If \code{NULL}, names of
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{index}}{An integer vector of field indices. If \code{NULL}, names of
 all fields in this class are returned. Default: \code{NULL}.}
-
-\item{\code{unit}}{If \code{TRUE}, the units of those fields are also returned.
+      \item{\code{unit}}{If \code{TRUE}, the units of those fields are also returned.
 Default: \code{FALSE}.}
-
-\item{\code{in_ip}}{If \code{in_ip}, corresponding imperial units are returned.
+      \item{\code{in_ip}}{If \code{in_ip}, corresponding imperial units are returned.
 It only has effect when \code{unit} is \code{TRUE}. Default:
 \code{eplusr_option("view_in_ip")}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$field_name()} returns a character vector of names of fields
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$field_name()} returns a character vector of names of fields
 specified by field indices in current class.
-}
-
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get all field names
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get all field names
 surf$field_name()
 
 # get field units also
@@ -1347,76 +1263,70 @@ surf$field_name(unit = TRUE)
 # change field name to lower-style
 surf$field_name(unit = TRUE, in_ip = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-field_index"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-field_index}{}}}
-\subsection{Method \code{field_index()}}{
-Get field indices
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$field_index(name = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{name}}{A character vector of field names. Can be in
+\subsection{\code{IddObject$field_index()}}{
+  Get field indices
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$field_index(name = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{A character vector of field names. Can be in
 "lower-style", i.e. all spaces and dashes is replaced by
 underscores. If \code{NULL}, indices of all fields in this class
 are returned. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$field_index()} returns an integer vector of names of fields
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$field_index()} returns an integer vector of names of fields
 specified by field names in current class.
-}
-
-\subsection{Returns}{
-An integer vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get all field indices
+  }
+  \subsection{Returns}{
+    An integer vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get all field indices
 surf$field_index()
 
 # get field indices for specific fields
 surf$field_index(c("number of vertices", "vertex 10 z-coordinate"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-field_type"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-field_type}{}}}
-\subsection{Method \code{field_type()}}{
-Get field types
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$field_type(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$field_type()}}{
+  Get field types
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$field_type(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$field_type()} returns a character vector of field types of
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$field_type()} returns a character vector of field types of
 specified fields in current class. All possible values are:
 \itemize{
 \item \code{"integer"}
@@ -1427,226 +1337,204 @@ specified fields in current class. All possible values are:
 \item \code{"external-list"} (uses a special list from an external source)
 \item \code{"node"} (name used in connecting HVAC components).
 }
-}
-
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get all field types
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get all field types
 surf$field_type()
 
 # get field types for specific fields
 surf$field_type(c("name", "zone name", "vertex 10 z-coordinate"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-field_note"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-field_note}{}}}
-\subsection{Method \code{field_note()}}{
-Get field notes
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$field_note(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$field_note()}}{
+  Get field notes
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$field_note(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$field_note()} returns a list of character vectors that contains
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$field_note()} returns a list of character vectors that contains
 field notes of specified fields in current class, usually serving as
 field descriptions. If no notes are found for current fields, \code{NULL}
 is returned.
-}
-
-\subsection{Returns}{
-A list of character vectors.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get all field notes
+  }
+  \subsection{Returns}{
+    A list of character vectors.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get all field notes
 surf$field_note()
 
 # get field types for specific fields
 surf$field_note(c("name", "zone name", "vertex 10 z-coordinate"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-field_unit"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-field_unit}{}}}
-\subsection{Method \code{field_unit()}}{
-Get field units
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$field_unit(which = NULL, in_ip = eplusr_option("view_in_ip"))}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$field_unit()}}{
+  Get field units
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$field_unit(which = NULL, in_ip = eplusr_option("view_in_ip"))}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-
-\item{\code{in_ip}}{If \code{in_ip}, corresponding imperial units are returned.
+      \item{\code{in_ip}}{If \code{in_ip}, corresponding imperial units are returned.
 Default: \code{eplusr_option("view_in_ip")}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$field_unit()} returns a character vector that contains units of
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$field_unit()} returns a character vector that contains units of
 specified fields in current class. If there is no unit found for
 current field, \code{NA} is returned.
-}
-
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get all field units
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get all field units
 surf$field_unit()
 
 # get field units for specific fields
 surf$field_unit(c("name", "zone name", "vertex 10 z-coordinate"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-field_default"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-field_default}{}}}
-\subsection{Method \code{field_default()}}{
-Get field default value
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$field_default(which = NULL, in_ip = eplusr_option("view_in_ip"))}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$field_default()}}{
+  Get field default value
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$field_default(which = NULL, in_ip = eplusr_option("view_in_ip"))}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-
-\item{\code{in_ip}}{If \code{in_ip}, values in corresponding imperial units are
+      \item{\code{in_ip}}{If \code{in_ip}, values in corresponding imperial units are
 returned. Default: \code{eplusr_option("view_in_ip")}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$field_default()} returns a list that contains default values of
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$field_default()} returns a list that contains default values of
 specified fields in current class. If there is no default value found
 for current field, \code{NA} is returned.
-}
-
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get all field default values
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get all field default values
 surf$field_default()
 
 # get default values for specific fields
 surf$field_default(c("name", "zone name", "vertex 10 z-coordinate"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-field_choice"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-field_choice}{}}}
-\subsection{Method \code{field_choice()}}{
-Get choices of field values
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$field_choice(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$field_choice()}}{
+  Get choices of field values
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$field_choice(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$field_value()} returns a list of character vectors that contains
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$field_value()} returns a list of character vectors that contains
 choices of specified field values in current class. If there is no
 choice found for current field, \code{NULL} is returned.
-}
-
-\subsection{Returns}{
-A list of character vectors.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get all field value choices
+  }
+  \subsection{Returns}{
+    A list of character vectors.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get all field value choices
 surf$field_choice()
 
 # get field value choices for specific fields
 surf$field_choice(c("name", "sun exposure", "wind exposure"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-field_range"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-field_range}{}}}
-\subsection{Method \code{field_range()}}{
-Get field value ranges
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$field_range(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$field_range()}}{
+  Get field value ranges
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$field_range(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$field_range()} returns a list of value ranges of specified fields
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$field_range()} returns a list of value ranges of specified fields
 in current class.
 
 Every range has four components:
@@ -1672,74 +1560,65 @@ For fields of numeric types with no specified ranges,
 }
 
 The field range is printed in number interval denotation.
-}
-
-\subsection{Returns}{
-A list of ranges.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get all field value ranges
+  }
+  \subsection{Returns}{
+    A list of ranges.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get all field value ranges
 surf$field_range()
 
 # get value ranges for specific fields
 surf$field_range(c("name", "number of vertices", "vertex 10 z-coordinate"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-field_relation"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-field_relation}{}}}
-\subsection{Method \code{field_relation()}}{
-Extract the relationship among fields
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$field_relation(
+\subsection{\code{IddObject$field_relation()}}{
+  Extract the relationship among fields
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$field_relation(
   which = NULL,
   direction = c("all", "ref_by", "ref_to"),
   class = NULL,
   group = NULL,
   depth = 0L,
   keep = FALSE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-
-\item{\code{direction}}{The relation direction to extract. Should be one of
+      \item{\code{direction}}{The relation direction to extract. Should be one of
 \code{"all"}, \code{"ref_to"} or \code{"ref_by"}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{depth}}{If > 0, the relation is searched recursively. A
+      \item{\code{depth}}{If > 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. If \code{NULL},
 all possible recursive relations are returned. Default: \code{0}.}
-
-\item{\code{keep}}{If \code{TRUE}, all input fields are returned regardless they
+      \item{\code{keep}}{If \code{TRUE}, all input fields are returned regardless they
 have any relations with other objects or not. If \code{FALSE}, only
 fields in input that have relations with other objects are
 returned. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-Many fields in \link{Idd} can be referred by others. For example, the
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    Many fields in \link{Idd} can be referred by others. For example, the
 \verb{Outside Layer} and other fields in \code{Construction} class refer to the
 \code{Name} field in \code{Material} class and other material related classes.
 Here it means that the \verb{Outside Layer} field \strong{refers to} the \code{Name}
@@ -1770,44 +1649,40 @@ below:
 
 This means that \verb{Field 2} in current class does not refer to any other fields.
 But \verb{Field 1} in current class refers to \verb{Field 2} in class named \verb{Class 2}.
-}
-
-\subsection{Returns}{
-An \code{IddRelation} object.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get field relation for specific fields
+  }
+  \subsection{Returns}{
+    An \code{IddRelation} object.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get field relation for specific fields
 surf$field_relation(c("name", "zone name", "vertex 10 z-coordinate"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-field_possible"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-field_possible}{}}}
-\subsection{Method \code{field_possible()}}{
-Get field possible values
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$field_possible(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$field_possible()}}{
+  Get field possible values
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$field_possible(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$field_possible()} returns all possible values for specified fields,
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$field_possible()} returns all possible values for specified fields,
 including auto-value (\code{Autosize}, \code{Autocalculate}, and \code{NA} if not
 applicable), and results from \verb{$field_default()}, \verb{$field_range()},
 \verb{$field_choice()}. Underneath, it returns a data.table with custom
@@ -1831,43 +1706,39 @@ This means that \verb{Field 4} in current class cannot be "autosized" or
 "autocalculated", and it does not have any default value. Its value should be
 a choice from \code{"Key1"} or \code{"Key2"}. For \verb{Field 2} in current class, it has a
 default value of \code{2} but can also be filled with value \code{"Autosize"}.
-}
-
-\subsection{Returns}{
-A \code{IddFieldPossible} object which is a
+  }
+  \subsection{Returns}{
+    A \code{IddFieldPossible} object which is a
 \code{\link[data.table:data.table]{data.table::data.table()}} with 9 columns.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get field possible values for specific fields
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get field possible values for specific fields
 surf$field_possible(6:10)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_valid_field_num"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_valid_field_num}{}}}
-\subsection{Method \code{is_valid_field_num()}}{
-Check if input is a valid field number
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_valid_field_num(num)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{num}}{An integer vector to test.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_valid_field_num()} returns \code{TRUE} if input \code{num} is acceptable
+\subsection{\code{IddObject$is_valid_field_num()}}{
+  Check if input is a valid field number
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_valid_field_num(num)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{num}}{An integer vector to test.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_valid_field_num()} returns \code{TRUE} if input \code{num} is acceptable
 as a total number of fields in this class. Extensible property is
 considered.
 
@@ -1875,547 +1746,485 @@ For instance, the total number of fields defined in IDD for class
 \code{BuildingSurfaces:Detailed} is 390. However, 396 is still a valid
 field number for this class as the number of field in the extensible
 group is 3.
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_valid_field_num(c(10, 14, 100))
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_valid_field_num(c(10, 14, 100))
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_extensible_index"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_extensible_index}{}}}
-\subsection{Method \code{is_extensible_index()}}{
-Check if input field index indicates an extensible field
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_extensible_index(index)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{index}}{An integer vector of field indices.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_extensible_index()} returns \code{TRUE} if input \code{index} indicates an
+\subsection{\code{IddObject$is_extensible_index()}}{
+  Check if input field index indicates an extensible field
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_extensible_index(index)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{index}}{An integer vector of field indices.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_extensible_index()} returns \code{TRUE} if input \code{index} indicates an
 index of extensible field in current class.
 
 Extensible fields mean that these fields can be dynamically added or
 deleted, such like the X, Y and Z vertices of a building surface.
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_extensible_index(c(10, 14, 100))
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_extensible_index(c(10, 14, 100))
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_valid_field_name"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_valid_field_name}{}}}
-\subsection{Method \code{is_valid_field_name()}}{
-Check if input character is a valid field name
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_valid_field_name(name, strict = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{name}}{A character vector to test.}
-
-\item{\code{strict}}{If \code{TRUE}, only exact match is accepted. Default:
+\subsection{\code{IddObject$is_valid_field_name()}}{
+  Check if input character is a valid field name
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_valid_field_name(name, strict = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{A character vector to test.}
+      \item{\code{strict}}{If \code{TRUE}, only exact match is accepted. Default:
 \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_valid_field_name()} returns \code{TRUE} if \code{name} is a valid field
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_valid_field_name()} returns \code{TRUE} if \code{name} is a valid field
 name \strong{WITHOUT} unit. Note \code{name} can be given in underscore style,
 e.g.  \code{"outside_layer"} is equivalent to \code{"Outside Layer"}.
-}
-
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_valid_field_name(c("name", "sun_exposure"))
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_valid_field_name(c("name", "sun_exposure"))
 
 # exact match
 surf$is_valid_field_name(c("Name", "Sun_Exposure"), strict = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_valid_field_index"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_valid_field_index}{}}}
-\subsection{Method \code{is_valid_field_index()}}{
-Check if input integer is a valid field index
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_valid_field_index(index)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{index}}{An integer vector to test.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_valid_field_index()} returns \code{TRUE} if \code{index} is a valid field
+\subsection{\code{IddObject$is_valid_field_index()}}{
+  Check if input integer is a valid field index
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_valid_field_index(index)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{index}}{An integer vector to test.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_valid_field_index()} returns \code{TRUE} if \code{index} is a valid field
 index. For extensible class, \code{TRUE} is always returned.
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_valid_field_index(1:10)
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_valid_field_index(1:10)
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_autosizable_field"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_autosizable_field}{}}}
-\subsection{Method \code{is_autosizable_field()}}{
-Check if input field can be autosized
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_autosizable_field(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$is_autosizable_field()}}{
+  Check if input field can be autosized
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_autosizable_field(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_autosizable_field()} returns \code{TRUE} if input field can be
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_autosizable_field()} returns \code{TRUE} if input field can be
 assigned to \code{autosize}.
-}
-
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_autosizable_field()
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_autosizable_field()
 
 surf$is_autosizable_field(c("name", "sun_exposure"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_autocalculatable_field"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_autocalculatable_field}{}}}
-\subsection{Method \code{is_autocalculatable_field()}}{
-Check if input field can be autocalculated
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_autocalculatable_field(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$is_autocalculatable_field()}}{
+  Check if input field can be autocalculated
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_autocalculatable_field(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_autocalculatable_field()} returns \code{TRUE} if input field can be
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_autocalculatable_field()} returns \code{TRUE} if input field can be
 assigned to \code{autocalculate}.
-}
-
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_autocalculatable_field()
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_autocalculatable_field()
 
 surf$is_autocalculatable_field(c("name", "sun_exposure"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_numeric_field"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_numeric_field}{}}}
-\subsection{Method \code{is_numeric_field()}}{
-Check if input field value should be numeric
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_numeric_field(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$is_numeric_field()}}{
+  Check if input field value should be numeric
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_numeric_field(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_numeric_field()} returns \code{TRUE} if the value of input field
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_numeric_field()} returns \code{TRUE} if the value of input field
 should be numeric ( an integer or a real number).
-}
-
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_numeric_field()
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_numeric_field()
 
 surf$is_numeric_field(c("name", "sun_exposure"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_real_field"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_real_field}{}}}
-\subsection{Method \code{is_real_field()}}{
-Check if input field value should be a real number
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_real_field(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$is_real_field()}}{
+  Check if input field value should be a real number
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_real_field(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_real_field()} returns \code{TRUE} if the field value should be a real
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_real_field()} returns \code{TRUE} if the field value should be a real
 number but not an integer.
-}
-
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_real_field()
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_real_field()
 
 surf$is_real_field(c("name", "number of vertices"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_integer_field"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_integer_field}{}}}
-\subsection{Method \code{is_integer_field()}}{
-Check if input field value should be an integer
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_integer_field(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$is_integer_field()}}{
+  Check if input field value should be an integer
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_integer_field(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_real_field()} returns \code{TRUE} if the field value should be an
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_real_field()} returns \code{TRUE} if the field value should be an
 integer.
-}
-
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_integer_field()
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_integer_field()
 
 surf$is_integer_field(c("name", "number of vertices"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-is_required_field"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-is_required_field}{}}}
-\subsection{Method \code{is_required_field()}}{
-Check if input field is required
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$is_required_field(which = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$is_required_field()}}{
+  Check if input field is required
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$is_required_field(which = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$is_required_field()} returns \code{TRUE} if the field is required.
-}
-
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$is_required_field()
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$is_required_field()} returns \code{TRUE} if the field is required.
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$is_required_field()
 
 surf$is_required_field(c("name", "number of vertices"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-has_ref"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-has_ref}{}}}
-\subsection{Method \code{has_ref()}}{
-Check if input field can refer to or can be referred by other fields
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$has_ref(which = NULL, class = NULL, group = NULL, depth = 0L)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$has_ref()}}{
+  Check if input field can refer to or can be referred by other fields
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$has_ref(which = NULL, class = NULL, group = NULL, depth = 0L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{depth}}{If > 0, the relation is searched recursively. A
+      \item{\code{depth}}{If > 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. If \code{NULL},
 all possible recursive relations are returned. Default: \code{0}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$has_ref()} returns \code{TRUE} if input field refers to or can be referred
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$has_ref()} returns \code{TRUE} if input field refers to or can be referred
 by other fields.
-}
-
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$has_ref()
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$has_ref()
 
 surf$has_ref(c("name", "zone name"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-has_ref_to"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-has_ref_to}{}}}
-\subsection{Method \code{has_ref_to()}}{
-Check if input field can refer to other fields
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$has_ref_to(which = NULL, class = NULL, group = NULL, depth = 0L)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$has_ref_to()}}{
+  Check if input field can refer to other fields
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$has_ref_to(which = NULL, class = NULL, group = NULL, depth = 0L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{depth}}{If > 0, the relation is searched recursively. A
+      \item{\code{depth}}{If > 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. If \code{NULL},
 all possible recursive relations are returned. Default: \code{0}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$has_ref_to()} returns \code{TRUE} if input field can refer to other
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$has_ref_to()} returns \code{TRUE} if input field can refer to other
 fields.
-}
-
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$has_ref_to()
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$has_ref_to()
 
 surf$has_ref_to(c("name", "zone name"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-has_ref_by"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-has_ref_by}{}}}
-\subsection{Method \code{has_ref_by()}}{
-Check if input field can be referred by other fields
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$has_ref_by(which = NULL, class = NULL, group = NULL, depth = 0L)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{which}}{An integer vector of field indices or a character vector
+\subsection{\code{IddObject$has_ref_by()}}{
+  Check if input field can be referred by other fields
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$has_ref_by(which = NULL, class = NULL, group = NULL, depth = 0L)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{which}}{An integer vector of field indices or a character vector
 of field names in current class. If \code{NULL}, all fields in this
 class are used. Default: \code{NULL}.}
-
-\item{\code{class}}{A character vector of class names used for searching
+      \item{\code{class}}{A character vector of class names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{group}}{A character vector of group names used for searching
+      \item{\code{group}}{A character vector of group names used for searching
 relations. Default: \code{NULL}.}
-
-\item{\code{depth}}{If > 0, the relation is searched recursively. A
+      \item{\code{depth}}{If > 0, the relation is searched recursively. A
 simple example of recursive reference: one material named
 \code{mat} is referred by a construction named \code{const}, and \code{const}
 is also referred by a surface named \code{surf}. If \code{NULL},
 all possible recursive relations are returned. Default: \code{0}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$has_ref_by()} returns \code{TRUE} if input field can be referred by
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$has_ref_by()} returns \code{TRUE} if input field can be referred by
 other fields.
-}
-
-\subsection{Returns}{
-A logical vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$has_ref_by()
+  }
+  \subsection{Returns}{
+    A logical vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$has_ref_by()
 
 surf$has_ref_by(c("name", "zone name"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-outputs"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-outputs}{}}}
-\subsection{Method \code{outputs()}}{
-Get possible output variables for current class
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$outputs()}\if{html}{\out{</div>}}
-}
-
-\subsection{Details}{
-\verb{$outputs()} returns a \link[data.table:data.table]{data.table} that
+\subsection{\code{IddObject$outputs()}}{
+  Get possible output variables for current class
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$outputs()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$outputs()} returns a \link[data.table:data.table]{data.table} that
 gives all possible outputs for current class.
 The returned \link[data.table:data.table]{data.table} has 6 columns:
 
@@ -2430,43 +2239,39 @@ Possible value: \code{Zone} and \code{HVAC}.
 \item \code{units}: Character. Units of reported values. \code{NA} if report values do not
 have units.
 }
+  }
+  \subsection{Returns}{
+    A \link[data.table:data.table]{data.table} with 6 columns.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$outputs()
+}
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Returns}{
-A \link[data.table:data.table]{data.table} with 6 columns.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$outputs()
-}
-
-}
-\if{html}{\out{</div>}}
-
-}
-
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-to_table"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-to_table}{}}}
-\subsection{Method \code{to_table()}}{
-Format an \code{IddObject} as a data.frame
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$to_table(all = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for
+\subsection{\code{IddObject$to_table()}}{
+  Format an \code{IddObject} as a data.frame
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$to_table(all = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for
 specified class will be returned. If \code{FALSE}, only the minimum
 field number is returned. Default: \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$to_table()} returns a \link[data.table:data.table]{data.table} that
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$to_table()} returns a \link[data.table:data.table]{data.table} that
 contains basic data of current class.
 The returned \link[data.table:data.table]{data.table} has 3 columns:
 \itemize{
@@ -2474,72 +2279,62 @@ The returned \link[data.table:data.table]{data.table} has 3 columns:
 \item \code{index}: Integer type. Field indexes.
 \item \code{field}: Character type. Field names.
 }
-}
-
-\subsection{Returns}{
-A \link[data.table:data.table]{data.table} with 3 columns.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf$to_table()
+  }
+  \subsection{Returns}{
+    A \link[data.table:data.table]{data.table} with 3 columns.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf$to_table()
 
 surf$to_table(TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-to_string"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-to_string}{}}}
-\subsection{Method \code{to_string()}}{
-Format an \code{IdfObject} as a character vector
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$to_string(
+\subsection{\code{IddObject$to_string()}}{
+  Format an \code{IdfObject} as a character vector
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$to_string(
   comment = NULL,
   leading = 4L,
   sep_at = 29L,
   all = FALSE,
   field = TRUE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{comment}}{A character vector to be used as comments of returned
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{comment}}{A character vector to be used as comments of returned
 string format object.}
-
-\item{\code{leading}}{Leading spaces added to each field. Default: \code{4L}.}
-
-\item{\code{sep_at}}{The character width to separate value string and field
+      \item{\code{leading}}{Leading spaces added to each field. Default: \code{4L}.}
+      \item{\code{sep_at}}{The character width to separate value string and field
 string. Default: \code{29L} which is the same as IDF Editor.}
-
-\item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for
+      \item{\code{all}}{If \code{TRUE}, all available fields defined in IDD for
 specified class will be returned. Default: \code{FALSE}.}
-
-\item{\code{field}}{If \code{FALSE}, field names will not be included as comments.
+      \item{\code{field}}{If \code{FALSE}, field names will not be included as comments.
 Default: \code{TRUE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$to_string()} returns the text format of current class. The returned
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$to_string()} returns the text format of current class. The returned
 character vector can be pasted into an IDF file as an empty object of
 specified class.
-}
-
-\subsection{Returns}{
-A character vector.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-# get text format of class BuildingSurface:Detailed
+  }
+  \subsection{Returns}{
+    A character vector.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{# get text format of class BuildingSurface:Detailed
 surf$to_string()
 
 # tweak output formatting
@@ -2548,32 +2343,30 @@ surf$to_string(leading = 0, sep_at = 0)
 # add comments
 surf$to_string(c("This", "will", "be", "comments"))
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-IddObject-print"></a>}}
 \if{latex}{\out{\hypertarget{method-IddObject-print}{}}}
-\subsection{Method \code{print()}}{
-Print \code{IddObject} object
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{IddObject$print(brief = FALSE)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{brief}}{If \code{TRUE}, only class name part is printed. Default:
+\subsection{\code{IddObject$print()}}{
+  Print \code{IddObject} object
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IddObject$print(brief = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{brief}}{If \code{TRUE}, only class name part is printed. Default:
 \code{FALSE}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Details}{
-\verb{$print()} prints the \code{IddObject} object giving the information of
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$print()} prints the \code{IddObject} object giving the information of
 class name, class properties, field indices and field names.
 
 \verb{$print()} prints the IddObject. Basically, the print output can be
@@ -2591,23 +2384,18 @@ extensible group will be printed and two ellipses will be shown at
 the bottom. Fields in the extensible group will be marked with an
 arrow down surrounded by angle brackets (\verb{<v>}).
 }
-}
-
-\subsection{Returns}{
-The \code{IddObject} object itself, invisibly.
-}
-\subsection{Examples}{
-\if{html}{\out{<div class="r example copy">}}
-\preformatted{\dontrun{
-surf
+  }
+  \subsection{Returns}{
+    The \code{IddObject} object itself, invisibly.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{surf
 
 surf$print(brief = TRUE)
 }
-
-}
-\if{html}{\out{</div>}}
-
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 }

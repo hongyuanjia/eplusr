@@ -43,7 +43,7 @@ type being a string instead of a number. Default: \code{TRUE}.}
 
 \item{unit}{Only applicable when \code{string_value} is \code{FALSE}. If
 \code{TRUE}, values of numeric fields are assigned with units using
-\code{\link[units:units]{units::set_units()}} if applicable. This requires the suggested package
+\code{\link[units:set_units]{units::set_units()}} if applicable. This requires the suggested package
 \code{units}. Default: \code{FALSE}.}
 
 \item{wide}{Only applicable if target objects belong to a same class.
