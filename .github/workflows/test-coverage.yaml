@@ -5,10 +5,22 @@ on:
     branches:
       - master
       - main
+    paths-ignore:
+      - 'NEWS.md'
+      - 'README.md'
+      - 'README.Rmd'
+      - 'LICENSE'
+      - 'LICENSE.md'
   pull_request:
     branches:
       - master
       - main
+    paths-ignore:
+      - 'NEWS.md'
+      - 'README.md'
+      - 'README.Rmd'
+      - 'LICENSE'
+      - 'LICENSE.md'
   workflow_dispatch:
     inputs:
       html_report:
@@ -17,6 +29,10 @@ on:
         default: false
 
 name: test-coverage
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test-coverage:

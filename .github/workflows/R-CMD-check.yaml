@@ -24,6 +24,10 @@ on:
 
 name: R-CMD-check
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   R-CMD-check:
     if: >-
@@ -72,7 +76,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck, any::pkgload
+          extra-packages: any::rcmdcheck, any::pkgload, any::roxygen2
           needs: check
 
       - name: Locate DuckDB extension cache
@@ -136,6 +140,15 @@ jobs:
         with:
           path: ~/.local/EnergyPlus-*
           key: ${{ steps.cache-eplus.outputs.cache-primary-key }}
+
+      - name: Check roxygen2 documentation sync
+        if: ${{ matrix.config.os == 'ubuntu-latest' && matrix.config.not_cran }}
+        run: |
+          Rscript -e 'roxygen2::roxygenise()'
+          if ! git diff --exit-code NAMESPACE man/; then
+            echo "::error::NAMESPACE or man/*.Rd is out of sync with R/ roxygen2 comments. Run devtools::document() and commit the updated files."
+            exit 1
+          fi
 
       - uses: r-lib/actions/check-r-package@v2
 
