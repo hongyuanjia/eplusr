@@ -210,8 +210,11 @@ next predictor; <code>NA_real_</code> releases the named actuator to native cont
 completion or a pause request. An installed controller runs at each boundary.</p></li>
 <li><p><code>$predict(branches, horizon, tolerance = 1e-8, timeout = ..., history_limit = 128 * 1024^2, dir = NULL)</code>: from a recorded paused session,
 replay history in independent workers and predict future zone steps.
-<code>branches</code> is a uniquely named list of action lists (length <code>horizon</code>)
-or <code>function(observation, controller_state)</code> controllers.</p></li>
+<code>branches</code> is a uniquely named list whose elements are either action lists
+of exact length <code>horizon</code>, a constant-action shorthand applied to every
+future step (a named numeric action vector, including <code>NA_real_</code> to
+release actuators, or <code>NULL</code> to hold prior claims), or
+<code>function(observation, controller_state)</code> controllers.</p></li>
 <li><p><code>$status()</code>: inspect phase, worker identity, last observation and final outcome.</p></li>
 <li><p><code>$result(timeout = ...)</code>: wait for a running session's final <a href="EplusJob.html">EplusJob</a>.
 A paused session must first be resumed or closed.</p></li>
@@ -323,7 +326,11 @@ as a way of resuming a simulation in a different process.</p>
 <span class="r-in"><span><span class="va">session</span><span class="op">$</span><span class="fu">initialize</span><span class="op">(</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">session</span><span class="op">$</span><span class="fu">step</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>heating <span class="op">=</span> <span class="fl">21</span><span class="op">)</span>, n <span class="op">=</span> <span class="fl">4L</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">prediction</span> <span class="op">&lt;-</span> <span class="va">session</span><span class="op">$</span><span class="fu">predict</span><span class="op">(</span></span></span>
-<span class="r-in"><span>    <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>hold <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="cn">NULL</span><span class="op">)</span>, <span class="fl">4L</span><span class="op">)</span>, warm <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>heating <span class="op">=</span> <span class="fl">23</span><span class="op">)</span><span class="op">)</span>, <span class="fl">4L</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>    <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span></span>
+<span class="r-in"><span>        hold <span class="op">=</span> <span class="cn">NULL</span>,</span></span>
+<span class="r-in"><span>        warm <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>heating <span class="op">=</span> <span class="fl">23</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>        ramp <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>heating <span class="op">=</span> <span class="fl">22</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>heating <span class="op">=</span> <span class="fl">23</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>heating <span class="op">=</span> <span class="fl">23</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>heating <span class="op">=</span> <span class="fl">24</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span>    <span class="op">)</span>,</span></span>
 <span class="r-in"><span>    horizon <span class="op">=</span> <span class="fl">4L</span></span></span>
 <span class="r-in"><span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="co"># The original is still paused; apply a chosen action independently.</span></span></span>
