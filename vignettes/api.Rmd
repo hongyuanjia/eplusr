@@ -48,15 +48,17 @@ library(ggplot2)
 # Evaluate live examples only when a supported stock EnergyPlus release and a
 # compatible rdyncall build are available in this environment.
 supported_vers <- numeric_version(c(
-    "9.5", "9.6", "22.1", "22.2", "23.1", "23.2",
-    "24.1", "24.2", "25.1", "25.2", "26.1", "26.2"
+    "9.5.0", "9.6.0", "22.1.0", "22.2.0", "23.1.0", "23.2.0",
+    "24.1.0", "24.2.0", "25.1.0", "25.2.0", "26.1.0", "26.2.0"
 ))
 avail <- avail_eplus()
-api_vers <- avail[avail %in% supported_vers]
+api_vers <- avail[vapply(avail, function(v) any(v == supported_vers), logical(1L))]
 eplus_ver <- if (length(api_vers)) max(api_vers) else NULL
 
 has_api <- FALSE
-if (!is.null(eplus_ver) && requireNamespace("rdyncall", quietly = TRUE)) {
+# Check installation without loading rdyncall beforehand; eplus_api() loads it
+# after running its callback-safety probe.
+if (!is.null(eplus_ver) && nzchar(system.file(package = "rdyncall"))) {
     probe <- tryCatch(
         {
             api <- eplus_api(eplus_ver)
@@ -126,13 +128,9 @@ routines.
 
 ```{r psychrometrics-plot}
 api <- eplus_api(eplus_ver)
-on.exit(api$close(), add = TRUE)
-
 api$info()[c("version", "api_version")]
 
 state <- api$state_manager$new_state()
-on.exit(api$state_manager$delete_state(state), add = TRUE)
-
 psych <- api$functional$psychrometrics(state)
 
 # Evaluate wet-bulb temperature and moist-air enthalpy across dry-bulb & RH
@@ -154,6 +152,9 @@ grid[, `:=`(
     ),
     rh_label = factor(paste0(rh * 100, "% RH"))
 )]
+
+api$state_manager$delete_state(state)
+api$close()
 
 ggplot(grid, aes(x = dry_bulb, y = enthalpy_kj, color = rh_label)) +
     geom_line(linewidth = 0.9) +
@@ -261,7 +262,7 @@ dr_plugin <- eplus_plugin(
         initialize = function(api, state, plugin) {
             api$exchange$request_variable(state, "Zone Mean Air Temperature", "ZONE ONE")
         },
-        begin_timestep_before_predictor = function(api, state, plugin) {
+        begin_system_timestep_before_predictor = function(api, state, plugin) {
             if (!api$exchange$api_data_fully_ready(state)) {
                 return(invisible(NULL))
             }
@@ -461,7 +462,6 @@ session <- eplus_session(
     sample_every = 4L,
     record = TRUE
 )
-on.exit(session$close(), add = TRUE)
 
 # Initialize through the first completed weather zone timestep and pause
 obs <- session$initialize()
