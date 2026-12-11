@@ -17,7 +17,8 @@
 * Add interactive live simulation sessions (`eplus_session()`) with zone-step
   advancement, pause/resume, nonblocking snapshots (`sample_every`), and
   worker-isolated replay predictions (`$predict()`) for comparing candidate
-  control strategies without advancing the paused session (#654, #665, #666).
+  control strategies without advancing the paused session (#654, #665, #666,
+  #686).
 
 * Add host R plugins (`eplus_plugin()`) with independent per-binding state,
   ordered lifecycle hooks, and bounded R-managed trend histories (indexed reads,
