@@ -2415,10 +2415,11 @@ api_session__wait <- function(ctx, id, timeout) {
 
 # Collect finalized pipeline diagnostics without inventing native cleanup on an abrupt process exit.
 api_session__collect <- function(ctx) {
-    # Natural completion may precede a caller query; recover its final buffered snapshot.
+    # Natural completion may precede a caller query; wait briefly for any in-flight
+    # loopback terminal frame and peer EOF before closing out the completed worker.
     while (
         !is.null(ctx$connection) &&
-            api_session__readable(ctx$connection)
+            isTRUE(socketSelect(list(ctx$connection), write = FALSE, timeout = 0.5))
     ) {
         message <- api_session__receive(ctx$connection)
         if (is.null(message)) {
