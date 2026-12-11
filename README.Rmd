@@ -150,6 +150,11 @@ knitr::include_graphics("https://github.com/hongyuanjia/eplusr/blob/master/tools
 knitr::include_graphics("https://github.com/hongyuanjia/eplusr/blob/master/tools/figures/job.gif?raw=true")
 ```
 
+**Interactive co-simulation and live telemetry via the EnergyPlus library API**\
+```{r, echo = FALSE, out.width = "60%"}
+knitr::include_graphics("https://github.com/hongyuanjia/eplusr/blob/master/tools/figures/api_live_session.gif?raw=true")
+```
+
 ## Resources
 
 ### Articles

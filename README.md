@@ -134,6 +134,10 @@ in interactive mode.
 analysis**\
 <img src="https://github.com/hongyuanjia/eplusr/blob/master/tools/figures/job.gif?raw=true" alt="" width="60%" />
 
+**Interactive co-simulation and live telemetry via the EnergyPlus
+library API**\
+<img src="https://github.com/hongyuanjia/eplusr/blob/master/tools/figures/api_live_session.gif?raw=true" alt="" width="60%" />
+
 ## Resources
 
 ### Articles
