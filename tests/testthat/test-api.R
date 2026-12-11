@@ -4268,6 +4268,34 @@ describe("replay", {
             session$predict(list(a = list(c(unknown = 1))), 1L),
             "Actions"
         )
+        expect_error(session$predict(list(a = list(c(heating = 24))), 2L))
+        expect_error(
+            session$predict(list(a = c(unknown = 1)), 2L),
+            "Actions"
+        )
+        expect_error(session$predict(list(a = 24), 2L), "Actions")
+        expect_error(
+            session$predict(list(a = c(heating = Inf)), 2L),
+            "Actions"
+        )
+        expect_error(session$predict(list(a = "hold"), 2L), "branch")
+        expect_error(session$predict(list(a = TRUE), 2L), "branch")
+        expect_error(
+            session$predict(list(a = c(heating = NA)), 2L),
+            "branch"
+        )
+        ctx$replay <- list(files = tempfile("missing-"))
+        expect_error(
+            session$predict(
+                list(
+                    hold = NULL,
+                    warm = c(heating = 24),
+                    release = c(heating = NA_real_)
+                ),
+                2L
+            ),
+            "Replay inputs or selected library have changed"
+        )
         expect_error(session$predict(list(a = function(x) x), 1L))
         expected <- list(
             step = 1L,
@@ -4354,6 +4382,22 @@ describe("replay", {
             prediction$branches$release$observations[[3L]]$values[["heating"]],
             20
         )
+        shorthand <- session$predict(
+            list(
+                hold = NULL,
+                warm = c(heating = 24),
+                release = c(heating = NA_real_)
+            ),
+            3L
+        )
+        for (nm in c("hold", "warm", "release")) {
+            expect_identical(shorthand$branches[[nm]]$status, "success")
+            expect_identical(shorthand$branches[[nm]]$future_steps, 3L)
+            expect_equal(
+                shorthand$branches[[nm]]$observations,
+                prediction$branches[[nm]]$observations
+            )
+        }
         for (index in seq_len(3L)) {
             expect_equal(
                 session$step()$values,

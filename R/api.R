@@ -1812,8 +1812,11 @@ api__invoke <- function(
 #'   * `$predict(branches, horizon, tolerance = 1e-8, timeout = ...,
 #'     history_limit = 128 * 1024^2, dir = NULL)`: from a recorded paused session,
 #'     replay history in independent workers and predict future zone steps.
-#'     `branches` is a uniquely named list of action lists (length `horizon`)
-#'     or `function(observation, controller_state)` controllers.
+#'     `branches` is a uniquely named list whose elements are either action lists
+#'     of exact length `horizon`, a constant-action shorthand applied to every
+#'     future step (a named numeric action vector, including `NA_real_` to
+#'     release actuators, or `NULL` to hold prior claims), or
+#'     `function(observation, controller_state)` controllers.
 #'   * `$status()`: inspect phase, worker identity, last observation and final outcome.
 #'   * `$result(timeout = ...)`: wait for a running session's final [EplusJob].
 #'     A paused session must first be resumed or closed.
@@ -1924,7 +1927,11 @@ api__invoke <- function(
 #' session$initialize()
 #' session$step(c(heating = 21), n = 4L)
 #' prediction <- session$predict(
-#'     list(hold = rep(list(NULL), 4L), warm = rep(list(c(heating = 23)), 4L)),
+#'     list(
+#'         hold = NULL,
+#'         warm = c(heating = 23),
+#'         ramp = list(c(heating = 22), c(heating = 23), c(heating = 23), c(heating = 24))
+#'     ),
 #'     horizon = 4L
 #' )
 #' # The original is still paused; apply a chosen action independently.
@@ -3367,15 +3374,25 @@ api_replay__predict <- function(
     checkmate::assert_number(tolerance, lower = 0, finite = TRUE)
     api_session__timeout(timeout)
     checkmate::assert_list(branches, min.len = 1L, names = "unique")
-    for (future in branches) {
+    actuator_names <- names(ctx$config$actuators)
+    for (i in seq_along(branches)) {
+        future <- branches[[i]]
         if (is.function(future)) {
             checkmate::assert_function(future, nargs = 2L)
             run__check_setup(future)
-        } else {
+        } else if (is.list(future)) {
             checkmate::assert_list(future, len = horizon)
             for (action in future) {
-                api_session__action(action, names(ctx$config$actuators))
+                api_session__action(action, actuator_names)
             }
+        } else if (is.null(future) || is.numeric(future)) {
+            action <- api_session__action(future, actuator_names)
+            branches[[i]] <- rep(list(action), horizon)
+        } else {
+            api_session__error(paste0(
+                "Each prediction branch must be a 2-argument function, ",
+                "a list of length `horizon`, a named numeric action vector, or NULL."
+            ))
         }
     }
     history <- api_replay__history(ctx, history_limit)
