@@ -7,15 +7,19 @@
 eplus_api(eplus = "26.1")
 }
 \arguments{
-\item{eplus}{EnergyPlus version or installation directory. Only 9.5, 9.6, 22.1, 22.2, 23.1, 23.2, 24.1, 24.2, 25.1, 25.2, 26.1 and 26.2 are
-supported by this experimental library interface.}
+\item{eplus}{EnergyPlus version or installation directory. Releases 9.5, 9.6,
+22.1, 22.2, 23.1, 23.2, 24.1, 24.2, 25.1, 25.2, 26.1 and 26.2 can be opened
+directly with \code{eplus_api()}; release 9.4 is supported only inside isolated
+workers via \code{backend = "api"} and \code{\link[=eplus_session]{eplus_session()}}.}
 }
 \value{
 An environment with \code{state_manager}, \code{functional}, \code{runtime}, and
 \code{exchange} groups, and \code{info()}, \code{methods()}, and \code{close()} methods.
 }
 \description{
-Create a managed interface to a stock EnergyPlus 9.5, 9.6, 22.1, 22.2, 23.1, 23.2, 24.1, 24.2, 25.1, 25.2, 26.1 or 26.2 installation. The four
+Create a managed interface to a stock EnergyPlus 9.5 through 26.2 installation
+directly (or 9.4 through 26.2 via package-owned workers in \code{backend = "api"}
+and \code{\link[=eplus_session]{eplus_session()}}). The four
 groups use the same method names as the bundled Python API, with an explicit
 managed \code{state} argument. This experimental interface does not change CLI jobs.
 }

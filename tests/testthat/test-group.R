@@ -853,3 +853,38 @@ test_that("CLI group cancellation failures retain their previous status", {
     expect_false(epgroup_kill(NULL, private))
     expect_false(isTRUE(private$m_log$killed))
 })
+
+test_that("stopped API group jobs print STOPPED and allow partial output reads with warning", {
+    fixture <- testrun__api_fixture()
+    on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
+    stop_early <- function(api, state) {
+        api$runtime$callback_end_zone_timestep_after_zone_reporting(
+            state,
+            function(state) {
+                if (
+                    api$exchange$kind_of_sim(state) == 3L &&
+                        !api$exchange$warmup_flag(state)
+                ) {
+                    api$runtime$stop_simulation(state)
+                }
+            }
+        )
+    }
+    group <- group_job(fixture$model, fixture$weather)
+    group$run(
+        dir = file.path(fixture$directory, "stopped-group"),
+        backend = stop_early,
+        echo = FALSE,
+        readvars = FALSE
+    )
+    status <- group$status()
+    expect_identical(status$job_status$status, "stopped")
+    printed <- paste(capture.output(group$print()), collapse = "\n")
+    expect_match(printed, "<-- STOPPED")
+    expect_no_match(printed, "<-- FAILED")
+    expect_warning(
+        errs <- group$errors(),
+        class = "eplusr_warning_job_stopped"
+    )
+    expect_length(errs, 1L)
+})

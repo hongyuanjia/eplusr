@@ -292,6 +292,7 @@ plugin_cli__bind <- function(config, pointer, instance) {
             input_metadata = NULL,
             resources = list(),
             plugins = list(),
+            trend_lifecycle = new.env(parent = emptyenv()),
             functional_directory = NULL,
             callback_directory = NULL
         ),

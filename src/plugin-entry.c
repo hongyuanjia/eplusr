@@ -21,22 +21,31 @@ typedef struct {
     int result;
 } plugin_invocation;
 
+static SEXP plugin_pkg_name = NULL;
+static SEXP plugin_dispatch_sym = NULL;
+
 /* Allocation, lookup and evaluation all remain inside R's top-level error boundary. */
 static void plugin_dispatch(void *data)
 {
     plugin_invocation *invocation = data;
-    SEXP package = PROTECT(Rf_mkString("eplusr"));
-    SEXP ns = PROTECT(R_FindNamespace(package));
+    if (plugin_pkg_name == NULL) {
+        plugin_pkg_name = Rf_mkString("eplusr");
+        R_PreserveObject(plugin_pkg_name);
+    }
+    if (plugin_dispatch_sym == NULL) {
+        plugin_dispatch_sym = Rf_install("plugin_cli__dispatch");
+    }
+    SEXP ns = PROTECT(R_FindNamespace(plugin_pkg_name));
     SEXP config = PROTECT(Rf_mkString(invocation->config));
     SEXP event = PROTECT(Rf_mkString(invocation->event));
     SEXP instance = PROTECT(Rf_mkString(invocation->instance));
     SEXP state = PROTECT(R_MakeExternalPtr(invocation->state, R_NilValue, R_NilValue));
-    SEXP fun = Rf_findFun(Rf_install("plugin_cli__dispatch"), ns);
+    SEXP fun = Rf_findFun(plugin_dispatch_sym, ns);
     SEXP call = PROTECT(Rf_lang5(fun, config, event, instance, state));
     int error = 0;
     SEXP result = R_tryEval(call, ns, &error);
     invocation->result = error ? 1 : Rf_asInteger(result);
-    UNPROTECT(7);
+    UNPROTECT(6);
 }
 
 /* During R execution only, translate SIGINT into R's deferred interrupt flag. */

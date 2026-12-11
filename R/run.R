@@ -2909,8 +2909,10 @@ pre_job_inputs <- function(model, weather, output_dir, design_day = FALSE, annua
 #'   Both result forms also include API outcome metadata as `api` when the
 #'   API engine is selected.
 #'
-#'   For column `status`, there are 4 possible values:
+#'   For column `status`, there are 5 possible values:
 #'   - `"completed"`: the simulation job is completed successfully
+#'   - `"stopped"`: the simulation was stopped early by an API callback/controller
+#'     with partial finalized outputs
 #'   - `"failed"`: the simulation job ended with error
 #'   - `"terminated"`: the simulation job started but was terminated
 #'   - `"cancelled"`: the simulation job was cancelled, i.e. did not start at all

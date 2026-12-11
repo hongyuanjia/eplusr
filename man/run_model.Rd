@@ -139,9 +139,11 @@ always be \code{NULL}. But you can easily assign it by running \code{result$proc
 Both result forms also include API outcome metadata as \code{api} when the
 API engine is selected.
 
-For column \code{status}, there are 4 possible values:
+For column \code{status}, there are 5 possible values:
 \itemize{
 \item \code{"completed"}: the simulation job is completed successfully
+\item \code{"stopped"}: the simulation was stopped early by an API callback/controller
+with partial finalized outputs
 \item \code{"failed"}: the simulation job ended with error
 \item \code{"terminated"}: the simulation job started but was terminated
 \item \code{"cancelled"}: the simulation job was cancelled, i.e. did not start at all

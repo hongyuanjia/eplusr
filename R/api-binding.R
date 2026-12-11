@@ -373,10 +373,12 @@ api_legacy__run_args <- function(ctx, entry, args) {
 
 # Delay an early stop until the reporting arrays exist, without discarding the first condition.
 api_legacy__stop <- function(ctx, entry) {
-    if (
-        numeric_version(ctx$manifest$energyplus) <= "22.1" &&
-            !isTRUE(entry$stop_safe)
-    ) {
+    defer <- if (is.null(ctx$defer_early_stop)) {
+        numeric_version(ctx$manifest$energyplus) <= "22.1"
+    } else {
+        isTRUE(ctx$defer_early_stop)
+    }
+    if (defer && !isTRUE(entry$stop_safe)) {
         entry$deferred_stop <- TRUE
     } else {
         ctx$call("stopSimulation", list(entry$pointer))
@@ -386,8 +388,13 @@ api_legacy__stop <- function(ctx, entry) {
 
 # The protected boundary must still run after user delivery was disabled by a callback condition.
 api_legacy__stop_tick <- function(ctx, entry, method) {
+    defer <- if (is.null(ctx$defer_early_stop)) {
+        numeric_version(ctx$manifest$energyplus) <= "22.1"
+    } else {
+        isTRUE(ctx$defer_early_stop)
+    }
     if (
-        numeric_version(ctx$manifest$energyplus) > "22.1" ||
+        !defer ||
             method != "callback_end_zone_timestep_after_zone_reporting"
     ) {
         return(invisible(NULL))

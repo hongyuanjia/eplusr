@@ -1,11 +1,15 @@
 #' Access the EnergyPlus library API
 #'
-#' Create a managed interface to a stock EnergyPlus 9.5, 9.6, 22.1, 22.2, 23.1, 23.2, 24.1, 24.2, 25.1, 25.2, 26.1 or 26.2 installation. The four
+#' Create a managed interface to a stock EnergyPlus 9.5 through 26.2 installation
+#' directly (or 9.4 through 26.2 via package-owned workers in `backend = "api"`
+#' and [eplus_session()]). The four
 #' groups use the same method names as the bundled Python API, with an explicit
 #' managed `state` argument. This experimental interface does not change CLI jobs.
 #'
-#' @param eplus EnergyPlus version or installation directory. Only 9.5, 9.6, 22.1, 22.2, 23.1, 23.2, 24.1, 24.2, 25.1, 25.2, 26.1 and 26.2 are
-#'   supported by this experimental library interface.
+#' @param eplus EnergyPlus version or installation directory. Releases 9.5, 9.6,
+#'   22.1, 22.2, 23.1, 23.2, 24.1, 24.2, 25.1, 25.2, 26.1 and 26.2 can be opened
+#'   directly with `eplus_api()`; release 9.4 is supported only inside isolated
+#'   workers via `backend = "api"` and [eplus_session()].
 #' @return An environment with `state_manager`, `functional`, `runtime`, and
 #'   `exchange` groups, and `info()`, `methods()`, and `close()` methods.
 #' @details
@@ -380,6 +384,16 @@ api__library_name <- function(
     }
 }
 
+# Pre-parse native signature argument codes once per method instead of per invocation.
+api__parse_signature_types <- function(signature) {
+    if (!nzchar(signature)) {
+        return(character())
+    }
+    arguments <- strsplit(signature, ")", fixed = TRUE)[[1L]][1L]
+    arguments <- gsub("\\*<[^>]+>|\\*[A-Za-z]", "p", arguments)
+    strsplit(arguments, "", fixed = TRUE)[[1L]]
+}
+
 # Construct managed groups above the real/fake native-call seam used by lifecycle tests.
 api__construct <- function(ctx) {
     # Attach ABI metadata from generated wrappers without storing another signature table.
@@ -419,6 +433,7 @@ api__construct <- function(ctx) {
         spec
     })
     ctx$legacy94 <- identical(ctx$manifest$energyplus, "9.4.0")
+    ctx$defer_early_stop <- numeric_version(ctx$manifest$energyplus) <= "22.1"
     ctx$pid <- Sys.getpid()
     ctx$closed <- FALSE
     ctx$next_id <- 0L
@@ -527,8 +542,17 @@ api__group <- function(ctx, group, resource = NULL) {
 
 # Preserve Python argument names without a separate hand-written wrapper for each scalar call.
 api__method <- function(ctx, spec, resource) {
+    arg_types <- api__parse_signature_types(spec$signature)
+    returns_void <- endsWith(spec$signature, ")v")
     method <- function() {
-        api__invoke(ctx, spec, as.list(environment()), resource)
+        api__invoke(
+            ctx,
+            spec,
+            as.list(environment()),
+            resource,
+            arg_types = arg_types,
+            returns_void = returns_void
+        )
     }
     parameters <- unlist(spec$parameters)
     formals(method) <- as.pairlist(stats::setNames(
@@ -831,15 +855,11 @@ api__delete_resource <- function(ctx, entry, resource) {
 }
 
 # Validate ordinary scalar arguments against the native signature, never coercing arbitrary objects.
-api__arguments <- function(signature, values, parameters) {
+api__arguments <- function(signature, values, parameters, types = NULL) {
     # Typed pointers occupy one native argument, including pointers to named structs.
-    arguments <- strsplit(signature, ")", fixed = TRUE)[[1L]][1L]
-    arguments <- gsub("\\*<[^>]+>|\\*[A-Za-z]", "p", arguments)
-    types <- strsplit(
-        arguments,
-        "",
-        fixed = TRUE
-    )[[1L]]
+    if (is.null(types)) {
+        types <- api__parse_signature_types(signature)
+    }
     for (i in seq_along(values)) {
         type <- types[i]
         value <- values[[i]]
@@ -872,11 +892,10 @@ api__arguments <- function(signature, values, parameters) {
         }
     }
     # Native forecast tables index a 24-hour day and the configured zone-step interval.
+    hour_index <- match("hour", parameters)
     if (
-        "hour" %in%
-            parameters &&
-            (values[[which(parameters == "hour")]] < 0 ||
-                values[[which(parameters == "hour")]] > 23)
+        !is.na(hour_index) &&
+            (values[[hour_index]] < 0 || values[[hour_index]] > 23)
     ) {
         api__error("Forecast hour must be between 0 and 23.")
     }
@@ -1457,7 +1476,14 @@ api__ready <- function(ctx, entry) {
 }
 
 # Dispatch group operations through one lifecycle/ownership gate before the typed native call.
-api__invoke <- function(ctx, spec, values, resource) {
+api__invoke <- function(
+    ctx,
+    spec,
+    values,
+    resource,
+    arg_types = NULL,
+    returns_void = NULL
+) {
     if (ctx$pid != Sys.getpid()) {
         api__error(
             "Live EnergyPlus objects cannot be used in another R process."
@@ -1686,7 +1712,12 @@ api__invoke <- function(ctx, spec, values, resource) {
         if (!is.null(resource) && resource$kind != "psychrometrics") "resource",
         names(values)
     )
-    arguments <- api__arguments(spec$signature, arguments, parameters)
+    arguments <- api__arguments(
+        spec$signature,
+        arguments,
+        parameters,
+        types = arg_types
+    )
     # Reject missing globals before the native lookup, which fatally terminates stock 26.1.
     if (spec$method == "get_global_handle") {
         data <- api__data(ctx, entry)
@@ -1730,7 +1761,7 @@ api__invoke <- function(ctx, spec, values, resource) {
     if (spec$boolean) {
         return(isTRUE(result != 0L))
     }
-    if (endsWith(spec$signature, ")v")) {
+    if (if (is.null(returns_void)) endsWith(spec$signature, ")v") else isTRUE(returns_void)) {
         return(invisible(NULL))
     }
     result
@@ -2094,8 +2125,7 @@ api_session__action <- function(action, names) {
 
 # Reuse the native-resource exclusion when serializing explicit controller state.
 api_session__plain <- function(value) {
-    inspect <- function() value
-    run__check_setup(inspect)
+    run__check_setup(value)
     invisible(NULL)
 }
 
@@ -2633,6 +2663,9 @@ api_session__close <- function(ctx, timeout = 10) {
     }
     api_session__disconnect(ctx)
     unlink(ctx$config$snapshot_dir, recursive = TRUE)
+    if (!is.null(ctx$config$journal)) {
+        unlink(ctx$config$journal, recursive = TRUE)
+    }
     ctx$phase <- "closed"
     invisible(TRUE)
 }
@@ -2649,6 +2682,9 @@ api_session__finalize <- function(ctx, session) {
     }
     api_session__disconnect(ctx)
     unlink(ctx$config$snapshot_dir, recursive = TRUE)
+    if (!is.null(ctx$config$journal)) {
+        unlink(ctx$config$journal, recursive = TRUE)
+    }
     invisible(NULL)
 }
 
@@ -2913,9 +2949,9 @@ api_session__snapshot <- function(api, state, settings, control) {
     exchange <- api$exchange
     # current_time() can retain an HVAC substep offset after zone reporting.
     # The hour and zone index identify the completed zone boundary itself.
-    end <- exchange$hour(state) +
-        exchange$zone_time_step_number(state) /
-            exchange$num_time_steps_in_hour(state)
+    hour <- exchange$hour(state)
+    zone_step <- exchange$zone_time_step_number(state)
+    end <- hour + zone_step / exchange$num_time_steps_in_hour(state)
     # Calendar metadata is explicitly unavailable before the public calendarYear API.
     calendar <- control$calendar_year_available
     list(
@@ -2927,8 +2963,8 @@ api_session__snapshot <- function(api, state, settings, control) {
         weather_year = exchange$year(state),
         month = exchange$month(state),
         day = exchange$day_of_month(state),
-        hour = exchange$hour(state),
-        zone_time_step_number = exchange$zone_time_step_number(state),
+        hour = hour,
+        zone_time_step_number = zone_step,
         time_start = end - exchange$zone_time_step(state),
         time_end = end,
         callback = "end_zone_timestep_after_zone_reporting",
@@ -3086,14 +3122,14 @@ api_replay__freeze <- function(ctx) {
     file_copy(private$m_epw_path, weather)
     ctx$job <- eplus_job(model, weather)
     library <- file.path(ctx$config$installation, api__library_name())
-    files <- c(
-        list.files(
-            root,
-            recursive = TRUE,
-            full.names = TRUE,
-            all.files = TRUE,
-            no.. = TRUE
-        ),
+    input_files <- list.files(
+        root,
+        recursive = TRUE,
+        full.names = TRUE,
+        all.files = TRUE,
+        no.. = TRUE
+    )
+    engine_files <- c(
         library,
         file.path(
             ctx$config$installation,
@@ -3107,11 +3143,19 @@ api_replay__freeze <- function(ctx) {
             )
         )
     )
-    files <- files[file.exists(files)]
+    input_files <- input_files[file.exists(input_files)]
+    engine_files <- engine_files[file.exists(engine_files)]
+    files <- c(input_files, engine_files)
+    engine_info <- file.info(engine_files)
     ctx$replay <- list(
+        root = root,
         model = model,
         weather = weather,
         files = files,
+        input_files = input_files,
+        engine_files = engine_files,
+        engine_size = engine_info$size,
+        engine_mtime = engine_info$mtime,
         fingerprint = tools::md5sum(files)
     )
     ctx$config$journal <- file.path(root, "history")
@@ -3137,10 +3181,34 @@ api_replay__write <- function(directory, observation, action, previous_hash) {
 
 # Recheck immutable inputs before and after each worker so one policy cannot alter another branch.
 api_replay__check_inputs <- function(ctx) {
-    if (
-        any(!file.exists(ctx$replay$files)) ||
-            !identical(tools::md5sum(ctx$replay$files), ctx$replay$fingerprint)
-    ) {
+    files <- ctx$replay$files
+    if (any(!file.exists(files))) {
+        api_session__error("Replay inputs or selected library have changed.")
+    }
+    engine_files <- ctx$replay$engine_files
+    # Avoid re-hashing large immutable installation binaries on every branch when stat matches.
+    if (length(engine_files)) {
+        engine_info <- file.info(engine_files)
+        if (
+            identical(engine_info$size, ctx$replay$engine_size) &&
+                identical(engine_info$mtime, ctx$replay$engine_mtime)
+        ) {
+            input_files <- ctx$replay$input_files
+            if (
+                length(input_files) &&
+                    !identical(
+                        tools::md5sum(input_files),
+                        ctx$replay$fingerprint[input_files]
+                    )
+            ) {
+                api_session__error(
+                    "Replay inputs or selected library have changed."
+                )
+            }
+            return(invisible(NULL))
+        }
+    }
+    if (!identical(tools::md5sum(files), ctx$replay$fingerprint)) {
         api_session__error("Replay inputs or selected library have changed.")
     }
     invisible(NULL)

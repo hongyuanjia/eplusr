@@ -146,6 +146,15 @@ coverage__trace <- function(env, cache_file, timing_dir) {
 
 # Apply the adapter only to this run's temporary package loader and covr bindings.
 coverage__run <- function(path = ".", timing_dir, ...) {
+    dir.create(timing_dir, recursive = TRUE, showWarnings = FALSE)
+    timing_dir <- normalizePath(timing_dir, winslash = "/")
+    on.exit(coverage__timings(timing_dir), add = TRUE)
+    withr::local_envvar(c(`_EPLUSR_TEST_TIMING_DIR_` = timing_dir))
+    # covr >= 4.0.0 natively instruments installed packages once into the lazy-load DB
+    # and streams compact worker trace counts without needing 3.6.5 internal hooks.
+    if (utils::packageVersion("covr") >= "4.0.0") {
+        return(covr::package_coverage(path = path, ...))
+    }
     ns <- asNamespace("covr")
     if (utils::packageVersion("covr") != "3.6.5") {
         stop(
@@ -156,9 +165,6 @@ coverage__run <- function(path = ".", timing_dir, ...) {
     original_tests <- get("testInstalledPackage", asNamespace("tools"))
     original_merge <- get("merge_coverage.character", ns)
     started <- proc.time()[["elapsed"]]
-    dir.create(timing_dir, recursive = TRUE, showWarnings = FALSE)
-    timing_dir <- normalizePath(timing_dir, winslash = "/")
-    on.exit(coverage__timings(timing_dir), add = TRUE)
     # Record parent stages independently of the child process timing receipts.
     record <- function(stage, seconds, count = NA_integer_) {
         utils::write.csv(
@@ -294,7 +300,6 @@ coverage__run <- function(path = ".", timing_dir, ...) {
         testInstalledPackage = tests,
         .package = "tools"
     )
-    withr::local_envvar(c(`_EPLUSR_TEST_TIMING_DIR_` = timing_dir))
     covr::package_coverage(path = path, ...)
 }
 

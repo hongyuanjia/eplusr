@@ -3238,6 +3238,9 @@ describe("api", {
                 expect_length(list.files(ctx$config$journal), 96L)
             }
             session$close()
+            if (record) {
+                expect_false(dir.exists(ctx$config$journal))
+            }
         }
     })
 

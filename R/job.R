@@ -1405,9 +1405,15 @@ job_print <- function(self, private) {
             surround(private$m_log$start_time), " and is still running...",
             col = "black", background_col = "green")
     } else if (!isTRUE(status$successful)) {
-        cli::cat_line(" Simulation started at ",
-            surround(private$m_log$start_time), " and ended unsuccessfully...",
-            col = "white", background_col = "red")
+        if (identical(status$api$phase, "stopped")) {
+            cli::cat_line(" Simulation started at ",
+                surround(private$m_log$start_time), " and stopped early via the API.",
+                col = "black", background_col = "yellow")
+        } else {
+            cli::cat_line(" Simulation started at ",
+                surround(private$m_log$start_time), " and ended unsuccessfully...",
+                col = "white", background_col = "red")
+        }
     } else {
         if (is.null(private$m_log$end_time)) {
             private$m_log$end_time <- private$m_job$end_time

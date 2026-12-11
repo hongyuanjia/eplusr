@@ -1640,9 +1640,11 @@ epgroup_resolve_outputs <- function(self, private, which = NULL, suffix = NULL,
 
     # setting `keep_unsucess` to TRUE makes it possible to continue to parse
     # some output files such like .err files. (#24)
-    bad <- collapse::whichv(jobs$status, "completed", invert = TRUE)
-    if (length(bad)) {
-        incomplete <- collapse::ss(jobs, bad, check = FALSE)
+    # API jobs with status == "stopped" were stopped intentionally with partial
+    # finalized outputs; warn and allow reading them (matching EplusJob).
+    failed <- which(!jobs$status %chin% c("completed", "stopped"))
+    if (length(failed)) {
+        incomplete <- collapse::ss(jobs, failed, check = FALSE)
         msg <- incomplete[, get_sim_status_string(rpad(toupper(status)), index, model, weather)]
         if (keep_unsucess) {
             warn(paste0("Some of jobs failed to complete. ",
@@ -1654,6 +1656,16 @@ epgroup_resolve_outputs <- function(self, private, which = NULL, suffix = NULL,
                 "Please fix the problems and re-run it before collecting output:\n",
                 paste0(msg, collapse = "\n")
             ), "job_error")
+        }
+    } else {
+        stopped <- collapse::whichv(jobs$status, "stopped")
+        if (length(stopped)) {
+            partial <- collapse::ss(jobs, stopped, check = FALSE)
+            msg <- partial[, get_sim_status_string(rpad(toupper(status)), index, model, weather)]
+            warn(paste0("Some of jobs were stopped before completion. ",
+                "Simulation results may be partial:\n",
+                paste0(msg, collapse = "\n")
+            ), "job_stopped")
         }
     }
 
@@ -1720,7 +1732,7 @@ epgroup_status_summary <- function(status) {
     status[is.na(status) | !nzchar(status)] <- "unknown"
 
     order <- unique(c(
-        "failed", "completed", "succeeded", "running", "idle",
+        "failed", "stopped", "completed", "succeeded", "running", "idle",
         "terminated", "cancelled", "unknown", sort(unique(status))
     ))
     count <- table(factor(status, levels = order))
@@ -1841,13 +1853,18 @@ epgroup_print_status <- function(self, private, epw = TRUE) {
                 more = epgroup_more_cases(n_case, max_print, "$status()$job_status")
             )
         } else {
-            job_status <- ifelse(private$m_job$jobs$exit_status == 0L, "completed", "failed")
-            nm <- private$m_job$jobs[, paste0(
-                ifelse(exit_status == 0L,
-                    cli::ansi_strtrim(paste0(rpad(nm), " <-- SUCCEEDED")),
-                    cli::ansi_strtrim(paste0(rpad(nm), " <-- FAILED"))
-                )
-            )]
+            raw_status <- private$m_job$jobs$status
+            job_status <- ifelse(
+                raw_status == "stopped",
+                "stopped",
+                ifelse(private$m_job$jobs$exit_status == 0L, "completed", "failed")
+            )
+            labels <- ifelse(
+                job_status == "completed",
+                " <-- SUCCEEDED",
+                ifelse(job_status == "stopped", " <-- STOPPED", " <-- FAILED")
+            )
+            nm <- cli::ansi_strtrim(paste0(rpad(nm), labels))
             if (n_case > max_print) {
                 cli::cat_line(epgroup_status_summary(job_status))
                 if (any(job_status == "failed")) {

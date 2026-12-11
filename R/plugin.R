@@ -275,19 +275,19 @@ plugin__register <- function(api, state, payload) {
 plugin__callback <- function(ctx, record, hook, warmup) {
     force(hook)
     force(warmup)
+    lifecycle <- hook %in%
+        c(
+            "begin_new_environment",
+            "after_new_environment_warmup_complete",
+            "after_component_get_input",
+            "end_zone_sizing",
+            "end_system_sizing",
+            "unitary_system_sizing"
+        )
     function(state) {
         if (record$finished) {
             return(invisible(NULL))
         }
-        lifecycle <- hook %in%
-            c(
-                "begin_new_environment",
-                "after_new_environment_warmup_complete",
-                "after_component_get_input",
-                "end_zone_sizing",
-                "end_system_sizing",
-                "unitary_system_sizing"
-            )
         if (!warmup && !lifecycle && record$api$exchange$warmup_flag(state)) {
             return(invisible(NULL))
         }
@@ -612,9 +612,24 @@ plugin__prepare <- function(ctx, entry) {
 plugin__commit <- function(ctx, entry, state) {
     api <- ctx$api
     exchange <- api$exchange
-    warmup <- exchange$warmup_flag(state)
     if (exchange$kind_of_sim(state) != 3L) {
         return(invisible(NULL))
+    }
+    warmup <- exchange$warmup_flag(state)
+    if (warmup) {
+        needs_warmup <- FALSE
+        for (record in entry$plugins) {
+            for (trend in record$trends) {
+                if (isTRUE(trend$warmup)) {
+                    needs_warmup <- TRUE
+                    break
+                }
+            }
+            if (needs_warmup) break
+        }
+        if (!needs_warmup) {
+            return(invisible(NULL))
+        }
     }
     environment <- exchange$current_environment_num(state)
     # Remove the HVAC offset from environment elapsed time, then add the completed zone boundary.
