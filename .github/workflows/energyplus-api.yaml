@@ -3,6 +3,12 @@ name: EnergyPlus API
 on:
   pull_request:
     branches: [master]
+    paths-ignore:
+      - 'NEWS.md'
+      - 'README.md'
+      - 'README.Rmd'
+      - 'LICENSE'
+      - 'LICENSE.md'
   workflow_dispatch:
     inputs:
       target_version:
@@ -13,6 +19,10 @@ on:
         description: Runner label to rerun (empty selects all maintained platforms)
         type: string
         default: ""
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: read-all
 
