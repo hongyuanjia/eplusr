@@ -5,10 +5,22 @@ on:
     branches:
       - main
       - master
+    paths-ignore:
+      - 'NEWS.md'
+      - 'README.md'
+      - 'README.Rmd'
+      - 'LICENSE'
+      - 'LICENSE.md'
   pull_request:
     branches:
       - main
       - master
+    paths-ignore:
+      - 'NEWS.md'
+      - 'README.md'
+      - 'README.Rmd'
+      - 'LICENSE'
+      - 'LICENSE.md'
   workflow_dispatch:
     inputs:
       debug_enabled:
