@@ -158,11 +158,11 @@
 #' metadata unavailable. Reset discards metadata; source edits after run entry do
 #' not change the captured object names.
 #'
-#' `rdyncall` is optional and is loaded only here. A build containing its native
-#' callback-boundary fix (PR 75), existing-handle dynport loading and signature
-#' metadata are required. A quarantined R process checks error,
-#' interrupt and return-conversion behavior; package version alone is insufficient
-#' until the fix has an official release. Start a fresh R process if rdyncall
+#' `rdyncall` (>= 0.10.3) is optional and is loaded only here. It provides the
+#' native callback-boundary containment, existing-handle dynport loading, and
+#' wrapper signature metadata required by the API. A quarantined R process
+#' checks error, interrupt, and return-conversion behavior before entering
+#' EnergyPlus. Start a fresh R process if `rdyncall`
 #' was already loaded by other code. EnergyPlus is loaded lazily and its
 #' version/API identity is checked. Do not serialize live API objects to workers.
 #'
@@ -315,17 +315,17 @@ api__probe_bridge <- function() {
     )
 }
 
-# Cache capability proof by package location and PID, rather than an unreleased version label.
+# Cache capability proof by package location and PID across loads.
 api__check_bridge <- function() {
     was_loaded <- isNamespaceLoaded("rdyncall")
     if (!requireNamespace("rdyncall", quietly = TRUE)) {
         api__error(
-            "Install a rdyncall build containing the PR #75 callback-boundary fix to use eplus_api()."
+            "Install rdyncall (>= 0.10.3) to use eplus_api()."
         )
     }
     if (!"libhandle" %in% names(formals(rdyncall::dynport_load_into))) {
         api__error(
-            "Install a rdyncall build supporting existing-handle dynport loading."
+            "Install rdyncall (>= 0.10.3) for existing-handle dynport loading."
         )
     }
     location <- normalizePath(system.file(package = "rdyncall"))
@@ -359,7 +359,7 @@ api__check_bridge <- function() {
     )
     if (!all(safe)) {
         api__error(
-            "This rdyncall build does not contain the complete callback-boundary fix (PR #75)."
+            "This rdyncall installation does not provide complete callback-boundary containment; install rdyncall (>= 0.10.3)."
         )
     }
     api__bridge_cache[[key]] <- list(namespace = namespace)

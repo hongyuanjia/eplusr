@@ -73,7 +73,7 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::remotes, any::pkgload, any::devtools
+          extra-packages: any::pkgload, any::devtools
       - name: Locate DuckDB extension directory
         shell: Rscript {0}
         run: |
@@ -81,11 +81,9 @@ jobs:
           directory <- tools::R_user_dir("duckdb", "data")
           dir.create(directory, recursive = TRUE, showWarnings = FALSE)
           cat("DUCKDB_R_HOME=", directory, "\n", file = Sys.getenv("GITHUB_ENV"), append = TRUE, sep = "")
-      - name: Install merged bridge and stock engines
+      - name: Install stock engines
         shell: Rscript {0}
         run: |
-          # The merged bridge is used until its next CRAN release contains both required capabilities.
-          remotes::install_github("hongyuanjia/rdyncall@98aac679adf8ace0c85075c5f4928075289eebbd", upgrade = "never")
           # Engine preparation owns installation; test helpers run in the test step.
           pkgload::load_all(".", quiet = TRUE, helpers = FALSE)
           # Helpers and restored installations may already provide either engine.

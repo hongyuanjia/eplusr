@@ -564,7 +564,7 @@ describe("api", {
             isNamespaceLoaded = function(...) loaded,
             .package = "base"
         )
-        expect_error(api__check_bridge(), "Install a rdyncall build")
+        expect_error(api__check_bridge(), "rdyncall \\(>= 0\\.10\\.3\\)")
         available <- TRUE
         local_mocked_bindings(
             dynport_load_into = function(portfile, envir) NULL,

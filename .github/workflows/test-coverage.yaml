@@ -79,7 +79,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::covr, any::pkgload, any::xml2, any::remotes${{ inputs.html_report && ', any::DT, any::htmltools' || '' }}
+          extra-packages: any::covr, any::pkgload, any::xml2${{ inputs.html_report && ', any::DT, any::htmltools' || '' }}
           needs: coverage
 
       - name: Locate DuckDB extension cache
@@ -141,11 +141,6 @@ jobs:
         with:
           path: ~/.local/EnergyPlus-*
           key: ${{ steps.cache-eplus.outputs.cache-primary-key }}
-
-      - name: Prepare merged API bridge
-        run: |
-          remotes::install_github("hongyuanjia/rdyncall@98aac679adf8ace0c85075c5f4928075289eebbd", upgrade = "never")
-        shell: Rscript {0}
 
       - name: Test coverage
         run: |

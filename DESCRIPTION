@@ -39,7 +39,7 @@ Imports:
     S7 (>= 0.2.1),
     stringi
 Suggests:
-    rdyncall (>= 0.10.2),
+    rdyncall (>= 0.10.3),
     chromote,
     hms,
     decido,

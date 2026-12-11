@@ -167,11 +167,11 @@ input first. Executable-hosted plugins lack this R launch context and report
 metadata unavailable. Reset discards metadata; source edits after run entry do
 not change the captured object names.
 
-\code{rdyncall} is optional and is loaded only here. A build containing its native
-callback-boundary fix (PR 75), existing-handle dynport loading and signature
-metadata are required. A quarantined R process checks error,
-interrupt and return-conversion behavior; package version alone is insufficient
-until the fix has an official release. Start a fresh R process if rdyncall
+\code{rdyncall} (>= 0.10.3) is optional and is loaded only here. It provides the
+native callback-boundary containment, existing-handle dynport loading, and
+wrapper signature metadata required by the API. A quarantined R process
+checks error, interrupt, and return-conversion behavior before entering
+EnergyPlus. Start a fresh R process if \code{rdyncall}
 was already loaded by other code. EnergyPlus is loaded lazily and its
 version/API identity is checked. Do not serialize live API objects to workers.
 

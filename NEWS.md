@@ -15,7 +15,7 @@
   Porter-generated dynports describe ABI declarations separately from reviewed
   R version rules and capability checks. EnergyPlus 9.4 requires an isolated
   worker and one native state lifetime. Ordinary workflows retain an optional
-  rdyncall dependency; API use requires its callback safety and existing-library
+  rdyncall (>= 0.10.3) dependency; API use requires its callback safety and existing-library
   dynport capabilities (#651, #656).
 
 * Add the API backend to single, group and parametric jobs, using one fresh worker
