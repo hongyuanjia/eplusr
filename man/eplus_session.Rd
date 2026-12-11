@@ -74,8 +74,11 @@ next predictor; \code{NA_real_} releases the named actuator to native control.
 completion or a pause request. An installed controller runs at each boundary.
 \item \verb{$predict(branches, horizon, tolerance = 1e-8, timeout = ..., history_limit = 128 * 1024^2, dir = NULL)}: from a recorded paused session,
 replay history in independent workers and predict future zone steps.
-\code{branches} is a uniquely named list of action lists (length \code{horizon})
-or \verb{function(observation, controller_state)} controllers.
+\code{branches} is a uniquely named list whose elements are either action lists
+of exact length \code{horizon}, a constant-action shorthand applied to every
+future step (a named numeric action vector, including \code{NA_real_} to
+release actuators, or \code{NULL} to hold prior claims), or
+\verb{function(observation, controller_state)} controllers.
 \item \verb{$status()}: inspect phase, worker identity, last observation and final outcome.
 \item \verb{$result(timeout = ...)}: wait for a running session's final \link{EplusJob}.
 A paused session must first be resumed or closed.
@@ -194,7 +197,11 @@ session <- eplus_session(
 session$initialize()
 session$step(c(heating = 21), n = 4L)
 prediction <- session$predict(
-    list(hold = rep(list(NULL), 4L), warm = rep(list(c(heating = 23)), 4L)),
+    list(
+        hold = NULL,
+        warm = c(heating = 23),
+        ramp = list(c(heating = 22), c(heating = 23), c(heating = 23), c(heating = 24))
+    ),
     horizon = 4L
 )
 # The original is still paused; apply a chosen action independently.
