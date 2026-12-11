@@ -88,6 +88,7 @@ param$weather()
 \dontrun{
 param$weathers()
 param$weathers(c(sf = "USA_CA_San.Francisco.epw", golden = "USA_CO_Golden.epw"))
+param$weathers(names = c("san_francisco", "golden_co"))
 }
 
 
@@ -105,14 +106,15 @@ param$param(
    "Supply Fan 1" = .(fan_total_efficiency = c(0.1, 0.5, 0.8))
 )
 
-# specify parameter values
+# specify parameter names and model case names
 param$param(
     Material := .(
         Thickness = seq(0.1, 1, length.out = 3),
         Conductivity = seq(0.1, 0.6, length.out = 3)
      ),
     "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
-    .names = c("thickness", "conduct", "fan_eff")
+    .names = c("thickness", "conduct", "fan_eff"),
+    .case_names = c("low", "mid", "high")
 )
 
 # each parameter should have the same length of values
@@ -188,6 +190,7 @@ param$apply_measure(rotate_building, degree = seq(30, 360, 30),
 
 \dontrun{
 param$models()
+param$models(names = c("low", "mid", "high"))
 }
 
 
@@ -408,7 +411,7 @@ when creating the \code{ParametricJob} object, \code{NULL} is returned.
 \if{html}{\out{<a id="method-ParametricJob-weathers"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-weathers}{}}}
 \subsection{\code{ParametricJob$weathers()}}{
-  Get or set weather cases
+  Get, set, or rename weather cases
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{ParametricJob$weathers(epws, names = NULL)}
@@ -419,27 +422,35 @@ when creating the \code{ParametricJob} object, \code{NULL} is returned.
     \describe{
       \item{\code{epws}}{A path, a character vector of paths, an \link{Epw} object, or a
 list of paths and \link{Epw} objects. \code{NULL} or \code{NA} entries indicate
-design-day-only weather cases. If missing, the current weather case
-table is returned.}
-      \item{\code{names}}{Optional weather case names. If \code{NULL}, names are taken
-from \code{epws}, file names, or \code{"design_day"}.}
+design-day-only weather cases. If missing and \code{names} is \code{NULL},
+the current weather case table is returned. If missing and \code{names}
+is supplied, the existing weather cases are renamed in place.}
+      \item{\code{names}}{Optional weather case names. When replacing \code{epws}, if
+\code{NULL}, names are taken from \code{epws}, file names, or \code{"design_day"}.
+When renaming existing weather cases without \code{epws}, a single
+string is used as a prefix (\verb{<prefix>_X}) when multiple weather
+cases exist.}
     }
     \if{html}{\out{</div>}}
   }
   \subsection{Details}{
     \verb{$weathers()} returns the current weather case table. \verb{$weathers(epws)}
 replaces the weather cases and rebuilds the actual run cases used by
-\verb{$run()}, \verb{$save()} and \verb{$cases(type = "run")}. Existing generated
+\verb{$run()}, \verb{$save()} and \verb{$cases(type = "run")}. Calling
+\verb{$weathers(names = ...)} without \code{epws} renames the existing weather
+cases in place and rebuilds run-case names. Existing generated
 parametric models are kept.
   }
   \subsection{Returns}{
-    If \code{epws} is missing, a \code{\link[data.table:data.table]{data.table::data.table()}}. Otherwise,
-the modified \code{ParametricJob} object invisibly.
+    If \code{epws} is missing and \code{names} is \code{NULL}, a
+\code{\link[data.table:data.table]{data.table::data.table()}}. Otherwise, the modified
+\code{ParametricJob} object invisibly.
   }
   \subsection{Examples}{
     \if{html}{\out{<div class="r example copy">}}
     \preformatted{param$weathers()
 param$weathers(c(sf = "USA_CA_San.Francisco.epw", golden = "USA_CO_Golden.epw"))
+param$weathers(names = c("san_francisco", "golden_co"))
 }
     \if{html}{\out{</div>}}
   }
@@ -452,7 +463,7 @@ param$weathers(c(sf = "USA_CA_San.Francisco.epw", golden = "USA_CO_Golden.epw"))
   Set parameters for parametric simulations
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{ParametricJob$param(..., .names = NULL, .cross = FALSE)}
+    \preformatted{ParametricJob$param(..., .names = NULL, .case_names = NULL, .cross = FALSE)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
@@ -460,9 +471,17 @@ param$weathers(c(sf = "USA_CA_San.Francisco.epw", golden = "USA_CO_Golden.epw"))
     \describe{
       \item{\code{...}}{Lists of parameter definitions. Please see above on the
 syntax.}
-      \item{\code{.names}}{A character vector of the parameter names. If \code{NULL},
-the parameter will be named in format \code{param_X}, where
-\code{X} is the index of parameter. Default: \code{NULL}.}
+      \item{\code{.names}}{A character vector of \strong{parameter} names (column names
+in \verb{$cases()}). Its length must match the number of parameters
+defined in \code{...}, not the number of model cases. If \code{NULL},
+parameters are named \code{param_X}, where \code{X} is the parameter
+index. Default: \code{NULL}.}
+      \item{\code{.case_names}}{A character vector of \strong{parametric model case}
+names (row names in \verb{$cases()} and \verb{names($models())}). If a
+single string and more than one case is created, it is used as
+a prefix and cases are named \verb{<prefix>_X}, where \code{X} is the
+zero-padded case index. If \code{NULL}, cases are named \code{case_X}.
+Default: \code{NULL}.}
       \item{\code{.cross}}{If \code{TRUE}, all combinations of parameter values will be
 used to create models. If \code{FALSE}, each parameter should have
 the same length of values. Default: \code{FALSE}.}
@@ -527,14 +546,15 @@ levels being 0.1 to 1.0 W/m-K with a 0.1 W/m-K step.
    "Supply Fan 1" = .(fan_total_efficiency = c(0.1, 0.5, 0.8))
 )
 
-# specify parameter values
+# specify parameter names and model case names
 param$param(
     Material := .(
         Thickness = seq(0.1, 1, length.out = 3),
         Conductivity = seq(0.1, 0.6, length.out = 3)
      ),
     "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
-    .names = c("thickness", "conduct", "fan_eff")
+    .names = c("thickness", "conduct", "fan_eff"),
+    .case_names = c("low", "mid", "high")
 )
 
 # each parameter should have the same length of values
@@ -644,7 +664,7 @@ param$apply_measure(rotate_building, degree = seq(30, 360, 30),
 \if{html}{\out{<a id="method-ParametricJob-models"></a>}}
 \if{latex}{\out{\hypertarget{method-ParametricJob-models}{}}}
 \subsection{\code{ParametricJob$models()}}{
-  Get created parametric \link{Idf} objects
+  Get or rename created parametric \link{Idf} objects
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{ParametricJob$models(names = NULL)}
@@ -654,28 +674,35 @@ param$apply_measure(rotate_building, degree = seq(30, 360, 30),
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{names}}{A character vector of new names for parametric models.
-If a single string, it will be used as a prefix and all models
-will be named in pattern \code{names_X}, where \code{X} is the model
-index. If \code{NULL}, existing parametric models are directly
-returned. Default: \code{NULL}.}
+If a single string and more than one model exists, it is used
+as a prefix and models are named \code{names_X}, where \code{X} is the
+zero-padded model index. If \code{NULL}, existing parametric models
+are loaded and returned. Default: \code{NULL}.}
     }
     \if{html}{\out{</div>}}
   }
   \subsection{Details}{
-    \verb{$models()} returns a list of parametric models generated using input
-\link{Idf} object and
-\href{../../eplusr/html/ParametricJob.html#method-apply_measure}{\code{$apply_measure()}}
-method. Model names are assigned in the same way as the \code{.names}
-argument in
-\href{../../eplusr/html/ParametricJob.html#method-apply_measure}{\code{$apply_measure()}}.
-If no measure has been applied, \code{NULL} is returned. Returned \link{Idf}
-objects are detached copies of the internally stored prepared
-snapshots. Modifying them will not change the models that are used
-for \verb{$run()} or \verb{$save()}.
+    \verb{$models()} returns a named list of parametric \link{Idf} models generated
+using \verb{$param()} or \verb{$apply_measure()}. If no parametric models have
+been created, \code{NULL} is returned. Returned \link{Idf} objects are detached
+copies of the internally stored prepared snapshots. Modifying them
+will not change the models that are used for \verb{$run()} or \verb{$save()}.
+
+When \code{names} is supplied, \verb{$models(names = ...)} renames the
+parametric model cases in place without loading any prepared \link{Idf}
+snapshots from disk, clears prior run state, rebuilds run-case names,
+and returns \code{self} invisibly (mirroring \verb{$weathers(names = ...)} and
+\verb{$seed(new = ...)}).
+  }
+  \subsection{Returns}{
+    If \code{names} is \code{NULL}, a named list of \link{Idf} objects (or
+\code{NULL} if no models exist). Otherwise, the modified
+\code{ParametricJob} object invisibly.
   }
   \subsection{Examples}{
     \if{html}{\out{<div class="r example copy">}}
     \preformatted{param$models()
+param$models(names = c("low", "mid", "high"))
 }
     \if{html}{\out{</div>}}
   }

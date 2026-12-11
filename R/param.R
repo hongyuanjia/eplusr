@@ -127,28 +127,36 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
 
         # weathers {{{
         #' @description
-        #' Get or set weather cases
+        #' Get, set, or rename weather cases
         #'
         #' @details
         #' `$weathers()` returns the current weather case table. `$weathers(epws)`
         #' replaces the weather cases and rebuilds the actual run cases used by
-        #' `$run()`, `$save()` and `$cases(type = "run")`. Existing generated
+        #' `$run()`, `$save()` and `$cases(type = "run")`. Calling
+        #' `$weathers(names = ...)` without `epws` renames the existing weather
+        #' cases in place and rebuilds run-case names. Existing generated
         #' parametric models are kept.
         #'
         #' @param epws A path, a character vector of paths, an [Epw] object, or a
         #'   list of paths and [Epw] objects. `NULL` or `NA` entries indicate
-        #'   design-day-only weather cases. If missing, the current weather case
-        #'   table is returned.
-        #' @param names Optional weather case names. If `NULL`, names are taken
-        #'   from `epws`, file names, or `"design_day"`.
+        #'   design-day-only weather cases. If missing and `names` is `NULL`,
+        #'   the current weather case table is returned. If missing and `names`
+        #'   is supplied, the existing weather cases are renamed in place.
+        #' @param names Optional weather case names. When replacing `epws`, if
+        #'   `NULL`, names are taken from `epws`, file names, or `"design_day"`.
+        #'   When renaming existing weather cases without `epws`, a single
+        #'   string is used as a prefix (`<prefix>_X`) when multiple weather
+        #'   cases exist.
         #'
-        #' @return If `epws` is missing, a [data.table::data.table()]. Otherwise,
-        #'   the modified `ParametricJob` object invisibly.
+        #' @return If `epws` is missing and `names` is `NULL`, a
+        #'   [data.table::data.table()]. Otherwise, the modified
+        #'   `ParametricJob` object invisibly.
         #'
         #' @examples
         #' \dontrun{
         #' param$weathers()
         #' param$weathers(c(sf = "USA_CA_San.Francisco.epw", golden = "USA_CO_Golden.epw"))
+        #' param$weathers(names = c("san_francisco", "golden_co"))
         #' }
         #'
         weathers = function(epws, names = NULL)
@@ -206,9 +214,18 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' @param ... Lists of parameter definitions. Please see above on the
         #'        syntax.
         #'
-        #' @param .names A character vector of the parameter names. If `NULL`,
-        #'        the parameter will be named in format `param_X`, where
-        #'        `X` is the index of parameter. Default: `NULL`.
+        #' @param .names A character vector of **parameter** names (column names
+        #'        in `$cases()`). Its length must match the number of parameters
+        #'        defined in `...`, not the number of model cases. If `NULL`,
+        #'        parameters are named `param_X`, where `X` is the parameter
+        #'        index. Default: `NULL`.
+        #'
+        #' @param .case_names A character vector of **parametric model case**
+        #'        names (row names in `$cases()` and `names($models())`). If a
+        #'        single string and more than one case is created, it is used as
+        #'        a prefix and cases are named `<prefix>_X`, where `X` is the
+        #'        zero-padded case index. If `NULL`, cases are named `case_X`.
+        #'        Default: `NULL`.
         #'
         #' @param .cross If `TRUE`, all combinations of parameter values will be
         #'        used to create models. If `FALSE`, each parameter should have
@@ -227,14 +244,15 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #'    "Supply Fan 1" = .(fan_total_efficiency = c(0.1, 0.5, 0.8))
         #' )
         #'
-        #' # specify parameter values
+        #' # specify parameter names and model case names
         #' param$param(
         #'     Material := .(
         #'         Thickness = seq(0.1, 1, length.out = 3),
         #'         Conductivity = seq(0.1, 0.6, length.out = 3)
         #'      ),
         #'     "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
-        #'     .names = c("thickness", "conduct", "fan_eff")
+        #'     .names = c("thickness", "conduct", "fan_eff"),
+        #'     .case_names = c("low", "mid", "high")
         #' )
         #'
         #' # each parameter should have the same length of values
@@ -256,8 +274,8 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' )
         #' }
         #'
-        param = function(..., .names = NULL, .cross = FALSE)
-            param_param(self, private, ..., .names = .names, .cross = .cross),
+        param = function(..., .names = NULL, .case_names = NULL, .cross = FALSE)
+            param_param(self, private, ..., .names = .names, .case_names = .case_names, .cross = .cross),
         # }}}
 
         # apply_measure {{{
@@ -331,29 +349,35 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
 
         # models {{{
         #' @description
-        #' Get created parametric [Idf] objects
+        #' Get or rename created parametric [Idf] objects
         #'
         #' @details
-        #' `$models()` returns a list of parametric models generated using input
-        #' [Idf] object and
-        #' \href{../../eplusr/html/ParametricJob.html#method-apply_measure}{\code{$apply_measure()}}
-        #' method. Model names are assigned in the same way as the `.names`
-        #' argument in
-        #' \href{../../eplusr/html/ParametricJob.html#method-apply_measure}{\code{$apply_measure()}}.
-        #' If no measure has been applied, `NULL` is returned. Returned [Idf]
-        #' objects are detached copies of the internally stored prepared
-        #' snapshots. Modifying them will not change the models that are used
-        #' for `$run()` or `$save()`.
+        #' `$models()` returns a named list of parametric [Idf] models generated
+        #' using `$param()` or `$apply_measure()`. If no parametric models have
+        #' been created, `NULL` is returned. Returned [Idf] objects are detached
+        #' copies of the internally stored prepared snapshots. Modifying them
+        #' will not change the models that are used for `$run()` or `$save()`.
+        #'
+        #' When `names` is supplied, `$models(names = ...)` renames the
+        #' parametric model cases in place without loading any prepared [Idf]
+        #' snapshots from disk, clears prior run state, rebuilds run-case names,
+        #' and returns `self` invisibly (mirroring `$weathers(names = ...)` and
+        #' `$seed(new = ...)`).
         #'
         #' @param names A character vector of new names for parametric models.
-        #'        If a single string, it will be used as a prefix and all models
-        #'        will be named in pattern `names_X`, where `X` is the model
-        #'        index. If `NULL`, existing parametric models are directly
-        #'        returned. Default: `NULL`.
+        #'        If a single string and more than one model exists, it is used
+        #'        as a prefix and models are named `names_X`, where `X` is the
+        #'        zero-padded model index. If `NULL`, existing parametric models
+        #'        are loaded and returned. Default: `NULL`.
+        #'
+        #' @return If `names` is `NULL`, a named list of [Idf] objects (or
+        #'   `NULL` if no models exist). Otherwise, the modified
+        #'   `ParametricJob` object invisibly.
         #'
         #' @examples
         #' \dontrun{
         #' param$models()
+        #' param$models(names = c("low", "mid", "high"))
         #' }
         #'
         models = function(names = NULL)
@@ -620,21 +644,24 @@ param_seed <- function(self, private, new) {
 # param_models {{{
 param_models <- function(self, private, names = NULL) {
     assert_character(names, any.missing = FALSE, null.ok = TRUE, min.len = 1L)
-    if (!private$m_case_state$has_model_cases()) {
-        verbose_info("No parametric models have been created.")
-        if (!is.null(names)) {
+    if (!is.null(names)) {
+        param_assert_not_running(private)
+        if (!private$m_case_state$has_model_cases()) {
+            verbose_info("No parametric models have been created.")
             verbose_info("Nothing to rename.")
+            return(invisible(self))
         }
-        return(NULL)
-    }
-
-    private$m_model_store$assert_cases_valid()
-
-    if (length(names)) {
         private$m_case_state$rename_model_cases(names)
         private$m_epws_path <- private$m_case_state$epws_path()
         param_clear_run_state(private)
+        return(invisible(self))
     }
+
+    if (!private$m_case_state$has_model_cases()) {
+        verbose_info("No parametric models have been created.")
+        return(NULL)
+    }
+    private$m_model_store$assert_cases_valid()
 
     out <- lapply(private$m_case_state$model_ids(), private$m_model_store$load_model)
     names(out) <- private$m_case_state$model_names()
@@ -660,12 +687,17 @@ param_weather <- function(self, private) {
 # }}}
 # param_weathers {{{
 param_weathers <- function(self, private, epws, names = NULL) {
-    if (missing(epws)) {
+    assert_character(names, any.missing = FALSE, null.ok = TRUE, min.len = 1L)
+    if (missing(epws) && is.null(names)) {
         return(private$m_case_state$weather_cases_table())
     }
 
     param_assert_not_running(private)
-    private$m_case_state$set_weather_cases(epws, names)
+    if (missing(epws)) {
+        private$m_case_state$rename_weather_cases(names)
+    } else {
+        private$m_case_state$set_weather_cases(epws, names)
+    }
     private$m_epws_path <- private$m_case_state$epws_path()
     param_clear_run_state(private)
 
@@ -742,9 +774,11 @@ param_run_cases <- function(self, private) {
 }
 # }}}
 # param_param {{{
-param_param <- function(self, private, ..., .names = NULL, .cross = FALSE, .env = parent.frame()) {
+param_param <- function(self, private, ..., .names = NULL, .case_names = NULL, .cross = FALSE, .env = parent.frame()) {
+    param_assert_not_running(private)
     assert_flag(.cross)
     assert_character(.names, null.ok = TRUE, any.missing = FALSE)
+    assert_character(.case_names, null.ok = TRUE, any.missing = FALSE, min.len = 1L)
 
     seed <- private$m_model_store$seed_idf()
     seed_priv <- get_priv_env(seed)
@@ -834,6 +868,14 @@ param_param <- function(self, private, ..., .names = NULL, .cross = FALSE, .env 
         set(params, NULL, "param_name", nms[params$param_index])
     }
 
+    # normalize model case names upfront before touching model store
+    n_cases <- max(params$case_index)
+    if (is.null(.case_names)) {
+        case_names <- paste0("case_", seq_len(n_cases))
+    } else {
+        case_names <- param_normalize_case_names(.case_names, n_cases, "parametric model")
+    }
+
     # Keep canonical m_log$params columns for $cases()
     keep_cols <- c("param_index", "case_index", "object_id", "class_name",
         "field_id", "field_index", "field_name", "value_chr", "value_num", "param_name")
@@ -843,7 +885,8 @@ param_param <- function(self, private, ..., .names = NULL, .cross = FALSE, .env 
     tpl <- private$m_model_store$seed_template()
     plan <- plan_idf_direct_patch(idd_env, idf_env, params, tpl, check_case = TRUE)
     if (isTRUE(plan$eligible) && !isTRUE(plan$empty)) {
-        param_apply_direct_patch(self, private, seed, tpl, params, params_log, plan = plan)
+        param_apply_direct_patch(self, private, seed, tpl, params, params_log,
+            case_names = case_names, plan = plan)
         return(invisible(self))
     }
 
@@ -857,7 +900,8 @@ param_param <- function(self, private, ..., .names = NULL, .cross = FALSE, .env 
     set(dt, NULL, c("param_index", "field_name", "value_num", "param_name"), NULL)
 
     measure <- function(idf, dt) {idf$update(dt); idf}
-    param_apply_measure(self, private, measure, split(dt, by = "case_index", keep.by = FALSE))
+    param_apply_measure(self, private, measure, split(dt, by = "case_index", keep.by = FALSE),
+        .names = case_names)
 
     private$m_log$params <- params_log
     private$m_log$simple <- TRUE
@@ -872,7 +916,7 @@ param_can_direct_patch <- function(idd_env, idf_env, params, tpl) {
 }
 # }}}
 # param_apply_direct_patch {{{
-param_apply_direct_patch <- function(self, private, seed, tpl, params, params_log, plan = NULL) {
+param_apply_direct_patch <- function(self, private, seed, tpl, params, params_log, case_names, plan = NULL) {
     seed_priv <- get_priv_env(seed)
     idd_env <- seed_priv$idd_env()
     idf_env <- seed_priv$idf_env()
@@ -919,7 +963,7 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
     }
 
     n_cases <- max(patch_dt$case_index)
-    nms <- paste0("case_", seq_len(n_cases))
+    nms <- case_names
 
     slots <- private$m_model_store$reserve_models(nms, role = "case", sql = TRUE, dict = TRUE)
     committed <- FALSE
@@ -986,6 +1030,7 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
 # param_apply_measure {{{
 #' @importFrom checkmate assert_function
 param_apply_measure <- function(self, private, measure, ..., .names = NULL, .env = parent.frame()) {
+    param_assert_not_running(private)
     checkmate::assert_function(measure)
     assert_character(.names, any.missing = FALSE, null.ok = TRUE, min.len = 1L)
 
@@ -1273,6 +1318,16 @@ ParametricCaseState <- R6::R6Class(classname = "ParametricCaseState", cloneable 
 
         set_weather_cases = function(epws, names = NULL) {
             private$m_weather_cases <- param_weather_cases(epws, names)
+            self$refresh()
+            invisible(self)
+        },
+
+        rename_weather_cases = function(names) {
+            if (is.null(private$m_weather_cases) || !nrow(private$m_weather_cases)) {
+                private$m_weather_cases <- param_weather_cases(NULL)
+            }
+            nms <- param_normalize_case_names(names, nrow(private$m_weather_cases), "weather")
+            set(private$m_weather_cases, NULL, "weather_case", nms)
             self$refresh()
             invisible(self)
         },

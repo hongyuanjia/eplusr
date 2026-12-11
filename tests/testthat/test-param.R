@@ -107,6 +107,118 @@ test_that("$param()", {
     )
 })
 
+test_that("$param() supports .case_names on direct-patch and fallback paths", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    path <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    param <- param_job(path, NULL)
+
+    # Exact case names vector on direct-patch path
+    expect_s3_class(
+        param$param(
+            "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
+            .names = "fan_eff",
+            .case_names = c("low", "mid", "high")
+        ),
+        "ParametricJob"
+    )
+    expect_identical(param$cases()$case, c("low", "mid", "high"))
+    expect_identical(names(param$models()), c("low", "mid", "high"))
+
+    # Scalar prefix with n_cases > 1 (zero-padded when >= 10)
+    param$param(
+        "Supply Fan 1" = list(fan_total_efficiency = seq(0.1, 0.9, length.out = 10L)),
+        .case_names = "cfg"
+    )
+    expect_identical(param$cases()$case, sprintf("cfg_%02d", 1:10))
+
+    # Scalar name when n_cases == 1 stays verbatim
+    param$param(
+        "Supply Fan 1" = list(fan_total_efficiency = 0.6),
+        .case_names = "single"
+    )
+    expect_identical(param$cases()$case, "single")
+
+    # Duplicate names are deduplicated with "_"
+    param$param(
+        "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
+        .case_names = c("dup", "dup", "high")
+    )
+    expect_identical(param$cases()$case, c("dup", "dup_1", "high"))
+
+    # Invalid length fails fast before mutating cases
+    p_err <- param_job(path, NULL)
+    expect_error(
+        p_err$param(
+            "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
+            .case_names = c("a", "b")
+        ),
+        class = "eplusr_error_param_names"
+    )
+    expect_null(p_err$cases())
+
+    # .names + .case_names + .cross = TRUE + multi-weather Cartesian run-case names
+    path_epws <- path_eplus_weather(LATEST_EPLUS_VER,
+        c("USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
+          "USA_CO_Golden-NREL.724666_TMY3.epw")
+    )
+    p_cross <- param_job(path, NULL)
+    p_cross$weathers(path_epws, names = c("sf", "golden"))
+    p_cross$param(
+        "Supply Fan 1" = list(fan_total_efficiency = c(0.4, 0.7)),
+        c("GP01", "GP02") := list(thickness = c(0.01, 0.02)),
+        .names = c("fan_eff", "thick"),
+        .case_names = c("c_a", "c_b", "c_c", "c_d"),
+        .cross = TRUE
+    )
+    expect_identical(p_cross$cases()$case, c("c_a", "c_b", "c_c", "c_d"))
+    expect_identical(
+        p_cross$cases("run")$case,
+        c("c_a__sf", "c_a__golden", "c_b__sf", "c_b__golden",
+          "c_c__sf", "c_c__golden", "c_d__sf", "c_d__golden")
+    )
+
+    # Fallback path (unmaterialized extensible field) covers NULL, prefix, exact, duplicates, invalid length & save_job/read_job
+    path_1z <- copy_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    p_ext <- param_job(path_1z, NULL)
+    surf_nm <- p_ext$seed()$object_name("BuildingSurface:Detailed", simplify = TRUE)[[1L]]
+    ext_args <- setNames(list(list(
+        vertex_5_x_coordinate = c(1, 2),
+        vertex_5_y_coordinate = c(3, 4),
+        vertex_5_z_coordinate = c(5, 6)
+    )), surf_nm)
+
+    # Default NULL case names on fallback path
+    do.call(p_ext$param, c(ext_args, list(.names = c("vx", "vy", "vz"))))
+    expect_identical(p_ext$cases()$case, c("case_1", "case_2"))
+
+    # Scalar prefix and duplicate deduplication on fallback path
+    do.call(p_ext$param, c(ext_args, list(.case_names = "ext")))
+    expect_identical(p_ext$cases()$case, c("ext_1", "ext_2"))
+    do.call(p_ext$param, c(ext_args, list(.case_names = c("dup", "dup"))))
+    expect_identical(p_ext$cases()$case, c("dup", "dup_1"))
+
+    # Invalid length on fallback path fails fast
+    expect_error(
+        do.call(p_ext$param, c(ext_args, list(.case_names = c("a", "b", "c")))),
+        class = "eplusr_error_param_names"
+    )
+
+    # Exact vector on fallback path + save_job/read_job round-trip
+    do.call(p_ext$param, c(ext_args, list(.names = c("vx", "vy", "vz"), .case_names = c("ext_a", "ext_b"))))
+    expect_identical(p_ext$cases()$case, c("ext_a", "ext_b"))
+    expect_identical(names(p_ext$models()), c("ext_a", "ext_b"))
+
+    manifest_path <- tempfile(fileext = ".json")
+    on.exit(unlink(manifest_path), add = TRUE)
+    save_job(p_ext, manifest_path, overwrite = TRUE)
+    manifest <- jsonlite::read_json(manifest_path, simplifyVector = FALSE)
+    expect_true(isTRUE(manifest$parametric$replayable))
+    reloaded <- read_job(manifest_path)
+    expect_identical(reloaded$cases()$case, c("ext_a", "ext_b"))
+})
+
 test_that("$models()", {
     skip_on_cran()
 
@@ -115,7 +227,7 @@ test_that("$models()", {
     param <- param_job(path_idf, NULL)
 
     expect_null(param$models())
-    expect_null(param$models("new name"))
+    expect_identical(expect_invisible(param$models("new name")), param)
 
     param$apply_measure(function(idf, num) idf, num = 1:2)
 
@@ -123,8 +235,9 @@ test_that("$models()", {
     expect_equal(length(param$models()), 2)
     expect_equal(names(param$models()), c("case_1", "case_2"))
 
-    expect_equal(names(param$models(names = "model")), c("model_1", "model_2"))
-    expect_error(names(param$models(names = c("a", "b", "c"))), "names")
+    expect_identical(expect_invisible(param$models(names = "model")), param)
+    expect_equal(names(param$models()), c("model_1", "model_2"))
+    expect_error(param$models(names = c("a", "b", "c")), class = "eplusr_error_param_names")
 
     models <- param$models()
     models[[1L]]$set(Material := list(thickness = 0.05))
@@ -210,6 +323,133 @@ test_that("$cases()", {
             epw = normalizePath(path_epws)
         )
     )
+})
+
+test_that("$models(names = ...) and $weathers(names = ...) rename cases without loading IDFs and enforce guards", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    path <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
+    param <- param_job(path, NULL)
+
+    # No models yet: gentle no-op returning self invisibly
+    expect_identical(expect_invisible(param$models(names = c("a", "b"))), param)
+    expect_null(param$cases())
+
+    # Single default design-day weather can be renamed without supplying epws
+    expect_identical(expect_invisible(param$weathers(names = "ddy")), param)
+    expect_identical(param$weathers()$weather_case, "ddy")
+
+    param$param(
+        "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
+        .names = "fan_eff"
+    )
+    uuid_before <- get_priv_env(param)$m_log$uuid
+
+    # Verify zero IDF loading from JobModelStore
+    store <- get_priv_env(param)$m_model_store
+    load_count <- 0L
+    orig_load <- store$load_model
+    unlockBinding("load_model", store)
+    store$load_model <- function(model_id) {
+        load_count <<- load_count + 1L
+        orig_load(model_id)
+    }
+
+    res <- expect_invisible(param$models(names = c("led", "mid", "base")))
+    expect_identical(res, param)
+    expect_equal(load_count, 0L)
+    expect_false(identical(get_priv_env(param)$m_log$uuid, uuid_before))
+    expect_identical(param$cases()$case, c("led", "mid", "base"))
+    expect_identical(param$cases("run")$case, c("led", "mid", "base"))
+
+    # Scalar prefix and duplicate deduplication on $models(names = ...)
+    param$models(names = "cfg")
+    expect_identical(param$cases()$case, c("cfg_1", "cfg_2", "cfg_3"))
+    param$models(names = c("dup", "dup", "base"))
+    expect_identical(param$cases()$case, c("dup", "dup_1", "base"))
+    expect_equal(load_count, 0L)
+
+    # Multi-weather run-case regeneration via both $models(names = ...) and $weathers(names = ...)
+    path_epws <- path_eplus_weather(LATEST_EPLUS_VER,
+        c("USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
+          "USA_CO_Golden-NREL.724666_TMY3.epw")
+    )
+    param$weathers(path_epws, names = c("sf", "golden"))
+    param$models(names = c("led", "mid", "base"))
+    expect_identical(param$cases()$case, c("led", "mid", "base"))
+    expect_identical(
+        param$cases("run")$case,
+        c("led__sf", "led__golden", "mid__sf", "mid__golden", "base__sf", "base__golden")
+    )
+    expect_equal(load_count, 0L)
+
+    # Rename existing weathers in place without re-passing epws
+    uuid_weather <- get_priv_env(param)$m_log$uuid
+    res_w <- expect_invisible(param$weathers(names = c("sfo", "den")))
+    expect_identical(res_w, param)
+    expect_false(identical(get_priv_env(param)$m_log$uuid, uuid_weather))
+    expect_identical(param$weathers()$weather_case, c("sfo", "den"))
+    expect_identical(
+        param$cases("run")$case,
+        c("led__sfo", "led__den", "mid__sfo", "mid__den", "base__sfo", "base__den")
+    )
+    expect_equal(load_count, 0L)
+
+    # Scalar prefix and duplicate deduplication on $weathers(names = ...)
+    param$weathers(names = "loc")
+    expect_identical(param$weathers()$weather_case, c("loc_1", "loc_2"))
+    param$weathers(names = c("site", "site"))
+    expect_identical(param$weathers()$weather_case, c("site", "site_1"))
+    expect_error(param$weathers(names = c("a", "b", "c")), class = "eplusr_error_param_names")
+    param$weathers(names = c("sf", "golden"))
+    expect_equal(load_count, 0L)
+
+    # Seed-only multi-weather rename via $weathers(names = ...)
+    p_seed_only <- param_job(path, path_epws)
+    p_seed_only$weathers(names = c("sf", "golden"))
+    expect_identical(p_seed_only$cases("run")$case, c("sf", "golden"))
+
+    # Validation error: wrong length on $models(names = ...)
+    expect_error(param$models(names = c("a", "b")), class = "eplusr_error_param_names")
+
+    # Round-trip via save_job() / read_job()
+    manifest_path <- tempfile(fileext = ".json")
+    on.exit(unlink(manifest_path), add = TRUE)
+    save_job(param, manifest_path, overwrite = TRUE)
+    reloaded <- read_job(manifest_path)
+    expect_identical(reloaded$cases()$case, c("led", "mid", "base"))
+    expect_identical(
+        reloaded$cases("run")$case,
+        c("led__sf", "led__golden", "mid__sf", "mid__golden", "base__sf", "base__golden")
+    )
+
+    # Restore original load_model before running-job & stale-seed checks
+    store$load_model <- orig_load
+
+    # Running-job guard on $models(names = ...), $weathers(names = ...), $param(), $apply_measure()
+    priv <- get_priv_env(param)
+    fake_proc <- structure(list(is_alive = function() TRUE), class = "r_process")
+    priv$m_job <- fake_proc
+    on.exit(priv$m_job <- NULL, add = TRUE)
+    expect_error(param$models(names = c("x", "y", "z")), class = "eplusr_error_param_running")
+    expect_error(param$weathers(names = c("w1", "w2")), class = "eplusr_error_param_running")
+    expect_error(
+        param$param("Supply Fan 1" = list(fan_total_efficiency = c(0.2, 0.4))),
+        class = "eplusr_error_param_running"
+    )
+    expect_error(
+        param$apply_measure(function(idf, num) idf, num = 1:2),
+        class = "eplusr_error_param_running"
+    )
+    # Read-only $cases() and $weathers() still work while running
+    expect_identical(param$cases()$case, c("led", "mid", "base"))
+    expect_identical(param$weathers()$weather_case, c("sf", "golden"))
+    priv$m_job <- NULL
+
+    # Stale seed guard on $models(names = ...)
+    param$seed(new = path)
+    expect_error(param$models(names = c("x", "y", "z")), class = "eplusr_error_param_models_stale")
 })
 
 test_that("$run()", {

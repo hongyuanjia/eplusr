@@ -1,5 +1,13 @@
 # eplusr (development version)
 
+## Breaking changes
+
+* `ParametricJob$models(names = ...)` now renames model cases in place without
+  loading prepared IDF snapshots from disk and returns `self` invisibly,
+  matching `$seed(new = ...)` and `$weathers()`. Call
+  `param$models(names = ...)$models()` if you also want the named list of `Idf`
+  objects (#685).
+
 ## New features
 
 * Add an experimental EnergyPlus library API (`eplus_api()`) supporting stock
@@ -29,6 +37,11 @@
   `IdfObject`s, with S3 indexing (`[`, `[[`, `$`, `length()`, `names()`,
   `as.list()`) and collection-level printing, validation, and extraction
   helpers (#627, #670).
+
+* Add `.case_names` to `ParametricJob$param()` to name generated model cases
+  directly alongside parameter `.names`, support in-place weather renaming via
+  `ParametricJob$weathers(names = ...)` without re-supplying `epws`, and guard
+  parametric mutators while simulations are running (#685).
 
 ## Performance
 
