@@ -34,6 +34,8 @@ navbar:
         href: articles/job.html
       - text: "Parametric simulations"
         href: articles/param.html
+      - text: "EnergyPlus library API, live sessions and R plugins"
+        href: articles/api.html
       - text: "Update IDF version"
         href: articles/transition.html
       - text: "Work with weather files"

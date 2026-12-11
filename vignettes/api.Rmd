@@ -1,0 +1,444 @@
+---
+title: "EnergyPlus library API, live sessions and R plugins"
+author: "Hongyuan Jia"
+date: "`r Sys.Date()`"
+output:
+  rmarkdown::html_vignette:
+    df_print: "paged"
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{EnergyPlus library API, live sessions and R plugins}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE,
+    comment = "#>",
+    screenshot.force = FALSE,
+    fig.align = "center",
+    fig.width = 8,
+    fig.height = 6
+)
+
+# the default output hook
+hook_output <- knitr::knit_hooks$get("output")
+knitr::knit_hooks$set(output = function(x, options) {
+    if (!is.null(n <- options$out.lines)) {
+        x <- unlist(strsplit(x, "\n", fixed = TRUE))
+        if (length(x) > n) {
+            # truncate the output
+            x <- c(head(x, n), "....", "")
+        } else {
+            x <- c(x, "")
+        }
+        x <- paste(x, collapse = "\n") # paste first n lines together
+    }
+    hook_output(x, options)
+})
+
+options(crayon.enabled = FALSE)
+options(data.table.print.class = TRUE)
+
+library(eplusr)
+
+# Evaluate live examples only when a supported stock EnergyPlus release and a
+# compatible rdyncall build are available in this environment.
+supported_vers <- numeric_version(c(
+    "9.5", "9.6", "22.1", "22.2", "23.1", "23.2",
+    "24.1", "24.2", "25.1", "25.2", "26.1", "26.2"
+))
+avail <- avail_eplus()
+api_vers <- avail[avail %in% supported_vers]
+eplus_ver <- if (length(api_vers)) max(api_vers) else NULL
+
+has_api <- FALSE
+if (!is.null(eplus_ver) && requireNamespace("rdyncall", quietly = TRUE)) {
+    probe <- tryCatch(
+        {
+            api <- eplus_api(eplus_ver)
+            api$close()
+            TRUE
+        },
+        error = function(e) FALSE
+    )
+    has_api <- isTRUE(probe)
+}
+
+knitr::opts_chunk$set(eval = has_api)
+```
+
+This vignette introduces eplusr's experimental **EnergyPlus library API**
+interface. Unlike the default command-line (`backend = "cli"`) workflow, the
+library API loads EnergyPlus's shared library (`libenergyplusapi` /
+`EnergyPlusAPI.dll`) through [rdyncall](https://github.com/hongyuanjia/rdyncall)
+so you can:
+
+1. Call the Python-compatible `state_manager`, `functional`, `runtime`, and
+   `exchange` APIs directly from R (`eplus_api()`).
+2. Run existing `Idf`, `EplusJob`, `EplusGroupJob`, and `ParametricJob`
+   workflows through the library backend (`backend = "api"` or a setup
+   function).
+3. Author reusable **host R plugins** with independent state and **bounded
+   managed trend histories** (`eplus_plugin()`), without `PythonPlugin` IDF
+   objects.
+4. Step, pause, resume, and observe a live simulation interactively
+   (`eplus_session()`).
+5. Evaluate candidate control strategies from a paused session using isolated
+   **MPC replay branches** (`session$predict()`).
+
+---
+
+# Requirements and version support
+
+Ordinary IDF editing and CLI simulations do **not** require `rdyncall`. The
+library API loads `rdyncall` on demand when you call `eplus_api()`,
+`eplus_session()`, `export_eplus_plugin()`, or pass `backend = "api"` / a setup
+function.
+
+- **Supported stock EnergyPlus releases:** `9.4` through `26.2` (matching 64-bit
+  R and EnergyPlus architecture; e.g., an `x86_64` library cannot load inside an
+  `arm64` R process).
+- **Release `9.4`:** Supported only through isolated package-owned workers
+  (`backend = "api"` and `eplus_session()`), not direct `eplus_api("9.4")`.
+- **Executable plugin export (`export_eplus_plugin()`):** Restricted to stock
+  EnergyPlus `26.1` and `26.2`.
+
+| Releases | API discovery / calendar year | API data units |
+| :--- | :--- | :--- |
+| `9.4`–`23.1` | unavailable / unavailable | unavailable |
+| `23.2`–`24.1` | managed normalized copy / native | `NA` |
+| `24.2`–`26.2` | managed normalized copy / native | native normalized units |
+
+---
+
+# Preparing a compact example model
+
+To keep the examples fast, we derive a one-day ideal-loads controlled zone model
+from EnergyPlus's bundled `1ZoneUncontrolled.idf` example file.
+
+```{r prepare-model}
+root <- eplus_config(eplus_ver)$dir
+path_epw <- path_eplus_weather(eplus_ver, "USA_CO_Golden-NREL.724666_TMY3.epw")
+
+idf <- read_idf(path_eplus_example(eplus_ver, "1ZoneUncontrolled.idf"))
+idf$set(
+    RunPeriod := list(
+        begin_month = 1,
+        begin_day_of_month = 1,
+        end_month = 1,
+        end_day_of_month = 1
+    )
+)
+
+# Add an ideal-loads thermostat controlled by a Schedule:Constant heating setpoint
+idf$add(
+    ScheduleTypeLimits = list("Session Temperature", -100, 100, "Continuous", "Temperature"),
+    `Schedule:Constant` = list("Session Heating", "Session Temperature", 20),
+    `Schedule:Constant` = list("Session Cooling", "Session Temperature", 26),
+    `Schedule:Constant` = list("Session Control", NULL, 4),
+    `ThermostatSetpoint:DualSetpoint` = list("Session Thermostat", "Session Heating", "Session Cooling"),
+    `ZoneControl:Thermostat` = list(
+        "Session Zone Control", "ZONE ONE", "Session Control",
+        "ThermostatSetpoint:DualSetpoint", "Session Thermostat"
+    ),
+    `ZoneHVAC:EquipmentConnections` = list(
+        "ZONE ONE", "Session Equipment", "Session Supply", NULL, "Session Air", "Session Return"
+    ),
+    `ZoneHVAC:EquipmentList` = list(
+        "Session Equipment", "SequentialLoad",
+        "ZoneHVAC:IdealLoadsAirSystem", "Session Ideal", 1, 1
+    ),
+    `ZoneHVAC:IdealLoadsAirSystem` = list(
+        "Session Ideal", NULL, "Session Supply", NULL, NULL, 50, 13, 0.0156, 0.0077, "NoLimit"
+    ),
+    `Output:Variable` = list("ZONE ONE", "Zone Mean Air Temperature", "Timestep"),
+    `Output:Variable` = list("ZONE ONE", "Zone Thermostat Heating Setpoint Temperature", "Timestep")
+)
+
+work_dir <- tempfile("eplusr-api-vignette-")
+dir.create(work_dir)
+path_idf <- file.path(work_dir, "controlled.idf")
+idf$save(path_idf, overwrite = TRUE)
+```
+
+---
+
+# Low-level managed API (`eplus_api()`)
+
+`eplus_api()` opens a managed interface to a stock EnergyPlus library and
+exposes the same four groups as the official Python API (`state_manager`,
+`functional`, `runtime`, and `exchange`), always taking an explicit managed
+`state` argument. Always close the interface when finished.
+
+```{r low-level-api}
+api <- eplus_api(eplus_ver)
+on.exit(api$close(), add = TRUE)
+
+api$info()[c("version", "api_version", "library")]
+head(api$methods()[, c("group", "method", "status", "implementation")], 10)
+```
+
+## Standalone functional property calculations
+
+You can use `functional` objects (`psychrometrics`, `glycol`, `refrigerant`)
+without running a full simulation. Always manage state lifecycles explicitly
+with `new_state()`, `reset_state()`, and `delete_state()`.
+
+```{r functional-props}
+state <- api$state_manager$new_state()
+on.exit(api$state_manager$delete_state(state), add = TRUE)
+
+psych <- api$functional$psychrometrics(state)
+# Dry-bulb 24 C, humidity ratio 0.009 kg/kg, pressure 101325 Pa
+list(
+    relative_humidity = psych$relative_humidity_b(state, 24, 0.009, 101325),
+    wet_bulb = psych$wet_bulb(state, 24, 0.009, 101325),
+    enthalpy = psych$enthalpy(state, 24, 0.009)
+)
+
+glycol <- api$functional$glycol(state, "water")
+glycol$specific_heat(state, 20)
+glycol$delete(state)
+```
+
+---
+
+# Running jobs with the API backend (`backend`)
+
+Rather than managing native states manually in your interactive R session, the
+recommended workflow for simulations is passing `backend = "api"` or a
+`function(api, state)` setup closure to `Idf$run()`, `EplusJob$run()`,
+`EplusGroupJob$run()`, `ParametricJob$run()`, `run_idf()`, or `run_multi()`.
+
+Each API job runs inside a **fresh worker R process** with its own EnergyPlus
+lifecycle while reusing eplusr's preprocessors, output organization, and DuckDB
+SQLite result extraction.
+
+```{r job-backend}
+setup_control <- function(api, state) {
+    handles <- new.env(parent = emptyenv())
+    api$exchange$request_variable(state, "Zone Mean Air Temperature", "ZONE ONE")
+
+    api$runtime$callback_begin_timestep_before_predictor(state, function(s) {
+        if (!api$exchange$api_data_fully_ready(s) || api$exchange$warmup_flag(s)) {
+            return(invisible(NULL))
+        }
+        if (is.null(handles$sp)) {
+            handles$sp <- api$exchange$get_actuator_handle(
+                s, "Schedule:Constant", "Schedule Value", "Session Heating"
+            )
+        }
+        # Simple night setback: 18 C before 07:00, 22 C during daytime
+        sp <- if (api$exchange$hour(s) < 7L) 18 else 22
+        api$exchange$set_actuator_value(s, handles$sp, sp)
+    })
+}
+
+job <- eplus_job(path_idf, path_epw)
+job$run(
+    dir = file.path(work_dir, "job-api"),
+    backend = setup_control,
+    echo = FALSE,
+    readvars = FALSE
+)
+
+job$status()[c("successful", "backend")]
+job$status()$api[c("version", "phase", "stop_reason")]
+
+# Collect outputs via the standard tidy SQLite interface
+head(job$report_data(name = "Zone Thermostat Heating Setpoint Temperature"))
+```
+
+Because each case runs in its own worker, `EplusGroupJob` and `ParametricJob`
+support `backend = "api"` or setup closures in parallel with no shared native
+state across cases.
+
+---
+
+# Host R plugins and bounded managed trends (`eplus_plugin()`)
+
+`eplus_plugin()` packages lifecycle hooks, per-binding state (`plugin$data`),
+and **bounded R-managed trend histories** into a reusable `backend` initializer
+that works across EnergyPlus `9.4` through `26.2` without any `PythonPlugin` IDF
+objects.
+
+Managed trends record one finite numeric sample per completed formal-weather
+zone timestep (after end-zone hooks), indexed `1` for the newest committed
+sample, with `get_trend_average()`, `get_trend_min()`, `get_trend_max()`,
+`get_trend_sum()` (accepting `count >= 1`), and `get_trend_direction()` (slope
+in source units per elapsed simulation hour for `count >= 2`).
+
+```{r host-plugin}
+plugin <- eplus_plugin(
+    data = list(last_avg = NA_real_, last_slope = NA_real_),
+    hooks = list(
+        initialize = function(api, state, plugin) {
+            api$exchange$request_variable(state, "Zone Mean Air Temperature", "ZONE ONE")
+        },
+        end_zone_timestep_after_zone_reporting = function(api, state, plugin) {
+            if (is.null(plugin$handles$temp_trend)) {
+                plugin$handles$temp_trend <- api$exchange$get_trend_handle(state, "zone_temp")
+            }
+            # After enough samples have committed, inspect rolling average and slope
+            avg <- tryCatch(
+                api$exchange$get_trend_average(state, plugin$handles$temp_trend, 4L),
+                eplusr_api_error = function(e) NA_real_
+            )
+            slope <- tryCatch(
+                api$exchange$get_trend_direction(state, plugin$handles$temp_trend, 4L),
+                eplusr_api_error = function(e) NA_real_
+            )
+            if (!is.na(avg)) plugin$data$last_avg <- avg
+            if (!is.na(slope)) plugin$data$last_slope <- slope
+        }
+    ),
+    trends = list(
+        zone_temp = list(
+            capacity = 8L,
+            source = function(api, state, plugin) {
+                if (is.null(plugin$handles$zone_temp)) {
+                    plugin$handles$zone_temp <- api$exchange$get_variable_handle(
+                        state, "Zone Mean Air Temperature", "ZONE ONE"
+                    )
+                }
+                api$exchange$get_variable_value(state, plugin$handles$zone_temp)
+            }
+        )
+    )
+)
+
+job_plugin <- eplus_job(path_idf, path_epw)
+job_plugin$run(
+    dir = file.path(work_dir, "job-plugin"),
+    backend = plugin,
+    echo = FALSE,
+    readvars = FALSE
+)
+
+summary_plugin <- job_plugin$status()$api$plugins[[1L]]
+summary_plugin$data
+summary_plugin$trends$zone_temp[c("capacity", "valid_count", "total_samples")]
+```
+
+---
+
+# Interactive live sessions (`eplus_session()`)
+
+`eplus_session()` keeps one live EnergyPlus worker paused at completed zone
+timestep boundaries so your R script can inspect measurements and send control
+actions interactively.
+
+```{r live-session}
+session <- eplus_session(
+    model = path_idf,
+    weather = path_epw,
+    eplus = eplus_ver,
+    variables = list(
+        temperature = c("Zone Mean Air Temperature", "ZONE ONE"),
+        heating_sp = c("Zone Thermostat Heating Setpoint Temperature", "ZONE ONE")
+    ),
+    actuators = list(
+        heating = c("Schedule:Constant", "Schedule Value", "Session Heating")
+    ),
+    dir = file.path(work_dir, "session-live"),
+    record = TRUE
+)
+on.exit(session$close(), add = TRUE)
+
+# Advance through the first completed weather zone timestep and pause
+obs1 <- session$initialize()
+obs1[c("step", "month", "day", "hour", "time_start", "time_end", "values")]
+
+# Override heating setpoint to 22 C for 3 zone timesteps
+obs4 <- session$step(action = c(heating = 22), n = 3L)
+obs4[c("step", "values")]
+```
+
+While running continuously (`session$resume()`), you can read the latest
+published snapshot without blocking the worker via `session$observe(wait = FALSE)`
+(controlled by `sample_every`), pause again with `session$pause()`, or stop
+cleanly with `session$close()`.
+
+---
+
+# MPC replay predictions (`session$predict()`)
+
+When a session is created with `record = TRUE`, you can fork deterministic
+**replay** branches from the current paused boundary via `session$predict()`.
+Each candidate branch runs in an independent worker, replays the recorded
+control history up to the current step, verifies boundary alignment, and
+evaluates its future control sequence — without advancing or mutating the
+primary paused session.
+
+```{r mpc-replay}
+prediction <- session$predict(
+    branches = list(
+        hold_22 = rep(list(NULL), 3L),
+        preheat_25 = rep(list(c(heating = 25)), 3L),
+        release_native = rep(list(c(heating = NA_real_)), 3L)
+    ),
+    horizon = 3L
+)
+
+prediction$method
+# Compare predicted final zone temperatures across candidate branches
+vapply(
+    prediction$branches,
+    function(b) tail(b$observations, 1L)[[1L]]$values[["temperature"]],
+    numeric(1L)
+)
+
+# The primary session remains paused at the exact same step
+identical(session$observe()$step, obs4$step)
+
+session$close()
+```
+
+> **Note:** `predict()` uses deterministic replay in fresh workers, not native
+> EnergyPlus C++ state cloning or persistent checkpoints. Trends with
+> non-deterministic external sources should declare `replay = FALSE` so
+> prediction fails early before launching branches.
+
+---
+
+# Executable R plugin export (`export_eplus_plugin()`)
+
+For stock EnergyPlus `26.1` and `26.2`, `export_eplus_plugin()` can also export
+an `eplus_plugin()` (without host-managed trends) as a `PythonPlugin` adapter
+and embedded R entrypoint so that the unmodified `energyplus` CLI executable
+invokes your R hooks directly:
+
+```{r export-plugin, eval = FALSE}
+export_eplus_plugin(
+    plugin = eplus_plugin(list(
+        end_zone_timestep_after_zone_reporting = function(api, state, plugin) {
+            plugin$data$steps <- (plugin$data$steps %||% 0L) + 1L
+        }
+    )),
+    model = path_idf,
+    dir = file.path(work_dir, "exported-plugin"),
+    eplus = "26.2"
+)
+```
+
+---
+
+# Safety and lifecycle guidelines
+
+- **Keep native objects local to their owning process:** Never serialize or pass
+  `EnergyPlusAPI`, `EnergyPlusState`, `EnergyPlusHandle`, or functional objects
+  into `backend` closures or across workers. Create handles inside the worker
+  setup function or plugin hooks.
+- **Native trend reader remains disabled:** Stock EnergyPlus's native
+  `get_trend_value()` has an out-of-bounds upper-index defect and stays disabled
+  for native handles; use `eplus_plugin(trends = ...)` for safe R-managed
+  histories.
+- **Deterministic cleanup:** Prefer `backend = ...` jobs or `on.exit(api$close())`
+  / `on.exit(session$close())` so native states and worker trees are always
+  reaped cleanly.
+
+```{r cleanup, include = FALSE}
+unlink(work_dir, recursive = TRUE)
+```

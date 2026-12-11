@@ -114,6 +114,10 @@ in interactive mode.
     analysis and visualization
 - Provide a simple yet extensible prototype of conducting parametric
   simulations and collect all results in one go
+- Experimental EnergyPlus library API (`9.4`–`26.2`) for runtime
+  callbacks, live interactive sessions, MPC replay predictions, and R
+  plugins with bounded trend history (optional via `rdyncall`; CLI
+  remains the default)
 - A pure R-based version updater which is more than
   [20X](https://hongyuanjia.github.io/eplusr/articles/transition.html)
   faster than VersionUpdater distributed with EnergyPlus
@@ -152,6 +156,8 @@ Please see these vignettes and articles about {eplusr}
   exploration](https://hongyuanjia.github.io/eplusr/articles/job.html)
 - [Parametric
   simulations](https://hongyuanjia.github.io/eplusr/articles/param.html)
+- [EnergyPlus library API, live sessions and R
+  plugins](https://hongyuanjia.github.io/eplusr/articles/api.html)
 - [Update IDF
   version](https://hongyuanjia.github.io/eplusr/articles/transition.html)
 - [Work with weather
