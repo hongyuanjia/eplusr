@@ -352,15 +352,18 @@ get_eplus_output_name <- function(path, suffix_type = c("C", "L", "D")) {
     lapply(files, function(f) paste0(f$pre, f$ext))
 }
 
-eplus_exe <- function(eplus) {
+eplus_exe <- function(eplus, register = TRUE) {
     if (checkmate::test_file_exists(eplus, "x") || (is_windows() && has_ext(eplus, "exe"))) {
-        suppressMessages(use_eplus(dirname(eplus)))
+        if (register) suppressMessages(use_eplus(dirname(eplus)))
         return(normalizePath(eplus, mustWork = TRUE))
     }
 
     if (is_eplus_path(eplus)) {
-        config <- suppressMessages(use_eplus(eplus))
-        return(normalizePath(file.path(config$dir, config$exe), mustWork = TRUE))
+        if (register) {
+            config <- suppressMessages(use_eplus(eplus))
+            return(normalizePath(file.path(config$dir, config$exe), mustWork = TRUE))
+        }
+        return(normalizePath(file.path(eplus, eplus_exe_name(eplus)), mustWork = TRUE))
     }
 
     if (!is_avail_eplus(eplus)) use_eplus(eplus)
@@ -574,7 +577,7 @@ run_command <- function(
 
 get_ver_from_idf_path <- function(path) get_idf_ver(read_lines(path))
 
-get_eplus_loc_from_input <- function(idf, eplus = NULL) {
+get_eplus_loc_from_input <- function(idf, eplus = NULL, register = TRUE) {
     eplus <- eplus %||% as.character(get_ver_from_idf_path(idf))
     if (!length(eplus)) {
         abort(paste0("Missing version field in input IDF file '", normalizePath(idf), "'. ",
@@ -583,23 +586,14 @@ get_eplus_loc_from_input <- function(idf, eplus = NULL) {
         )
     }
 
-    eplus_exe(eplus)
+    eplus_exe(eplus, register = register)
 }
 
 # Resolve EnergyPlus executable path in the parent process before spawning a
 # background callr worker without mutating the parent's .globals$eplus cache
 # when an explicit installation directory or executable path is passed.
 resolve_eplus_for_worker <- function(idf, eplus = NULL) {
-    if (checkmate::test_string(eplus)) {
-        if (checkmate::test_file_exists(eplus, "x") || (is_windows() && has_ext(eplus, "exe"))) {
-            return(normalizePath(eplus, mustWork = TRUE))
-        }
-        if (is_eplus_path(eplus)) {
-            return(normalizePath(file.path(eplus, eplus_exe_name(eplus)), mustWork = TRUE))
-        }
-    }
-
-    get_eplus_loc_from_input(idf, eplus)
+    get_eplus_loc_from_input(idf, eplus, register = FALSE)
 }
 
 get_ver_from_output_string <- function(line) {

@@ -111,6 +111,11 @@ test_that("locate_eplus() and use_eplus() honor candidate priority and highest-v
         # Explicit dirs in locate_eplus() overrides previously auto-discovered entry
         locate_eplus(dirs = root_explicit)
         expect_identical(eplus_config("9.0.1")$dir, normalizePath(explicit_901))
+
+        # Updated options(eplusr.eplus_dirs) also refreshes auto-discovered entries
+        options(eplusr.eplus_dirs = root_opt1)
+        locate_eplus()
+        expect_identical(eplus_config("9.0.1")$dir, normalizePath(opt1_901))
     })
 })
 
