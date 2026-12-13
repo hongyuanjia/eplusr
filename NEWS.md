@@ -70,6 +70,11 @@
 * Preserve per-case resource list slots in `JobModelStore$materialize_cases()`
   when a case has no external file dependencies (#684).
 
+* Fix `OutputControl:Files` handling during job initialization so
+  `Output SQLite`, `Output RDD`, and `Output MDD` are reliably enabled on
+  EnergyPlus v9.4+ models without losing object comments or altering unrelated
+  file flags (#688).
+
 # eplusr 0.18.0
 
 ## New features
