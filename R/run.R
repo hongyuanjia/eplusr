@@ -3093,7 +3093,17 @@ post_process_sim_state <- function(state) {
     )
     set(jobs, NULL, "weather", NULL)
 
-    set(jobs, NULL, "version", vcapply(jobs$energyplus_exe, function(ep) as.character(get_ver_from_eplus_path(dirname(ep)))))
+    # Prefer the stored result version so portable restored jobs without host-local
+    # energyplus_exe paths still report their EnergyPlus version cleanly.
+    set(jobs, NULL, "version", apply2_chr(jobs$result, jobs$energyplus_exe, function(res, ep) {
+        if (!is.null(res$version) && length(res$version) && !is.na(res$version)) {
+            as.character(res$version)
+        } else if (!is.na(ep) && file.exists(file.path(dirname(ep), "Energy+.idd"))) {
+            as.character(get_ver_from_eplus_path(dirname(ep)))
+        } else {
+            NA_character_
+        }
+    }))
 
     set(jobs, NULL, "output_dir", vcapply(jobs$result, function(res) res$output_dir))
 

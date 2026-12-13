@@ -9,8 +9,10 @@ NULL
 #' simulation outputs can be collected.
 #'
 #' The JSON manifest stores references to input and output files instead of
-#' embedding EnergyPlus files. By default, paths under the manifest directory
-#' are stored relative to the manifest so the directory can be moved together.
+#' embedding EnergyPlus files. By default, paths sharing a filesystem root with
+#' the manifest directory are stored as portable relative paths using `/`
+#' separators so a project directory can be moved together, while host-local
+#' EnergyPlus executable paths are omitted.
 #' EnergyPlus result files are also recorded with file size, modification time,
 #' and a checksum when available. These file metadata are informational and do
 #' not prevent `read_job()` from restoring the job object if files have been
@@ -27,8 +29,9 @@ NULL
 #'   input model directory.
 #' @param overwrite Whether an existing manifest, and any generated
 #'   [ParametricJob] model snapshots, may be overwritten.
-#' @param relative Whether paths under the manifest directory should be written
-#'   as relative paths.
+#' @param relative Whether paths sharing a filesystem root with the manifest
+#'   directory should be written as relative paths using `/` separators (and
+#'   host-local EnergyPlus executable paths omitted for portability).
 #' @param hash Whether to hash existing EnergyPlus result files. File size and
 #'   modification time are still recorded when `FALSE`.
 #' @param validate Whether to validate the JSON manifest against eplusr's job
@@ -1008,7 +1011,7 @@ job_json_manifest <- function(x, path, overwrite, relative, hash) {
     )
 
     if (identical(kind, "ParametricJob")) {
-        out$parametric <- job_json_parametric_state(priv)
+        out$parametric <- job_json_parametric_state(priv, base, relative)
     }
 
     out
@@ -1133,7 +1136,7 @@ job_json_parametric_log <- function(private, hash = TRUE) {
     ), keep.null = TRUE)
 }
 
-job_json_parametric_state <- function(private) {
+job_json_parametric_state <- function(private, base, relative) {
     log <- private$m_log
     params <- job_json_env_get(log, "params")
 
@@ -1150,7 +1153,7 @@ job_json_parametric_state <- function(private) {
             job_json_encode_table(param_cases(NULL, private, "model"))
         },
         model_cases = job_json_encode_table(private$m_case_state$model_cases_table()),
-        run_cases = job_json_encode_table(private$m_case_state$run_cases_table())
+        run_cases = job_json_encode_weather_cases(private$m_case_state$run_cases_table(), base, relative)
     )
 }
 
@@ -1184,7 +1187,7 @@ job_json_encode_group_jobs <- function(jobs, base, relative, hash) {
             model = job_json_encode_path(jobs$model[[i]], base, relative),
             weather = job_json_encode_path(jobs$weather[[i]], base, relative),
             output_dir = job_json_encode_path(jobs$output_dir[[i]], base, relative),
-            energyplus_exe = job_json_encode_path(jobs$energyplus_exe[[i]], base, relative),
+            energyplus_exe = if (relative) NULL else job_json_encode_path(jobs$energyplus_exe[[i]], base, FALSE),
             annual = as.logical(jobs$annual[[i]]),
             design_day = as.logical(jobs$design_day[[i]]),
             resources = if (has_resrc) {
@@ -1217,7 +1220,7 @@ job_json_encode_energyplus_result <- function(x, base, relative, hash, file_info
 
     list(
         version = as.character(x$version),
-        energyplus = job_json_encode_path(x$energyplus, base, relative),
+        energyplus = if (relative) NULL else job_json_encode_path(x$energyplus, base, FALSE),
         start_time = job_json_format_time(x$start_time),
         end_time = job_json_format_time(x$end_time),
         exit_status = job_json_scalar_or_null(x$exit_status),
@@ -1775,6 +1778,87 @@ job_json_is_scalar <- function(x) {
     is.null(x) || (is.atomic(x) && length(x) <= 1L)
 }
 
+# Parse an absolute Unix, Windows drive, or UNC path into its root and
+# lexically normalized components, converting backslashes only for Windows
+# paths so literal backslashes in Unix filenames remain intact.
+job_json__split_path <- function(path) {
+    is_win_path <- is_windows() || grepl("^[A-Za-z]:[/\\\\]|^\\\\\\\\", path)
+    p <- if (is_win_path) gsub("\\\\", "/", path) else path
+    if (grepl("^//[^/]+/[^/]+", p)) {
+        m <- regmatches(p, regexpr("^//[^/]+/[^/]+", p))
+        root <- m
+        rest <- substring(p, nchar(m) + 1L)
+    } else if (grepl("^[A-Za-z]:(/|$)", p)) {
+        root <- substring(p, 1L, 2L)
+        rest <- substring(p, 3L)
+    } else if (startsWith(p, "/")) {
+        root <- "/"
+        rest <- p
+    } else {
+        return(NULL)
+    }
+
+    parts <- strsplit(rest, "/", fixed = TRUE)[[1L]]
+    parts <- parts[nzchar(parts)]
+    clean <- character(length(parts))
+    n_clean <- 0L
+    for (seg in parts) {
+        if (seg == ".") {
+            next
+        } else if (seg == "..") {
+            if (n_clean > 0L) n_clean <- n_clean - 1L
+        } else {
+            n_clean <- n_clean + 1L
+            clean[[n_clean]] <- seg
+        }
+    }
+
+    list(root = root, parts = clean[seq_len(n_clean)])
+}
+
+# Reassemble a split path using the current platform separator.
+job_json__join_path <- function(sp) {
+    if (identical(sp$root, "/")) {
+        return(if (length(sp$parts)) paste0("/", paste(sp$parts, collapse = "/")) else "/")
+    }
+    sep <- .Platform$file.sep
+    if (grepl("^[A-Za-z]:$", sp$root)) {
+        if (length(sp$parts)) {
+            paste0(sp$root, sep, paste(sp$parts, collapse = sep))
+        } else {
+            paste0(sp$root, sep)
+        }
+    } else {
+        root_out <- if (sep == "\\") gsub("/", "\\\\", sp$root, fixed = TRUE) else sp$root
+        if (length(sp$parts)) paste0(root_out, sep, paste(sp$parts, collapse = sep)) else root_out
+    }
+}
+
+# Compute a '/' relative path from base to target when both share the same
+# filesystem root (case-insensitive for Windows drive/UNC roots, exact for
+# path components); otherwise return target unchanged.
+job_json__relative_path <- function(target, b_split) {
+    t_split <- job_json__split_path(target)
+    if (is.null(t_split) || is.null(b_split) || !identical(tolower(t_split$root), tolower(b_split$root))) {
+        return(target)
+    }
+
+    t_parts <- t_split$parts
+    b_parts <- b_split$parts
+
+    n_min <- min(length(t_parts), length(b_parts))
+    common <- 0L
+    if (n_min > 0L) {
+        diff_idx <- which(t_parts[seq_len(n_min)] != b_parts[seq_len(n_min)])
+        common <- if (length(diff_idx)) diff_idx[[1L]] - 1L else n_min
+    }
+
+    up <- length(b_parts) - common
+    down <- if (length(t_parts) > common) t_parts[(common + 1L):length(t_parts)] else character()
+    rel_parts <- c(rep.int("..", up), down)
+    if (!length(rel_parts)) "." else paste(rel_parts, collapse = "/")
+}
+
 job_json_encode_path <- function(path, base, relative) {
     if (is.null(path)) return(NULL)
     path <- as.character(path)
@@ -1784,11 +1868,9 @@ job_json_encode_path <- function(path, base, relative) {
         norm_p <- normalizePath(path[ok], mustWork = FALSE)
         if (relative) {
             base_norm <- normalizePath(base, mustWork = FALSE)
-            prefix <- paste0(base_norm, .Platform$file.sep)
-            is_same <- norm_p == base_norm
-            is_under <- !is_same & startsWith(norm_p, prefix)
-            if (any(is_same)) norm_p[is_same] <- "."
-            if (any(is_under)) norm_p[is_under] <- substring(norm_p[is_under], nchar(prefix) + 1L)
+            b_split <- job_json__split_path(base_norm)
+            norm_p <- vcapply(norm_p, job_json__relative_path,
+                b_split = b_split, use.names = FALSE)
         }
         out[ok] <- norm_p
     }
@@ -1799,8 +1881,23 @@ job_json_encode_path <- function(path, base, relative) {
 job_json_decode_path <- function(path, base) {
     path <- job_json_scalar_character(path)
     if (is.null(path) || is.na(path)) return(NA_character_)
-    if (!job_json_is_abs_path(path)) path <- file.path(base, path)
-    normalizePath(path, mustWork = FALSE)
+    if (!job_json_is_abs_path(path)) {
+        joined <- file.path(base, path)
+        # Preserve literal Unix filenames containing '\' while still restoring
+        # legacy v2 manifests written with Windows relative backslashes.
+        if (!is_windows() && !file.exists(joined) && grepl("\\\\", path, fixed = TRUE)) {
+            alt <- file.path(base, gsub("\\\\", "/", path))
+            if (file.exists(alt)) joined <- alt
+        }
+        path <- joined
+    }
+    norm <- normalizePath(path, mustWork = FALSE)
+    dot_re <- if (is_windows()) "(^|[/\\\\])\\.\\.?([/\\\\]|$)" else "(^|/)\\.\\.?(/|$)"
+    if (grepl(dot_re, norm)) {
+        sp <- job_json__split_path(norm)
+        if (!is.null(sp)) norm <- job_json__join_path(sp)
+    }
+    norm
 }
 
 job_json_decode_path_nullable <- function(path, base) {
