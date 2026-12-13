@@ -214,9 +214,12 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #'   types (e.g. `c("sql", "err", "eio")`; see [energyplus()] for all
         #'   supported types and aliases). On EnergyPlus v9.4+,
         #'   `OutputControl:Files` is configured in the temporary simulation
-        #'   copy of the IDF; only whitelisted outputs are moved into `dir`,
-        #'   leaving pre-existing files untouched and aborting on conflicts with
-        #'   input or resource files. Default: `"default"`.
+        #'   copy of the IDF; pre-existing files in `dir` are not speculatively
+        #'   cleaned before running, only requested outputs produced in the
+        #'   temporary simulation directory are moved into `dir` (overwriting
+        #'   matching non-protected outputs), and execution aborts before
+        #'   overwriting protected input models, weather files, or external
+        #'   dependencies. Default: `"default"`.
         #'
         run = function(
             epw,
@@ -396,25 +399,27 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' | 36  | `mtd`        | EnergyPlus meter details                                              |
         #' | 37  | `mtr`        | EnergyPlus meter output                                               |
         #' | 38  | `perflog`    | EnergyPlus log for `PerformancePrecisionTradeoffs                     |
-        #' | 39  | `rdd`        | EnergyPlus report variable names                                      |
-        #' | 40  | `rvaudit`    | ReadVarsESO input echo                                                |
-        #' | 41  | `sci`        | EnergyPlus cost benefit calculation information                       |
-        #' | 42  | `screen`     | EnergyPlus window screen transmittance map output                     |
-        #' | 43  | `shading`    | EnergyPlus surface shading CSV output                                 |
-        #' | 44  | `shd`        | EnergyPlus surface shading combination report                         |
-        #' | 45  | `slab_ger`   | Slab error summary                                                    |
-        #' | 46  | `slab_gtp`   | Slab ground temperature output                                        |
-        #' | 47  | `slab_out`   | Slab IDF output                                                       |
-        #' | 48  | `sln`        | EnergyPlus `Output:Surfaces:List, Lines` output                       |
-        #' | 49  | `sqlite`     | EnergyPlus SQLite output                                              |
-        #' | 50  | `sqlite_err` | EnergyPlus SQLite error summary                                       |
-        #' | 51  | `ssz`        | EnergyPlus system sizing outputs in CSV, TAB or TXT format            |
-        #' | 52  | `svg`        | HVAC-Diagram HVAC diagram output                                      |
-        #' | 53  | `table`      | EnergyPlus tabular outputs in CSV, TAB, TXT, HTM, or XML format       |
-        #' | 54  | `variable`   | EnergyPlus report variable CSV output                                 |
-        #' | 55  | `wrl`        | EnergyPlus `Output:Surfaces:List, VRML` output                        |
-        #' | 56  | `zsz`        | EnergyPlus system sizing outputs in CSV, TAB or TXT format            |
-        #' | 57  | `resource`   | External file resources used for the simulation, e.g. `Schedule:File` |
+        #' | 39  | `psz`        | EnergyPlus plant component sizing outputs in CSV, TAB or TXT format   |
+        #' | 40  | `rdd`        | EnergyPlus report variable names                                      |
+        #' | 41  | `rvaudit`    | ReadVarsESO input echo                                                |
+        #' | 42  | `sci`        | EnergyPlus cost benefit calculation information                       |
+        #' | 43  | `screen`     | EnergyPlus window screen transmittance map output                     |
+        #' | 44  | `shading`    | EnergyPlus surface shading CSV output                                 |
+        #' | 45  | `shd`        | EnergyPlus surface shading combination report                         |
+        #' | 46  | `slab_ger`   | Slab error summary                                                    |
+        #' | 47  | `slab_gtp`   | Slab ground temperature output                                        |
+        #' | 48  | `slab_out`   | Slab IDF output                                                       |
+        #' | 49  | `sln`        | EnergyPlus `Output:Surfaces:List, Lines` output                       |
+        #' | 50  | `spsz`       | EnergyPlus space sizing outputs in CSV, TAB or TXT format             |
+        #' | 51  | `sqlite`     | EnergyPlus SQLite output                                              |
+        #' | 52  | `sqlite_err` | EnergyPlus SQLite error summary                                       |
+        #' | 53  | `ssz`        | EnergyPlus system sizing outputs in CSV, TAB or TXT format            |
+        #' | 54  | `svg`        | HVAC-Diagram HVAC diagram output                                      |
+        #' | 55  | `table`      | EnergyPlus tabular outputs in CSV, TAB, TXT, HTM, or XML format       |
+        #' | 56  | `variable`   | EnergyPlus report variable CSV output                                 |
+        #' | 57  | `wrl`        | EnergyPlus `Output:Surfaces:List, VRML` output                        |
+        #' | 58  | `zsz`        | EnergyPlus zone sizing outputs in CSV, TAB or TXT format              |
+        #' | 59  | `resource`   | External file resources used for the simulation, e.g. `Schedule:File` |
         #'
         #' @param simplify If `TRUE`, a character vector of EnergyPlus input
         #' and output file names in the output directory is given. If `FALSE`, a
@@ -1316,6 +1321,17 @@ job_locate_output <- function(self, private, suffix = ".err", strict = TRUE, mus
             warning("Simulation ended with errors. Simulation results ",
                 "may not be correct.", call. = FALSE)
 
+        # Verify against the latest run's file inventory so stale outputs
+        # left on disk from an earlier run in the same directory are rejected.
+        if (!run__inventory_has_output(private$m_job, out)) {
+            abort(
+                sprintf(
+                    "Simulation output '%s' was not produced by the latest run.",
+                    basename(out)
+                ),
+                "missing_output_file"
+            )
+        }
     }
 
     if (must_exist) checkmate::assert_file_exists(out, "r", .var.name = "output file")

@@ -486,6 +486,30 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     unlink(file.path(dir_csv, "1ZoneUncontrolled.csv"), expand = FALSE)
     expect_error(read_job(m_csv, validate = TRUE, verify = "error"))
 
+    # Re-running minimal -> csv in the same dir must reject stale .sql/.rdd/.err (sync & bg)
+    dir_stale <- file.path(root, "same_dir_stale")
+    job_stale <- eplus_job(idf_path, NULL)
+    job_stale$run(dir = dir_stale, echo = FALSE, output = "minimal")
+    expect_gt(nrow(job_stale$report_data()), 0L)
+    job_stale$run(dir = dir_stale, echo = FALSE, output = "csv")
+    expect_true(file.exists(file.path(dir_stale, "1ZoneUncontrolled.sql")))
+    expect_error(job_stale$report_data(), class = "eplusr_error_missing_output_file")
+    expect_error(job_stale$read_rdd(), class = "eplusr_error_missing_output_file")
+    expect_error(job_stale$errors(), class = "eplusr_error_missing_output_file")
+    expect_error(job_stale$locate_output(".sql", strict = TRUE), class = "eplusr_error_missing_output_file")
+    expect_true(file.exists(job_stale$locate_output(".csv", strict = TRUE)))
+
+    bg_has_output <- tryCatch(
+        callr::r(function() "output" %in% names(formals(eplusr::energyplus))),
+        error = function(e) FALSE
+    )
+    if (bg_has_output) {
+        job_stale$run(dir = dir_stale, wait = FALSE, echo = FALSE, output = "csv")
+        while (job_stale$status()$alive) Sys.sleep(0.1)
+        expect_true(job_stale$status()$successful)
+        expect_error(job_stale$report_data(), class = "eplusr_error_missing_output_file")
+    }
+
     # Cross-version parity when a pre-9.4 EnergyPlus (e.g. 9.3.0) is also installed
     if (is_avail_eplus("9.3.0")) {
         idf93_path <- file.path(root, "1ZoneUncontrolled93.idf")

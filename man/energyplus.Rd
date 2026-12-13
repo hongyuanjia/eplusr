@@ -247,9 +247,12 @@ accepted.
 On EnergyPlus v9.4+, \code{OutputControl:Files} is configured in the temporary
 simulation copy of the IDF (with \verb{Output EIO} kept enabled internally when
 \code{"sql"} is requested so SQLite \code{InitializationSummary} tables remain
-complete); only whitelisted outputs are moved into \code{output_dir}, leaving
-pre-existing files untouched and aborting if a kept output conflicts with
-an input or external resource file. Default: \code{"default"}.
+complete). For non-default profiles, pre-existing files in \code{output_dir}
+are not speculatively cleaned before running; only requested outputs
+produced in the temporary simulation directory are moved into \code{output_dir}
+(overwriting matching non-protected outputs). Across all profiles,
+execution aborts before overwriting protected input models, weather files,
+\code{resources}, or IDF external file dependencies. Default: \code{"default"}.
 }}
 }
 \value{

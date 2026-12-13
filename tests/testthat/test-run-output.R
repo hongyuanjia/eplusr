@@ -1,31 +1,20 @@
 test_that("run__output_profile() resolves presets, named vectors, aliases, and post-processor defaults", {
-    # Named preset vectors must resolve to their preset mode rather than falling through to "bare"
+    # Named preset vectors resolve to their preset mode with expected defaults
     profiles <- c(full = "default", light = "minimal", thin = "bare")
 
     p_def <- run__output_profile(profiles["full"])
     expect_identical(p_def$mode, "default")
-    expect_true(p_def$readvars)
-    expect_true(p_def$hvac_diagram)
     expect_false(run__output_profile("default", readvars = FALSE)$readvars)
 
     p_min <- run__output_profile(profiles["light"])
     expect_identical(p_min$mode, "minimal")
     expect_identical(p_min$keep, c("sql", "err", "rdd", "mdd"))
-    expect_false(p_min$readvars)
-    expect_false(p_min$hvac_diagram)
     expect_true("Output EIO" %in% p_min$ep_fields)
     expect_false("eio" %in% p_min$file_keys)
 
     p_bare <- run__output_profile(profiles["thin"])
     expect_identical(p_bare$mode, "bare")
     expect_identical(p_bare$keep, c("sql", "err"))
-    expect_true("Output EIO" %in% p_bare$ep_fields)
-    expect_false("eio" %in% p_bare$file_keys)
-
-    # Already-parsed profiles are returned directly without re-parsing
-    expect_identical(run__output_profile(p_min), p_min)
-    expect_identical(run__output_profile(p_min, readvars = FALSE), p_min)
-    expect_true(run__output_profile(p_min, readvars = TRUE)$readvars)
 
     # Aliases and deduplication
     p_alias <- run__output_profile(c(

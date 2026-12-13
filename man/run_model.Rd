@@ -102,9 +102,12 @@ skipping \code{ReadVarsESO} and \code{HVAC_Diagram}), \code{"bare"} (\code{c("sq
 skipping \code{ReadVarsESO} and \code{HVAC_Diagram}), or a non-empty character vector
 of output types (e.g. \code{c("sql", "err", "eio")}; see \code{\link[=energyplus]{energyplus()}} for all
 supported types and aliases). On EnergyPlus v9.4+, \code{OutputControl:Files} is
-configured in the temporary simulation copy of the IDF; only whitelisted
-outputs are moved into \code{output_dir}, leaving pre-existing files untouched
-and aborting on conflicts with input or resource files. Default: \code{"default"}.}
+configured in the temporary simulation copy of the IDF; for non-default
+profiles, pre-existing files in \code{output_dir} are not speculatively cleaned
+before running, only requested outputs produced in the temporary
+simulation directory are moved into \code{output_dir} (overwriting matching
+non-protected outputs), and execution aborts before overwriting protected
+input models, weather files, or external dependencies. Default: \code{"default"}.}
 }
 \value{
 \itemize{

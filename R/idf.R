@@ -2688,10 +2688,12 @@ Idf <- R6::R6Class(classname = "Idf",
         #'   types (e.g. `c("sql", "err", "eio")`; see [energyplus()] for all
         #'   supported types and aliases). On EnergyPlus v9.4+,
         #'   `OutputControl:Files` is configured in the temporary simulation
-        #'   copy of the IDF without modifying this `Idf` object; only
-        #'   whitelisted outputs are moved into `dir`, leaving pre-existing
-        #'   files untouched and aborting on conflicts with input or resource
-        #'   files. Default: `"default"`.
+        #'   copy of the IDF without modifying this `Idf` object; pre-existing
+        #'   files in `dir` are not speculatively cleaned before running, only
+        #'   requested outputs produced in the temporary simulation directory
+        #'   are moved into `dir` (overwriting matching non-protected outputs),
+        #'   and execution aborts before overwriting protected input models,
+        #'   weather files, or external dependencies. Default: `"default"`.
         #'
         run = function(
             weather,

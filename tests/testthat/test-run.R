@@ -2436,6 +2436,20 @@ describe("run-api", {
             low$run$process$get_result()$run$api$phase,
             "completed"
         )
+
+        # Background API output profile gating and stale-SQL rejection
+        bg_dir <- file.path(fixture$directory, "bg-profile")
+        bg_job <- eplus_job(fixture$model, fixture$weather)
+        bg_job$run(dir = bg_dir, backend = "api", wait = FALSE, echo = FALSE, output = "minimal")
+        while (bg_job$status()$alive) Sys.sleep(0.1)
+        expect_true(bg_job$status()$successful)
+        expect_gt(nrow(bg_job$report_data()), 0L)
+
+        bg_job$run(dir = bg_dir, backend = "api", wait = FALSE, echo = FALSE, output = "csv")
+        while (bg_job$status()$alive) Sys.sleep(0.1)
+        expect_true(bg_job$status()$successful)
+        expect_true(file.exists(file.path(bg_dir, "model.sql")))
+        expect_error(bg_job$report_data(), class = "eplusr_error_missing_output_file")
     })
 
     test_that("stock API controls stop safely and independent parallel jobs retain identity", {
@@ -3364,6 +3378,29 @@ describe("run-api", {
         expect_false(file.exists(file.path(dir_pre, "model.eio")))
         expect_false(file.exists(file.path(dir_pre, "model.rdd")))
 
+        # 1b. Legacy suffix "bare" run must not wipe pre-existing legacy/preprocessor files
+        dir_leg <- file.path(root, "preexisting_legacy")
+        dir.create(dir_leg)
+        model_leg <- file.path(dir_leg, "model.idf")
+        file.copy(src_1z, model_leg)
+        keep_leg <- c("epluspsz.csv", "eplusspsz.csv", "in.idf", "MonthlyResults.csv")
+        for (f in keep_leg) writeLines(paste("keep", f), file.path(dir_leg, f))
+
+        res_leg <- energyplus(
+            model_leg,
+            NULL,
+            output_dir = dir_leg,
+            output_suffix = "L",
+            design_day = TRUE,
+            echo = FALSE,
+            output = "bare"
+        )
+        expect_identical(res_leg$exit_status, 0L)
+        for (f in keep_leg) {
+            expect_identical(readLines(file.path(dir_leg, f)), paste("keep", f))
+        }
+        expect_true(all(c("eplusout.sql", "eplusout.err") %in% list.files(dir_leg)))
+
         # 2. Glob-like filename case[1].idf must not delete pre-existing case1.dxf
         check_glob_case <- function(ver, tag) {
             d <- file.path(root, tag)
@@ -3432,6 +3469,72 @@ describe("run-api", {
             class = "eplusr_error_output_file_collision"
         )
         expect_identical(readLines(file.path(dir_collide, "model.csv")), "99,99,99")
+
+        # 3b. Mixed local (already in output_dir) + external resources keep local paths protected
+        ext_extra <- file.path(res_src_dir, "extra.csv")
+        writeLines("1,2,3", ext_extra)
+
+        dir_mix <- file.path(root, "res_mixed")
+        dir.create(dir_mix)
+        model_mix <- file.path(dir_mix, "model.idf")
+        file.copy(src_1z, model_mix)
+        local_csv <- file.path(dir_mix, "model.csv")
+        writeLines("keep local", local_csv)
+
+        expect_error(
+            energyplus(
+                model_mix,
+                NULL,
+                output_dir = dir_mix,
+                design_day = TRUE,
+                echo = FALSE,
+                resources = c(local_csv, ext_extra),
+                output = "variable"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_identical(readLines(local_csv), "keep local")
+
+        res_mix_ok <- energyplus(
+            model_mix,
+            NULL,
+            output_dir = dir_mix,
+            design_day = TRUE,
+            echo = FALSE,
+            resources = c(local_csv, ext_extra),
+            output = "meter"
+        )
+        expect_identical(res_mix_ok$exit_status, 0L)
+        expect_identical(readLines(local_csv), "keep local")
+        expect_identical(sort(res_mix_ok$file$resource), c("extra.csv", "model.csv"))
+
+        # 3c. Schedule:File absolute dependency inside output_dir is protected with copy_external = FALSE
+        dir_extdep <- file.path(root, "extdep_nocopy")
+        dir.create(dir_extdep)
+        sched_csv <- file.path(dir_extdep, "model.csv")
+        writeLines(c("Hour,Val", rep("1", 8760L)), sched_csv)
+        idf_dep <- read_idf(src_1z)
+        idf_dep$add(
+            Schedule_File = list(
+                Name = "ExtSched",
+                File_Name = sched_csv,
+                Column_Number = 1L,
+                Rows_to_Skip_at_Top = 1L
+            )
+        )
+        model_dep <- file.path(root, "model.idf")
+        idf_dep$save(model_dep, overwrite = TRUE, copy_external = FALSE)
+        job_dep <- eplus_job(model_dep, NULL)
+        expect_error(
+            job_dep$run(
+                dir = dir_extdep,
+                copy_external = FALSE,
+                echo = FALSE,
+                output = "variable"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_identical(readLines(sched_csv, n = 1L), "Hour,Val")
 
         # 4. mtr stays separate from meter, and default + readvars = FALSE tracks eso/mtr
         dir_mtr <- file.path(root, "cust_mtr")
@@ -3518,6 +3621,52 @@ describe("run-api", {
             ),
             class = "eplusr_error_output_profile_apply"
         )
+
+        # 6b. run_multi(expand_obj = FALSE) cleans up EPTEMP on parse failure (sync and bg)
+        dir_bad_sync <- file.path(root, "parse_fail_multi_sync")
+        dir.create(dir_bad_sync)
+        expect_error(
+            run_multi(
+                model_bad,
+                NA_character_,
+                output_dir = dir_bad_sync,
+                design_day = TRUE,
+                expand_obj = FALSE,
+                wait = TRUE,
+                echo = FALSE,
+                output = "minimal"
+            ),
+            class = "eplusr_error_output_profile_apply"
+        )
+        expect_identical(
+            list.dirs(dir_bad_sync, full.names = FALSE, recursive = FALSE),
+            character()
+        )
+
+        bg_has_output <- tryCatch(
+            callr::r(function() "output" %in% names(formals(eplusr::energyplus))),
+            error = function(e) FALSE
+        )
+        if (bg_has_output) {
+            dir_bad_bg <- file.path(root, "parse_fail_multi_bg")
+            dir.create(dir_bad_bg)
+            proc_bad <- run_multi(
+                model_bad,
+                NA_character_,
+                output_dir = dir_bad_bg,
+                design_day = TRUE,
+                expand_obj = FALSE,
+                wait = FALSE,
+                echo = FALSE,
+                output = "minimal"
+            )
+            proc_bad$wait(30000)
+            expect_error(proc_bad$get_result())
+            expect_identical(
+                list.dirs(dir_bad_bg, full.names = FALSE, recursive = FALSE),
+                character()
+            )
+        }
     })
 })
 

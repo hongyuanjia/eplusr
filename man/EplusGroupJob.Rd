@@ -421,9 +421,12 @@ skipping \code{HVAC_Diagram}), or a non-empty character vector of output
 types (e.g. \code{c("sql", "err", "eio")}; see \code{\link[=energyplus]{energyplus()}} for all
 supported types and aliases). On EnergyPlus v9.4+,
 \code{OutputControl:Files} is configured in the temporary simulation
-copy of each IDF; only whitelisted outputs are moved into \code{dir},
-leaving pre-existing files untouched and aborting on conflicts with
-input or resource files. Default: \code{"default"}.}
+copy of each IDF; pre-existing files in \code{dir} are not speculatively
+cleaned before running, only requested outputs produced in the
+temporary simulation directory are moved into \code{dir} (overwriting
+matching non-protected outputs), and execution aborts before
+overwriting protected input models, weather files, or external
+dependencies. Default: \code{"default"}.}
     }
     \if{html}{\out{</div>}}
   }
@@ -689,25 +692,27 @@ returned list.\tabular{lll}{
    36 \tab \code{mtd} \tab EnergyPlus meter details \cr
    37 \tab \code{mtr} \tab EnergyPlus meter output \cr
    38 \tab \code{perflog} \tab EnergyPlus log for `PerformancePrecisionTradeoffs \cr
-   39 \tab \code{rdd} \tab EnergyPlus report variable names \cr
-   40 \tab \code{rvaudit} \tab ReadVarsESO input echo \cr
-   41 \tab \code{sci} \tab EnergyPlus cost benefit calculation information \cr
-   42 \tab \code{screen} \tab EnergyPlus window screen transmittance map output \cr
-   43 \tab \code{shading} \tab EnergyPlus surface shading CSV output \cr
-   44 \tab \code{shd} \tab EnergyPlus surface shading combination report \cr
-   45 \tab \code{slab_ger} \tab Slab error summary \cr
-   46 \tab \code{slab_gtp} \tab Slab ground temperature output \cr
-   47 \tab \code{slab_out} \tab Slab IDF output \cr
-   48 \tab \code{sln} \tab EnergyPlus \verb{Output:Surfaces:List, Lines} output \cr
-   49 \tab \code{sqlite} \tab EnergyPlus SQLite output \cr
-   50 \tab \code{sqlite_err} \tab EnergyPlus SQLite error summary \cr
-   51 \tab \code{ssz} \tab EnergyPlus system sizing outputs in CSV, TAB or TXT format \cr
-   52 \tab \code{svg} \tab HVAC-Diagram HVAC diagram output \cr
-   53 \tab \code{table} \tab EnergyPlus tabular outputs in CSV, TAB, TXT, HTM, or XML format \cr
-   54 \tab \code{variable} \tab EnergyPlus report variable CSV output \cr
-   55 \tab \code{wrl} \tab EnergyPlus \verb{Output:Surfaces:List, VRML} output \cr
-   56 \tab \code{zsz} \tab EnergyPlus system sizing outputs in CSV, TAB or TXT format \cr
-   57 \tab \code{resource} \tab External file resources used for the simulation, e.g. \code{Schedule:File} \cr
+   39 \tab \code{psz} \tab EnergyPlus plant component sizing outputs in CSV, TAB or TXT format \cr
+   40 \tab \code{rdd} \tab EnergyPlus report variable names \cr
+   41 \tab \code{rvaudit} \tab ReadVarsESO input echo \cr
+   42 \tab \code{sci} \tab EnergyPlus cost benefit calculation information \cr
+   43 \tab \code{screen} \tab EnergyPlus window screen transmittance map output \cr
+   44 \tab \code{shading} \tab EnergyPlus surface shading CSV output \cr
+   45 \tab \code{shd} \tab EnergyPlus surface shading combination report \cr
+   46 \tab \code{slab_ger} \tab Slab error summary \cr
+   47 \tab \code{slab_gtp} \tab Slab ground temperature output \cr
+   48 \tab \code{slab_out} \tab Slab IDF output \cr
+   49 \tab \code{sln} \tab EnergyPlus \verb{Output:Surfaces:List, Lines} output \cr
+   50 \tab \code{spsz} \tab EnergyPlus space sizing outputs in CSV, TAB or TXT format \cr
+   51 \tab \code{sqlite} \tab EnergyPlus SQLite output \cr
+   52 \tab \code{sqlite_err} \tab EnergyPlus SQLite error summary \cr
+   53 \tab \code{ssz} \tab EnergyPlus system sizing outputs in CSV, TAB or TXT format \cr
+   54 \tab \code{svg} \tab HVAC-Diagram HVAC diagram output \cr
+   55 \tab \code{table} \tab EnergyPlus tabular outputs in CSV, TAB, TXT, HTM, or XML format \cr
+   56 \tab \code{variable} \tab EnergyPlus report variable CSV output \cr
+   57 \tab \code{wrl} \tab EnergyPlus \verb{Output:Surfaces:List, VRML} output \cr
+   58 \tab \code{zsz} \tab EnergyPlus zone sizing outputs in CSV, TAB or TXT format \cr
+   59 \tab \code{resource} \tab External file resources used for the simulation, e.g. \code{Schedule:File} \cr
 }
   }
   \subsection{Returns}{

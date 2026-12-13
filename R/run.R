@@ -136,14 +136,19 @@ path_eplus_dataset <- function(ver, file, strict = FALSE) {
 #' @export
 #' @author Hongyuan Jia
 clean_wd <- function(path) .clean_wd(path, "C")
-.clean_wd <- function(path, suffix_type = c("C", "L", "D"), exclude = NULL) {
+.clean_wd <- function(path, suffix_type = c("C", "L", "D"), exclude = NULL, exclude_keys = NULL) {
     assert_string(path)
     assert_character(exclude, null.ok = TRUE)
+    assert_character(exclude_keys, null.ok = TRUE)
     wd <- dirname(path)
 
     suffix_type <- match.arg(suffix_type)
 
-    out_files <- unlist(get_eplus_output_name(path, suffix_type), use.names = FALSE)
+    # Keep historical clean_wd() deletion scope without speculatively wiping
+    # pre-existing sizing outputs (spsz/psz) that were not previously cleaned.
+    out_names <- get_eplus_output_name(path, suffix_type)
+    out_names[c("spsz", "psz")] <- NULL
+    out_files <- unlist(out_names, use.names = FALSE)
 
     individuals <- c(
         "Energy+.ini", "Energy+.idd",
@@ -185,6 +190,9 @@ clean_wd <- function(path) .clean_wd(path, "C")
     if (!is.null(exclude)) targets <- setdiff(targets, exclude)
 
     targets <- file.path(wd, targets)
+    if (!is.null(exclude_keys) && length(exclude_keys)) {
+        targets <- targets[!(run__path_key(targets) %chin% exclude_keys)]
+    }
 
     unlink(targets[file.exists(targets)], expand = FALSE)
 }
@@ -1601,9 +1609,12 @@ HVAC_Diagram <- function(bnd, output_dir = NULL, output_prefix = NULL,
 #'   On EnergyPlus v9.4+, `OutputControl:Files` is configured in the temporary
 #'   simulation copy of the IDF (with `Output EIO` kept enabled internally when
 #'   `"sql"` is requested so SQLite `InitializationSummary` tables remain
-#'   complete); only whitelisted outputs are moved into `output_dir`, leaving
-#'   pre-existing files untouched and aborting if a kept output conflicts with
-#'   an input or external resource file. Default: `"default"`.
+#'   complete). For non-default profiles, pre-existing files in `output_dir`
+#'   are not speculatively cleaned before running; only requested outputs
+#'   produced in the temporary simulation directory are moved into `output_dir`
+#'   (overwriting matching non-protected outputs). Across all profiles,
+#'   execution aborts before overwriting protected input models, weather files,
+#'   `resources`, or IDF external file dependencies. Default: `"default"`.
 #'
 #' @keywords internal
 #' @return
@@ -1858,8 +1869,25 @@ ep_pipeline_init <- function(
     committed <- FALSE
     on.exit(if (!committed) ep_pipeline_cleanup(pipe), add = TRUE)
 
-    # clean output directory
-    .clean_wd(pipe$path_out(cmd$model), output_suffix)
+    # compute protected input, resource, and external dependency paths before
+    # any directory cleanup or file transfers
+    orig_resources <- resources
+    ext_deps <- run__model_external_deps(pipe)
+    pipe$protected_paths <- run__protected_output_paths(
+        pipe,
+        resources = orig_resources,
+        extra_paths = ext_deps
+    )
+
+    # clean output directory only for default profile while preserving protected files;
+    # non-default profiles leave pre-existing files untouched and overwrite only kept outputs
+    if (identical(output_profile$mode, "default")) {
+        .clean_wd(
+            pipe$path_out(cmd$model),
+            output_suffix,
+            exclude_keys = pipe$protected_paths
+        )
+    }
 
     file <- list()
     # create "in.i[dm]f" file in the simulation directory
@@ -1871,12 +1899,11 @@ ep_pipeline_init <- function(
     }
 
     # make sure resources are copied to both temporary and output directories
-    if (!is.null(resources)) {
-        file_copy(resources, pipe$path_sim(resources))
-        resources <- file_copy(resources, pipe$path_out(resources))
+    if (!is.null(orig_resources)) {
+        file_copy(orig_resources, pipe$path_sim(orig_resources))
+        resources <- file_copy(orig_resources, pipe$path_out(orig_resources))
     }
     pipe$resources <- resources
-    pipe$protected_paths <- run__protected_output_paths(pipe)
 
     # initialize file fields in exact order matching run_energyplus()
     file$imf <- NA_character_
@@ -2773,6 +2800,11 @@ do_sim <- function(state) {
     ready <- which(state$jobs$status == "ready")
     if (!length(ready)) return(state)
 
+    # Clean up any EPTEMP-* directories or processes created inside this tick
+    # if launching a pipeline fails before the updated state list is returned.
+    committed <- FALSE
+    on.exit(if (!committed) kill_all_sims(state), add = TRUE)
+
     adapter <- state$adapter %||% default_sim_runner_adapter()
     epmacro <- isTRUE(state$options$epmacro %||% TRUE)
     expand_obj <- isTRUE(state$options$expand_obj %||% TRUE)
@@ -2827,6 +2859,7 @@ do_sim <- function(state) {
 
     ep_sim_emit_completed(state, completed_idx)
 
+    committed <- TRUE
     state
 }
 
@@ -2989,9 +3022,12 @@ pre_job_inputs <- function(model, weather, output_dir, design_day = FALSE, annua
 #'   skipping `ReadVarsESO` and `HVAC_Diagram`), or a non-empty character vector
 #'   of output types (e.g. `c("sql", "err", "eio")`; see [energyplus()] for all
 #'   supported types and aliases). On EnergyPlus v9.4+, `OutputControl:Files` is
-#'   configured in the temporary simulation copy of the IDF; only whitelisted
-#'   outputs are moved into `output_dir`, leaving pre-existing files untouched
-#'   and aborting on conflicts with input or resource files. Default: `"default"`.
+#'   configured in the temporary simulation copy of the IDF; for non-default
+#'   profiles, pre-existing files in `output_dir` are not speculatively cleaned
+#'   before running, only requested outputs produced in the temporary
+#'   simulation directory are moved into `output_dir` (overwriting matching
+#'   non-protected outputs), and execution aborts before overwriting protected
+#'   input models, weather files, or external dependencies. Default: `"default"`.
 #'
 #' @param expand_obj Whether to run ExpandObjects preprocessor before simulation.
 #'        Default: TRUE.

@@ -536,6 +536,18 @@ run__apply_output_profile <- function(pipe) {
         eplus_ver = pipe$eplus_ver,
         in_place = TRUE
     )
+    # Protect any external dependencies revealed after EPMacro/ExpandObjects
+    ext_deps <- run__idf_external_dep_paths(
+        idf,
+        c(pipe$cmd$output_dir, dirname(pipe$cmd$model))
+    )
+    if (length(ext_deps)) {
+        pipe$protected_paths <- unique(c(
+            pipe$protected_paths,
+            run__path_key(ext_deps),
+            run__path_key(normalizePath(ext_deps, mustWork = FALSE))
+        ))
+    }
     if (isTRUE(attr(idf, "output_modified"))) {
         write_lines(idf$to_string(), pipe$cmd$idf)
         return(invisible(TRUE))
@@ -589,14 +601,108 @@ run__path_key <- function(path) {
     if (os_type() %in% c("windows", "macos")) tolower(norm) else norm
 }
 
-# Collect comparable path keys for protected input model, weather, and external
-# resource files in output_dir that simulation outputs must never overwrite.
-run__protected_output_paths <- function(pipe) {
-    paths <- c(
-        if (!is.null(pipe$cmd$model)) pipe$path_out(pipe$cmd$model),
-        if (!is.null(pipe$cmd$weather)) pipe$path_out(pipe$cmd$weather),
-        if (!is.null(pipe$resources) && length(pipe$resources)) pipe$resources
+# Collect external file dependency paths referenced by a parsed Idf across
+# `base_dirs`, preserving unresolved paths alongside normalized targets so
+# symlinked files inside output_dir remain protected from output overwrites.
+run__idf_external_dep_paths <- function(idf, base_dirs) {
+    if (!is_idf(idf) || !length(base_dirs)) {
+        return(character())
+    }
+    base_dirs <- unique(base_dirs[!is.na(base_dirs) & nzchar(base_dirs)])
+    base_dirs <- base_dirs[dir.exists(base_dirs)]
+    if (!length(base_dirs)) {
+        return(character())
+    }
+
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+    if (!idf_has_external_dep_class(idd_env, idf_env)) {
+        return(character())
+    }
+
+    out <- character()
+    for (bdir in base_dirs) {
+        val <- tryCatch(
+            get_idf_external_deps(idd_env, idf_env, base_dir = bdir),
+            error = function(e) data.table()
+        )
+        if (!nrow(val)) {
+            next
+        }
+        paths <- val$path
+        non_py <- if ("class_name" %in% names(val)) {
+            val$class_name != "PythonPlugin:Instance"
+        } else {
+            rep.int(TRUE, nrow(val))
+        }
+        if (any(non_py) && "value_chr" %in% names(val)) {
+            raw <- val$value_chr[non_py]
+            raw <- raw[!is.na(raw) & nzchar(raw)]
+            if (length(raw)) {
+                raw_resolved <- data.table::fifelse(
+                    is_abs_path(raw),
+                    raw,
+                    file.path(bdir, raw)
+                )
+                paths <- c(paths, raw_resolved)
+            }
+        }
+        out <- c(out, paths[!is.na(paths) & nzchar(paths)])
+    }
+    unique(out)
+}
+
+# Detect external file dependency paths referenced by pipe$cmd$model so
+# simulation outputs cannot overwrite them even when copy_external = FALSE.
+# Uses a fast fixed-string pre-scan to avoid parsing models without external
+# dependency classes.
+run__model_external_deps <- function(pipe) {
+    model <- pipe$cmd$model
+    if (is.null(model) || !file.exists(model)) {
+        return(character())
+    }
+    if (!job_model_store_file_has_ext_class(model)) {
+        return(character())
+    }
+    idd <- run__resolve_output_idd(pipe)
+    if (is.null(idd)) {
+        return(character())
+    }
+    idf <- tryCatch(
+        with_silent(read_idf(model, idd = idd)),
+        error = function(e) NULL
     )
+    if (is.null(idf)) {
+        return(character())
+    }
+    run__idf_external_dep_paths(
+        idf,
+        c(pipe$cmd$output_dir, dirname(model))
+    )
+}
+
+# Collect comparable path keys for protected input model, weather, explicit
+# resources, and IDF external dependency files in output_dir that simulation
+# outputs must never delete or overwrite.
+run__protected_output_paths <- function(
+    pipe,
+    resources = pipe$resources,
+    extra_paths = character()
+) {
+    paths <- c(
+        if (!is.null(pipe$cmd$model)) {
+            c(pipe$cmd$model, pipe$path_out(pipe$cmd$model))
+        },
+        if (!is.null(pipe$cmd$weather)) {
+            c(pipe$cmd$weather, pipe$path_out(pipe$cmd$weather))
+        },
+        if (!is.null(resources) && length(resources)) {
+            c(resources, pipe$path_out(resources))
+        },
+        if (!is.null(extra_paths) && length(extra_paths)) extra_paths
+    )
+    paths <- paths[!is.na(paths) & nzchar(paths)]
     if (!length(paths)) {
         return(character())
     }
@@ -604,6 +710,26 @@ run__protected_output_paths <- function(pipe) {
         run__path_key(paths),
         run__path_key(normalizePath(paths, mustWork = FALSE))
     ))
+}
+
+# Check whether a simulation result's recorded file inventory includes
+# `target_path`. Returns TRUE when no inventory is present (e.g. legacy or
+# synthetic test mocks without a `file` list).
+run__inventory_has_output <- function(result, target_path) {
+    if (!is.list(result) || !is.list(result$file)) {
+        return(TRUE)
+    }
+    recorded <- unlist(result$file, recursive = FALSE, use.names = FALSE)
+    recorded <- recorded[!is.na(recorded) & nzchar(recorded)]
+    if (!length(recorded)) {
+        return(FALSE)
+    }
+    target_name <- basename(target_path)
+    if (os_type() %in% c("windows", "macos")) {
+        tolower(target_name) %chin% tolower(recorded)
+    } else {
+        target_name %chin% recorded
+    }
 }
 
 # Abort before moving a kept simulation output into output_dir if its target

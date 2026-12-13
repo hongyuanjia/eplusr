@@ -986,4 +986,25 @@ test_that("EplusGroupJob$run() supports output profiles", {
         sort(list.files(file.path(out_dir, "1ZoneUncontrolled"))),
         sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.sql", "1ZoneUncontrolled.err"))
     )
+
+    # Re-running minimal -> csv in the same dir rejects stale .sql (sync and background)
+    dir_stale <- file.path(root, "same_dir_stale")
+    grp$run(dir = dir_stale, echo = FALSE, output = "minimal")
+    expect_gt(nrow(grp$report_data()), 0L)
+    grp$run(dir = dir_stale, echo = FALSE, output = "csv")
+    expect_true(file.exists(file.path(dir_stale, "1ZoneUncontrolled", "1ZoneUncontrolled.sql")))
+    expect_error(grp$report_data(), "Path does not exist")
+    expect_error(grp$read_rdd(), "Path does not exist")
+    expect_error(grp$errors(), "Path does not exist")
+
+    bg_has_output <- tryCatch(
+        callr::r(function() "output" %in% names(formals(eplusr::energyplus))),
+        error = function(e) FALSE
+    )
+    if (bg_has_output) {
+        grp$run(dir = dir_stale, wait = FALSE, echo = FALSE, output = "csv")
+        while (grp$status()$alive) Sys.sleep(0.1)
+        expect_true(grp$status()$successful)
+        expect_error(grp$report_data(), "Path does not exist")
+    }
 })
