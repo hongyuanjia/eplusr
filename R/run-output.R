@@ -1,4 +1,4 @@
-# Output profile resolution, v9.4+ IDF configuration, and post-run cleanup helpers
+# Output profile resolution, v9.4+ IDF configuration, and EPTEMP move-boundary helpers
 
 RUN__OUTPUT_PRESETS <- c("default", "minimal", "bare")
 
@@ -8,12 +8,16 @@ RUN__OUTPUT_ALIASES <- c(
     extshd = "shading",
     zone_sizing = "zsz",
     system_sizing = "ssz",
-    plant_component_sizing = "plant_sizing"
+    space_sizing = "spsz",
+    plant_sizing = "psz",
+    plant_component_sizing = "psz"
 )
 
 RUN__OUTPUT_SPECS <- list(
     sql = list(
-        ep_fields = "Output SQLite",
+        # EnergyPlus requires Output EIO = Yes to populate InitializationSummary
+        # tables in SQLite; the .eio file itself is gated out unless requested.
+        ep_fields = c("Output SQLite", "Output EIO"),
         file_keys = "sqlite"
     ),
     sqlite_err = list(
@@ -76,13 +80,13 @@ RUN__OUTPUT_SPECS <- list(
         ep_fields = "Output System Sizing",
         file_keys = "ssz"
     ),
-    space_sizing = list(
+    spsz = list(
         ep_fields = "Output Space Sizing",
-        file_keys = character()
+        file_keys = "spsz"
     ),
-    plant_sizing = list(
+    psz = list(
         ep_fields = "Output Plant Component Sizing",
-        file_keys = character()
+        file_keys = "psz"
     ),
     dxf = list(
         ep_fields = "Output DXF",
@@ -121,7 +125,11 @@ RUN__OUTPUT_SPECS <- list(
         file_keys = "glhe"
     ),
     delight = list(
-        ep_fields = c("Output DelightIn", "Output DelightELdmp", "Output DelightDFdmp"),
+        ep_fields = c(
+            "Output DelightIn",
+            "Output DelightELdmp",
+            "Output DelightDFdmp"
+        ),
         file_keys = "delight"
     ),
     edd = list(
@@ -151,10 +159,6 @@ RUN__OUTPUT_SPECS <- list(
     screen = list(
         ep_fields = "Output Screen",
         file_keys = "screen"
-    ),
-    tarcog = list(
-        ep_fields = "Output Tarcog",
-        file_keys = character()
     ),
     map = list(
         ep_fields = character(),
@@ -210,8 +214,27 @@ RUN__OUTPUT_SPECS <- list(
     )
 )
 
+# Resolve and validate a simulation output profile specification into an
+# internal `eplusr_output_profile` object describing kept output keys,
+# OutputControl:Files fields, and post-processor flags. Already-resolved
+# profiles are returned directly to avoid redundant parsing across internal
+# call layers.
 run__output_profile <- function(output = "default", readvars = NULL) {
     assert_flag(readvars, null.ok = TRUE)
+
+    if (inherits(output, "eplusr_output_profile")) {
+        if (
+            is.null(readvars) ||
+                identical(isTRUE(readvars), isTRUE(output$readvars))
+        ) {
+            return(output)
+        }
+        output <- if (identical(output$mode, "custom")) {
+            output$keep
+        } else {
+            output$mode
+        }
+    }
 
     if (!is.character(output) || !length(output) || anyNA(output)) {
         abort(
@@ -220,7 +243,7 @@ run__output_profile <- function(output = "default", readvars = NULL) {
         )
     }
 
-    vals <- tolower(trimws(output))
+    vals <- unname(tolower(trimws(output)))
     if (any(!nzchar(vals))) {
         abort(
             "'output' cannot contain empty strings.",
@@ -229,15 +252,22 @@ run__output_profile <- function(output = "default", readvars = NULL) {
     }
 
     if (length(vals) == 1L && vals %chin% RUN__OUTPUT_PRESETS) {
-        mode <- vals
+        mode <- vals[[1L]]
         if (identical(mode, "default")) {
-            return(list(
-                mode = "default",
-                keep = NULL,
-                readvars = if (is.null(readvars)) TRUE else isTRUE(readvars),
-                hvac_diagram = TRUE,
-                ep_fields = NULL,
-                file_keys = NULL
+            return(structure(
+                list(
+                    mode = "default",
+                    keep = NULL,
+                    readvars = if (is.null(readvars)) {
+                        TRUE
+                    } else {
+                        isTRUE(readvars)
+                    },
+                    hvac_diagram = TRUE,
+                    ep_fields = NULL,
+                    file_keys = NULL
+                ),
+                class = "eplusr_output_profile"
             ))
         }
         keep <- if (identical(mode, "minimal")) {
@@ -281,17 +311,32 @@ run__output_profile <- function(output = "default", readvars = NULL) {
 
         mode <- "custom"
         keep <- unique(vals)
-        readvars_default <- any(keep %chin% c("csv", "variable", "mtr", "meter"))
-        hvac_diagram <- any(keep %chin% c("bnd", "svg"))
+        readvars_default <- any(keep %chin% c("csv", "variable", "meter"))
+        hvac_diagram <- "svg" %chin% keep
     }
 
-    resolved_readvars <- if (is.null(readvars)) readvars_default else isTRUE(readvars)
-    ep_fields <- unique(unlist(lapply(RUN__OUTPUT_SPECS[keep], "[[", "ep_fields"), use.names = FALSE))
-    file_keys <- unique(unlist(lapply(RUN__OUTPUT_SPECS[keep], "[[", "file_keys"), use.names = FALSE))
+    resolved_readvars <- if (is.null(readvars)) {
+        readvars_default
+    } else {
+        isTRUE(readvars)
+    }
+    ep_fields <- unique(unlist(
+        lapply(RUN__OUTPUT_SPECS[keep], "[[", "ep_fields"),
+        use.names = FALSE
+    ))
+    file_keys <- unique(unlist(
+        lapply(RUN__OUTPUT_SPECS[keep], "[[", "file_keys"),
+        use.names = FALSE
+    ))
 
     if (isTRUE(resolved_readvars)) {
         if ("csv" %chin% keep) {
-            ep_fields <- unique(c(ep_fields, "Output CSV", "Output ESO", "Output MTR"))
+            ep_fields <- unique(c(
+                ep_fields,
+                "Output CSV",
+                "Output ESO",
+                "Output MTR"
+            ))
         }
         if ("variable" %chin% keep) {
             ep_fields <- unique(c(ep_fields, "Output CSV", "Output ESO"))
@@ -299,47 +344,67 @@ run__output_profile <- function(output = "default", readvars = NULL) {
         if ("meter" %chin% keep) {
             ep_fields <- unique(c(ep_fields, "Output CSV", "Output MTR"))
         }
-        if ("mtr" %chin% keep) {
-            ep_fields <- unique(c(ep_fields, "Output CSV", "Output MTR"))
-            file_keys <- unique(c(file_keys, "meter"))
-        }
-        if (!any(keep %chin% c("csv", "variable", "mtr", "meter"))) {
-            # Explicit readvars = TRUE override on minimal/bare/custom without csv/mtr:
-            # enable ESO/MTR generation for ReadVarsESO and keep the resulting CSV outputs.
-            ep_fields <- unique(c(ep_fields, "Output CSV", "Output ESO", "Output MTR"))
+        if (!any(keep %chin% c("csv", "variable", "meter"))) {
+            # Explicit readvars = TRUE override on minimal/bare/custom without
+            # CSV types: enable ESO/MTR inputs for ReadVarsESO and keep CSVs.
+            ep_fields <- unique(c(
+                ep_fields,
+                "Output CSV",
+                "Output ESO",
+                "Output MTR"
+            ))
             file_keys <- unique(c(file_keys, "variable", "meter"))
         }
     }
 
-    list(
-        mode = mode,
-        keep = keep,
-        readvars = resolved_readvars,
-        hvac_diagram = hvac_diagram,
-        ep_fields = ep_fields,
-        file_keys = file_keys
+    structure(
+        list(
+            mode = mode,
+            keep = keep,
+            readvars = resolved_readvars,
+            hvac_diagram = hvac_diagram,
+            ep_fields = ep_fields,
+            file_keys = file_keys
+        ),
+        class = "eplusr_output_profile"
     )
 }
 
+# Locate a usable Idd object for configuring the temporary simulation IDF
+# copy inside EPTEMP, preferring an explicit pipe$idd, then cached versioned
+# IDD, then Energy+.idd beside the resolved EnergyPlus executable.
 run__resolve_output_idd <- function(pipe) {
     is_usable_idd <- function(idd) {
-        is_idd(idd) && isTRUE(tryCatch(idd$is_valid_class("Version"), error = function(e) FALSE))
+        is_idd(idd) &&
+            isTRUE(tryCatch(
+                idd$is_valid_class("Version"),
+                error = function(e) FALSE
+            ))
     }
 
     if (!is.null(pipe$idd) && file.exists(pipe$idd)) {
-        idd <- tryCatch(with_silent(use_idd(pipe$idd)), error = function(e) NULL)
+        idd <- tryCatch(
+            with_silent(use_idd(pipe$idd)),
+            error = function(e) NULL
+        )
         if (is_usable_idd(idd)) return(idd)
     }
 
     if (!is.null(pipe$eplus_ver) && is_avail_idd(pipe$eplus_ver)) {
-        idd <- tryCatch(with_silent(use_idd(pipe$eplus_ver)), error = function(e) NULL)
+        idd <- tryCatch(
+            with_silent(use_idd(pipe$eplus_ver)),
+            error = function(e) NULL
+        )
         if (is_usable_idd(idd)) return(idd)
     }
 
     if (!is.null(pipe$cmd$energyplus)) {
         idd_path <- file.path(dirname(pipe$cmd$energyplus), "Energy+.idd")
         if (file.exists(idd_path)) {
-            idd <- tryCatch(with_silent(use_idd(idd_path)), error = function(e) NULL)
+            idd <- tryCatch(
+                with_silent(use_idd(idd_path)),
+                error = function(e) NULL
+            )
             if (is_usable_idd(idd)) return(idd)
         }
     }
@@ -347,9 +412,22 @@ run__resolve_output_idd <- function(pipe) {
     NULL
 }
 
-run__configure_idf_output <- function(idf, profile, eplus_ver = NULL, in_place = FALSE) {
-    if (!is_idf(idf)) abort("'idf' must be an Idf object.", "invalid_output_profile")
-    if (is.character(profile)) profile <- run__output_profile(profile)
+# Configure Output:SQLite, Output:VariableDictionary, and (on EnergyPlus
+# v9.4+) OutputControl:Files on an Idf object according to `profile`. Clones
+# by default so caller-owned Idf objects are never mutated; passes `in_place =
+# TRUE` only for the temporary EPTEMP copy.
+run__configure_idf_output <- function(
+    idf,
+    profile,
+    eplus_ver = NULL,
+    in_place = FALSE
+) {
+    if (!is_idf(idf)) {
+        abort("'idf' must be an Idf object.", "invalid_output_profile")
+    }
+    if (is.character(profile)) {
+        profile <- run__output_profile(profile)
+    }
     if (identical(profile$mode, "default")) {
         out <- if (in_place) idf else idf$clone(deep = TRUE)
         setattr(out, "output_modified", FALSE)
@@ -358,7 +436,9 @@ run__configure_idf_output <- function(idf, profile, eplus_ver = NULL, in_place =
 
     target <- if (in_place) idf else idf$clone(deep = TRUE)
     ver <- eplus_ver %||% target$version()
-    if (!inherits(ver, "numeric_version")) ver <- numeric_version(as.character(ver))
+    if (!inherits(ver, "numeric_version")) {
+        ver <- numeric_version(as.character(ver))
+    }
 
     modified <- FALSE
     want_sql <- "sql" %chin% profile$keep
@@ -368,7 +448,10 @@ run__configure_idf_output <- function(idf, profile, eplus_ver = NULL, in_place =
         if (want_sql) {
             if (idf_add_output_sqlite(target)) modified <- TRUE
         } else if (ver < "9.4" && target$is_valid_class("Output:SQLite")) {
-            target$del(target$object_id("Output:SQLite", simplify = TRUE), .force = TRUE)
+            target$del(
+                target$object_id("Output:SQLite", simplify = TRUE),
+                .force = TRUE
+            )
             modified <- TRUE
         }
 
@@ -400,6 +483,9 @@ run__configure_idf_output <- function(idf, profile, eplus_ver = NULL, in_place =
     target
 }
 
+# Apply a non-default output profile to the temporary simulation IDF inside
+# EPTEMP before launching EnergyPlus. Aborts clearly instead of silently
+# skipping when the IDD cannot be located or the IDF fails to parse.
 run__apply_output_profile <- function(pipe) {
     profile <- pipe$output_profile
     if (is.null(profile) || identical(profile$mode, "default")) {
@@ -407,20 +493,49 @@ run__apply_output_profile <- function(pipe) {
     }
 
     if (is.null(pipe$cmd$idf) || !file.exists(pipe$cmd$idf)) {
-        return(invisible(FALSE))
+        abort(
+            sprintf(
+                "Failed to apply output profile '%s': simulation IDF '%s' does not exist.",
+                profile$mode,
+                pipe$cmd$idf %||% "<NULL>"
+            ),
+            "output_profile_apply"
+        )
     }
 
     idd <- run__resolve_output_idd(pipe)
     if (is.null(idd)) {
-        return(invisible(FALSE))
+        abort(
+            sprintf(
+                "Failed to apply output profile '%s': unable to locate a valid EnergyPlus IDD for version '%s'.",
+                profile$mode,
+                as.character(pipe$eplus_ver %||% "<unknown>")
+            ),
+            "output_profile_apply"
+        )
     }
 
-    idf <- tryCatch(with_silent(read_idf(pipe$cmd$idf, idd = idd)), error = function(e) NULL)
-    if (is.null(idf)) {
-        return(invisible(FALSE))
-    }
+    idf <- tryCatch(
+        with_silent(read_idf(pipe$cmd$idf, idd = idd)),
+        error = function(e) {
+            abort(
+                sprintf(
+                    "Failed to apply output profile '%s': failed to parse simulation IDF '%s': %s",
+                    profile$mode,
+                    basename(pipe$cmd$model %||% pipe$cmd$idf),
+                    conditionMessage(e)
+                ),
+                "output_profile_apply"
+            )
+        }
+    )
 
-    idf <- run__configure_idf_output(idf, profile, eplus_ver = pipe$eplus_ver, in_place = TRUE)
+    idf <- run__configure_idf_output(
+        idf,
+        profile,
+        eplus_ver = pipe$eplus_ver,
+        in_place = TRUE
+    )
     if (isTRUE(attr(idf, "output_modified"))) {
         write_lines(idf$to_string(), pipe$cmd$idf)
         return(invisible(TRUE))
@@ -429,90 +544,97 @@ run__apply_output_profile <- function(pipe) {
     invisible(FALSE)
 }
 
-run__clean_output_files <- function(pipe, file) {
+# Check whether a simulation output inventory key is allowed to be moved from
+# EPTEMP into output_dir under `profile`.
+run__should_keep_file <- function(profile, key) {
+    if (is.null(profile) || identical(profile$mode, "default")) {
+        return(TRUE)
+    }
+    is.character(key) &&
+        length(key) == 1L &&
+        !is.na(key) &&
+        key %chin% profile$file_keys
+}
+
+# Check whether ReadVarsESO should process the .mtr output under pipe's profile.
+run__want_readvars_mtr <- function(pipe) {
     profile <- pipe$output_profile
     if (is.null(profile) || identical(profile$mode, "default")) {
-        return(file)
+        return(TRUE)
+    }
+    keys <- profile$file_keys
+    "meter" %chin% keys || ("rvaudit" %chin% keys && !"variable" %chin% keys)
+}
+
+# Check whether ReadVarsESO should process the .eso output under pipe's profile.
+run__want_readvars_eso <- function(pipe) {
+    profile <- pipe$output_profile
+    if (is.null(profile) || identical(profile$mode, "default")) {
+        return(TRUE)
+    }
+    keys <- profile$file_keys
+    "variable" %chin% keys || ("rvaudit" %chin% keys && !"meter" %chin% keys)
+}
+
+# Build a comparable path key by normalizing only the parent directory so
+# symlink basenames in output_dir are never dereferenced to external targets.
+run__path_key <- function(path) {
+    if (!length(path)) {
+        return(character())
+    }
+    norm <- file.path(
+        normalizePath(dirname(path), mustWork = FALSE),
+        basename(path)
+    )
+    if (os_type() %in% c("windows", "macos")) tolower(norm) else norm
+}
+
+# Collect comparable path keys for protected input model, weather, and external
+# resource files in output_dir that simulation outputs must never overwrite.
+run__protected_output_paths <- function(pipe) {
+    paths <- c(
+        if (!is.null(pipe$cmd$model)) pipe$path_out(pipe$cmd$model),
+        if (!is.null(pipe$cmd$weather)) pipe$path_out(pipe$cmd$weather),
+        if (!is.null(pipe$resources) && length(pipe$resources)) pipe$resources
+    )
+    if (!length(paths)) {
+        return(character())
+    }
+    unique(c(
+        run__path_key(paths),
+        run__path_key(normalizePath(paths, mustWork = FALSE))
+    ))
+}
+
+# Abort before moving a kept simulation output into output_dir if its target
+# path collides with a protected input model, weather, or resource file.
+run__assert_no_output_collision <- function(pipe, dst, key) {
+    if (!length(dst) || all(is.na(dst))) {
+        return(invisible(NULL))
+    }
+    protected <- pipe$protected_paths
+    if (is.null(protected) || !length(protected)) {
+        return(invisible(NULL))
     }
 
-    output_dir <- pipe$cmd$output_dir
-    protected_keys <- c("idf", "imf", "epw", "resource")
-    keep_keys <- profile$file_keys %||% character()
-
-    # Protect input model, weather, and any external resource files from deletion
-    protected_paths <- character()
-    if (!is.null(pipe$cmd$model)) {
-        protected_paths <- c(protected_paths, pipe$path_out(pipe$cmd$model))
-    }
-    if (!is.null(pipe$cmd$weather)) {
-        protected_paths <- c(protected_paths, pipe$path_out(pipe$cmd$weather))
-    }
-    if (!is.null(pipe$resources) && length(pipe$resources)) {
-        protected_paths <- c(protected_paths, normalizePath(pipe$resources, mustWork = FALSE))
-    }
-    for (pk in intersect(protected_keys, names(file))) {
-        vals <- file[[pk]]
-        vals <- vals[!is.na(vals) & nzchar(vals)]
-        if (length(vals)) {
-            protected_paths <- c(protected_paths, normalizePath(file.path(output_dir, vals), mustWork = FALSE))
-        }
-    }
-    protected_paths <- unique(protected_paths)
-
-    # Map kept inventory keys to get_eplus_output_name() keys (handles legacy 'epxidf' typo)
-    keep_name_keys <- keep_keys
-    if ("expidf" %chin% keep_keys) {
-        keep_name_keys <- c(keep_name_keys, "epxidf")
+    valid <- dst[!is.na(dst) & nzchar(dst)]
+    if (!length(valid)) {
+        return(invisible(NULL))
     }
 
-    all_out_names <- get_eplus_output_name(pipe$cmd$output_prefix, pipe$output_suffix)
-
-    # Protect all kept output file paths in case any output category shares a filename
-    kept_out_files <- unlist(all_out_names[intersect(names(all_out_names), keep_name_keys)], use.names = FALSE)
-    kept_paths <- if (length(kept_out_files)) {
-        normalizePath(file.path(output_dir, kept_out_files), mustWork = FALSE)
-    } else {
-        character()
-    }
-    for (kk in intersect(keep_keys, names(file))) {
-        vals <- file[[kk]]
-        vals <- vals[!is.na(vals) & nzchar(vals)]
-        if (length(vals)) {
-            kept_paths <- c(kept_paths, normalizePath(file.path(output_dir, vals), mustWork = FALSE))
-        }
-    }
-    kept_paths <- unique(kept_paths)
-
-    # Collect all non-whitelisted EnergyPlus output files for removal
-    drop_name_keys <- setdiff(names(all_out_names), keep_name_keys)
-    drop_candidates <- unlist(all_out_names[drop_name_keys], use.names = FALSE)
-    drop_paths <- if (length(drop_candidates)) {
-        normalizePath(file.path(output_dir, drop_candidates), mustWork = FALSE)
-    } else {
-        character()
+    hit <- run__path_key(valid) %chin% protected
+    if (any(hit)) {
+        bad <- unique(basename(valid[hit]))
+        abort(
+            sprintf(
+                "Simulation output %s (type '%s') conflicts with protected input or resource file %s. Rename the conflicting file or exclude this output type.",
+                collapse_chr(bad),
+                key %||% "<unknown>",
+                collapse_chr(bad)
+            ),
+            "output_file_collision"
+        )
     }
 
-    drop_file_keys <- setdiff(names(file), c(protected_keys, keep_keys))
-    for (dk in drop_file_keys) {
-        vals <- file[[dk]]
-        vals <- vals[!is.na(vals) & nzchar(vals)]
-        if (length(vals)) {
-            drop_paths <- c(drop_paths, normalizePath(file.path(output_dir, vals), mustWork = FALSE))
-        }
-    }
-
-    drop_paths <- setdiff(unique(drop_paths), c(protected_paths, kept_paths))
-    if (length(drop_paths)) {
-        exist_drop <- drop_paths[file.exists(drop_paths)]
-        if (length(exist_drop)) {
-            unlink(exist_drop)
-        }
-    }
-
-    # Reflect removed files in the finalized file inventory
-    for (dk in drop_file_keys) {
-        file[[dk]] <- NA_character_
-    }
-
-    file
+    invisible(NULL)
 }

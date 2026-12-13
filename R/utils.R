@@ -584,7 +584,9 @@ file_copy <- function(from, to, copy.date = TRUE, copy.mode = TRUE, err_title = 
 # file_rename {{{
 file_rename <- function(from, to, err_title = NULL) {
     from <- normalizePath(from, mustWork = TRUE)
-    to <- normalizePath(to, mustWork = FALSE)
+    sep <- if (is_windows()) "\\" else "/"
+    to_dir <- normalizePath(dirname(to), mustWork = FALSE)
+    to <- paste0(sub("[/\\\\]+$", "", to_dir), sep, basename(to))
 
     # remove duplications
     same <- from == to

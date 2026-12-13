@@ -95,13 +95,16 @@ Results record the resolved \code{"cli"} or \code{"api"} backend; API results al
 remain available. Job orchestration may use additional R processes.}
 
 \item{output}{Simulation output profile controlling which EnergyPlus output
-files are kept and which post-processors run: \code{"default"} (all native
-outputs, backward-compatible default), \code{"minimal"} (\code{c("sql", "err", "rdd", "mdd")}, skipping \code{ReadVarsESO} and \code{HVAC_Diagram}), \code{"bare"} (\code{c("sql", "err")}, skipping \code{ReadVarsESO} and \code{HVAC_Diagram}), or a non-empty
-character vector of output types (e.g. \code{c("sql", "err", "eio")}). On
-EnergyPlus v9.4+, \code{OutputControl:Files} is configured in the simulation
-copy of the IDF; on earlier versions (and for unconditionally written
-files), non-whitelisted output files are removed after simulation while
-preserving inputs and external resources. Default: \code{"default"}.}
+files are moved from the temporary simulation directory into \code{output_dir}
+and which post-processors run: \code{"default"} (all native outputs,
+backward-compatible default), \code{"minimal"} (\code{c("sql", "err", "rdd", "mdd")},
+skipping \code{ReadVarsESO} and \code{HVAC_Diagram}), \code{"bare"} (\code{c("sql", "err")},
+skipping \code{ReadVarsESO} and \code{HVAC_Diagram}), or a non-empty character vector
+of output types (e.g. \code{c("sql", "err", "eio")}; see \code{\link[=energyplus]{energyplus()}} for all
+supported types and aliases). On EnergyPlus v9.4+, \code{OutputControl:Files} is
+configured in the temporary simulation copy of the IDF; only whitelisted
+outputs are moved into \code{output_dir}, leaving pre-existing files untouched
+and aborting on conflicts with input or resource files. Default: \code{"default"}.}
 }
 \value{
 \itemize{

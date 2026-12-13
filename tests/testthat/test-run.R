@@ -556,7 +556,7 @@ describe("run", {
         )
         expect_equal(names(res), c("file", "run", "backend"))
         expect_identical(res$backend, "cli")
-        expect_equal(length(res$file), 51L)
+        expect_equal(length(res$file), 53L)
         expect_equal(
             sort(names(which(vapply(
                 res$file,
@@ -914,7 +914,7 @@ describe("run", {
         expect_s3_class(res_imf$start_time, "POSIXct")
         expect_s3_class(res_imf$end_time, "POSIXct")
         expect_equal(res_imf$output_dir, normalizePath(out_dir))
-        expect_equal(length(res_imf$file), 57L)
+        expect_equal(length(res_imf$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -974,7 +974,7 @@ describe("run", {
             "HVACTemplate-5ZoneFanCoil.idf"
         )
         res_exp <- energyplus(path_exp, weather, out_dir, echo = FALSE)
-        expect_equal(length(res_exp$file), 57L)
+        expect_equal(length(res_exp$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -983,7 +983,7 @@ describe("run", {
                 files <- files[!is.na(files)]
                 length(files)
             },
-            22L
+            23L
         )
         expect_equal(sum(!file.exists(file.path(out_dir, files))), 0L)
         expect_equal(
@@ -1033,7 +1033,7 @@ describe("run", {
                 design_day = TRUE,
                 echo = FALSE
             )
-            expect_equal(length(res_base$file), 57L)
+            expect_equal(length(res_base$file), 59L)
             # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
             # a SQLite output
             expect_equal(
@@ -1042,7 +1042,7 @@ describe("run", {
                     files <- files[!is.na(files)]
                     length(files)
                 },
-                26L
+                27L
             )
             expect_equal(sum(!file.exists(file.path(out_dir, files))), 0L)
             expect_equal(
@@ -1073,7 +1073,7 @@ describe("run", {
         l[grepl("ConvTol: Convergence Tolerance", string), string := "1;"]
         write_lines(l, path_slab)
         res_slab <- energyplus(path_slab, weather, out_dir, echo = FALSE)
-        expect_equal(length(res_slab$file), 57L)
+        expect_equal(length(res_slab$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -1082,7 +1082,7 @@ describe("run", {
                 files <- files[!is.na(files)]
                 length(files)
             },
-            25L
+            26L
         )
         expect_equal(sum(!file.exists(file.path(out_dir, files))), 0L)
         expect_equal(
@@ -1104,7 +1104,7 @@ describe("run", {
             eso_to_ip = TRUE,
             echo = FALSE
         )
-        expect_equal(length(res_ip$file), 57L)
+        expect_equal(length(res_ip$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -1136,7 +1136,7 @@ describe("run", {
             readvars = FALSE,
             echo = FALSE
         )
-        expect_equal(length(res_ip2$file), 57L)
+        expect_equal(length(res_ip2$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -1167,7 +1167,7 @@ describe("run", {
             echo = FALSE
         ))
         res_legacy <- energyplus(path_legacy, weather, out_dir, echo = FALSE)
-        expect_equal(length(res_legacy$file), 57L)
+        expect_equal(length(res_legacy$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -1815,7 +1815,7 @@ describe("run", {
         # Result structure matches energyplus() / post_process_sim_state() contract
         r1 <- res_state$jobs$result[[1L]]
         expect_equal(names(r1), c("version", "energyplus", "start_time", "end_time", "exit_status", "output_dir", "file", "run", "backend"))
-        expect_equal(length(r1$file), 57L)
+        expect_equal(length(r1$file), 59L)
         expect_equal(r1$run$program, c(
             "EPMacro", "ExpandObjects", "Basement", "Slab", "EnergyPlus",
             "convertESOMTR", "ReadVarsESO_MTR", "ReadVarsESO_ESO", "HVAC_Diagram"
@@ -3305,329 +3305,219 @@ describe("run-api", {
         ctx$api$close()
     })
 
-    test_that("simulation entry points expose output = 'default' and validate profiles", {
-        methods <- lapply(
-            list(Idf, EplusJob, EplusGroupJob, ParametricJob),
-            function(class) class$public_methods$run
+    test_that("output profiles protect pre-existing files, symlinks, resources, sizing outputs, and parse errors", {
+        expect_error(
+            run_idf("unused.idf", NULL, tempdir(), output = "bogus"),
+            class = "eplusr_error_invalid_output_profile"
         )
-        for (runner in c(list(energyplus, run_idf, run_multi), methods)) {
-            expect_identical(formals(runner)$output, "default")
+        expect_error(
+            run_multi("unused.idf", NULL, tempdir(), output = "bogus"),
+            class = "eplusr_error_invalid_output_profile"
+        )
+        expect_error(
+            energyplus("unused.idf", NULL, tempdir(), output = "bogus"),
+            class = "eplusr_error_invalid_output_profile"
+        )
+
+        skip_on_cran()
+        if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+            skip("Latest EnergyPlus is not installed.")
         }
-
-        p_def <- run__output_profile("default")
-        expect_identical(p_def$mode, "default")
-        expect_null(p_def$keep)
-        expect_true(p_def$readvars)
-        expect_true(p_def$hvac_diagram)
-        expect_false(run__output_profile("default", readvars = FALSE)$readvars)
-
-        p_min <- run__output_profile("minimal")
-        expect_identical(p_min$mode, "minimal")
-        expect_identical(p_min$keep, c("sql", "err", "rdd", "mdd"))
-        expect_false(p_min$readvars)
-        expect_false(p_min$hvac_diagram)
-        expect_true(run__output_profile("minimal", readvars = TRUE)$readvars)
-        expect_true(all(c("variable", "meter") %in% run__output_profile("minimal", readvars = TRUE)$file_keys))
-
-        p_bare <- run__output_profile("bare")
-        expect_identical(p_bare$mode, "bare")
-        expect_identical(p_bare$keep, c("sql", "err"))
-        expect_false(p_bare$readvars)
-        expect_false(p_bare$hvac_diagram)
-
-        p_cust <- run__output_profile(c("SQLite", "err", "eio", "sql"))
-        expect_identical(p_cust$mode, "custom")
-        expect_identical(p_cust$keep, c("sql", "err", "eio"))
-        expect_false(p_cust$readvars)
-        expect_false(p_cust$hvac_diagram)
-
-        expect_true(run__output_profile(c("sql", "csv"))$readvars)
-        expect_false(run__output_profile(c("sql", "csv"), readvars = FALSE)$readvars)
-        expect_true(run__output_profile(c("sql", "mtr"))$readvars)
-        expect_false(run__output_profile(c("sql", "csv"))$hvac_diagram)
-        expect_true(run__output_profile(c("sql", "bnd"))$hvac_diagram)
-        expect_true(run__output_profile(c("sql", "svg"))$hvac_diagram)
-
-        expect_error(run__output_profile(character()), class = "eplusr_error_invalid_output_profile")
-        expect_error(run__output_profile(NA_character_), class = "eplusr_error_invalid_output_profile")
-        expect_error(run__output_profile(""), class = "eplusr_error_invalid_output_profile")
-        expect_error(run__output_profile(1L), class = "eplusr_error_invalid_output_profile")
-        expect_error(run__output_profile("not_a_type"), class = "eplusr_error_invalid_output_profile")
-        expect_error(run__output_profile(c("minimal", "eio")), class = "eplusr_error_invalid_output_profile")
-        expect_error(run_idf("unused.idf", NULL, tempdir(), output = "bogus"), class = "eplusr_error_invalid_output_profile")
-        expect_error(run_multi("unused.idf", NULL, tempdir(), output = "bogus"), class = "eplusr_error_invalid_output_profile")
-        expect_error(energyplus("unused.idf", NULL, tempdir(), output = "bogus"), class = "eplusr_error_invalid_output_profile")
-    })
-
-    test_that("run__configure_idf_output() configures OutputControl:Files without mutating caller Idf", {
-        skip_on_cran()
-
-        idf <- empty_idf(LATEST_EPLUS_VER)
-        expect_false(idf$is_valid_class("Output:SQLite"))
-        expect_false(idf$is_valid_class("Output:VariableDictionary"))
-        expect_false(idf$is_valid_class("OutputControl:Files"))
-
-        # "minimal" adds SQLite, VariableDictionary, and OutputControl:Files on v9.4+
-        idf_min <- run__configure_idf_output(idf, run__output_profile("minimal"))
-        expect_false(idf$is_valid_class("OutputControl:Files"))
-        expect_false(idf$is_valid_class("Output:SQLite"))
-        expect_true(idf_min$is_valid_class("Output:SQLite"))
-        expect_true(idf_min$is_valid_class("Output:VariableDictionary"))
-        vals_min <- idf_min$object_unique("OutputControl:Files")$value(all = TRUE)
-        expect_identical(vals_min[["Output SQLite"]], "Yes")
-        expect_identical(vals_min[["Output RDD"]], "Yes")
-        expect_identical(vals_min[["Output MDD"]], "Yes")
-        other_min <- setdiff(names(vals_min), c("Output SQLite", "Output RDD", "Output MDD"))
-        expect_true(all(unlist(vals_min[other_min]) == "No"))
-
-        # "bare" turns off RDD and MDD even when Output:VariableDictionary already exists
-        idf_bare <- run__configure_idf_output(idf_min, run__output_profile("bare"))
-        vals_bare <- idf_bare$object_unique("OutputControl:Files")$value(all = TRUE)
-        expect_identical(vals_bare[["Output SQLite"]], "Yes")
-        expect_identical(vals_bare[["Output RDD"]], "No")
-        expect_identical(vals_bare[["Output MDD"]], "No")
-
-        # Custom profile enables only requested OutputControl:Files switches
-        idf_eio <- run__configure_idf_output(idf_min, run__output_profile(c("err", "eio")))
-        vals_eio <- idf_eio$object_unique("OutputControl:Files")$value(all = TRUE)
-        expect_identical(vals_eio[["Output EIO"]], "Yes")
-        expect_identical(vals_eio[["Output SQLite"]], "No")
-
-        # "default" leaves IDF untouched
-        idf_def <- run__configure_idf_output(idf, run__output_profile("default"))
-        expect_false(isTRUE(attr(idf_def, "output_modified")))
-        expect_false(idf_def$is_valid_class("OutputControl:Files"))
-
-        # < v9.4 never adds OutputControl:Files, aligns Output:SQLite and VariableDictionary
-        idf_pre94 <- run__configure_idf_output(idf, run__output_profile("minimal"), eplus_ver = "9.3.0")
-        expect_false(idf_pre94$is_valid_class("OutputControl:Files"))
-        expect_true(idf_pre94$is_valid_class("Output:SQLite"))
-        expect_true(idf_pre94$is_valid_class("Output:VariableDictionary"))
-
-        idf_nosql_pre94 <- run__configure_idf_output(idf_pre94, run__output_profile(c("err", "eio")), eplus_ver = "9.3.0")
-        expect_false(idf_nosql_pre94$is_valid_class("Output:SQLite"))
-    })
-
-    test_that("output profiles enforce cross-version parity, post-processor skipping, and input protection", {
-        skip_on_cran()
 
         root <- tempfile("eplusr-out-profile-")
         dir.create(root, recursive = TRUE)
-        on.exit(unlink(root, recursive = TRUE), add = TRUE)
+        on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
 
-        make_profile_adapter <- function(ver_str) {
-            ver <- numeric_version(ver_str)
-            stages <- character()
-            seen_idf <- list()
+        src_1z <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
 
-            make_proc <- function(post_fn) {
-                env <- new.env(parent = emptyenv())
-                env$alive <- TRUE
-                env$is_alive <- function() env$alive
-                env$wait <- function(timeout = -1) {
-                    env$alive <- FALSE
-                    invisible(NULL)
-                }
-                env$get_exit_status <- function() 0L
-                env$get_result <- function() {
-                    env$alive <- FALSE
-                    list(
-                        file = post_fn(),
-                        run = list(stdout = "ok", stderr = NULL, end_time = current())
-                    )
-                }
-                env$get_poll_connection <- function() NULL
-                env$kill <- function() {
-                    env$alive <- FALSE
-                    TRUE
-                }
-                env$kill_tree <- env$kill
-                env
-            }
+        # 1. Pre-existing user files (including symlinks) are never deleted or modified
+        dir_pre <- file.path(root, "preexisting")
+        dir.create(dir_pre)
+        model_pre <- file.path(dir_pre, "model.idf")
+        file.copy(src_1z, model_pre)
+        writeLines("keep bsmt", file.path(dir_pre, "model_bsmt.idf"))
+        writeLines("keep csv", file.path(dir_pre, "model.csv"))
+        outside_target <- file.path(root, "outside.txt")
+        writeLines("keep outside", outside_target)
+        has_symlink <- !is_windows() &&
+            isTRUE(suppressWarnings(file.symlink(
+                outside_target,
+                file.path(dir_pre, "model.json")
+            )))
 
-            list(
-                stages = function() stages,
-                seen_idf = function() seen_idf,
-                pre_command = function(model, weather, output_dir, output_prefix, echo, eplus) {
-                    dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-                    if (normalizePath(dirname(model)) != normalizePath(output_dir)) {
-                        file.copy(model, file.path(output_dir, basename(model)), overwrite = TRUE)
-                    }
-                    if (!is.null(weather) && normalizePath(dirname(weather)) != normalizePath(output_dir)) {
-                        file.copy(weather, file.path(output_dir, basename(weather)), overwrite = TRUE)
-                    }
-                    list(
-                        energyplus = eplus,
-                        exectuable = eplus,
-                        model = normalizePath(model),
-                        weather = if (is.null(weather)) NULL else normalizePath(weather),
-                        idf = NULL,
-                        epw = NULL,
-                        output_dir = normalizePath(output_dir),
-                        output_prefix = output_prefix %||% tools::file_path_sans_ext(basename(model))
-                    )
-                },
-                eplus_version = function(energyplus_exe) ver,
-                EPMacro = function(...) stop("unexpected"),
-                ExpandObjects = function(...) stop("unexpected"),
-                Basement = function(...) stop("unexpected"),
-                Slab = function(...) stop("unexpected"),
-                EnergyPlus = function(model, weather, output_dir, output_prefix, output_suffix,
-                                      wait, echo, annual, design_day, idd, eplus) {
-                    stages <<- c(stages, "EnergyPlus")
-                    lines <- readLines(model, warn = FALSE)
-                    seen_idf[[length(seen_idf) + 1L]] <<- lines
-                    proc <- make_proc(function() {
-                        out_names <- get_eplus_output_name(output_prefix, output_suffix)
-                        out_names <- out_names[!names(out_names) %in% c("epmidf", "epmdet", "epxidf", "experr")]
-                        files <- lapply(out_names, function(x) NA_character_)
-                        write_out <- function(key, fname = out_names[[key]][[1L]]) {
-                            p <- normalizePath(file.path(output_dir, fname), mustWork = FALSE)
-                            writeLines(key, p)
-                            files[[key]] <<- p
-                        }
-                        # Always produce standard outputs to verify cleanup on both < 9.4 and v9.4+
-                        for (k in c("err", "sqlite", "sqlite_err", "rdd", "mdd", "eio", "eso", "mtr", "bnd", "end", "audit", "table")) {
-                            write_out(k)
-                        }
-                        c(
-                            list(
-                                idf = file.path(output_dir, basename(model)),
-                                epw = if (!is.null(weather)) file.path(output_dir, basename(weather)) else NULL
-                            ),
-                            files
-                        )
-                    })
-                    list(file = NULL, run = list(process = proc, start_time = current()), backend = "cli")
-                },
-                convertESOMTR = function(...) stop("unexpected"),
-                ReadVarsESO = function(eso, output_dir, output_prefix, output_suffix, wait, echo, eplus) {
-                    is_mtr <- identical(tools::file_ext(eso), "mtr")
-                    stages <<- c(stages, if (is_mtr) "ReadVarsESO_MTR" else "ReadVarsESO_ESO")
-                    proc <- make_proc(function() {
-                        out <- get_eplus_output_name(output_prefix, output_suffix)
-                        f_aud <- normalizePath(file.path(output_dir, paste0(output_prefix, ".rvaudit")), mustWork = FALSE)
-                        writeLines("audit", f_aud)
-                        if (is_mtr) {
-                            f_csv <- normalizePath(file.path(output_dir, out$meter), mustWork = FALSE)
-                            writeLines("meter,1", f_csv)
-                            list(eso = NA_character_, mtr = file.path(output_dir, basename(eso)),
-                                 variable = NA_character_, meter = f_csv, rvaudit = f_aud)
-                        } else {
-                            f_csv <- normalizePath(file.path(output_dir, out$variable), mustWork = FALSE)
-                            writeLines("var,1", f_csv)
-                            list(eso = file.path(output_dir, basename(eso)), mtr = NA_character_,
-                                 variable = f_csv, meter = NA_character_, rvaudit = f_aud)
-                        }
-                    })
-                    list(file = NULL, run = list(process = proc, start_time = current()))
-                },
-                HVAC_Diagram = function(bnd, output_dir, output_prefix, wait, echo, eplus) {
-                    stages <<- c(stages, "HVAC_Diagram")
-                    proc <- make_proc(function() {
-                        f_svg <- normalizePath(file.path(output_dir, paste0(output_prefix, ".svg")), mustWork = FALSE)
-                        writeLines("<svg/>", f_svg)
-                        list(bnd = bnd, svg = f_svg)
-                    })
-                    list(file = NULL, run = list(process = proc, start_time = current()))
-                },
-                poll = function(procs, ms) {
-                    for (p in procs) p$alive <- FALSE
-                    invisible(rep("ready", length(procs)))
-                }
+        res_pre <- energyplus(
+            model_pre,
+            NULL,
+            output_dir = dir_pre,
+            design_day = TRUE,
+            echo = FALSE,
+            output = "bare"
+        )
+        expect_identical(res_pre$exit_status, 0L)
+        expect_identical(readLines(file.path(dir_pre, "model_bsmt.idf")), "keep bsmt")
+        expect_identical(readLines(file.path(dir_pre, "model.csv")), "keep csv")
+        if (has_symlink) {
+            expect_true(file.exists(file.path(dir_pre, "model.json")))
+            expect_identical(readLines(outside_target), "keep outside")
+        }
+        expect_true(all(c("model.sql", "model.err") %in% list.files(dir_pre)))
+        expect_false(file.exists(file.path(dir_pre, "model.eio")))
+        expect_false(file.exists(file.path(dir_pre, "model.rdd")))
+
+        # 2. Glob-like filename case[1].idf must not delete pre-existing case1.dxf
+        check_glob_case <- function(ver, tag) {
+            d <- file.path(root, tag)
+            dir.create(d)
+            m <- file.path(d, "case[1].idf")
+            file.copy(path_eplus_example(ver, "1ZoneUncontrolled.idf"), m)
+            writeLines("keep dxf", file.path(d, "case1.dxf"))
+            r <- energyplus(
+                m,
+                NULL,
+                output_dir = d,
+                design_day = TRUE,
+                echo = FALSE,
+                eplus = ver,
+                output = "bare"
             )
+            expect_identical(r$exit_status, 0L)
+            expect_identical(readLines(file.path(d, "case1.dxf")), "keep dxf")
+            expect_false(file.exists(file.path(d, "case[1].dxf")))
+            expect_true(all(c("case[1].sql", "case[1].err") %in% list.files(d)))
+        }
+        check_glob_case(LATEST_EPLUS_VER, "glob_latest")
+        if (is_avail_eplus("9.3.0")) {
+            check_glob_case("9.3.0", "glob_93")
         }
 
-        idf_src <- empty_idf(LATEST_EPLUS_VER)
-        idf_path <- file.path(root, "model.idf")
-        idf_src$save(idf_path, overwrite = TRUE)
-        epw_path <- file.path(root, "weather.epw")
-        writeLines("LOCATION,Test;", epw_path)
-        res_path <- file.path(root, "schedule.csv")
-        writeLines("1,2,3", res_path)
+        # 3. External resource protection: non-requested CSV is not moved, conflicting requested CSV aborts
+        res_src_dir <- file.path(root, "res_src")
+        dir.create(res_src_dir)
+        res_csv <- file.path(res_src_dir, "model.csv")
+        writeLines("99,99,99", res_csv)
 
-        run_case <- function(name, ver, output, readvars = NULL) {
-            out_dir <- file.path(root, name)
-            dir.create(out_dir, recursive = TRUE)
-            ad <- make_profile_adapter(ver)
-            opts <- list(num_parallel = 1L, echo = FALSE, expand_obj = FALSE, output = output)
-            if (!is.null(readvars)) opts$readvars <- readvars
-            st <- list(
-                jobs = data.table(
-                    index = 1L,
-                    model = normalizePath(idf_path),
-                    output_dir = normalizePath(out_dir),
-                    weather = list(normalizePath(epw_path)),
-                    energyplus_exe = file.path(root, paste0("fake-", ver), "energyplus"),
-                    design_day = FALSE,
-                    annual = FALSE,
-                    resources = list(normalizePath(res_path))
-                ),
-                options = opts
+        dir_meter <- file.path(root, "res_meter")
+        dir.create(dir_meter)
+        model_meter <- file.path(dir_meter, "model.idf")
+        file.copy(src_1z, model_meter)
+        res_meter <- energyplus(
+            model_meter,
+            NULL,
+            output_dir = dir_meter,
+            design_day = TRUE,
+            echo = FALSE,
+            resources = res_csv,
+            output = "meter"
+        )
+        expect_identical(res_meter$exit_status, 0L)
+        expect_identical(readLines(file.path(dir_meter, "model.csv")), "99,99,99")
+        expect_true(file.exists(file.path(dir_meter, "modelMeter.csv")))
+        expect_identical(res_meter$file$meter, "modelMeter.csv")
+        expect_identical(res_meter$file$variable, NA_character_)
+
+        dir_collide <- file.path(root, "res_collide")
+        dir.create(dir_collide)
+        model_collide <- file.path(dir_collide, "model.idf")
+        file.copy(src_1z, model_collide)
+        expect_error(
+            energyplus(
+                model_collide,
+                NULL,
+                output_dir = dir_collide,
+                design_day = TRUE,
+                echo = FALSE,
+                resources = res_csv,
+                output = "variable"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_identical(readLines(file.path(dir_collide, "model.csv")), "99,99,99")
+
+        # 4. mtr stays separate from meter, and default + readvars = FALSE tracks eso/mtr
+        dir_mtr <- file.path(root, "cust_mtr")
+        dir.create(dir_mtr)
+        model_mtr <- file.path(dir_mtr, "model.idf")
+        file.copy(src_1z, model_mtr)
+        res_mtr <- energyplus(
+            model_mtr,
+            NULL,
+            output_dir = dir_mtr,
+            design_day = TRUE,
+            echo = FALSE,
+            output = c("mtr", "err")
+        )
+        expect_identical(
+            sort(list.files(dir_mtr)),
+            sort(c("model.idf", "model.mtr", "model.err"))
+        )
+        expect_identical(res_mtr$file$mtr, "model.mtr")
+        expect_identical(res_mtr$file$meter, NA_character_)
+
+        dir_norv <- file.path(root, "def_norv")
+        dir.create(dir_norv)
+        model_norv <- file.path(dir_norv, "model.idf")
+        file.copy(src_1z, model_norv)
+        res_norv <- energyplus(
+            model_norv,
+            NULL,
+            output_dir = dir_norv,
+            design_day = TRUE,
+            readvars = FALSE,
+            eso_to_ip = FALSE,
+            echo = FALSE,
+            output = "default"
+        )
+        expect_identical(res_norv$file$eso, "model.eso")
+        expect_identical(res_norv$file$mtr, "model.mtr")
+
+        # 5. Real space_sizing and plant_sizing outputs are retained and inventoried
+        sz_example <- path_eplus_example(
+            LATEST_EPLUS_VER,
+            "5ZoneAirCooledWithSpaceHeatBalance.idf"
+        )
+        if (file.exists(sz_example)) {
+            dir_sz <- file.path(root, "sizing")
+            dir.create(dir_sz)
+            model_sz <- file.path(dir_sz, "size.idf")
+            file.copy(sz_example, model_sz)
+            res_sz <- energyplus(
+                model_sz,
+                NULL,
+                output_dir = dir_sz,
+                design_day = TRUE,
+                echo = FALSE,
+                output = c("space_sizing", "plant_sizing", "err")
             )
-            res <- run_sim_event_loop(st, adapter = ad)
-            list(res = res$jobs$result[[1L]], stages = ad$stages(), seen_idf = ad$seen_idf()[[1L]], out_dir = out_dir)
+            expect_identical(res_sz$exit_status, 0L)
+            expect_identical(
+                sort(list.files(dir_sz)),
+                sort(c("size.idf", "size.err", "sizeSpsz.csv", "sizePsz.csv"))
+            )
+            expect_identical(res_sz$file$spsz, "sizeSpsz.csv")
+            expect_identical(res_sz$file$psz, "sizePsz.csv")
         }
 
-        # 1. "default" keeps backward-compatible full pipeline and outputs
-        c_def <- run_case("def_new", LATEST_EPLUS_VER, "default")
-        expect_identical(c_def$stages, c("EnergyPlus", "ReadVarsESO_MTR", "ReadVarsESO_ESO", "HVAC_Diagram"))
-        expect_false(any(grepl("OutputControl:Files", c_def$seen_idf, fixed = TRUE)))
-        expect_true(all(c("model.sql", "model.err", "model.eio", "model.bnd", "model.svg", "model.csv") %in% list.files(c_def$out_dir)))
-
-        # 2. "minimal" parity between v9.4+ and < v9.4 (and inputs + resources protected)
-        c_min_new <- run_case("min_new", LATEST_EPLUS_VER, "minimal")
-        c_min_old <- run_case("min_old", "9.3.0", "minimal")
-        expect_identical(c_min_new$stages, "EnergyPlus")
-        expect_identical(c_min_old$stages, "EnergyPlus")
-        expect_true(any(grepl("OutputControl:Files", c_min_new$seen_idf, fixed = TRUE)))
-        expect_false(any(grepl("OutputControl:Files", c_min_old$seen_idf, fixed = TRUE)))
-        # Source IDF on disk was never mutated
-        expect_false(any(grepl("OutputControl:Files", readLines(idf_path), fixed = TRUE)))
-
-        expected_min_disk <- sort(c("model.idf", "weather.epw", "schedule.csv", "model.sql", "model.err", "model.rdd", "model.mdd"))
-        expect_identical(sort(list.files(c_min_new$out_dir)), expected_min_disk)
-        expect_identical(sort(list.files(c_min_old$out_dir)), expected_min_disk)
-        expect_identical(c_min_new$res$file, c_min_old$res$file)
-        expect_length(c_min_new$res$file, 57L)
-        kept_inv <- unlist(c_min_new$res$file)
-        kept_inv <- kept_inv[!is.na(kept_inv)]
-        expect_identical(sort(unname(kept_inv)), expected_min_disk)
-
-        # 3. "bare" parity between v9.4+ and < v9.4
-        c_bare_new <- run_case("bare_new", LATEST_EPLUS_VER, "bare")
-        c_bare_old <- run_case("bare_old", "9.3.0", "bare")
-        expected_bare_disk <- sort(c("model.idf", "weather.epw", "schedule.csv", "model.sql", "model.err"))
-        expect_identical(sort(list.files(c_bare_new$out_dir)), expected_bare_disk)
-        expect_identical(sort(list.files(c_bare_old$out_dir)), expected_bare_disk)
-        expect_identical(c_bare_new$res$file, c_bare_old$res$file)
-
-        # 4. Custom profiles: eio (no post-proc), csv (ReadVarsESO only), svg (HVAC_Diagram only)
-        c_eio <- run_case("cust_eio", "9.3.0", c("sql", "err", "eio"))
-        expect_identical(c_eio$stages, "EnergyPlus")
-        expect_identical(
-            sort(list.files(c_eio$out_dir)),
-            sort(c("model.idf", "weather.epw", "schedule.csv", "model.sql", "model.err", "model.eio"))
+        # 6. Non-default profile aborts clearly when simulation IDF fails to parse
+        dir_bad <- file.path(root, "parse_fail")
+        dir.create(dir_bad)
+        model_bad <- file.path(dir_bad, "two_per_line.idf")
+        file.copy(src_1z, model_bad)
+        write(
+            "Output:Variable,*,Zone Air Temperature,Hourly; Output:Variable,*,Zone Air Humidity Ratio,Hourly;",
+            file = model_bad,
+            append = TRUE
         )
-
-        c_csv <- run_case("cust_csv", LATEST_EPLUS_VER, c("sql", "err", "csv"))
-        expect_identical(c_csv$stages, c("EnergyPlus", "ReadVarsESO_MTR", "ReadVarsESO_ESO"))
-        expect_identical(
-            sort(list.files(c_csv$out_dir)),
-            sort(c("model.idf", "weather.epw", "schedule.csv", "model.sql", "model.err", "model.csv", "modelMeter.csv"))
+        expect_error(
+            energyplus(
+                model_bad,
+                NULL,
+                output_dir = dir_bad,
+                design_day = TRUE,
+                echo = FALSE,
+                output = "minimal"
+            ),
+            class = "eplusr_error_output_profile_apply"
         )
-
-        c_svg <- run_case("cust_svg", LATEST_EPLUS_VER, c("sql", "err", "svg"))
-        expect_identical(c_svg$stages, c("EnergyPlus", "HVAC_Diagram"))
-        expect_identical(
-            sort(list.files(c_svg$out_dir)),
-            sort(c("model.idf", "weather.epw", "schedule.csv", "model.sql", "model.err", "model.svg"))
-        )
-
-        # 5. Explicit readvars = TRUE override with output = "minimal"
-        c_min_rv <- run_case("min_rv", LATEST_EPLUS_VER, "minimal", readvars = TRUE)
-        expect_identical(c_min_rv$stages, c("EnergyPlus", "ReadVarsESO_MTR", "ReadVarsESO_ESO"))
-        expect_true(all(c("model.sql", "model.err", "model.rdd", "model.mdd", "model.csv", "modelMeter.csv") %in% list.files(c_min_rv$out_dir)))
     })
 })
 

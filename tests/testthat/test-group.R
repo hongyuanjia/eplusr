@@ -223,11 +223,11 @@ test_that("Group methods", {
 
     expect_s3_class(files <- grp$list_files(1, simplify = FALSE), "data.table")
     expect_equal(names(files), c("index", "type", "file"))
-    expect_equal(nrow(files), 57L)
+    expect_equal(nrow(files), 59L)
 
     expect_s3_class(files <- grp$list_files(1, simplify = FALSE, full = TRUE), "data.table")
     expect_equal(names(files), c("index", "type", "file"))
-    expect_equal(nrow(files), 57L)
+    expect_equal(nrow(files), 59L)
     # }}}
 })
 

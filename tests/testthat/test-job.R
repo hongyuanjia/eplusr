@@ -115,10 +115,10 @@ test_that("Job methods", {
     )
 
     # can list all output files
-    expect_equal(length(job$list_files()), 57L)
-    expect_equal(length(job$list_files(full = TRUE)), 57L)
-    expect_equal(length(job$list_files(simplify = TRUE)), 23L)
-    expect_equal(length(job$list_files(simplify = TRUE, full = TRUE)), 23L)
+    expect_equal(length(job$list_files()), 59L)
+    expect_equal(length(job$list_files(full = TRUE)), 59L)
+    expect_equal(length(job$list_files(simplify = TRUE)), 24L)
+    expect_equal(length(job$list_files(simplify = TRUE, full = TRUE)), 24L)
     expect_equal(normalizePath(unique(dirname(job$list_files(simplify = TRUE, full = TRUE)))), job$output_dir())
 
     clean_wd(path_idf)
@@ -407,7 +407,7 @@ test_that("CLI job cancellation failures do not claim successful termination", {
     expect_false(isTRUE(private$m_log$killed))
 })
 
-test_that("Idf$run() and EplusJob$run() support output profiles with save_job() and cross-version parity", {
+test_that("Idf$run() and EplusJob$run() support output profiles, InitializationSummary, named presets, and CSV manifests", {
     skip_on_cran()
     if (!is_avail_eplus(LATEST_EPLUS_VER)) skip("Latest EnergyPlus is not installed.")
 
@@ -420,12 +420,32 @@ test_that("Idf$run() and EplusJob$run() support output profiles with save_job() 
     idf <- read_idf(idf_path)
     had_ocf <- idf$is_valid_class("OutputControl:Files")
 
+    # Baseline "default" via named preset vector
+    profiles <- c(full = "default", light = "minimal")
+    dir_def <- file.path(root, "default")
+    job_def <- idf$run(NULL, dir = dir_def, echo = FALSE, output = profiles["full"])
+    expect_true(file.exists(file.path(dir_def, "1ZoneUncontrolled.eio")))
+    init_def <- job_def$tabular_data(report_name = "InitializationSummary")
+    expect_gt(nrow(init_def), 0L)
+
+    # "minimal" via named preset keeps InitializationSummary intact while omitting .eio
     dir_min <- file.path(root, "minimal")
-    job_min <- idf$run(NULL, dir = dir_min, echo = FALSE, output = "minimal")
+    job_min <- idf$run(NULL, dir = dir_min, echo = FALSE, output = profiles["light"])
     expect_identical(idf$is_valid_class("OutputControl:Files"), had_ocf)
     expect_identical(
         sort(list.files(dir_min)),
-        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.sql", "1ZoneUncontrolled.err", "1ZoneUncontrolled.rdd", "1ZoneUncontrolled.mdd"))
+        sort(c(
+            "1ZoneUncontrolled.idf",
+            "1ZoneUncontrolled.sql",
+            "1ZoneUncontrolled.err",
+            "1ZoneUncontrolled.rdd",
+            "1ZoneUncontrolled.mdd"
+        ))
+    )
+    expect_false(file.exists(file.path(dir_min, "1ZoneUncontrolled.eio")))
+    expect_identical(
+        job_min$tabular_data(report_name = "InitializationSummary"),
+        init_def
     )
     expect_s3_class(job_min$errors(), "ErrFile")
     expect_s3_class(job_min$read_rdd(), "RddFile")
@@ -435,15 +455,36 @@ test_that("Idf$run() and EplusJob$run() support output profiles with save_job() 
     manifest <- file.path(dir_min, "job.json")
     save_job(job_min, manifest)
     restored <- read_job(manifest, validate = TRUE, verify = "error")
-    expect_identical(sort(restored$list_files(simplify = TRUE)), sort(job_min$list_files(simplify = TRUE)))
+    expect_identical(
+        sort(restored$list_files(simplify = TRUE)),
+        sort(job_min$list_files(simplify = TRUE))
+    )
 
-    # Re-running the same job with "bare" keeps only .sql and .err
+    # Re-running with "bare" preserves InitializationSummary without leaving .eio
     dir_bare <- file.path(root, "bare")
     job_min$run(NULL, dir = dir_bare, echo = FALSE, output = "bare")
     expect_identical(
         sort(list.files(dir_bare)),
         sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.sql", "1ZoneUncontrolled.err"))
     )
+    expect_identical(
+        job_min$tabular_data(report_name = "InitializationSummary"),
+        init_def
+    )
+
+    # Native CSVs with readvars = FALSE are tracked in list_files() and verified by read_job()
+    dir_csv <- file.path(root, "csv_norv")
+    job_csv <- eplus_job(idf_path, NULL)
+    job_csv$run(dir = dir_csv, echo = FALSE, output = "csv", readvars = FALSE)
+    expect_identical(
+        sort(job_csv$list_files(simplify = TRUE)),
+        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.csv", "1ZoneUncontrolledMeter.csv"))
+    )
+    m_csv <- file.path(dir_csv, "job_csv.json")
+    save_job(job_csv, m_csv)
+    expect_no_error(read_job(m_csv, validate = TRUE, verify = "error"))
+    unlink(file.path(dir_csv, "1ZoneUncontrolled.csv"), expand = FALSE)
+    expect_error(read_job(m_csv, validate = TRUE, verify = "error"))
 
     # Cross-version parity when a pre-9.4 EnergyPlus (e.g. 9.3.0) is also installed
     if (is_avail_eplus("9.3.0")) {
@@ -454,7 +495,13 @@ test_that("Idf$run() and EplusJob$run() support output profiles with save_job() 
         job93$run(dir = dir_93, echo = FALSE, output = "minimal")
         expect_identical(
             sort(list.files(dir_93)),
-            sort(c("1ZoneUncontrolled93.idf", "1ZoneUncontrolled93.sql", "1ZoneUncontrolled93.err", "1ZoneUncontrolled93.rdd", "1ZoneUncontrolled93.mdd"))
+            sort(c(
+                "1ZoneUncontrolled93.idf",
+                "1ZoneUncontrolled93.sql",
+                "1ZoneUncontrolled93.err",
+                "1ZoneUncontrolled93.rdd",
+                "1ZoneUncontrolled93.mdd"
+            ))
         )
         m93 <- file.path(dir_93, "job93.json")
         save_job(job93, m93)

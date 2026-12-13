@@ -151,11 +151,16 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #'        changed automatically. This ensures that the output directory
         #'        will have all files needed for the model to run. Default is
         #'        `FALSE`.
-        #' @param readvars If `TRUE`, the `ReadVarESO` post-processor will run
+        #' @param readvars If `TRUE`, the `ReadVarsESO` post-processor will run
         #'        to generate CSV files from the ESO output. Since those CSV
         #'        files are never used when extracting simulation data in eplusr,
         #'        setting it to `FALSE` can speed up the simulation if there are
-        #'        hundreds of output variables or meters. Default: `TRUE`.
+        #'        hundreds of output variables or meters. When omitted, the
+        #'        effective default follows `output`: `TRUE` for `"default"` and
+        #'        custom profiles requesting `"csv"`, `"variable"`, or `"meter"`,
+        #'        and `FALSE` for `"minimal"`, `"bare"`, and other custom
+        #'        profiles. Passing `TRUE` or `FALSE` explicitly overrides the
+        #'        profile default.
         #'
         #' @return The `EplusJob` object itself, invisibly.
         #'
@@ -199,18 +204,19 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #'   table for group jobs). Job orchestration may use additional R processes.
         #'   Foreground caller conditions update the job status before being rethrown.
         #' @param output Simulation output profile controlling which EnergyPlus
-        #'   output files are kept and which post-processors run: `"default"`
-        #'   (all native outputs, backward-compatible default), `"minimal"`
-        #'   (`c("sql", "err", "rdd", "mdd")`, defaulting `readvars` to `FALSE`
-        #'   unless explicitly supplied and skipping `HVAC_Diagram`), `"bare"`
-        #'   (`c("sql", "err")`, defaulting `readvars` to `FALSE` unless
-        #'   explicitly supplied and skipping `HVAC_Diagram`), or a non-empty
-        #'   character vector of output types (e.g. `c("sql", "err", "eio")`).
-        #'   On EnergyPlus v9.4+, `OutputControl:Files` is configured in the
-        #'   simulation copy of the IDF; on earlier versions (and for
-        #'   unconditionally written files), non-whitelisted output files are
-        #'   removed after simulation while preserving inputs and external
-        #'   resources. Default: `"default"`.
+        #'   output files are moved from the temporary simulation directory into
+        #'   `dir` and which post-processors run: `"default"` (all native
+        #'   outputs, backward-compatible default), `"minimal"` (`c("sql", "err",
+        #'   "rdd", "mdd")`, defaulting `readvars` to `FALSE` unless explicitly
+        #'   supplied and skipping `HVAC_Diagram`), `"bare"` (`c("sql", "err")`,
+        #'   defaulting `readvars` to `FALSE` unless explicitly supplied and
+        #'   skipping `HVAC_Diagram`), or a non-empty character vector of output
+        #'   types (e.g. `c("sql", "err", "eio")`; see [energyplus()] for all
+        #'   supported types and aliases). On EnergyPlus v9.4+,
+        #'   `OutputControl:Files` is configured in the temporary simulation
+        #'   copy of the IDF; only whitelisted outputs are moved into `dir`,
+        #'   leaving pre-existing files untouched and aborting on conflicts with
+        #'   input or resource files. Default: `"default"`.
         #'
         run = function(
             epw,
@@ -1067,7 +1073,7 @@ job_run <- function(
             eplus = private$m_model_store$model_version(model_id),
             resources = resrc,
             backend = api_setup %||% backend,
-            output = output
+            output = profile
         )
     }
     # Record a caller-side pipeline failure without claiming native return or deletion.

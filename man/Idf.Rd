@@ -3994,11 +3994,16 @@ will have all files needed for the model to run. Default is
       \item{\code{echo}}{Only applicable when \code{wait} is \code{TRUE}. Whether to show
 standard output and error from EnergyPlus. Default: same as
 \code{wait}.}
-      \item{\code{readvars}}{If \code{TRUE}, the \code{ReadVarESO} post-processor will run
+      \item{\code{readvars}}{If \code{TRUE}, the \code{ReadVarsESO} post-processor will run
 to generate CSV files from the ESO output. Since those CSV
 files are never used when extracting simulation data in eplusr,
 setting it to \code{FALSE} can speed up the simulation if there are
-hundreds of output variables or meters. Default: \code{TRUE}.}
+hundreds of output variables or meters. When omitted, the
+effective default follows \code{output}: \code{TRUE} for \code{"default"} and
+custom profiles requesting \code{"csv"}, \code{"variable"}, or \code{"meter"},
+and \code{FALSE} for \code{"minimal"}, \code{"bare"}, and other custom
+profiles. Passing \code{TRUE} or \code{FALSE} explicitly overrides the
+profile default.}
       \item{\code{backend}}{Simulation engine: \code{"cli"} (default), experimental \code{"api"},
 or an initialization \verb{function(api, state)} which selects the API engine.
 The API backend supports stock EnergyPlus 9.4 through 26.2 and creates a fresh R process
@@ -4013,18 +4018,19 @@ Inspect API identity and stop metadata with \verb{$status()} (the \code{job_stat
 table for group jobs). Job orchestration may use additional R processes.
 Foreground caller conditions update the job status before being rethrown.}
       \item{\code{output}}{Simulation output profile controlling which EnergyPlus
-output files are kept and which post-processors run: \code{"default"}
-(all native outputs, backward-compatible default), \code{"minimal"}
-(\code{c("sql", "err", "rdd", "mdd")}, defaulting \code{readvars} to \code{FALSE}
-unless explicitly supplied and skipping \code{HVAC_Diagram}), \code{"bare"}
-(\code{c("sql", "err")}, defaulting \code{readvars} to \code{FALSE} unless
-explicitly supplied and skipping \code{HVAC_Diagram}), or a non-empty
-character vector of output types (e.g. \code{c("sql", "err", "eio")}).
-On EnergyPlus v9.4+, \code{OutputControl:Files} is configured in the
-simulation copy of the IDF without modifying this \code{Idf} object; on
-earlier versions (and for unconditionally written files),
-non-whitelisted output files are removed after simulation while
-preserving inputs and external resources. Default: \code{"default"}.}
+output files are moved from the temporary simulation directory into
+\code{dir} and which post-processors run: \code{"default"} (all native
+outputs, backward-compatible default), \code{"minimal"} (\code{c("sql", "err", "rdd", "mdd")}, defaulting \code{readvars} to \code{FALSE} unless explicitly
+supplied and skipping \code{HVAC_Diagram}), \code{"bare"} (\code{c("sql", "err")},
+defaulting \code{readvars} to \code{FALSE} unless explicitly supplied and
+skipping \code{HVAC_Diagram}), or a non-empty character vector of output
+types (e.g. \code{c("sql", "err", "eio")}; see \code{\link[=energyplus]{energyplus()}} for all
+supported types and aliases). On EnergyPlus v9.4+,
+\code{OutputControl:Files} is configured in the temporary simulation
+copy of the IDF without modifying this \code{Idf} object; only
+whitelisted outputs are moved into \code{dir}, leaving pre-existing
+files untouched and aborting on conflicts with input or resource
+files. Default: \code{"default"}.}
     }
     \if{html}{\out{</div>}}
   }
