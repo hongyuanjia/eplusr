@@ -44,6 +44,11 @@
   `ParametricJob$weathers(names = ...)` without re-supplying `epws`, and guard
   parametric mutators while simulations are running (#685).
 
+* `Idf$external_deps()` and `copy_external = TRUE` now detect and copy local
+  `PythonPlugin:Instance` `.py` modules resolved from the IDF directory and
+  `PythonPlugin:SearchPaths` while ignoring standard-library/site-packages
+  modules (#691).
+
 ## Performance
 
 * Replace per-case `callr` wrapper processes in `run_multi()`, `EplusGroupJob`,

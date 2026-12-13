@@ -2442,6 +2442,9 @@ Idf <- R6::R6Class(classname = "Idf",
         #' * `ExternalInterface:FunctionalMockupUnitImport:To:Variable`
         #' * `Table:IndependentVariable`
         #' * `Table:Lookup`
+        #' * `PythonPlugin:Instance` (local `.py` modules resolved from the IDF
+        #'   directory and `PythonPlugin:SearchPaths`; stdlib/site-packages
+        #'   modules without a local file are ignored)
         #'
         #' Note that, for `ExternalInterface:FunctionalMockupUnitImport` and
         #' `ExternalInterface:FunctionalMockupUnitImport:*`, resources of FMU
@@ -3021,6 +3024,14 @@ idf_external_deps <- function(self, private, full = FALSE) {
     deps <- get_idf_external_deps(private$idd_env(), private$idf_env(), base_dir)
 
     if (!full) return(c(unique(deps$path), unlist(attr(deps, "extra"), FALSE, FALSE)))
+
+    if (!nrow(deps)) {
+        return(data.table(
+            id = integer(), name = character(), class = character(),
+            index = integer(), field = character(), value = character(),
+            path = character(), exist = logical()
+        ))
+    }
 
     setnames(deps,
         c("object_id", "object_name", "class_name", "field_index", "field_name", "value_chr"),
