@@ -70,6 +70,11 @@
 * Preserve per-case resource list slots in `JobModelStore$materialize_cases()`
   when a case has no external file dependencies (#684).
 
+* `save_job(..., relative = TRUE)` now encodes sibling and ancestor paths using
+  portable `/` relative paths, encodes `ParametricJob` run-case weather paths
+  relatively, and omits host-local EnergyPlus executable paths for cross-host
+  portability (#690).
+
 # eplusr 0.18.0
 
 ## New features
