@@ -421,6 +421,11 @@ test_that("install_eplus() validates allowlist and guards existing target direct
             install_eplus("25.1.0", dir = root, portable = TRUE, force = FALSE),
             "already installed"
         )
+        # Non-logical flags are rejected before destination guard and installer can diverge
+        expect_error(
+            install_eplus("25.1.0", dir = root, portable = 1L, force = FALSE),
+            "logical flag"
+        )
         expect_false(downloaded)
         expect_identical(readLines(marker), "original marker")
         expect_true(dir.exists(def_242))

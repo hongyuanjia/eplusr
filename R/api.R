@@ -2257,16 +2257,18 @@ api_session__initialize <- function(ctx, timeout = ctx$config$timeout) {
     )
     ctx$phase <- "initializing"
     api_session__guard(ctx, {
-        # Select the constructor's frozen installation immediately before dispatch resolves its path.
-        resolve_eplus_dir_config(ctx$config$installation)
-        ctx$job$run(
-            dir = ctx$config$directory,
-            wait = FALSE,
-            echo = FALSE,
-            copy_external = TRUE,
-            readvars = FALSE,
-            backend = setup
-        )
+        # Scope the constructor's frozen installation to job dispatch so
+        # automatic or strict-hidden installations are never promoted to explicit.
+        with_eplus_dir_config(ctx$config$installation, {
+            ctx$job$run(
+                dir = ctx$config$directory,
+                wait = FALSE,
+                echo = FALSE,
+                copy_external = TRUE,
+                readvars = FALSE,
+                backend = setup
+            )
+        })
         ctx$process <- get_priv_env(ctx$job)$m_job
         deadline <- Sys.time() + timeout
         while (

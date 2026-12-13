@@ -3014,6 +3014,105 @@ describe("api", {
         expect_false(exists(ctx$id, api_session__registry, inherits = FALSE))
     })
 
+    test_that("session initialization scopes frozen installation to dispatch under strict mode", {
+        with_clean_eplus_cache({
+            base <- tempfile("eplusr-session-strict-")
+            on.exit(unlink(base, recursive = TRUE), add = TRUE)
+            dir_def <- normalizePath(fake_eplus_install(base, ver = "26.1.0"))
+
+            local_mocked_bindings(
+                eplus_default_path = function(ver, local = FALSE) {
+                    ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
+                    if (identical(as.character(ver), "26.1.0")) dir_def else file.path(base, "missing")
+                }
+            )
+
+            # Discover default installation before strict mode is enabled
+            cfg <- eplus_config("26.1")
+            expect_identical(cfg$dir, dir_def)
+            expect_identical(.globals$eplus_source[["26.1.0"]]$source, "default")
+
+            # Enabling strict mode before $initialize() must not promote the
+            # frozen default installation to "explicit" after dispatch or close.
+            Sys.setenv(EPLUSR_STRICT = "true")
+            ctx <- testapi__session_context()
+            ctx$config$installation <- dir_def
+            clients <- list()
+            alive <- TRUE
+            dispatched_dir <- NULL
+            peer <- R6::R6Class(
+                "SessionStrictPeer",
+                cloneable = FALSE,
+                public = list(
+                    run = function(..., backend) {
+                        dispatched_dir <<- eplus_config("26.1.0")$dir
+                        settings <- environment(backend)$settings
+                        connection <- socketConnection(
+                            "127.0.0.1",
+                            settings$port,
+                            blocking = TRUE,
+                            open = "a+b",
+                            timeout = 2
+                        )
+                        clients[[length(clients) + 1L]] <<- connection
+                        writeBin(charToRaw(settings$token), connection)
+                        flush(connection)
+                        api_session__send(
+                            connection,
+                            list(type = "hello", identity = list(pid = 1L))
+                        )
+                        api_session__send(
+                            connection,
+                            list(
+                                type = "boundary",
+                                id = 0L,
+                                phase = "paused",
+                                observation = list(step = 1L)
+                            )
+                        )
+                        private$m_job <- list(
+                            is_alive = function() alive,
+                            get_pid = function() 2L
+                        )
+                        invisible(self)
+                    },
+                    status = function() {
+                        list(
+                            successful = TRUE,
+                            api = list(phase = "completed", error = NULL)
+                        )
+                    }
+                ),
+                private = list(m_job = NULL)
+            )$new()
+            ctx$job <- peer
+            session <- api_session__construct(ctx)
+            on.exit(
+                {
+                    alive <- FALSE
+                    try(session$close(), silent = TRUE)
+                    api_session__finalize(ctx, session)
+                    for (connection in clients) {
+                        try(close(connection), silent = TRUE)
+                    }
+                },
+                add = TRUE
+            )
+
+            first <- session$initialize(timeout = 2)
+            expect_identical(first$step, 1L)
+            expect_identical(dispatched_dir, dir_def)
+            expect_null(.globals$eplus[["26.1.0"]])
+            expect_null(.globals$eplus_source[["26.1.0"]])
+
+            alive <- FALSE
+            session$close()
+            api_session__finalize(ctx, session)
+            expect_null(locate_eplus())
+            expect_false(is_avail_eplus("26.1"))
+        })
+    })
+
     test_that("collecting a paused stock session reaps the native worker and pipeline", {
         skip_if_not_installed("ps")
         fixture <- testrun__api_fixture()

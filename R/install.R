@@ -124,6 +124,9 @@ NULL
 # install_eplus {{{
 install_eplus <- function(ver = "latest", local = FALSE, dir = NULL, force = FALSE, portable = FALSE, ...) {
     checkmate::assert_atomic_vector(ver, any.missing = FALSE, len = 1L)
+    checkmate::assert_flag(local)
+    checkmate::assert_flag(force)
+    checkmate::assert_flag(portable)
     ver <- standardize_ver(ver)
     filter_eplus_allowed_ver(ver, requested = ver)
 
@@ -182,6 +185,8 @@ eplus_install_target_dir <- function(ver, local = FALSE, dir = NULL, portable = 
 # }}}
 # install_eplus_from_file {{{
 install_eplus_from_file <- function(ver, inst, local = FALSE, dir = NULL, portable = FALSE, ...) {
+    checkmate::assert_flag(local)
+    checkmate::assert_flag(portable)
     ver <- standardize_ver(ver)
     filter_eplus_allowed_ver(ver, requested = ver)
     verbose_info(sprintf("Starting to install EnergyPlus v%s...", ver))
@@ -276,6 +281,7 @@ uninstall_eplus <- function(ver) {
 #' @export
 # download_eplus {{{
 download_eplus <- function(ver = "latest", dir, portable = FALSE) {
+    checkmate::assert_flag(portable)
     ver <- match_minor_ver(standardize_ver(ver, complete = FALSE), ALL_EPLUS_VER, "eplus")
     url <- eplus_download_url(ver, portable = portable)
 
@@ -503,7 +509,7 @@ install_eplus_win <- function(ver, exec, local = FALSE, dir = NULL, portable = F
     if (!dir.exists(dir)) dir.create(dir, recursive = TRUE)
     dir <- normalizePath(file.path(dir, paste0("EnergyPlusV", gsub("\\.", "-", ver))), mustWork = FALSE)
 
-    if (portable) {
+    if (isTRUE(portable)) {
         # install using the portable version
         res <- install_eplus_portable(ver, exec, dir)
     } else {
@@ -603,7 +609,7 @@ install_eplus_macos <- function(ver, exec, local = FALSE, dir = NULL, portable =
     ver_dash <- gsub(".", "-", ver, fixed = TRUE)
     default_parent <- if (local) "~/Applications" else "/Applications"
 
-    if (portable) {
+    if (isTRUE(portable)) {
         parent <- if (is.null(dir)) default_parent else dir
         dir <- file.path(parent, paste0("EnergyPlus-", ver_dash))
         if (!dir.exists(dir)) dir.create(dir, recursive = TRUE)
@@ -662,7 +668,7 @@ install_eplus_linux <- function(ver, exec, local = FALSE, dir = NULL, dir_bin = 
     ver_dash <- gsub("\\.", "-", ver)
     dir_eplus <- file.path(dir, paste0("EnergyPlus-", ver_dash))
 
-    if (portable) {
+    if (isTRUE(portable)) {
         # install using the portable version
         res <- install_eplus_portable(ver, exec, dir_eplus)
     } else {
@@ -1459,6 +1465,11 @@ is_valid_eplus_install_ver <- function(dir, ver) {
 # resolve_eplus_dir_config {{{
 resolve_eplus_dir_config <- function(dir, register = TRUE) {
     sync_eplus_discovery_state()
+    if (!is.character(dir) || length(dir) != 1L || is.na(dir) || !dir.exists(dir)) {
+        if (isTRUE(register)) {
+            return(suppressMessages(use_eplus(dir)))
+        }
+    }
     norm_dir <- normalizePath(dir, mustWork = TRUE)
     ver <- get_ver_from_eplus_path(norm_dir)
     filter_eplus_allowed_ver(ver, requested = ver)
@@ -1470,6 +1481,31 @@ resolve_eplus_dir_config <- function(dir, register = TRUE) {
         return(suppressMessages(use_eplus(norm_dir)))
     }
     list(version = ver, dir = norm_dir, exe = eplus_exe_name(norm_dir))
+}
+# }}}
+# Temporarily bind an installation directory in .globals$eplus only for the
+# duration of a single dispatch expression so automatic or strict-hidden
+# installations are never permanently promoted to "explicit".
+# with_eplus_dir_config {{{
+with_eplus_dir_config <- function(dir, expr) {
+    sync_eplus_discovery_state()
+    if (!is.character(dir) || length(dir) != 1L || is.na(dir) || !dir.exists(dir)) {
+        suppressMessages(use_eplus(dir))
+        return(force(expr))
+    }
+
+    cfg <- resolve_eplus_dir_config(dir, register = FALSE)
+    ver_chr <- as.character(cfg$version)
+    prev_entry <- .globals$eplus[[ver_chr]]
+    prev_source <- .globals$eplus_source[[ver_chr]]
+    on.exit({
+        .globals$eplus[[ver_chr]] <- prev_entry
+        .globals$eplus_source[[ver_chr]] <- prev_source
+    }, add = TRUE)
+
+    .globals$eplus[[ver_chr]] <- cfg
+    .globals$eplus_source[[ver_chr]] <- list(dir = cfg$dir, source = "scoped")
+    force(expr)
 }
 # }}}
 # Invalidate automatically discovered entries and reset the full-scan flag when

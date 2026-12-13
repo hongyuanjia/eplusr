@@ -452,20 +452,43 @@ test_that("opt-in disk IDD cache respects cache_idd option, invalidates cleanly,
     })
 })
 
-test_that("use_idd() resolves allowed partial EnergyPlus patch without prior eplus_config()", {
+test_that("use_idd() resolves partial EnergyPlus patches through synchronized discovery", {
     with_clean_eplus_cache({
         base <- tempfile("eplusr-idd-allowlist-")
+        old_idd <- list(
+            `9.0.0` = .globals$idd[["9.0.0"]],
+            `9.0.1` = .globals$idd[["9.0.1"]]
+        )
         on.exit({
-            rm_global_cache("idd", c("9.0.0", "9.0.1"))
+            for (v in names(old_idd)) {
+                .globals$idd[[v]] <- old_idd[[v]]
+            }
             unlink(base, recursive = TRUE)
         }, add = TRUE)
 
-        dir_900 <- fake_eplus_install(base, ver = "9.0.0")
+        root_900 <- file.path(base, "r900")
+        root_901 <- file.path(base, "r901")
+        dir_900 <- fake_eplus_install(root_900, ver = "9.0.0")
+        dir_901 <- fake_eplus_install(root_901, ver = "9.0.1")
         writeLines(idftext("idd", "9.0.0"), file.path(dir_900, "Energy+.idd"))
+        writeLines(idftext("idd", "9.0.1"), file.path(dir_901, "Energy+.idd"))
         rm_global_cache("idd", c("9.0.0", "9.0.1"))
 
+        # Switching discovery roots from 9.0.1 to 9.0.0 resolves 9.0.0 on the first call
+        Sys.setenv(EPLUSR_EPLUS_DIRS = root_901, EPLUSR_STRICT = "true")
+        expect_identical(as.character(eplus_config("9.0.1")$version), "9.0.1")
+        Sys.setenv(EPLUSR_EPLUS_DIRS = root_900)
+        idd_switched <- with_silent(use_idd("9.0"))
+        expect_identical(idd_switched$version(), numeric_version("9.0.0"))
+
+        # Allowlisted partial patch resolves without prior eplus_config()
+        rm_global_cache("idd", c("9.0.0", "9.0.1"))
+        .globals$eplus <- list()
+        .globals$eplus_source <- list()
+        .globals$eplus_scanned <- FALSE
+        .globals$eplus_env_sig <- NULL
         Sys.setenv(
-            EPLUSR_EPLUS_DIRS = base,
+            EPLUSR_EPLUS_DIRS = root_900,
             EPLUSR_STRICT = "true",
             EPLUSR_EPLUS_VERSIONS = "9.0.0"
         )
