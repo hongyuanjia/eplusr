@@ -50,13 +50,6 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
             }
             on.exit(if (!committed && dir_created) unlink(slots$model_dir[[1L]], recursive = TRUE), add = TRUE)
 
-            src_base <- if (!is.null(idf$path())) {
-                dirname(idf$path())
-            } else if (!is.null(source_path) && !is.na(source_path)) {
-                dirname(source_path)
-            } else {
-                NULL
-            }
             prepared_path <- idf$save(slots$prepared_path[[1L]], overwrite = TRUE, copy_external = FALSE)
             slots$prepared_path[[1L]] <- prepared_path
             priv_idf <- get_priv_env(idf)
@@ -66,15 +59,6 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                 versions = as.character(idf$version()),
                 has_external = has_ext
             )[[1L]]
-            if (idf_has_macro_include(priv_idf$idf_env())) {
-                macro_dt <- get_idf_macro_external_deps(priv_idf$idf_env(), src_base)
-                if (!is.null(macro_dt) && nrow(macro_dt)) {
-                    if (is.null(private$m_macro_deps)) {
-                        private$m_macro_deps <- new.env(hash = TRUE, parent = emptyenv())
-                    }
-                    private$m_macro_deps[[as.character(id)]] <- macro_dt
-                }
-            }
             committed <- TRUE
             id
         },
@@ -477,16 +461,13 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                         dest_path <- paths[[i]]
                         new_dir <- normalizePath(dirname(dest_path), mustWork = FALSE)
 
-                        macro_dt <- if (!is.null(private$m_macro_deps)) private$m_macro_deps[[mid_key]] else NULL
-                        has_macro_deps <- !is.null(macro_dt) && nrow(macro_dt) > 0L
-
                         # Re-check in case an earlier case with the same model_id cleared it
-                        if (!has_macro_deps && isFALSE(private$m_models$has_external[[r_mod]])) {
+                        if (isFALSE(private$m_models$has_external[[r_mod]])) {
                             file_copy(prep_path, dest_path)
                             next
                         }
 
-                        mw <- if (!has_macro_deps) model_written[[mid_key]] else NULL
+                        mw <- model_written[[mid_key]]
                         if (!is.null(mw) && !any(mw$dep_dirs == new_dir)) {
                             if (length(mw$to_copy)) {
                                 job_model_store_copy_ext_files(mw$to_copy, new_dir)
@@ -497,11 +478,7 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                         }
 
                         lines <- read_lines(prep_path, trim = FALSE)$string
-                        ext_info <- if (has_macro_deps) {
-                            list(ok = FALSE, starts = integer(), ends = integer(), blocks = character())
-                        } else {
-                            job_model_store_extract_ext_blocks(lines)
-                        }
+                        ext_info <- job_model_store_extract_ext_blocks(lines)
 
                         if (ext_info$ok && !length(ext_info$starts)) {
                             set(private$m_models, r_mod, "has_external", FALSE)
@@ -545,10 +522,6 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                         val <- get_idf_external_deps(priv_idf$idd_env(), priv_idf$idf_env(), dirname(prep_path))
                         idf$save(dest_path, overwrite = TRUE, copy_external = TRUE)
                         deps <- idf$external_deps()
-                        if (has_macro_deps) {
-                            copied_m <- job_model_store_copy_macro_deps(macro_dt, new_dir)
-                            deps <- unique(c(deps, copied_m))
-                        }
                         # Keep one resource entry per case; assigning NULL with [[ would delete it.
                         resources[i] <- list(if (length(deps)) deps else NULL)
 
@@ -676,7 +649,6 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
         m_seed_cache = NULL,
         m_seed_template = NULL,
         m_seed_template_key = NULL,
-        m_macro_deps = NULL,
         m_cases_valid = TRUE,
         m_invalid_reason = NULL,
 
@@ -879,7 +851,7 @@ job_model_store_file_has_ext_class <- function(path) {
     if (is.na(sz) || sz <= 0) return(FALSE)
     txt <- readChar(path, nchars = sz, useBytes = TRUE)
     opts <- stringi::stri_opts_fixed(case_insensitive = TRUE)
-    for (pat in c(job_model_store_ext_fixed_pats(), "##include")) {
+    for (pat in job_model_store_ext_fixed_pats()) {
         if (stringi::stri_detect_fixed(txt, pat, opts_fixed = opts)) return(TRUE)
     }
     FALSE
@@ -889,13 +861,9 @@ job_model_store_extract_ext_blocks <- function(lines) {
     if (!length(lines)) {
         return(list(ok = TRUE, starts = integer(), ends = integer(), blocks = character()))
     }
-    # Bypass raw block caching for EPMacro ##include and PythonPlugin:Instance
-    # because resolution depends on macro directives or PythonPlugin:SearchPaths
-    # context outside the individual object block.
-    if (any(stringi::stri_detect_regex(
-        lines, "^[ \\t]*(?:##include(?:silent)?(?:[ \\t]|$)|PythonPlugin:Instance[ \\t]*[,;])",
-        case_insensitive = TRUE
-    ))) {
+    # Bypass raw block caching when PythonPlugin:Instance is present because
+    # module resolution depends on PythonPlugin:SearchPaths outside the block.
+    if (any(stringi::stri_detect_regex(lines, "^[ \\t]*PythonPlugin:Instance[ \\t]*[,;]", case_insensitive = TRUE))) {
         return(list(ok = FALSE, starts = integer(), ends = integer(), blocks = character()))
     }
     ext_start_pat <- paste0("^[ \\t]*", job_model_store_ext_class_regex(), "[ \\t]*[,;]")
@@ -971,32 +939,4 @@ job_model_store_copy_ext_files <- function(to_copy, new_dir) {
         ))
     }
     invisible(TRUE)
-}
-
-# Copy stored EPMacro ##include dependencies into new_dir, preserving safe
-# relative subdirectories and returning the copied destination paths.
-job_model_store_copy_macro_deps <- function(macro_dt, new_dir) {
-    ok_rows <- collapse::whichv(macro_dt$exist, TRUE)
-    if (!length(ok_rows)) return(character())
-    copied <- character(length(ok_rows))
-    n_copied <- 0L
-    for (k in ok_rows) {
-        src <- macro_dt$path[[k]]
-        raw_m <- macro_dt$value_chr[[k]]
-        use_rel <- !is_abs_dep_path(raw_m) && !grepl("(^|[/\\\\])\\.\\.([/\\\\]|$)", raw_m)
-        dest <- if (use_rel) file.path(new_dir, raw_m) else file.path(new_dir, basename(src))
-        src_norm <- normalizePath(src, mustWork = FALSE)
-        dest_norm <- normalizePath(dest, mustWork = FALSE)
-        if (!identical(src_norm, dest_norm)) {
-            dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
-            if (!file.copy(src, dest, copy.date = TRUE, overwrite = TRUE)) {
-                abort(paste0("Failed to copy external file into the output directory ",
-                    surround(new_dir), ":\n  ", src
-                ))
-            }
-        }
-        n_copied <- n_copied + 1L
-        copied[[n_copied]] <- dest_norm
-    }
-    unique(copied[seq_len(n_copied)])
 }

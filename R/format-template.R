@@ -34,28 +34,6 @@ IDF_EXTERNAL_DEP_WATCH_CLASSES <- c(
     "PythonPlugin:SearchPaths"
 )
 
-# idf_get_macro_lines {{{
-idf_get_macro_lines <- function(idf_env) {
-    if (is.environment(idf_env)) {
-        if (exists("macro", envir = idf_env, inherits = FALSE)) {
-            get("macro", envir = idf_env, inherits = FALSE)
-        } else {
-            NULL
-        }
-    } else {
-        attr(idf_env, "macro") %||% idf_env[["macro"]]
-    }
-}
-# }}}
-
-# idf_has_macro_include {{{
-idf_has_macro_include <- function(idf_env) {
-    macros <- idf_get_macro_lines(idf_env)
-    !is.null(macros) && length(macros) > 0L &&
-        any(stri_detect_regex(macros, "^##include(?:silent)?(?:[ \\t]|$)", case_insensitive = TRUE))
-}
-# }}}
-
 # idf_external_dep_class_ids {{{
 idf_external_dep_class_ids <- function(idd_env) {
     cls_dt <- idd_env$class
@@ -72,7 +50,6 @@ idf_external_dep_watch_class_ids <- function(idd_env) {
 
 # idf_has_external_dep_class {{{
 idf_has_external_dep_class <- function(idd_env, idf_env) {
-    if (idf_has_macro_include(idf_env)) return(TRUE)
     if (!nrow(idf_env$object)) return(FALSE)
     dep_ids <- idf_external_dep_class_ids(idd_env)
     if (!length(dep_ids)) return(FALSE)
@@ -82,9 +59,8 @@ idf_has_external_dep_class <- function(idd_env, idf_env) {
 
 # idf_has_external_dep {{{
 # Fast zero-I/O check whether any external-dependency class object actually has
-# a non-NA external file path value or EPMacro ##include directive.
+# a non-NA external file path value (matches nrow(get_idf_external_deps()) > 0L).
 idf_has_external_dep <- function(idd_env, idf_env) {
-    if (idf_has_macro_include(idf_env)) return(TRUE)
     if (!nrow(idf_env$object)) return(FALSE)
     cls_dt <- idd_env$class
     m_cls <- collapse::fmatch(IDF_EXTERNAL_DEP_CLASSES, cls_dt$class_name)
@@ -330,8 +306,8 @@ idf_format_template <- function(
 
     ext_class_ids <- idf_external_dep_class_ids(idd_env)
     ext_watch_class_ids <- idf_external_dep_watch_class_ids(idd_env)
-    seed_has_ext_class <- idf_has_macro_include(idf_env) ||
-        (length(ext_class_ids) > 0L && length(idf_env$object$class_id %iin% ext_class_ids) > 0L)
+    seed_has_ext_class <- length(ext_class_ids) > 0L &&
+        length(idf_env$object$class_id %iin% ext_class_ids) > 0L
     if (seed_has_ext_class) {
         base_dir <- if (!is.null(priv$m_path) && dir.exists(dirname(priv$m_path))) dirname(priv$m_path) else NULL
         ext_deps <- get_idf_external_deps(idd_env, idf_env, base_dir)

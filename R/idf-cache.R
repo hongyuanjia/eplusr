@@ -840,12 +840,6 @@ idf_state_clone_cow <- function(src_env) {
     dst_env$object <- src_env$object
     dst_env$value <- src_env$value
     dst_env$reference <- src_env$reference
-    if (exists("macro", envir = src_env, inherits = FALSE)) {
-        dst_env$macro <- src_env$macro
-    }
-    if (exists("macro_base_dir", envir = src_env, inherits = FALSE)) {
-        dst_env$macro_base_dir <- src_env$macro_base_dir
-    }
 
     dst_st <- new.env(hash = FALSE, parent = emptyenv())
     dst_st$managed <- TRUE

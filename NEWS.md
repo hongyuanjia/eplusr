@@ -45,9 +45,9 @@
   parametric mutators while simulations are running (#685).
 
 * `Idf$external_deps()` and `copy_external = TRUE` now detect and copy local
-  `PythonPlugin:Instance` modules (honoring `PythonPlugin:SearchPaths`, `epin`,
-  and stdlib/site-packages exclusion) as well as EPMacro `##include` /
-  `##includesilent` files (with `##fileprefix` and nested includes) (#691).
+  `PythonPlugin:Instance` `.py` modules resolved from the IDF directory and
+  `PythonPlugin:SearchPaths` while ignoring standard-library/site-packages
+  modules (#691).
 
 ## Performance
 

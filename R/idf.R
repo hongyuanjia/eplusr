@@ -125,9 +125,6 @@ Idf <- R6::R6Class(classname = "Idf",
 
             # init idf tbl
             private$m_idf_env <- list2env(idf_file[c("object", "value", "reference")], parent = emptyenv())
-            if (!is.null(attr(idf_file, "macro"))) {
-                private$m_idf_env$macro <- attr(idf_file, "macro")
-            }
 
             # init log data
             private$m_log <- new.env(hash = FALSE, parent = emptyenv())
@@ -2445,13 +2442,9 @@ Idf <- R6::R6Class(classname = "Idf",
         #' * `ExternalInterface:FunctionalMockupUnitImport:To:Variable`
         #' * `Table:IndependentVariable`
         #' * `Table:Lookup`
-        #' * `PythonPlugin:Instance` (local `.py` modules resolved via
-        #'   `PythonPlugin:SearchPaths`, `epin`, the input directory, and the
-        #'   working directory; standard-library or site-packages modules without
-        #'   a local file are ignored)
-        #'
-        #' EPMacro `##include` and `##includesilent` directives (honoring
-        #' `##fileprefix` and nested includes) are also detected.
+        #' * `PythonPlugin:Instance` (local `.py` modules resolved from the IDF
+        #'   directory and `PythonPlugin:SearchPaths`; stdlib/site-packages
+        #'   modules without a local file are ignored)
         #'
         #' Note that, for `ExternalInterface:FunctionalMockupUnitImport` and
         #' `ExternalInterface:FunctionalMockupUnitImport:*`, resources of FMU
@@ -3592,11 +3585,6 @@ idf_save <- function(self, private, path = NULL, format = eplusr_option("save_fo
     path <- save_idf(private$idd_env(), private$idf_env(), private$m_log$order,
         path = path, in_ip = private$m_log$view_in_ip, format = format,
         overwrite = overwrite, copy_external = copy_external, oldpath = oldpath)
-
-    if (length(added_ids <- attr(path, "added_ids"))) {
-        private$log_add_order(added_ids)
-        attr(path, "added_ids") <- NULL
-    }
 
     # if values are updated, assign new uuid
     if (attr(path, "path_updated")) private$log_new_uuid()
