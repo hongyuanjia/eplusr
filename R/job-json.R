@@ -1781,7 +1781,7 @@ job_json_is_scalar <- function(x) {
 # Parse an absolute Unix, Windows drive, or UNC path into its root and
 # lexically normalized components, converting backslashes only for Windows
 # paths so literal backslashes in Unix filenames remain intact.
-job_json__split_path <- function(path) {
+job_json_split_path <- function(path) {
     is_win_path <- is_windows() || grepl("^[A-Za-z]:[/\\\\]|^\\\\\\\\", path)
     p <- if (is_win_path) gsub("\\\\", "/", path) else path
     if (grepl("^//[^/]+/[^/]+", p)) {
@@ -1817,11 +1817,11 @@ job_json__split_path <- function(path) {
 }
 
 # Reassemble a split path using the current platform separator.
-job_json__join_path <- function(sp) {
+job_json_join_path <- function(sp) {
     if (identical(sp$root, "/")) {
         return(if (length(sp$parts)) paste0("/", paste(sp$parts, collapse = "/")) else "/")
     }
-    sep <- .Platform$file.sep
+    sep <- if (is_windows()) "\\" else "/"
     if (grepl("^[A-Za-z]:$", sp$root)) {
         if (length(sp$parts)) {
             paste0(sp$root, sep, paste(sp$parts, collapse = sep))
@@ -1837,8 +1837,8 @@ job_json__join_path <- function(sp) {
 # Compute a '/' relative path from base to target when both share the same
 # filesystem root (case-insensitive for Windows drive/UNC roots, exact for
 # path components); otherwise return target unchanged.
-job_json__relative_path <- function(target, b_split) {
-    t_split <- job_json__split_path(target)
+job_json_relative_path <- function(target, b_split) {
+    t_split <- job_json_split_path(target)
     if (is.null(t_split) || is.null(b_split) || !identical(tolower(t_split$root), tolower(b_split$root))) {
         return(target)
     }
@@ -1868,8 +1868,8 @@ job_json_encode_path <- function(path, base, relative) {
         norm_p <- normalizePath(path[ok], mustWork = FALSE)
         if (relative) {
             base_norm <- normalizePath(base, mustWork = FALSE)
-            b_split <- job_json__split_path(base_norm)
-            norm_p <- vcapply(norm_p, job_json__relative_path,
+            b_split <- job_json_split_path(base_norm)
+            norm_p <- vcapply(norm_p, job_json_relative_path,
                 b_split = b_split, use.names = FALSE)
         }
         out[ok] <- norm_p
@@ -1894,8 +1894,8 @@ job_json_decode_path <- function(path, base) {
     norm <- normalizePath(path, mustWork = FALSE)
     dot_re <- if (is_windows()) "(^|[/\\\\])\\.\\.?([/\\\\]|$)" else "(^|/)\\.\\.?(/|$)"
     if (grepl(dot_re, norm)) {
-        sp <- job_json__split_path(norm)
-        if (!is.null(sp)) norm <- job_json__join_path(sp)
+        sp <- job_json_split_path(norm)
+        if (!is.null(sp)) norm <- job_json_join_path(sp)
     }
     norm
 }
