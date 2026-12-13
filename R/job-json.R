@@ -23,11 +23,16 @@ NULL
 #' internal model store into a `<stem>_files/model_store/` directory beside the
 #' manifest for [EplusJob], [EplusGroupJob], and [ParametricJob]. When
 #' `snapshot = FALSE`, no snapshot directory is created and the manifest instead
-#' references existing on-disk model paths (`run_path` or `source_path`), which
-#' avoids redundant IDF copies when external workflows already track the input
-#' or materialized models. For [ParametricJob], arbitrary R measure functions
-#' passed to `$apply_measure()` are not serialized; the restored job uses the
-#' stored or referenced model files and case data.
+#' references only persistent on-disk model paths (`run_path` or `source_path`),
+#' avoiding redundant IDF copies when external workflows already track the input
+#' or materialized models. Candidate files are validated against the stored
+#' model before being referenced; temporary model stores (including those of
+#' other jobs) and prior `<stem>_files/model_store/` snapshot directories are
+#' never referenced, and overwriting a prior `snapshot = TRUE` manifest with
+#' `snapshot = FALSE` leaves any existing `<stem>_files/` directory untouched.
+#' For [ParametricJob], arbitrary R measure functions passed to
+#' `$apply_measure()` are not serialized; the restored job uses the stored or
+#' referenced model files and case data.
 #'
 #' @param x An [EplusJob], [EplusGroupJob], or [ParametricJob].
 #' @param path A JSON file path. If `NULL`, a default file name is used in the
@@ -41,9 +46,13 @@ NULL
 #'   modification time are still recorded when `FALSE`.
 #' @param snapshot Whether to copy prepared models into a
 #'   `<stem>_files/model_store/` directory beside the manifest. When `FALSE`,
-#'   the manifest references existing on-disk model paths instead of creating a
-#'   snapshot directory, and errors if any active model only exists in the
-#'   temporary model store.
+#'   the manifest references verified persistent on-disk model paths (`run_path`
+#'   or `source_path`) instead of creating a snapshot directory, and errors if
+#'   any active model lacks a trustworthy persistent on-disk file (for example,
+#'   unmaterialized parametric models, models from temporary stores, or
+#'   overwritten output directories). Overwriting an earlier snapshot manifest
+#'   with `snapshot = FALSE` does not delete existing `<stem>_files/`
+#'   directories.
 #' @param validate Whether to validate the JSON manifest against eplusr's job
 #'   manifest schema before restoring the object.
 #' @param verify How to handle saved EnergyPlus result files whose current
@@ -1498,13 +1507,18 @@ job_json_decode_model_store <- function(x, base) {
             job_json_decode_path_vector(cases$run_path, base))
     }
 
-    JobModelStore$new(
+    store <- JobModelStore$new(
         models = models,
         cases = cases,
         seed_model_id = job_json_scalar_integer(x$seed_model_id, default = NULL),
         cases_valid = job_json_scalar_logical(x$cases_valid, default = TRUE),
         invalid_reason = job_json_scalar_character(x$invalid_reason)
     )
+    # Re-apply get_init_idf() output preparation to source-backed input/seed
+    # models restored from snapshot = FALSE manifests so running or regenerating
+    # cases still produces SQLite and variable dictionary outputs.
+    store$prepare_source_models()
+    store
 }
 
 job_json_decode_weather_cases <- function(rows, legacy_weather = NULL, base) {
@@ -1615,6 +1629,9 @@ job_json_restore_parametric_job <- function(manifest, base) {
         model_cases = model_cases,
         run_cases = run_cases
     )
+    # ParametricCaseState$new() refreshes the store via set_cases(), which
+    # resets cases$run_path to NA; restore matching persisted run paths so
+    # subsequent save_job(..., snapshot = FALSE) calls retain them.
     if (nrow(cases_before) && store$case_count() == nrow(cases_before) &&
         identical(as.integer(store$case_model_ids()), as.integer(cases_before$model_id)) &&
         identical(store$cases_table()$name, cases_before$name)) {

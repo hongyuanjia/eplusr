@@ -34,9 +34,13 @@ modification time are still recorded when \code{FALSE}.}
 
 \item{snapshot}{Whether to copy prepared models into a
 \verb{<stem>_files/model_store/} directory beside the manifest. When \code{FALSE},
-the manifest references existing on-disk model paths instead of creating a
-snapshot directory, and errors if any active model only exists in the
-temporary model store.}
+the manifest references verified persistent on-disk model paths (\code{run_path}
+or \code{source_path}) instead of creating a snapshot directory, and errors if
+any active model lacks a trustworthy persistent on-disk file (for example,
+unmaterialized parametric models, models from temporary stores, or
+overwritten output directories). Overwriting an earlier snapshot manifest
+with \code{snapshot = FALSE} does not delete existing \verb{<stem>_files/}
+directories.}
 
 \item{validate}{Whether to validate the JSON manifest against eplusr's job
 manifest schema before restoring the object.}
@@ -72,11 +76,16 @@ By default (\code{snapshot = TRUE}), the manifest copies prepared models from th
 internal model store into a \verb{<stem>_files/model_store/} directory beside the
 manifest for \link{EplusJob}, \link{EplusGroupJob}, and \link{ParametricJob}. When
 \code{snapshot = FALSE}, no snapshot directory is created and the manifest instead
-references existing on-disk model paths (\code{run_path} or \code{source_path}), which
-avoids redundant IDF copies when external workflows already track the input
-or materialized models. For \link{ParametricJob}, arbitrary R measure functions
-passed to \verb{$apply_measure()} are not serialized; the restored job uses the
-stored or referenced model files and case data.
+references only persistent on-disk model paths (\code{run_path} or \code{source_path}),
+avoiding redundant IDF copies when external workflows already track the input
+or materialized models. Candidate files are validated against the stored
+model before being referenced; temporary model stores (including those of
+other jobs) and prior \verb{<stem>_files/model_store/} snapshot directories are
+never referenced, and overwriting a prior \code{snapshot = TRUE} manifest with
+\code{snapshot = FALSE} leaves any existing \verb{<stem>_files/} directory untouched.
+For \link{ParametricJob}, arbitrary R measure functions passed to
+\verb{$apply_measure()} are not serialized; the restored job uses the stored or
+referenced model files and case data.
 }
 
 \examples{

@@ -52,6 +52,7 @@
 * Add a `snapshot` argument (default `TRUE`) to `save_job()` so manifests can
   reference existing on-disk model files instead of copying prepared models into
   a `<stem>_files/model_store/` directory (#695).
+
 ## Performance
 
 * Replace per-case `callr` wrapper processes in `run_multi()`, `EplusGroupJob`,
