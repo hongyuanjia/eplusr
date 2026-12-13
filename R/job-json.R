@@ -46,8 +46,12 @@ NULL
 #' @param relative Whether paths sharing a filesystem root with the manifest
 #'   directory should be written as relative paths using `/` separators (and
 #'   host-local EnergyPlus executable paths omitted for portability).
-#' @param hash Whether to hash existing EnergyPlus result files. File size and
-#'   modification time are still recorded when `FALSE`.
+#' @param hash Whether to compute checksums for saved model files (model
+#'   signatures) and existing EnergyPlus result files. When `FALSE`, file size
+#'   and modification time are still recorded so `read_job()` falls back to
+#'   metadata-only verification, and restored jobs cannot subsequently be
+#'   re-saved with `snapshot = FALSE` because cryptographic model identity
+#'   signatures are unavailable.
 #' @param snapshot Whether to copy prepared models into a
 #'   `<stem>_files/model_store/` directory beside the manifest. When `FALSE`,
 #'   the manifest references verified persistent on-disk model paths (`run_path`
@@ -1071,9 +1075,11 @@ job_json_manifest <- function(x, path, overwrite, relative, hash, snapshot = TRU
 job_json_eplus_inputs <- function(private, path, overwrite, relative,
                                   hash = TRUE, snapshot = TRUE) {
     base <- dirname(path)
+    result_runs <- if (!isTRUE(snapshot)) job_json_result_run_paths(private, "EplusJob") else NULL
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
-            path = path, overwrite = overwrite, hash = hash, snapshot = snapshot),
+            path = path, overwrite = overwrite, hash = hash, snapshot = snapshot,
+            result_runs = result_runs),
         epw = job_json_encode_path(private$m_epw_path, base, relative)
     )
 }
@@ -1081,9 +1087,11 @@ job_json_eplus_inputs <- function(private, path, overwrite, relative,
 job_json_group_inputs <- function(private, path, overwrite, relative,
                                   hash = TRUE, snapshot = TRUE) {
     base <- dirname(path)
+    result_runs <- if (!isTRUE(snapshot)) job_json_result_run_paths(private, "EplusGroupJob") else NULL
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
-            path = path, overwrite = overwrite, hash = hash, snapshot = snapshot),
+            path = path, overwrite = overwrite, hash = hash, snapshot = snapshot,
+            result_runs = result_runs),
         epws = job_json_encode_path(private$m_epws_path, base, relative)
     )
 }
@@ -1098,13 +1106,69 @@ job_json_parametric_inputs <- function(private, path, overwrite, relative,
         !is.na(weather_tbl$epw[[1L]])) {
         legacy_weather <- weather_tbl$epw[[1L]]
     }
+    result_runs <- if (!isTRUE(snapshot)) job_json_result_run_paths(private, "ParametricJob") else NULL
 
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
             path = path, overwrite = overwrite, hash = hash, snapshot = snapshot,
-            model_ids = private$m_case_state$model_ids()),
+            model_ids = private$m_case_state$model_ids(),
+            result_runs = result_runs),
         weather = job_json_encode_path(legacy_weather, base, relative),
         weather_cases = weather_cases
+    )
+}
+
+# Collect (model_id, path) pairs for all materialized run IDFs associated with
+# saved simulation results so reference() validates every result-bearing case
+# before allowing export.
+job_json_result_run_paths <- function(private, kind) {
+    if (is.null(private$m_job)) return(NULL)
+    store <- private$m_model_store
+
+    if (identical(kind, "EplusJob")) {
+        mids <- store$case_model_ids()
+        if (!length(mids)) return(NULL)
+        mid <- as.integer(mids[[1L]])
+        rp <- store$case_run_paths()[[1L]]
+        res_idf <- NA_character_
+        od <- job_json_scalar_character(private$m_job$output_dir)
+        f_idf <- if (!is.null(private$m_job$file)) {
+            job_json_scalar_character(private$m_job$file$idf)
+        } else {
+            NULL
+        }
+        if (!is.null(od) && !is.na(od) && nzchar(od) &&
+            !is.null(f_idf) && !is.na(f_idf) && nzchar(f_idf)) {
+            res_idf <- normalizePath(file.path(od, f_idf), mustWork = FALSE)
+        }
+        paths <- c(res_idf, rp)
+        paths <- paths[!is.na(paths) & nzchar(paths)]
+        paths <- if (length(paths)) unique(paths) else NA_character_
+        return(data.table(model_id = rep.int(mid, length(paths)), path = paths))
+    }
+
+    jobs <- private$m_job$jobs
+    if (is.null(jobs) || !nrow(jobs)) return(NULL)
+    has_res <- !vlapply(jobs$result, is.null)
+    if (!any(has_res)) return(NULL)
+
+    cases <- store$cases_table()
+    if (!nrow(cases)) return(NULL)
+
+    res_idx <- which(has_res)
+    c_pos <- collapse::fmatch(jobs$index[res_idx], cases$case_index)
+    ok <- !is.na(c_pos)
+    if (!any(ok)) return(NULL)
+
+    res_idx <- res_idx[ok]
+    c_pos <- c_pos[ok]
+    j_mod <- as.character(jobs$model[res_idx])
+    c_rp <- as.character(cases$run_path[c_pos])
+    use_path <- data.table::fifelse(!is.na(j_mod) & nzchar(j_mod), j_mod, c_rp)
+
+    data.table(
+        model_id = as.integer(cases$model_id[c_pos]),
+        path = use_path
     )
 }
 
@@ -1118,14 +1182,15 @@ job_json_encode_weather_cases <- function(weather, base, relative) {
 }
 
 job_json_encode_model_store <- function(store, base, relative, path, overwrite,
-                                        hash = TRUE, snapshot = TRUE, model_ids = NULL) {
+                                        hash = TRUE, snapshot = TRUE, model_ids = NULL,
+                                        result_runs = NULL) {
     if (isTRUE(snapshot)) {
         stem <- tools::file_path_sans_ext(basename(path))
         dir <- normalizePath(file.path(base, paste0(stem, "_files"), "model_store"),
             mustWork = FALSE)
         snap <- store$snapshot(dir, overwrite = overwrite, hash = hash)
     } else {
-        snap <- store$reference(hash = hash, model_ids = model_ids)
+        snap <- store$reference(hash = hash, model_ids = model_ids, result_runs = result_runs)
     }
 
     models <- snap$models
@@ -1540,7 +1605,8 @@ job_json_decode_model_store <- function(x, base) {
         cases = cases,
         seed_model_id = job_json_scalar_integer(x$seed_model_id, default = NULL),
         cases_valid = job_json_scalar_logical(x$cases_valid, default = TRUE),
-        invalid_reason = job_json_scalar_character(x$invalid_reason)
+        invalid_reason = job_json_scalar_character(x$invalid_reason),
+        from_manifest = TRUE
     )
     # Re-apply get_init_idf() output preparation to source-backed input/seed
     # models restored from snapshot = FALSE manifests so running or regenerating
@@ -1675,9 +1741,12 @@ job_json_restore_parametric_job <- function(manifest, base) {
 }
 
 job_json_restore_eplus_log <- function(private, log) {
-    private$log_seed_uuid()
     job_json_restore_common_log(private$m_log, log)
-    if (!is.null(log$seed_uuid)) private$m_log$seed_uuid <- job_json_scalar_character(log$seed_uuid)
+    if (!is.null(log$seed_uuid)) {
+        private$m_log$seed_uuid <- job_json_scalar_character(log$seed_uuid)
+    } else {
+        private$log_seed_uuid()
+    }
     if (!is.null(log$unsaved)) private$m_log$unsaved <- job_json_decode_value(log$unsaved)
 }
 

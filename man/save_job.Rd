@@ -29,8 +29,12 @@ input model directory.}
 directory should be written as relative paths using \code{/} separators (and
 host-local EnergyPlus executable paths omitted for portability).}
 
-\item{hash}{Whether to hash existing EnergyPlus result files. File size and
-modification time are still recorded when \code{FALSE}.}
+\item{hash}{Whether to compute checksums for saved model files (model
+signatures) and existing EnergyPlus result files. When \code{FALSE}, file size
+and modification time are still recorded so \code{read_job()} falls back to
+metadata-only verification, and restored jobs cannot subsequently be
+re-saved with \code{snapshot = FALSE} because cryptographic model identity
+signatures are unavailable.}
 
 \item{snapshot}{Whether to copy prepared models into a
 \verb{<stem>_files/model_store/} directory beside the manifest. When \code{FALSE},
