@@ -44,6 +44,11 @@
   `ParametricJob$weathers(names = ...)` without re-supplying `epws`, and guard
   parametric mutators while simulations are running (#685).
 
+* `Idf$external_deps()` and `copy_external = TRUE` now detect and copy local
+  `PythonPlugin:Instance` `.py` modules resolved from the IDF directory and
+  `PythonPlugin:SearchPaths` while ignoring standard-library/site-packages
+  modules (#691).
+
 ## Performance
 
 * Replace per-case `callr` wrapper processes in `run_multi()`, `EplusGroupJob`,
@@ -70,10 +75,20 @@
 * Preserve per-case resource list slots in `JobModelStore$materialize_cases()`
   when a case has no external file dependencies (#684).
 
+* Fix `OutputControl:Files` handling during job initialization so
+  `Output SQLite`, `Output RDD`, and `Output MDD` are reliably enabled on
+  EnergyPlus v9.4+ models without losing object comments or altering unrelated
+  file flags (#688).
+
 * Fix EnergyPlus discovery candidate priority and highest-version tie-breaking
   in `locate_eplus()` and `use_eplus()`, align `install_eplus(..., portable =
   TRUE, dir = ...)` on macOS to append `EnergyPlus-X-Y-Z`, and resolve custom
   EnergyPlus paths before spawning background `callr` workers (#689).
+
+* `save_job(..., relative = TRUE)` now encodes sibling and ancestor paths using
+  portable `/` relative paths, encodes `ParametricJob` run-case weather paths
+  relatively, and omits host-local EnergyPlus executable paths for cross-host
+  portability (#690).
 
 # eplusr 0.18.0
 

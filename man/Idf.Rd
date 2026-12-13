@@ -3813,6 +3813,9 @@ Currently, classes below are checked:
 \item \code{ExternalInterface:FunctionalMockupUnitImport:To:Variable}
 \item \code{Table:IndependentVariable}
 \item \code{Table:Lookup}
+\item \code{PythonPlugin:Instance} (local \code{.py} modules resolved from the IDF
+directory and \code{PythonPlugin:SearchPaths}; stdlib/site-packages
+modules without a local file are ignored)
 }
 
 Note that, for \code{ExternalInterface:FunctionalMockupUnitImport} and

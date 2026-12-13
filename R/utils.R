@@ -535,6 +535,13 @@ copy_list <- function(x) {
 }
 # }}}
 
+# is_abs_path {{{
+# Check whether path strings are absolute (Unix root, Windows drive, or UNC).
+is_abs_path <- function(path) {
+    grepl("^(/|[A-Za-z]:[/\\\\]|[/\\\\]{2})", path)
+}
+# }}}
+
 # file_copy {{{
 file_copy <- function(from, to, copy.date = TRUE, copy.mode = TRUE, err_title = NULL) {
     from <- normalizePath(from, mustWork = TRUE)
