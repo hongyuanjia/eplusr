@@ -11,17 +11,36 @@ fake_eplus_install <- function(parent, ver = LATEST_EPLUS_VER, name = NULL) {
 
 with_clean_eplus_cache <- function(code) {
     old_eplus <- .globals$eplus
+    old_source <- .globals$eplus_source
     old_scanned <- .globals$eplus_scanned
+    old_sig <- .globals$eplus_env_sig
     old_dirs <- getOption("eplusr.eplus_dirs")
+    env_vars <- c("EPLUSR_EPLUS_DIRS", "EPLUSR_CACHE_DIR", "EPLUSR_STRICT", "EPLUSR_EPLUS_VERSIONS")
+    old_env <- Sys.getenv(env_vars, unset = NA_character_)
+    empty_cache <- tempfile("eplus-empty-cache-")
     on.exit({
         .globals$eplus <- old_eplus
+        .globals$eplus_source <- old_source
         .globals$eplus_scanned <- old_scanned
+        .globals$eplus_env_sig <- old_sig
         options(eplusr.eplus_dirs = old_dirs)
+        for (nm in env_vars) {
+            if (is.na(old_env[[nm]])) {
+                Sys.unsetenv(nm)
+            } else {
+                do.call(Sys.setenv, stats::setNames(list(old_env[[nm]]), nm))
+            }
+        }
+        unlink(empty_cache, recursive = TRUE)
     }, add = TRUE)
 
     .globals$eplus <- list()
+    .globals$eplus_source <- list()
     .globals$eplus_scanned <- FALSE
+    .globals$eplus_env_sig <- NULL
     options(eplusr.eplus_dirs = NULL)
+    Sys.unsetenv(c("EPLUSR_EPLUS_DIRS", "EPLUSR_STRICT", "EPLUSR_EPLUS_VERSIONS"))
+    Sys.setenv(EPLUSR_CACHE_DIR = empty_cache)
 
     force(code)
 }
@@ -116,6 +135,221 @@ test_that("locate_eplus() and use_eplus() honor candidate priority and highest-v
         options(eplusr.eplus_dirs = root_opt1)
         locate_eplus()
         expect_identical(eplus_config("9.0.1")$dir, normalizePath(opt1_901))
+    })
+})
+
+test_that("EnergyPlus discovery enforces 4-tier precedence across explicit, env, option, cache, and default", {
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-tiers-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+        dir_explicit <- fake_eplus_install(file.path(base, "explicit"), ver = "25.1.0", name = "custom-25-1-0")
+        root_env1 <- file.path(base, "env1")
+        root_env2 <- file.path(base, "env2")
+        root_opt <- file.path(base, "opt")
+        cache_root <- file.path(base, "cache")
+        root_def <- file.path(base, "default")
+
+        env1_251 <- fake_eplus_install(root_env1, ver = "25.1.0")
+        env2_251 <- fake_eplus_install(root_env2, ver = "25.1.0")
+        opt_251 <- fake_eplus_install(root_opt, ver = "25.1.0")
+        cache_251 <- fake_eplus_install(file.path(cache_root, "eplus"), ver = "25.1.0")
+        def_251 <- fake_eplus_install(root_def, ver = "25.1.0")
+
+        local_mocked_bindings(
+            eplus_default_path = function(ver, local = FALSE) {
+                ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
+                ver_dash <- paste0(ver[, 1L], "-", ver[, 2L], "-", ver[, 3L])
+                if (local) file.path(root_def, "missing", paste0("EnergyPlus-", ver_dash))
+                else file.path(root_def, paste0("EnergyPlus-", ver_dash))
+            }
+        )
+
+        # Tier 4: default install path when higher tiers are empty
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(def_251))
+
+        # Tier 3: EPLUSR_CACHE_DIR (<cache_root>/eplus) beats Tier 4
+        Sys.setenv(EPLUSR_CACHE_DIR = cache_root)
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(cache_251))
+        expect_identical(idd_cache_dir(), file.path(path.expand(cache_root), "idd"))
+
+        # Tier 3 default root via tools::R_user_dir() when EPLUSR_CACHE_DIR is unset
+        r_user_cache <- file.path(base, "r-user-cache")
+        old_r_cache <- Sys.getenv("R_USER_CACHE_DIR", unset = NA_character_)
+        on.exit(
+            if (is.na(old_r_cache)) Sys.unsetenv("R_USER_CACHE_DIR") else Sys.setenv(R_USER_CACHE_DIR = old_r_cache),
+            add = TRUE
+        )
+        Sys.setenv(R_USER_CACHE_DIR = r_user_cache)
+        Sys.unsetenv("EPLUSR_CACHE_DIR")
+        r_cache_251 <- fake_eplus_install(file.path(tools::R_user_dir("eplusr", "cache"), "eplus"), ver = "25.1.0")
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(r_cache_251))
+        Sys.setenv(EPLUSR_CACHE_DIR = cache_root)
+
+        # Tier 2b: options(eplusr.eplus_dirs) beats Tier 3
+        options(eplusr.eplus_dirs = root_opt)
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(opt_251))
+
+        # Tier 2a: EPLUSR_EPLUS_DIRS (split by .Platform$path.sep) beats Tier 2b
+        Sys.setenv(EPLUSR_EPLUS_DIRS = paste(root_env1, root_env2, sep = .Platform$path.sep))
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(env1_251))
+        Sys.setenv(EPLUSR_EPLUS_DIRS = paste(root_env2, root_env1, sep = .Platform$path.sep))
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(env2_251))
+
+        # Tier 1: explicit use_eplus(path) beats Tier 2a and survives locate_eplus() and env changes
+        suppressMessages(use_eplus(dir_explicit))
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(dir_explicit))
+        expect_identical(suppressMessages(use_eplus("25.1.0"))$dir, normalizePath(dir_explicit))
+        locate_eplus(dirs = root_env1)
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(dir_explicit))
+    })
+})
+
+test_that("EPLUSR_STRICT skips user/system defaults while allowing explicit, env, option, and cache paths", {
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-strict-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+        root_def <- file.path(base, "default")
+        def_251 <- fake_eplus_install(root_def, ver = "25.1.0")
+        cache_root <- file.path(base, "cache")
+        cache_242 <- fake_eplus_install(file.path(cache_root, "eplus"), ver = "24.2.0")
+        explicit_251 <- fake_eplus_install(file.path(base, "explicit"), ver = "25.1.0", name = "custom-25-1-0")
+
+        local_mocked_bindings(
+            eplus_default_path = function(ver, local = FALSE) {
+                ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
+                ver_dash <- paste0(ver[, 1L], "-", ver[, 2L], "-", ver[, 3L])
+                file.path(root_def, paste0("EnergyPlus-", ver_dash))
+            }
+        )
+
+        # Without strict mode, Tier 4 default path is discovered
+        expect_true(is_avail_eplus("25.1.0"))
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(def_251))
+
+        # Truthy EPLUSR_STRICT values immediately invalidate cached Tier 4 discovery and skip defaults
+        for (flag in c("true", "1", "YES")) {
+            Sys.setenv(EPLUSR_STRICT = flag)
+            expect_false(is_avail_eplus("25.1.0"))
+            expect_null(avail_eplus())
+            expect_null(locate_eplus())
+            expect_warning(cfg <- eplus_config("25.1.0"), class = "eplusr_warning_miss_eplus_config")
+            expect_identical(cfg, list())
+            expect_error(use_eplus("25.1.0"), "EPLUSR_STRICT", class = "eplusr_error_locate_eplus")
+        }
+
+        # Cache (Tier 3) and explicit path (Tier 1) still work under strict mode
+        Sys.setenv(EPLUSR_CACHE_DIR = cache_root)
+        expect_true(is_avail_eplus("24.2.0"))
+        expect_identical(eplus_config("24.2.0")$dir, normalizePath(cache_242))
+        expect_identical(avail_eplus(), numeric_version("24.2.0"))
+
+        suppressMessages(use_eplus(explicit_251))
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(explicit_251))
+        expect_identical(avail_eplus(), numeric_version(c("24.2.0", "25.1.0")))
+
+        # Non-truthy EPLUSR_STRICT restores default discovery
+        Sys.setenv(EPLUSR_STRICT = "false")
+        rm_global_cache("eplus", "25.1.0")
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(def_251))
+    })
+})
+
+test_that("EPLUSR_EPLUS_VERSIONS enforces exact version allowlist across discovery functions", {
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-allowlist-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+        root_env <- file.path(base, "env")
+        dir_242 <- fake_eplus_install(root_env, ver = "24.2.0")
+        dir_251 <- fake_eplus_install(root_env, ver = "25.1.0")
+        dir_900 <- fake_eplus_install(root_env, ver = "9.0.0")
+        fake_eplus_install(root_env, ver = "9.0.1")
+
+        # Pre-register 25.1.0 explicitly before enabling the allowlist
+        suppressMessages(use_eplus(dir_251))
+
+        Sys.setenv(
+            EPLUSR_EPLUS_DIRS = root_env,
+            EPLUSR_EPLUS_VERSIONS = "24.2.0, 9.0.0"
+        )
+
+        # Allowed versions work, and minor lookup "9.0" restricts to allowed patch "9.0.0"
+        expect_true(is_avail_eplus("24.2.0"))
+        expect_identical(eplus_config("24.2.0")$dir, normalizePath(dir_242))
+        expect_identical(eplus_config("9.0")$dir, normalizePath(dir_900))
+        expect_identical(avail_eplus(), numeric_version(c("9.0.0", "24.2.0")))
+        expect_identical(locate_eplus(), numeric_version(c("9.0.0", "24.2.0")))
+
+        # Disallowed versions fail with typed error even when installed or previously registered
+        expect_false(is_avail_eplus("25.1.0"))
+        expect_false(is_avail_eplus("9.0.1"))
+        expect_error(eplus_config("25.1.0"), class = "eplusr_error_eplus_version_not_allowed")
+        expect_error(use_eplus("25.1.0"), class = "eplusr_error_eplus_version_not_allowed")
+        expect_error(use_eplus(dir_251), class = "eplusr_error_eplus_version_not_allowed")
+        expect_error(eplus_config("9.0.1"), class = "eplusr_error_eplus_version_not_allowed")
+
+        # Malformed allowlist raises a clear typed error
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "24.2")
+        expect_error(eplus_config("24.2.0"), class = "eplusr_error_invalid_eplus_versions")
+    })
+})
+
+test_that("EPLUSR_* discovery env vars propagate cleanly to callr child processes", {
+    skip_on_cran()
+
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-callr-env-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+        root_env <- file.path(base, "env")
+        cache_root <- file.path(base, "cache")
+        env_242 <- fake_eplus_install(root_env, ver = "24.2.0")
+        cache_251 <- fake_eplus_install(file.path(cache_root, "eplus"), ver = "25.1.0")
+
+        Sys.setenv(
+            EPLUSR_EPLUS_DIRS = root_env,
+            EPLUSR_CACHE_DIR = cache_root,
+            EPLUSR_STRICT = "true",
+            EPLUSR_EPLUS_VERSIONS = "24.2.0,25.1.0"
+        )
+
+        pkg_root <- if (requireNamespace("pkgload", quietly = TRUE) && pkgload::is_dev_package("eplusr")) {
+            getNamespaceInfo(asNamespace("eplusr"), "path")
+        } else {
+            NULL
+        }
+
+        res <- callr::r(
+            function(pkg_root) {
+                if (!is.null(pkg_root)) {
+                    pkgload::load_all(pkg_root, quiet = TRUE)
+                }
+                err_cls <- tryCatch(
+                    {
+                        eplusr::eplus_config("26.2.0")
+                        character()
+                    },
+                    error = function(e) class(e)
+                )
+                list(
+                    avail = as.character(eplusr::avail_eplus()),
+                    dir_242 = eplusr::eplus_config("24.2.0")$dir,
+                    dir_251 = eplusr::eplus_config("25.1.0")$dir,
+                    avail_262 = eplusr::is_avail_eplus("26.2.0"),
+                    err_cls = err_cls
+                )
+            },
+            args = list(pkg_root = pkg_root),
+            libpath = .libPaths()
+        )
+
+        expect_identical(res$avail, c("24.2.0", "25.1.0"))
+        expect_identical(res$dir_242, normalizePath(env_242))
+        expect_identical(res$dir_251, normalizePath(cache_251))
+        expect_false(res$avail_262)
+        expect_true("eplusr_error_eplus_version_not_allowed" %in% res$err_cls)
     })
 })
 

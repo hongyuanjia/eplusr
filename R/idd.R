@@ -1021,7 +1021,7 @@ read_idd <- function(path, encoding = "unknown") {
 IDD_DISK_CACHE_SCHEMA <- 1L
 
 idd_cache_dir <- function() {
-    file.path(tools::R_user_dir("eplusr", "cache"), "idd")
+    file.path(eplusr_cache_dir(), "idd")
 }
 
 idd_cache_key_hash <- function(x) {

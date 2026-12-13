@@ -33,10 +33,10 @@ standard EnergyPlus directory names. Default: \code{NULL}.}
 \itemize{
 \item For \code{use_eplus()} and \code{eplus_config()}, an (invisible for
 \code{use_eplus()}) list of three contains EnergyPlus version, directory and
-EnergyPlus executable.  version of EnergyPlus;
+EnergyPlus executable.
 \item For \code{avail_eplus()}, a \link[base:numeric_version]{numeric_version} vector or \code{NULL} if no
 available EnergyPlus is found;
-\item For \code{is_avis_avail_eplus()}, a scalar logical vector.
+\item For \code{is_avail_eplus()}, a scalar logical vector.
 }
 }
 \description{
@@ -47,24 +47,61 @@ Configure which version of EnergyPlus to use
 eplusr. That cache will be used to get corresponding \link{Idd} object when
 parsing IDF files and call corresponding EnergyPlus to run models.
 
-\code{eplus_config()} returns the a list of configure data of specified version of
-EnergyPlus. If no data found, eplusr will try to locate that version in the
-default installation locations and extra locations set via the base R option
-\code{eplusr.eplus_dirs}. If still no data is found, an empty list will be
-returned.
+\code{eplus_config()} returns a list of configure data of specified version of
+EnergyPlus. If no data is cached yet, eplusr will try to locate that version
+using the 4-tier discovery precedence below. If still no data is found, an
+empty list will be returned with a warning.
 
 \code{avail_eplus()} returns all versions of available EnergyPlus. The first call
-will locate EnergyPlus installations in default installation locations and
-extra locations set via \code{options(eplusr.eplus_dirs = ...)}.
+(or after discovery environment variables / options change) locates
+EnergyPlus installations using the same 4-tier precedence.
 
-\code{locate_eplus()} searches EnergyPlus installations in priority order:
-explicit \code{dirs}, \code{options(eplusr.eplus_dirs = ...)}, user-level default
-locations, and system-level default locations. Existing manual registrations
-from \code{use_eplus(path)} are preserved, while previously auto-discovered
-entries can be updated when explicit \code{dirs} are provided.
+\code{locate_eplus()} searches EnergyPlus installations across the configured
+locations and any extra \code{dirs}, preserving already-registered explicit paths,
+and returns versions of EnergyPlus it finds.
 
 \code{is_avail_eplus()} checks if the specified version of EnergyPlus is
 available or not.
+\subsection{Discovery Precedence and Environment Variables}{
+
+EnergyPlus discovery follows a strict 4-tier precedence (highest to lowest):
+\enumerate{
+\item \strong{Explicit path}: an installation path passed directly to \code{use_eplus()}
+(or already registered via \code{use_eplus(path)}), and explicit \code{dirs} passed
+to \code{locate_eplus(dirs = ...)}.
+\item \strong{Environment variable and R option}: directories in environment variable
+\code{EPLUSR_EPLUS_DIRS} (searched first) followed by
+\code{options(eplusr.eplus_dirs = ...)}. Multiple paths in a single string are
+split by \code{.Platform$path.sep} (\code{:} on Unix, \verb{;} on Windows).
+\item \strong{Global portable cache}: \code{file.path(cache_root, "eplus")}, where
+\code{cache_root} is \code{EPLUSR_CACHE_DIR} when set or
+\code{tools::R_user_dir("eplusr", "cache")} otherwise.
+\item \strong{User and system default install paths}: standard user-level and
+system-level EnergyPlus locations. This tier is skipped when strict mode
+is enabled.
+}
+
+The following environment variables control discovery and are inherited
+automatically by child R processes (such as \code{callr} / \code{crew} workers):
+\itemize{
+\item \code{EPLUSR_EPLUS_DIRS}: Extra EnergyPlus search directories separated by
+\code{.Platform$path.sep}, searched ahead of \code{options(eplusr.eplus_dirs)}.
+\item \code{EPLUSR_CACHE_DIR}: Overrides the default cache root directory
+\code{tools::R_user_dir("eplusr", "cache")}. EnergyPlus cache installations are
+searched under \code{file.path(cache_root, "eplus")}.
+\item \code{EPLUSR_STRICT}: Set to a truthy value (\code{"true"}, \code{"1"}, or \code{"yes"},
+case-insensitive) to enable strict mode, forbidding fallback to user and
+system default EnergyPlus installation paths. Only explicit paths,
+\code{EPLUSR_EPLUS_DIRS}, \code{options(eplusr.eplus_dirs)}, and the global cache
+are searched.
+\item \code{EPLUSR_EPLUS_VERSIONS}: Comma-separated exact EnergyPlus version
+allowlist (e.g., \code{"24.2.0,25.1.0"}). When set, requesting a version
+outside the allowlist via \code{use_eplus()} or \code{eplus_config()} raises a typed
+error (\code{eplusr_error_eplus_version_not_allowed}) even if installed on the
+system; \code{avail_eplus()} and \code{locate_eplus()} only report allowed versions,
+and \code{is_avail_eplus()} returns \code{FALSE} for disallowed versions.
+}
+}
 }
 \examples{
 \dontrun{

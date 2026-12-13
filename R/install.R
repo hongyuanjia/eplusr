@@ -203,6 +203,7 @@ uninstall_eplus <- function(ver) {
 
     # remove config
     .globals$eplus[[as.character(ver)]] <- NULL
+    .globals$eplus_source[[as.character(ver)]] <- NULL
     verbose_info(sprintf("Configuration of EnergyPlus v%s has been removed.", ver))
 
     attr(res, "path") <- dir
@@ -928,32 +929,67 @@ uninstall_eplus_portable <- function(ver, dir) {
 #' eplusr. That cache will be used to get corresponding [Idd] object when
 #' parsing IDF files and call corresponding EnergyPlus to run models.
 #'
-#' `eplus_config()` returns the a list of configure data of specified version of
-#' EnergyPlus. If no data found, eplusr will try to locate that version in the
-#' default installation locations and extra locations set via the base R option
-#' `eplusr.eplus_dirs`. If still no data is found, an empty list will be
-#' returned.
+#' `eplus_config()` returns a list of configure data of specified version of
+#' EnergyPlus. If no data is cached yet, eplusr will try to locate that version
+#' using the 4-tier discovery precedence below. If still no data is found, an
+#' empty list will be returned with a warning.
 #'
 #' `avail_eplus()` returns all versions of available EnergyPlus. The first call
-#' will locate EnergyPlus installations in default installation locations and
-#' extra locations set via `options(eplusr.eplus_dirs = ...)`.
+#' (or after discovery environment variables / options change) locates
+#' EnergyPlus installations using the same 4-tier precedence.
 #'
-#' `locate_eplus()` searches EnergyPlus installations in priority order:
-#' explicit `dirs`, `options(eplusr.eplus_dirs = ...)`, user-level default
-#' locations, and system-level default locations. Existing manual registrations
-#' from `use_eplus(path)` are preserved, while previously auto-discovered
-#' entries can be updated when explicit `dirs` are provided.
+#' `locate_eplus()` searches EnergyPlus installations across the configured
+#' locations and any extra `dirs`, preserving already-registered explicit paths,
+#' and returns versions of EnergyPlus it finds.
 #'
 #' `is_avail_eplus()` checks if the specified version of EnergyPlus is
 #' available or not.
 #'
+#' ## Discovery Precedence and Environment Variables
+#'
+#' EnergyPlus discovery follows a strict 4-tier precedence (highest to lowest):
+#'
+#' 1. **Explicit path**: an installation path passed directly to `use_eplus()`
+#'    (or already registered via `use_eplus(path)`), and explicit `dirs` passed
+#'    to `locate_eplus(dirs = ...)`.
+#' 2. **Environment variable and R option**: directories in environment variable
+#'    `EPLUSR_EPLUS_DIRS` (searched first) followed by
+#'    `options(eplusr.eplus_dirs = ...)`. Multiple paths in a single string are
+#'    split by `.Platform$path.sep` (`:` on Unix, `;` on Windows).
+#' 3. **Global portable cache**: `file.path(cache_root, "eplus")`, where
+#'    `cache_root` is `EPLUSR_CACHE_DIR` when set or
+#'    `tools::R_user_dir("eplusr", "cache")` otherwise.
+#' 4. **User and system default install paths**: standard user-level and
+#'    system-level EnergyPlus locations. This tier is skipped when strict mode
+#'    is enabled.
+#'
+#' The following environment variables control discovery and are inherited
+#' automatically by child R processes (such as `callr` / `crew` workers):
+#'
+#' * `EPLUSR_EPLUS_DIRS`: Extra EnergyPlus search directories separated by
+#'   `.Platform$path.sep`, searched ahead of `options(eplusr.eplus_dirs)`.
+#' * `EPLUSR_CACHE_DIR`: Overrides the default cache root directory
+#'   `tools::R_user_dir("eplusr", "cache")`. EnergyPlus cache installations are
+#'   searched under `file.path(cache_root, "eplus")`.
+#' * `EPLUSR_STRICT`: Set to a truthy value (`"true"`, `"1"`, or `"yes"`,
+#'   case-insensitive) to enable strict mode, forbidding fallback to user and
+#'   system default EnergyPlus installation paths. Only explicit paths,
+#'   `EPLUSR_EPLUS_DIRS`, `options(eplusr.eplus_dirs)`, and the global cache
+#'   are searched.
+#' * `EPLUSR_EPLUS_VERSIONS`: Comma-separated exact EnergyPlus version
+#'   allowlist (e.g., `"24.2.0,25.1.0"`). When set, requesting a version
+#'   outside the allowlist via `use_eplus()` or `eplus_config()` raises a typed
+#'   error (`eplusr_error_eplus_version_not_allowed`) even if installed on the
+#'   system; `avail_eplus()` and `locate_eplus()` only report allowed versions,
+#'   and `is_avail_eplus()` returns `FALSE` for disallowed versions.
+#'
 #' @return
 #' * For `use_eplus()` and `eplus_config()`, an (invisible for
 #'   `use_eplus()`) list of three contains EnergyPlus version, directory and
-#'   EnergyPlus executable.  version of EnergyPlus;
+#'   EnergyPlus executable.
 #' * For `avail_eplus()`, a [numeric_version][base::numeric_version()] vector or `NULL` if no
 #'   available EnergyPlus is found;
-#' * For `is_avis_avail_eplus()`, a scalar logical vector.
+#' * For `is_avail_eplus()`, a scalar logical vector.
 #'
 #' @rdname use_eplus
 #' @examples
@@ -981,11 +1017,13 @@ uninstall_eplus_portable <- function(ver, dir) {
 #' @importFrom checkmate assert_vector
 use_eplus <- function(eplus) {
     assert_vector(eplus, len = 1L)
+    sync_eplus_discovery_state()
 
-    ver <- convert_to_eplus_ver(eplus, strict = TRUE, max = FALSE)[[1L]]
+    ver <- convert_to_eplus_ver(eplus, strict = TRUE, all_ver = eplus_known_versions(), max = FALSE)[[1L]]
     # if eplus is a version, try to locate it
     if (!anyNA(ver)) {
-        ori_ver <- ver[, 1:2]
+        ver <- filter_eplus_allowed_ver(ver, requested = eplus)
+        ori_ver <- if (length(ver) == 1L) ver else unique(ver[, 1:2])
         found <- find_eplus_install(ver)
         if (is.null(found)) {
             msg <- NULL
@@ -994,24 +1032,47 @@ use_eplus <- function(eplus) {
                     collapse_chr(paste0("v", ver)), ".\n")
             }
 
-            fail <- paste0("Cannot locate EnergyPlus v", ori_ver, " at default ",
-                "installation path or extra paths from option 'eplusr.eplus_dirs': ",
-                surround(eplus_install_candidates(ver)), collapse = "\n")
+            cands <- eplus_install_candidates(ver)
+            if (eplus_is_strict()) {
+                fail <- if (length(cands)) {
+                    paste0(
+                        "Cannot locate EnergyPlus v", ori_ver,
+                        " in strict mode ('EPLUSR_STRICT' is enabled; user and system default ",
+                        "installation paths are skipped). Searched: ",
+                        paste0(surround(cands), collapse = ", "), "."
+                    )
+                } else {
+                    paste0(
+                        "Cannot locate EnergyPlus v", ori_ver,
+                        " in strict mode ('EPLUSR_STRICT' is enabled; user and system default ",
+                        "installation paths are skipped, and no candidate directories exist in ",
+                        "'EPLUSR_EPLUS_DIRS', option 'eplusr.eplus_dirs', or cache directory ",
+                        surround(eplus_cache_dir()), ")."
+                    )
+                }
+            } else {
+                fail <- paste0("Cannot locate EnergyPlus v", ori_ver, " at default ",
+                    "installation path, cache directory, or extra paths from ",
+                    "'EPLUSR_EPLUS_DIRS' / option 'eplusr.eplus_dirs': ",
+                    surround(cands), collapse = "\n")
+            }
             abort(paste0(msg, fail, "\nPlease specify explicitly the path of EnergyPlus installation."), "locate_eplus")
         }
 
         ver <- found$version
         eplus_dir <- found$dir
-        source <- "auto"
+        source <- found$source
     } else if (is_eplus_path(eplus)) {
         ver <- get_ver_from_eplus_path(eplus)
+        filter_eplus_allowed_ver(ver, requested = ver)
         eplus_dir <- eplus
-        source <- "manual"
+        source <- "explicit"
     } else {
         abort("`eplus` should be either a valid EnergyPlus version or an EnergyPlus installation path.")
     }
 
-    invisible(register_eplus_config(ver, eplus_dir, source = source))
+    res <- register_eplus(ver, eplus_dir, source = source, verbose = TRUE)
+    invisible(res)
 }
 # }}}
 # eplus_exe_name {{{
@@ -1023,53 +1084,45 @@ eplus_exe_name <- function(dir) {
     if (length(hit)) hit[[1L]] else cands[[1L]]
 }
 # }}}
-# register_eplus_config {{{
-# Store a resolved EnergyPlus installation in .globals$eplus while tagging
-# whether it came from auto-discovery ("auto") or an explicit path ("manual").
-register_eplus_config <- function(ver, eplus_dir, source = c("auto", "manual")) {
-    source <- match.arg(source)
-    eplus_dir <- normalizePath(eplus_dir)
-    exe <- eplus_exe_name(eplus_dir)
-    res <- list(version = ver, dir = eplus_dir, exe = exe)
-    stored <- res
-    attr(stored, "source") <- source
-
-    ori <- .globals$eplus[[as.character(ver)]]
-    .globals$eplus[[as.character(ver)]] <- stored
-
-    if (is.null(ori)) {
-        verbose_info("EnergyPlus v", ver, " located at ", surround(eplus_dir),
-            " has been added.")
-    } else if (identical(ori$dir, eplus_dir)) {
-        verbose_info("Configure data of EnergyPlus v", ver, " located at ",
-            surround(eplus_dir), " already exists. No Updating performed.")
-    } else {
-        verbose_info("Update configure data of EnergyPlus v", ver, ":\n",
-            "  Former location: ", surround(ori$dir), " ---> ",
-                 "New location: ", surround(eplus_dir))
-    }
-
-    if (ver < "8.3") {
-        verbose_info("NOTE: Currently, eplusr only supports running IDFs of EnergyPlus v8.3 and above. ",
-            "This is because eplusr uses EnergyPlus command line interface ",
-            "which is available only in EnergyPlus v8.3 and above. ",
-            "However, IDF modifications are supported regardless of versions."
-        )
-    }
-
-    res
-}
-# }}}
 
 #' @rdname use_eplus
 #' @export
 # eplus_config {{{
 eplus_config <- function(ver) {
     assert_vector(ver, len = 1L)
-    ver_m <- convert_to_eplus_ver(ver, all_ver = names(.globals$eplus))
+    sync_eplus_discovery_state()
+
+    allowed <- eplus_allowed_versions()
+    if (!is.null(allowed)) {
+        ver_req <- convert_to_eplus_ver(ver, strict = FALSE, all_ver = eplus_known_versions(), max = FALSE)[[1L]]
+        if (!anyNA(ver_req)) {
+            filter_eplus_allowed_ver(ver_req, requested = ver)
+        } else {
+            std <- standardize_ver(ver, strict = FALSE, complete = FALSE)
+            if (!anyNA(std)) {
+                filter_eplus_allowed_ver(std, requested = ver)
+            }
+        }
+    }
+
+    cached_vers <- names(.globals$eplus)
+    if (!is.null(allowed)) {
+        cached_vers <- intersect(cached_vers, as.character(allowed))
+    }
+
+    ver_m <- convert_to_eplus_ver(ver, all_ver = cached_vers)
     if (is.na(ver_m)) {
-        suppressMessages(tryCatch(use_eplus(ver), error = function(e) NULL))
-        ver_m <- convert_to_eplus_ver(ver, all_ver = names(.globals$eplus))
+        suppressMessages(tryCatch(
+            use_eplus(ver),
+            eplusr_error_eplus_version_not_allowed = function(e) stop(e),
+            eplusr_error_invalid_eplus_versions = function(e) stop(e),
+            error = function(e) NULL
+        ))
+        cached_vers <- names(.globals$eplus)
+        if (!is.null(allowed)) {
+            cached_vers <- intersect(cached_vers, as.character(allowed))
+        }
+        ver_m <- convert_to_eplus_ver(ver, all_ver = cached_vers)
     }
 
     if (is.na(ver_m)) {
@@ -1087,6 +1140,7 @@ eplus_config <- function(ver) {
 #' @export
 # avail_eplus {{{
 avail_eplus <- function() {
+    sync_eplus_discovery_state()
     if (!isTRUE(.globals$eplus_scanned)) locate_eplus()
     eplus_versions()
 }
@@ -1095,6 +1149,10 @@ avail_eplus <- function() {
 # eplus_versions {{{
 eplus_versions <- function() {
     res <- names(.globals$eplus)
+    allowed <- eplus_allowed_versions()
+    if (!is.null(allowed)) {
+        res <- intersect(res, as.character(allowed))
+    }
     if (!length(res)) return(NULL)
     sort(numeric_version(res))
 }
@@ -1104,7 +1162,10 @@ eplus_versions <- function() {
 #' @export
 # is_avail_eplus {{{
 is_avail_eplus <- function(ver) {
-    length(suppressWarnings(eplus_config(ver))) > 0L
+    tryCatch(
+        length(suppressWarnings(eplus_config(ver))) > 0L,
+        eplusr_error_eplus_version_not_allowed = function(e) FALSE
+    )
 }
 # }}}
 
@@ -1112,21 +1173,26 @@ is_avail_eplus <- function(ver) {
 #' @export
 # locate_eplus {{{
 locate_eplus <- function(dirs = NULL) {
-    for (ver in rev(ALL_EPLUS_RELEASE_COMMIT$version)) {
-        cached_ver <- convert_to_eplus_ver(ver, all_ver = names(.globals$eplus))
-        if (!is.na(cached_ver)) {
-            cached <- .globals$eplus[[as.character(cached_ver)]]
-            if (identical(attr(cached, "source"), "manual")) {
+    sync_eplus_discovery_state()
+    allowed <- eplus_allowed_versions()
+    vers_scan <- if (is.null(allowed)) {
+        rev(ALL_EPLUS_RELEASE_COMMIT$version)
+    } else {
+        as.character(sort(allowed, decreasing = TRUE))
+    }
+
+    for (ver in vers_scan) {
+        if (is.null(dirs)) {
+            if (!is.na(convert_to_eplus_ver(ver, all_ver = names(.globals$eplus)))) {
                 next
             }
+        } else if (is_explicit_eplus_entry(ver)) {
+            next
         }
 
         found <- find_eplus_install(ver, dirs = dirs, default = TRUE)
         if (!is.null(found)) {
-            suppressMessages(tryCatch(
-                register_eplus_config(found$version, found$dir, source = "auto"),
-                error = function(e) NULL
-            ))
+            register_eplus(found$version, found$dir, source = found$source, verbose = FALSE)
         }
     }
 
@@ -1134,11 +1200,270 @@ locate_eplus <- function(dirs = NULL) {
     eplus_versions()
 }
 # }}}
+# eplusr_cache_dir {{{
+eplusr_cache_dir <- function() {
+    dir <- trimws(Sys.getenv("EPLUSR_CACHE_DIR", ""))
+    if (nzchar(dir)) {
+        path.expand(dir)
+    } else {
+        tools::R_user_dir("eplusr", "cache")
+    }
+}
+# }}}
+# eplus_cache_dir {{{
+eplus_cache_dir <- function() {
+    file.path(eplusr_cache_dir(), "eplus")
+}
+# }}}
+# eplus_is_strict {{{
+eplus_is_strict <- function() {
+    tolower(trimws(Sys.getenv("EPLUSR_STRICT", ""))) %chin% c("true", "1", "yes")
+}
+# }}}
+# eplus_allowed_versions {{{
+eplus_allowed_versions <- function() {
+    raw <- trimws(Sys.getenv("EPLUSR_EPLUS_VERSIONS", ""))
+    if (!nzchar(raw)) return(NULL)
+
+    tokens <- trimws(strsplit(raw, ",", fixed = TRUE)[[1L]])
+    tokens <- tokens[nzchar(tokens)]
+    if (!length(tokens)) {
+        abort(paste0(
+            "Environment variable 'EPLUSR_EPLUS_VERSIONS' is set but contains no valid versions. ",
+            "Expected comma-separated exact 'major.minor.patch' versions (e.g., \"24.2.0,25.1.0\")."
+        ), "invalid_eplus_versions")
+    }
+
+    bad <- !grepl("^[0-9]+\\.[0-9]+\\.[0-9]+$", tokens)
+    if (any(bad)) {
+        abort(paste0(
+            "Invalid version(s) in environment variable 'EPLUSR_EPLUS_VERSIONS': ",
+            collapse_chr(tokens[bad]), ". ",
+            "Expected comma-separated exact 'major.minor.patch' versions (e.g., \"24.2.0,25.1.0\")."
+        ), "invalid_eplus_versions")
+    }
+
+    numeric_version(unique(as.character(numeric_version(tokens))))
+}
+# }}}
+# eplus_known_versions {{{
+eplus_known_versions <- function() {
+    allowed <- eplus_allowed_versions()
+    if (is.null(allowed)) {
+        c(ALL_EPLUS_VER, names(.globals$eplus))
+    } else {
+        unique(c(ALL_EPLUS_VER, names(.globals$eplus), as.character(allowed)))
+    }
+}
+# }}}
+# filter_eplus_allowed_ver {{{
+filter_eplus_allowed_ver <- function(ver, requested = ver) {
+    allowed <- eplus_allowed_versions()
+    if (is.null(allowed)) return(ver)
+
+    allowed_chr <- as.character(allowed)
+    keep <- !is.na(ver) & (as.character(ver) %chin% allowed_chr)
+    if (any(keep)) return(ver[keep])
+
+    req_lbl <- if (inherits(requested, "numeric_version")) {
+        collapse_chr(paste0("v", as.character(unique(requested))), out = NULL)
+    } else {
+        std <- standardize_ver(requested, strict = FALSE, complete = FALSE)
+        if (!anyNA(std)) paste0("v", as.character(std[[1L]])) else surround(as.character(requested[[1L]]))
+    }
+
+    abort(paste0(
+        "EnergyPlus ", req_lbl, " is not allowed by environment variable ",
+        "'EPLUSR_EPLUS_VERSIONS' (", collapse_chr(allowed_chr), ")."
+    ), "eplus_version_not_allowed")
+}
+# }}}
+# eplus_discovery_signature {{{
+eplus_discovery_signature <- function() {
+    list(
+        env_dirs = Sys.getenv("EPLUSR_EPLUS_DIRS", ""),
+        cache_dir = eplusr_cache_dir(),
+        strict = eplus_is_strict(),
+        versions = Sys.getenv("EPLUSR_EPLUS_VERSIONS", ""),
+        opt_dirs = getOption("eplusr.eplus_dirs")
+    )
+}
+# }}}
+# is_explicit_eplus_entry {{{
+is_explicit_eplus_entry <- function(ver_chr) {
+    entry <- .globals$eplus[[ver_chr]]
+    meta <- .globals$eplus_source[[ver_chr]]
+    !is.null(entry) &&
+        is.list(meta) &&
+        identical(meta$source, "explicit") &&
+        identical(meta$dir, entry$dir)
+}
+# }}}
+# sync_eplus_discovery_state {{{
+sync_eplus_discovery_state <- function() {
+    sig <- eplus_discovery_signature()
+    prev <- .globals$eplus_env_sig
+    if (identical(prev, sig)) return(invisible(FALSE))
+
+    if (!is.null(prev)) {
+        nms <- names(.globals$eplus)
+        if (length(nms)) {
+            keep <- vlapply(nms, is_explicit_eplus_entry)
+            if (!all(keep)) {
+                .globals$eplus <- .globals$eplus[nms[keep]]
+            }
+            src_nms <- names(.globals$eplus_source)
+            if (length(src_nms)) {
+                .globals$eplus_source <- .globals$eplus_source[intersect(src_nms, names(.globals$eplus))]
+            }
+        }
+        .globals$eplus_scanned <- FALSE
+    }
+
+    .globals$eplus_env_sig <- sig
+    invisible(TRUE)
+}
+# }}}
+# register_eplus {{{
+register_eplus <- function(ver, eplus_dir, source = "explicit", verbose = TRUE) {
+    eplus_dir <- normalizePath(eplus_dir)
+    exe <- eplus_exe_name(eplus_dir)
+    res <- list(version = ver, dir = eplus_dir, exe = exe)
+
+    ver_chr <- as.character(ver)
+    ori <- .globals$eplus[[ver_chr]]
+    .globals$eplus[[ver_chr]] <- res
+    .globals$eplus_source[[ver_chr]] <- list(dir = eplus_dir, source = source)
+
+    if (verbose) {
+        if (is.null(ori)) {
+            verbose_info("EnergyPlus v", ver, " located at ", surround(eplus_dir),
+                " has been added.")
+        } else if (identical(ori$dir, eplus_dir)) {
+            verbose_info("Configure data of EnergyPlus v", ver, " located at ",
+                surround(eplus_dir), " already exists. No Updating performed.")
+        } else {
+            verbose_info("Update configure data of EnergyPlus v", ver, ":\n",
+                "  Former location: ", surround(ori$dir), " ---> ",
+                     "New location: ", surround(eplus_dir))
+        }
+
+        if (ver < "8.3") {
+            verbose_info("NOTE: Currently, eplusr only supports running IDFs of EnergyPlus v8.3 and above. ",
+                "This is because eplusr uses EnergyPlus command line interface ",
+                "which is available only in EnergyPlus v8.3 and above. ",
+                "However, IDF modifications are supported regardless of versions."
+            )
+        }
+    }
+
+    res
+}
+# }}}
+# eplus_explicit_candidates {{{
+eplus_explicit_candidates <- function(ver) {
+    if (!length(.globals$eplus) || !length(.globals$eplus_source)) return(character())
+    ver_chr <- as.character(ver)
+    nms <- names(.globals$eplus)
+    keep <- (nms %chin% ver_chr) & vlapply(nms, is_explicit_eplus_entry)
+    if (!any(keep)) return(character())
+    vcapply(.globals$eplus[nms[keep]], `[[`, "dir", use.names = FALSE)
+}
+# }}}
+# split_eplus_dirs {{{
+split_eplus_dirs <- function(dirs) {
+    if (is.null(dirs) || !length(dirs)) return(character())
+    dirs <- as.character(dirs)
+    dirs <- dirs[!is.na(dirs)]
+    dirs <- trimws(dirs)
+    dirs <- dirs[nzchar(dirs)]
+    if (!length(dirs)) return(character())
+
+    sep <- .Platform$path.sep
+    out <- unlist(lapply(dirs, function(d) {
+        expanded <- path.expand(d)
+        if (dir.exists(expanded)) {
+            expanded
+        } else {
+            parts <- trimws(strsplit(d, sep, fixed = TRUE)[[1L]])
+            parts <- parts[nzchar(parts)]
+            if (length(parts)) path.expand(parts) else character()
+        }
+    }), use.names = FALSE)
+
+    unique(out[!is.na(out) & nzchar(out)])
+}
+# }}}
+# eplus_env_dirs {{{
+eplus_env_dirs <- function() {
+    raw <- Sys.getenv("EPLUSR_EPLUS_DIRS", "")
+    if (!nzchar(trimws(raw))) return(character())
+    split_eplus_dirs(raw)
+}
+# }}}
+# eplus_candidate_entries {{{
+eplus_candidate_entries <- function(ver, dirs = NULL, default = TRUE) {
+    paths <- character()
+    sources <- character()
+
+    add_entries <- function(p, src) {
+        if (!length(p)) return(invisible(NULL))
+        p <- path.expand(as.character(p))
+        p <- p[!is.na(p) & nzchar(p)]
+        if (!length(p)) return(invisible(NULL))
+        paths <<- c(paths, p)
+        sources <<- c(sources, rep(src, length(p)))
+        invisible(NULL)
+    }
+
+    # Tier 1a: already-registered explicit use_eplus(path) entries
+    add_entries(eplus_explicit_candidates(ver), "explicit")
+
+    # Tier 1b: explicit dirs argument (e.g., locate_eplus(dirs = ...))
+    dir_arg <- split_eplus_dirs(dirs)
+    if (length(dir_arg)) {
+        add_entries(eplus_extra_candidates(ver, dir_arg), "dirs")
+    }
+
+    # Tier 2a: EPLUSR_EPLUS_DIRS environment variable
+    env_dirs <- eplus_env_dirs()
+    if (length(env_dirs)) {
+        add_entries(eplus_extra_candidates(ver, env_dirs), "env")
+    }
+
+    # Tier 2b: options(eplusr.eplus_dirs)
+    opt_dirs <- split_eplus_dirs(getOption("eplusr.eplus_dirs"))
+    if (length(opt_dirs)) {
+        add_entries(eplus_extra_candidates(ver, opt_dirs), "option")
+    }
+
+    # Tier 3: global cache <cache_root>/eplus
+    cache_dir <- eplus_cache_dir()
+    if (nzchar(cache_dir)) {
+        add_entries(eplus_extra_candidates(ver, cache_dir), "cache")
+    }
+
+    # Tier 4: user and system default install paths (skipped in strict mode)
+    if (isTRUE(default) && !eplus_is_strict()) {
+        add_entries(eplus_default_path(ver, local = TRUE), "default")
+        add_entries(eplus_default_path(ver, local = FALSE), "default")
+    }
+
+    if (!length(paths)) {
+        return(list(paths = character(), sources = character()))
+    }
+
+    dup <- duplicated(paths)
+    list(paths = paths[!dup], sources = sources[!dup])
+}
+# }}}
 # find_eplus_install {{{
 find_eplus_install <- function(ver, dirs = NULL, default = TRUE) {
-    ver <- convert_to_eplus_ver(ver)
-    paths <- eplus_install_candidates(ver, dirs = dirs, default = default)
-    paths <- paths[is_eplus_path(paths)]
+    ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
+    cand <- eplus_candidate_entries(ver, dirs = dirs, default = default)
+    ok <- is_eplus_path(cand$paths)
+    paths <- cand$paths[ok]
+    sources <- cand$sources[ok]
     if (!length(paths)) return(NULL)
 
     vers <- vcapply(paths, function(path) {
@@ -1148,33 +1473,25 @@ find_eplus_install <- function(ver, dirs = NULL, default = TRUE) {
     if (!any(keep)) return(NULL)
 
     paths <- paths[keep]
+    sources <- sources[keep]
     vers <- numeric_version(vers[keep])
     i <- which(vers == max(vers))[[1L]]
 
-    list(version = vers[i], dir = paths[i])
+    list(version = vers[i], dir = paths[i], source = sources[i])
 }
 # }}}
 # eplus_install_candidates {{{
 eplus_install_candidates <- function(ver, dirs = NULL, default = TRUE) {
-    paths <- character()
-
-    extra <- eplus_extra_dirs(dirs)
-    if (length(extra)) {
-        paths <- c(paths, eplus_extra_candidates(ver, extra))
-    }
-
-    if (default) {
-        paths <- c(paths, eplus_default_path(ver, local = TRUE), eplus_default_path(ver))
-    }
-
-    unique(paths[!is.na(paths) & nzchar(paths)])
+    eplus_candidate_entries(ver, dirs = dirs, default = default)$paths
 }
 # }}}
 # eplus_extra_dirs {{{
 eplus_extra_dirs <- function(dirs = NULL) {
-    dirs <- c(dirs, getOption("eplusr.eplus_dirs"))
-    dirs <- path.expand(as.character(dirs))
-    unique(dirs[!is.na(dirs) & nzchar(dirs)])
+    unique(c(
+        split_eplus_dirs(dirs),
+        eplus_env_dirs(),
+        split_eplus_dirs(getOption("eplusr.eplus_dirs"))
+    ))
 }
 # }}}
 # eplus_extra_candidates {{{
@@ -1197,14 +1514,14 @@ eplus_extra_candidates <- function(ver, dirs) {
 # }}}
 # eplus_dir_names {{{
 eplus_dir_names <- function(ver) {
-    ver <- convert_to_eplus_ver(ver)
+    ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
     ver_dash <- paste0(ver[, 1L], "-", ver[, 2L], "-", ver[, 3L])
     c(paste0("EnergyPlus-", ver_dash), paste0("EnergyPlusV", ver_dash))
 }
 # }}}
 # eplus_default_path {{{
 eplus_default_path <- function(ver, local = FALSE) {
-    if (anyNA(ver <- convert_to_eplus_ver(ver))) {
+    if (anyNA(ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions()))) {
         stop("'ver' must be a vector of valid EnergyPlus versions")
     }
 

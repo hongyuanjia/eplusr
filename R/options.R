@@ -7,7 +7,9 @@ NULL
 
 # for storing internal data
 .globals$eplus <- list()
+.globals$eplus_source <- list()
 .globals$eplus_scanned <- FALSE
+.globals$eplus_env_sig <- NULL
 .globals$idd <- list()
 .globals$epw <- list()
 .globals$color <- has_color()
@@ -17,10 +19,17 @@ rm_global_cache <- function(type = c("idd", "epw", "eplus"), ver = NULL) {
 
     if (is.null(ver)) {
         .globals[[type]] <- list()
+        if (type == "eplus") {
+            .globals$eplus_source <- list()
+            .globals$eplus_scanned <- FALSE
+        }
     } else {
         for (v in as.character(standardize_ver(ver))) {
             if (v %in% names(.globals[[type]])) {
                 .globals[[type]][[v]] <- NULL
+            }
+            if (type == "eplus" && v %in% names(.globals$eplus_source)) {
+                .globals$eplus_source[[v]] <- NULL
             }
         }
     }
@@ -72,9 +81,9 @@ if (is.na(.options$num_parallel)) .options$num_parallel <- 1L
 #' * `verbose_info`: Whether to show information messages. Default: `TRUE`.
 #'
 #' * `cache_idd`: Whether [use_idd()] should cache parsed EnergyPlus IDD data as
-#'   compressed RDS files under `tools::R_user_dir("eplusr", "cache")` to speed
-#'   up subsequent R sessions. When `FALSE`, no cache files are read or written.
-#'   Default: `FALSE`.
+#'   compressed RDS files under `EPLUSR_CACHE_DIR` (defaulting to
+#'   `tools::R_user_dir("eplusr", "cache")`) to speed up subsequent R sessions.
+#'   When `FALSE`, no cache files are read or written. Default: `FALSE`.
 #'
 #' * `autocomplete`: **Deprecated**. Whether to turn on autocompletion on class
 #'   and field names. Now autocompletion is enabled all the time.

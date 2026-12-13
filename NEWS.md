@@ -49,6 +49,13 @@
   `PythonPlugin:SearchPaths` while ignoring standard-library/site-packages
   modules (#691).
 
+* Add cross-process EnergyPlus discovery environment variables
+  (`EPLUSR_EPLUS_DIRS`, `EPLUSR_CACHE_DIR`, `EPLUSR_STRICT`, and
+  `EPLUSR_EPLUS_VERSIONS`) and unify 4-tier discovery precedence across
+  `use_eplus()`, `eplus_config()`, `locate_eplus()`, `avail_eplus()`, and
+  `is_avail_eplus()` (explicit path, `EPLUSR_EPLUS_DIRS` /
+  `options(eplusr.eplus_dirs)`, global cache, then user/system defaults skipped
+  in strict mode).
 ## Performance
 
 * Replace per-case `callr` wrapper processes in `run_multi()`, `EplusGroupJob`,
