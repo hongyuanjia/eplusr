@@ -851,7 +851,7 @@ job_model_store_file_has_ext_class <- function(path) {
     if (is.na(sz) || sz <= 0) return(FALSE)
     txt <- readChar(path, nchars = sz, useBytes = TRUE)
     opts <- stringi::stri_opts_fixed(case_insensitive = TRUE)
-    for (pat in job_model_store_ext_fixed_pats()) {
+    for (pat in c(job_model_store_ext_fixed_pats(), "##include")) {
         if (stringi::stri_detect_fixed(txt, pat, opts_fixed = opts)) return(TRUE)
     }
     FALSE
@@ -860,6 +860,15 @@ job_model_store_file_has_ext_class <- function(path) {
 job_model_store_extract_ext_blocks <- function(lines) {
     if (!length(lines)) {
         return(list(ok = TRUE, starts = integer(), ends = integer(), blocks = character()))
+    }
+    # Bypass raw block caching for EPMacro ##include and PythonPlugin:Instance
+    # because resolution depends on macro directives or PythonPlugin:SearchPaths
+    # context outside the individual object block.
+    if (any(stringi::stri_detect_regex(
+        lines, "^[ \\t]*(?:##include(?:silent)?(?:[ \\t]|$)|PythonPlugin:Instance[ \\t]*[,;])",
+        case_insensitive = TRUE
+    ))) {
+        return(list(ok = FALSE, starts = integer(), ends = integer(), blocks = character()))
     }
     ext_start_pat <- paste0("^[ \\t]*", job_model_store_ext_class_regex(), "[ \\t]*[,;]")
     starts <- which(stringi::stri_detect_regex(lines, ext_start_pat, case_insensitive = TRUE))

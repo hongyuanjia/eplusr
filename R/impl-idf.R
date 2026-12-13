@@ -8693,67 +8693,499 @@ save_idf <- function(idd_env, idf_env, dt_order = NULL, path, in_ip = FALSE,
     path <- prepare_idf_save_path(path, overwrite = overwrite)
 
     modified <- resolve_idf_external_link(idd_env, idf_env, oldpath, path, copy_external)
+    added_ids <- attr(modified, "added_ids")
 
     str <- get_idf_string(idd_env, idf_env, dt_order, comment = TRUE, header = TRUE, format = format)
 
     write_lines(str, path)
 
-    setattr(path, "path_updated", modified)
+    setattr(path, "path_updated", isTRUE(modified))
+    if (length(added_ids)) setattr(path, "added_ids", added_ids)
+    path
 }
 # }}}
 
+# is_abs_dep_path {{{
+is_abs_dep_path <- function(path) {
+    grepl("^(/|[A-Za-z]:[/\\\\]|[/\\\\]{2})", path)
+}
+# }}}
+# idf__python_search_paths_schema {{{
+# Inspect IDD metadata for PythonPlugin:SearchPaths because EnergyPlus 9.4-9.6
+# starts Search Path 1 at field 4 (no epin toggle), while 22.1+ starts at field 5.
+idf__python_search_paths_schema <- function(idd_env) {
+    cls_dt <- idd_env$class
+    cid_row <- collapse::fmatch("PythonPlugin:SearchPaths", cls_dt$class_name)
+    if (is.na(cid_row)) return(NULL)
+
+    cid <- cls_dt$class_id[[cid_row]]
+    first_ext <- cls_dt$first_extensible[[cid_row]]
+    fld_dt <- idd_env$field
+    fld_rows <- collapse::whichv(fld_dt$class_id, cid)
+    f_names <- fld_dt$field_name[fld_rows]
+    f_idx <- fld_dt$field_index[fld_rows]
+
+    epin_pos <- collapse::fmatch("Add epin Environment Variable to Search Path", f_names)
+    epin_idx <- if (!is.na(epin_pos)) f_idx[[epin_pos]] else NA_integer_
+    if (is.na(first_ext) || first_ext <= 0L) {
+        first_ext <- if (is.na(epin_idx)) 4L else 5L
+    }
+
+    list(
+        class_id = cid,
+        cwd_idx = 2L,
+        input_idx = 3L,
+        epin_idx = epin_idx,
+        first_search_idx = as.integer(first_ext)
+    )
+}
+# }}}
+# idf__python_plugin_search_dirs {{{
+# Compute ordered Python module search directories matching EnergyPlus
+# PluginManager priority: explicit Search Path entries in reverse order (each
+# inserted at sys.path[0]), then epin (file parent or dir), input dir, and cwd.
+idf__python_plugin_search_dirs <- function(idd_env, idf_env, base_dir = NULL, orig_wd = NULL) {
+    schema <- idf__python_search_paths_schema(idd_env)
+    add_cwd <- TRUE
+    add_input <- TRUE
+    add_epin <- TRUE
+    extra_dirs <- character()
+
+    if (!is.null(schema) && length(collapse::whichv(idf_env$object$class_id, schema$class_id))) {
+        sp_val <- get_idf_value(idd_env, idf_env, class = "PythonPlugin:SearchPaths", all = FALSE)
+        if (nrow(sp_val)) {
+            oids <- collapse::funique(sp_val$object_id)
+            flag_yes <- function(sub, idx) {
+                if (is.na(idx)) return(FALSE)
+                r <- collapse::whichv(sub$field_index, idx)
+                if (!length(r)) return(TRUE)
+                v <- sub$value_chr[r[[1L]]]
+                is.na(v) || !nzchar(trimws(v)) || tolower(trimws(v)) != "no"
+            }
+            add_cwd <- FALSE
+            add_input <- FALSE
+            add_epin <- FALSE
+            extra_chunks <- vector("list", length(oids))
+            for (k in seq_along(oids)) {
+                sub <- collapse::ss(sp_val, collapse::whichv(sp_val$object_id, oids[[k]]), check = FALSE)
+                if (flag_yes(sub, schema$cwd_idx)) add_cwd <- TRUE
+                if (flag_yes(sub, schema$input_idx)) add_input <- TRUE
+                if (flag_yes(sub, schema$epin_idx)) add_epin <- TRUE
+                p_rows <- collapse::whichv(sub$field_index >= schema$first_search_idx, TRUE)
+                if (length(p_rows)) {
+                    ps <- trimws(sub$value_chr[p_rows])
+                    ps <- ps[!is.na(ps) & nzchar(ps)]
+                    if (length(ps)) extra_chunks[[k]] <- ps
+                }
+            }
+            extra_dirs <- unlist(extra_chunks, use.names = FALSE)
+        }
+    }
+
+    n_extra <- length(extra_dirs)
+    dirs <- character(n_extra + 3L)
+    n_dirs <- 0L
+
+    # EnergyPlus inserts each explicit search path at index 0 of sys.path, so
+    # later entries take precedence over earlier entries and built-in defaults.
+    if (n_extra > 0L) {
+        ref_dir <- if (!is.null(base_dir) && nzchar(base_dir)) base_dir else orig_wd
+        for (d in rev(extra_dirs)) {
+            d_exp <- path.expand(d)
+            d_full <- if (is_abs_dep_path(d_exp) || is.null(ref_dir)) d_exp else file.path(ref_dir, d_exp)
+            n_dirs <- n_dirs + 1L
+            dirs[[n_dirs]] <- d_full
+        }
+    }
+    if (add_epin) {
+        epin <- Sys.getenv("epin", "")
+        if (nzchar(epin)) {
+            epin_dir <- if (utils::file_test("-f", epin)) dirname(epin) else epin
+            n_dirs <- n_dirs + 1L
+            dirs[[n_dirs]] <- epin_dir
+        }
+    }
+    if (add_input && !is.null(base_dir) && nzchar(base_dir)) {
+        n_dirs <- n_dirs + 1L
+        dirs[[n_dirs]] <- base_dir
+    }
+    if (add_cwd && !is.null(orig_wd) && nzchar(orig_wd)) {
+        n_dirs <- n_dirs + 1L
+        dirs[[n_dirs]] <- orig_wd
+    }
+
+    if (n_dirs == 0L) return(character())
+    dirs <- normalizePath(dirs[seq_len(n_dirs)], mustWork = FALSE)
+    unique(dirs[nzchar(dirs) & dir.exists(dirs)])
+}
+# }}}
+# idf__resolve_python_plugin_module {{{
+# Resolve a PythonPlugin:Instance module name to a local .py file across
+# search_dirs; return NULL if no local file matches (stdlib/site-packages guard).
+idf__resolve_python_plugin_module <- function(mod, search_dirs) {
+    if (is.na(mod) || !nzchar(mod <- trimws(mod)) || !length(search_dirs)) return(NULL)
+
+    mod_base <- sub("\\.py$", "", mod, ignore.case = TRUE)
+    mod_rel <- gsub(".", "/", mod_base, fixed = TRUE)
+    cands <- c(paste0(mod_rel, ".py"), file.path(mod_rel, "__init__.py"))
+
+    for (d in search_dirs) {
+        for (cand in cands) {
+            full <- file.path(d, cand)
+            if (utils::file_test("-f", full)) {
+                return(list(
+                    path = normalizePath(full, mustWork = TRUE),
+                    search_dir = normalizePath(d, mustWork = TRUE),
+                    rel_path = cand
+                ))
+            }
+        }
+    }
+
+    NULL
+}
+# }}}
+# idf__macro_external_deps {{{
+# Parse EPMacro ##fileprefix and ##include / ##includesilent directives
+# (including recursive nested includes with cycle protection) using EnergyPlus's
+# literal string concatenation rule for ##fileprefix.
+idf__macro_external_deps <- function(idf_env, base_dir = NULL) {
+    macros <- idf_get_macro_lines(idf_env)
+    if (is.null(macros) || !length(macros)) return(NULL)
+
+    # Preserve original macro directory if IDF was saved elsewhere with copy = FALSE
+    if (is.environment(idf_env) && exists("macro_base_dir", envir = idf_env, inherits = FALSE)) {
+        saved_base <- get("macro_base_dir", envir = idf_env, inherits = FALSE)
+        if (!is.null(saved_base) && nzchar(saved_base)) base_dir <- saved_base
+    }
+
+    strip_quotes <- function(x) {
+        if (nchar(x) >= 2L) {
+            q1 <- substr(x, 1L, 1L)
+            q2 <- substr(x, nchar(x), nchar(x))
+            if ((q1 == "\"" && q2 == "\"") || (q1 == "'" && q2 == "'")) {
+                return(substr(x, 2L, nchar(x) - 1L))
+            }
+        }
+        x
+    }
+
+    resolve_target <- function(p) {
+        p_exp <- path.expand(p)
+        if (is_abs_dep_path(p_exp) || is.null(base_dir)) {
+            normalizePath(p_exp, mustWork = FALSE)
+        } else {
+            normalizePath(file.path(base_dir, p_exp), mustWork = FALSE)
+        }
+    }
+
+    records <- list()
+    visited <- character()
+
+    scan_lines <- function(lines, prefix) {
+        for (line in lines) {
+            clean <- trimws(sub("\\s*!.*$", "", line, perl = TRUE))
+            if (!nzchar(clean) || !startsWith(clean, "#")) next
+            tok <- stringi::stri_split_regex(clean, "[ \\t]+", n = 2L, omit_empty = TRUE)[[1L]]
+            if (!length(tok)) next
+            dir_low <- tolower(tok[[1L]])
+            arg <- if (length(tok) >= 2L) strip_quotes(trimws(tok[[2L]])) else ""
+
+            if (dir_low == "##fileprefix") {
+                prefix <- arg
+                next
+            }
+            if (dir_low %chin% c("##include", "##includesilent")) {
+                if (!nzchar(arg)) next
+                # EPMacro literally concatenates ##fileprefix + filename
+                raw <- if (nzchar(prefix) && !is_abs_dep_path(arg)) paste0(prefix, arg) else arg
+                p_res <- resolve_target(raw)
+                ex <- utils::file_test("-f", p_res)
+                records[[length(records) + 1L]] <<- list(
+                    directive = dir_low, raw = raw, path = p_res, exist = ex
+                )
+                if (ex && !(p_res %chin% visited)) {
+                    visited <<- c(visited, p_res)
+                    sub_lines <- tryCatch(read_lines(p_res)$string, error = function(e) character())
+                    if (length(sub_lines)) {
+                        sub_m <- sub_lines[startsWith(sub_lines, "#")]
+                        if (length(sub_m)) prefix <- scan_lines(sub_m, prefix)
+                    }
+                }
+            }
+        }
+        prefix
+    }
+
+    scan_lines(macros, "")
+    n <- length(records)
+    if (!n) return(NULL)
+
+    data.table(
+        class_id = rep.int(NA_integer_, n),
+        class_name = rep.int("EPMacro", n),
+        object_id = rep.int(NA_integer_, n),
+        object_name = rep.int(NA_character_, n),
+        field_id = rep.int(NA_integer_, n),
+        field_index = rep.int(NA_integer_, n),
+        field_name = vcapply(records, "[[", "directive", use.names = FALSE),
+        value_id = rep.int(NA_integer_, n),
+        value_chr = vcapply(records, "[[", "raw", use.names = FALSE),
+        value_num = rep.int(NA_real_, n),
+        units = rep.int(NA_character_, n),
+        ip_units = rep.int(NA_character_, n),
+        type_enum = rep.int(NA_integer_, n),
+        path = vcapply(records, "[[", "path", use.names = FALSE),
+        exist = vlapply(records, "[[", "exist", use.names = FALSE)
+    )
+}
+# }}}
+# idf__ensure_python_search_paths {{{
+# Preserve or update PythonPlugin:SearchPaths atomically during save:
+# - copy = FALSE: absolutes relative search paths and adds missing source dirs
+# - copy = TRUE: rewrites copied source search paths to "." (or enables input
+#   file directory search) so copied local modules are resolved cleanly
+idf__ensure_python_search_paths <- function(idd_env, idf_env, dirs, old_dir, copy = FALSE) {
+    dirs <- unique(normalizePath(dirs, mustWork = FALSE))
+    if (!length(dirs)) return(list(modified = FALSE, added_ids = integer()))
+
+    schema <- idf__python_search_paths_schema(idd_env)
+    if (is.null(schema)) return(list(modified = FALSE, added_ids = integer()))
+
+    sp_obj_rows <- collapse::whichv(idf_env$object$class_id, schema$class_id)
+    if (length(sp_obj_rows)) {
+        sp_val <- get_idf_value(idd_env, idf_env, class = "PythonPlugin:SearchPaths", all = FALSE)
+        oids <- idf_env$object$object_id[sp_obj_rows]
+        first_search_idx <- schema$first_search_idx
+
+        resolve_sp <- function(d) {
+            d_exp <- path.expand(d)
+            if (is_abs_dep_path(d_exp)) {
+                normalizePath(d_exp, mustWork = FALSE)
+            } else {
+                normalizePath(file.path(old_dir, d_exp), mustWork = FALSE)
+            }
+        }
+
+        if (copy) {
+            # Rewrite any Search Path pointing to a copied source directory to "."
+            # so the saved IDF resolves the local copy in new_dir.
+            dot_specs <- list()
+            matched_dirs <- character()
+            for (oid in oids) {
+                obj_sub <- collapse::ss(sp_val, collapse::whichv(sp_val$object_id, oid), check = FALSE)
+                p_rows <- collapse::whichv(obj_sub$field_index >= first_search_idx, TRUE)
+                updates <- list()
+                for (r in p_rows) {
+                    raw_v <- obj_sub$value_chr[[r]]
+                    if (is.na(raw_v) || !nzchar(trimws(raw_v))) next
+                    abs_v <- resolve_sp(trimws(raw_v))
+                    if (abs_v %chin% dirs) {
+                        matched_dirs <- c(matched_dirs, abs_v)
+                        if (!identical(trimws(raw_v), ".")) {
+                            updates[[obj_sub$field_name[[r]]]] <- "."
+                        }
+                    }
+                }
+                if (length(updates)) {
+                    dot_specs[[paste0("..", oid)]] <- updates
+                }
+            }
+
+            # If a copied module came from input/epin/cwd rather than an explicit
+            # Search Path entry, ensure Add Input File Directory to Search Path is Yes.
+            unmatched <- setdiff(dirs, unique(matched_dirs))
+            if (length(unmatched)) {
+                first_oid <- oids[[1L]]
+                obj_sub <- collapse::ss(sp_val, collapse::whichv(sp_val$object_id, first_oid), check = FALSE)
+                inp_r <- collapse::whichv(obj_sub$field_index, schema$input_idx)
+                inp_val <- if (length(inp_r)) obj_sub$value_chr[[inp_r[[1L]]]] else NA_character_
+                if (!is.na(inp_val) && tolower(trimws(inp_val)) == "no") {
+                    key <- paste0("..", first_oid)
+                    cur <- dot_specs[[key]] %||% list()
+                    cur[["Add Input File Directory to Search Path"]] <- "Yes"
+                    dot_specs[[key]] <- cur
+                }
+            }
+
+            if (!length(dot_specs)) return(list(modified = FALSE, added_ids = integer()))
+
+            with_silent({
+                l <- expand_idf_dots_value(idd_env, idf_env, dot_specs,
+                    .type = "object", .complete = TRUE, .all = FALSE,
+                    .scalar = FALSE, .pair = TRUE, .ref_assign = TRUE,
+                    .unique = TRUE, .empty = TRUE, .default = TRUE
+                )
+                res <- set_idf_object(idd_env, idf_env, l$object, l$value, empty = FALSE)
+                idf_commit_result(idf_env, NULL, res, action = "none")
+            })
+            return(list(modified = TRUE, added_ids = integer()))
+        }
+
+        # copy = FALSE: convert relative search paths to absolute and append any
+        # missing source directories in a single atomic commit.
+        dot_specs <- list()
+        abs_existing <- character()
+        for (oid in oids) {
+            obj_sub <- collapse::ss(sp_val, collapse::whichv(sp_val$object_id, oid), check = FALSE)
+            p_rows <- collapse::whichv(obj_sub$field_index >= first_search_idx, TRUE)
+            updates <- list()
+            for (r in p_rows) {
+                raw_v <- obj_sub$value_chr[[r]]
+                if (is.na(raw_v) || !nzchar(trimws(raw_v))) next
+                trimmed <- trimws(raw_v)
+                abs_v <- resolve_sp(trimmed)
+                abs_existing <- c(abs_existing, abs_v)
+                if (!is_abs_dep_path(trimmed) && !identical(trimmed, abs_v)) {
+                    updates[[obj_sub$field_name[[r]]]] <- abs_v
+                }
+            }
+            if (length(updates)) {
+                dot_specs[[paste0("..", oid)]] <- updates
+            }
+        }
+
+        missing_dirs <- setdiff(dirs, unique(abs_existing))
+        if (length(missing_dirs)) {
+            first_oid <- oids[[1L]]
+            obj_sub <- collapse::ss(sp_val, collapse::whichv(sp_val$object_id, first_oid), check = FALSE)
+            max_idx <- max(c(first_search_idx - 1L, obj_sub$field_index))
+            next_num <- (max_idx - first_search_idx) + 2L
+            key <- paste0("..", first_oid)
+            cur <- dot_specs[[key]] %||% list()
+            for (k in seq_along(missing_dirs)) {
+                cur[[paste0("Search Path ", next_num + k - 1L)]] <- missing_dirs[[k]]
+            }
+            dot_specs[[key]] <- cur
+        }
+
+        if (!length(dot_specs)) return(list(modified = FALSE, added_ids = integer()))
+
+        with_silent({
+            l <- expand_idf_dots_value(idd_env, idf_env, dot_specs,
+                .type = "object", .complete = TRUE, .all = FALSE,
+                .scalar = FALSE, .pair = TRUE, .ref_assign = TRUE,
+                .unique = TRUE, .empty = TRUE, .default = TRUE
+            )
+            res <- set_idf_object(idd_env, idf_env, l$object, l$value, empty = FALSE)
+            idf_commit_result(idf_env, NULL, res, action = "none")
+        })
+        return(list(modified = TRUE, added_ids = integer()))
+    }
+
+    if (copy) return(list(modified = FALSE, added_ids = integer()))
+
+    header_vals <- if (is.na(schema$epin_idx)) {
+        list(name = "eplusr_python_search_paths", "Yes", "Yes")
+    } else {
+        list(name = "eplusr_python_search_paths", "Yes", "Yes", "Yes")
+    }
+    spec <- c(header_vals, as.list(dirs))
+    add <- with_silent({
+        l <- expand_idf_dots_value(idd_env, idf_env,
+            PythonPlugin_SearchPaths = spec,
+            .type = "class", .complete = TRUE, .all = FALSE,
+            .scalar = FALSE, .pair = TRUE, .ref_assign = TRUE,
+            .unique = FALSE, .empty = TRUE, .default = TRUE
+        )
+        res <- add_idf_object(idd_env, idf_env, l$object, l$value,
+            default = FALSE, unique = FALSE, empty = FALSE
+        )
+        idf_commit_result(idf_env, NULL, res, action = "none")
+        res
+    })
+    list(modified = length(add$modified) > 0L, added_ids = add$modified)
+}
+# }}}
+# format_external_dep_rows {{{
+format_external_dep_rows <- function(dt) {
+    is_macro <- is.na(dt$object_id)
+    parts <- character()
+    if (any(!is_macro)) {
+        sub_idf <- copy(collapse::ss(dt, collapse::whichv(is_macro, FALSE), check = FALSE))
+        parts <- c(parts, paste0("  ", unlist(format_objects(sub_idf, c("class", "object", "value"), brief = FALSE)$out)))
+    }
+    if (any(is_macro)) {
+        sub_m <- collapse::ss(dt, collapse::whichv(is_macro, TRUE), check = FALSE)
+        parts <- c(parts, paste0("  [EPMacro] ", sub_m$field_name, " ", sub_m$value_chr))
+    }
+    paste0(parts, collapse = "\n")
+}
+# }}}
 # get_idf_external_deps {{{
 get_idf_external_deps <- function(idd_env, idf_env, base_dir = NULL) {
     if (!idf_has_external_dep_class(idd_env, idf_env)) return(data.table())
 
-    idd_cache <- get_idd_cache(idd_env)
-    cls_dt <- idd_env$class
-    obj_cls_nm <- .subset2(cls_dt, "class_name")[
-        idd_class_id_rows(idd_cache, cls_dt, .subset2(idf_env$object, "class_id"))
-    ]
-
-    map <- data.table(
-        class_name = IDF_EXTERNAL_DEP_CLASSES,
-        field_name = c(
-            "File Name",
-            "File Name",
-            "File Name",
-            "FMU File Name",
-            "FMU File Name",
-            "FMU File Name",
-            "FMU File Name",
-            "FMU File Name",
-            "External File Name",
-            "External File Name"
-        )
-    )
-
-    if (!nrow(map <- map[class_name %chin% obj_cls_nm])) return(data.table())
-
-    # get full path of the base directory
+    orig_wd <- getwd()
     if (!is.null(base_dir)) {
         base_dir <- normalizePath(base_dir, mustWork = TRUE)
-
-        # restore current working directory
-        ori <- getwd()
-        on.exit(setwd(ori), add = TRUE)
+        on.exit(setwd(orig_wd), add = TRUE)
         setwd(base_dir)
     }
 
-    # get object table and value table
-    val <- get_idf_value(idd_env, idf_env, class = map$class_name, field = map$field_name,
-        property = c("units", "ip_units", "type_enum")
-    )[!J(NA_character_), on = "value_chr"] # remove empty fields. See #366
+    parts <- list()
+    py_meta <- list()
 
-    # remove empty fields. See #366
-    if (!nrow(val)) return(data.table())
+    if (nrow(idf_env$object)) {
+        idd_cache <- get_idd_cache(idd_env)
+        cls_dt <- idd_env$class
+        obj_cls_nm <- .subset2(cls_dt, "class_name")[
+            idd_class_id_rows(idd_cache, cls_dt, .subset2(idf_env$object, "class_id"))
+        ]
 
-    # check existence of old files
-    val[, by = "value_chr", c("path", "exist") := {
-        path <- normalizePath(value_chr, mustWork = FALSE)
-        exist <- file.exists(path)
-        list(path, exist)
-    }]
+        # 1. Standard file-path external dependency classes
+        is_py_cls <- IDF_EXTERNAL_DEP_CLASSES == "PythonPlugin:Instance"
+        file_cls <- IDF_EXTERNAL_DEP_CLASSES[!is_py_cls]
+        file_fld <- IDF_EXTERNAL_DEP_FIELDS[!is_py_cls]
+        hit_file <- file_cls %chin% obj_cls_nm
+        if (any(hit_file)) {
+            val_file <- get_idf_value(idd_env, idf_env,
+                class = file_cls[hit_file], field = file_fld[hit_file],
+                property = c("units", "ip_units", "type_enum")
+            )[!J(NA_character_), on = "value_chr"] # remove empty fields. See #366
+
+            if (nrow(val_file)) {
+                paths_f <- normalizePath(val_file$value_chr, mustWork = FALSE)
+                set(val_file, NULL, "path", paths_f)
+                set(val_file, NULL, "exist", file.exists(paths_f))
+                parts[[length(parts) + 1L]] <- val_file
+            }
+        }
+
+        # 2. PythonPlugin:Instance modules resolved via search paths
+        if ("PythonPlugin:Instance" %chin% obj_cls_nm) {
+            val_py <- get_idf_value(idd_env, idf_env,
+                class = "PythonPlugin:Instance", field = "Python Module Name",
+                property = c("units", "ip_units", "type_enum")
+            )[!J(NA_character_), on = "value_chr"]
+
+            if (nrow(val_py)) {
+                search_dirs <- idf__python_plugin_search_dirs(idd_env, idf_env, base_dir, orig_wd)
+                resolved <- lapply(val_py$value_chr, idf__resolve_python_plugin_module, search_dirs = search_dirs)
+                found <- !vlapply(resolved, is.null)
+                if (any(found)) {
+                    idx_f <- collapse::whichv(found, TRUE)
+                    val_py <- collapse::ss(val_py, idx_f, check = FALSE)
+                    res_f <- resolved[idx_f]
+                    set(val_py, NULL, "path", vcapply(res_f, "[[", "path", use.names = FALSE))
+                    set(val_py, NULL, "exist", rep.int(TRUE, nrow(val_py)))
+                    py_meta <- stats::setNames(res_f, as.character(val_py$value_id))
+                    parts[[length(parts) + 1L]] <- val_py
+                }
+            }
+        }
+    }
+
+    # 3. EPMacro ##include / ##includesilent directives
+    val_macro <- idf__macro_external_deps(idf_env, base_dir)
+    if (!is.null(val_macro) && nrow(val_macro)) {
+        parts[[length(parts) + 1L]] <- val_macro
+    }
+
+    if (!length(parts)) return(data.table())
+
+    val <- if (length(parts) == 1L) parts[[1L]] else rbindlist(parts, use.names = TRUE, fill = TRUE)
+    if (length(py_meta)) setattr(val, "py_meta", py_meta)
 
     if (!any(val$exist)) return(val)
 
@@ -8792,72 +9224,203 @@ extract_schema_path_from_xml <- function(xml) {
 #  auto change full file path in `Schedule:File` and other classes to relative
 #  path and copy those files into the same directory of the model
 resolve_idf_external_link <- function(idd_env, idf_env, old, new, copy = TRUE) {
-    val <- get_idf_external_deps(idd_env, idf_env, dirname(old))
+    old_dir <- dirname(old)
+    val <- get_idf_external_deps(idd_env, idf_env, old_dir)
 
     if (!nrow(val)) return(FALSE)
 
     # get full path of old and new
     new_dir <- normalizePath(dirname(new), mustWork = FALSE)
+    py_meta <- attr(val, "py_meta")
+    extra <- attr(val, "extra")
 
-    # stop if old file does not exist
+    # warn if any external file does not exist
     if (any(!val$exist)) {
-        m <- paste0("  ", unlist(format_objects(val, c("class", "object", "value"), brief = FALSE)$out), collapse = "\n")
+        miss <- collapse::ss(val, collapse::whichv(val$exist, FALSE), check = FALSE)
+        m <- format_external_dep_rows(miss)
 
         warn(paste0("Broken external file link found in IDF:\n\n", m),
             "warning_broken_file_link")
     }
 
-    # check if old dir and new dir is the same
-    set(val, NULL, "same_dir", normalizePath(dirname(val$path), mustWork = FALSE) == new_dir)
+    is_py <- val$class_name == "PythonPlugin:Instance"
+    is_macro <- is.na(val$object_id)
 
-    # extra external files for obFMU
-    extra <- attr(val, "extra")
+    dep_dirs <- normalizePath(dirname(val$path), mustWork = FALSE)
+    if (any(is_py) && length(py_meta)) {
+        py_idx <- collapse::whichv(is_py, TRUE)
+        for (k in py_idx) {
+            info <- py_meta[[as.character(val$value_id[[k]])]]
+            if (!is.null(info)) dep_dirs[[k]] <- info$search_dir
+        }
+    }
+    set(val, NULL, "same_dir", dep_dirs == new_dir)
 
-    # find files to copy
-    val <- val[exist == TRUE & same_dir == FALSE]
-
-    if (!nrow(val)) return(FALSE)
-
-    # change all paths to full paths
-    if (!copy) {
-        set(val, NULL, "new_value", val$path)
-        to_copy <- character()
-    # copy external files and change values to relative paths
-    } else {
-        set(val, NULL, "file_name", basename(val$path))
-        set(val, NULL, "new_value", val$file_name)
-
-        # get files to copy
-        to_copy <- unique(val$path, unlist(extra, FALSE, FALSE))
-
-        flag <- file.copy(to_copy, new_dir, copy.date = TRUE, overwrite = TRUE)
-        if (any(!flag)) {
-            invld <- val[J(to_copy[!flag]), on = "path"]
-            m <- paste0("  ", unlist(format_objects(invld, c("class", "object", "value"), brief = FALSE)$out), collapse = "\n")
-
-            abort(paste0("Failed to copy external file into the output directory ",
-                surround(new_dir), ":\n", m, collapse = "\n"
-            ))
+    # Track macro base directory when saving an IDF with macro lines elsewhere
+    if (any(is_macro) && is.environment(idf_env)) {
+        if (!copy) {
+            if (!exists("macro_base_dir", envir = idf_env, inherits = FALSE)) {
+                idf_env$macro_base_dir <- normalizePath(old_dir, mustWork = FALSE)
+            }
+        } else {
+            idf_env$macro_base_dir <- new_dir
         }
     }
 
-    # update object value table
-    if (all(val$value_chr == val$new_value)) {
-        FALSE
+    # find files to copy or rewrite
+    keep_idx <- collapse::whichv(val$exist & !val$same_dir, TRUE)
+    if (!length(keep_idx)) return(FALSE)
+    val <- collapse::ss(val, keep_idx, check = FALSE)
+
+    is_py <- val$class_name == "PythonPlugin:Instance"
+    is_macro <- is.na(val$object_id)
+    is_std <- !is_py & !is_macro
+
+    modified <- FALSE
+    added_ids <- integer()
+
+    # change all paths to full paths (and preserve PythonPlugin search paths)
+    if (!copy) {
+        new_vals <- val$value_chr
+        if (any(is_std)) {
+            std_idx <- collapse::whichv(is_std, TRUE)
+            new_vals[std_idx] <- val$path[std_idx]
+        }
+        set(val, NULL, "new_value", new_vals)
+
+        if (any(is_py) && length(py_meta)) {
+            py_idx <- collapse::whichv(is_py, TRUE)
+            py_dirs <- unique(vcapply(as.character(val$value_id[py_idx]), function(vid) {
+                info <- py_meta[[vid]]
+                if (!is.null(info)) info$search_dir else dirname(val$path[[collapse::fmatch(as.integer(vid), val$value_id)]])
+            }, use.names = FALSE))
+            sp_res <- idf__ensure_python_search_paths(idd_env, idf_env, py_dirs, old_dir, copy = FALSE)
+            if (sp_res$modified) modified <- TRUE
+            if (length(sp_res$added_ids)) added_ids <- sp_res$added_ids
+        }
+    # copy external files and change values to relative paths (for standard classes)
     } else {
+        new_vals <- val$value_chr
+
+        # 1. Standard file-path classes + FMU extra resources
+        if (any(is_std)) {
+            std_idx <- collapse::whichv(is_std, TRUE)
+            new_vals[std_idx] <- basename(val$path[std_idx])
+            to_copy <- unique(c(val$path[std_idx], unlist(extra, FALSE, FALSE)))
+            flag <- file.copy(to_copy, new_dir, copy.date = TRUE, overwrite = TRUE)
+            if (any(!flag)) {
+                invld <- val[J(to_copy[!flag]), on = "path"]
+                m <- format_external_dep_rows(invld)
+                abort(paste0("Failed to copy external file into the output directory ",
+                    surround(new_dir), ":\n", m, collapse = "\n"
+                ))
+            }
+        }
+
+        # 2. Local PythonPlugin modules (keep module name intact; copy .py file and
+        #    full ancestor package __init__.py chain into new_dir, then update SearchPaths)
+        if (any(is_py)) {
+            py_idx <- collapse::whichv(is_py, TRUE)
+            copied_search_dirs <- character(length(py_idx))
+            n_csd <- 0L
+            for (k in py_idx) {
+                info <- py_meta[[as.character(val$value_id[[k]])]]
+                rel_py <- if (!is.null(info)) info$rel_path else basename(val$path[[k]])
+                dest_py <- file.path(new_dir, rel_py)
+                src_norm <- normalizePath(val$path[[k]], mustWork = FALSE)
+                dest_norm <- normalizePath(dest_py, mustWork = FALSE)
+                if (!identical(src_norm, dest_norm)) {
+                    dest_parent <- dirname(dest_py)
+                    if (!dir.exists(dest_parent)) dir.create(dest_parent, recursive = TRUE, showWarnings = FALSE)
+                    ok <- file.copy(val$path[[k]], dest_py, copy.date = TRUE, overwrite = TRUE)
+                    if (!ok) {
+                        m <- format_external_dep_rows(collapse::ss(val, k, check = FALSE))
+                        abort(paste0("Failed to copy external file into the output directory ",
+                            surround(new_dir), ":\n", m, collapse = "\n"
+                        ))
+                    }
+                }
+                if (!is.null(info)) {
+                    n_csd <- n_csd + 1L
+                    copied_search_dirs[[n_csd]] <- info$search_dir
+                    rel_dir <- dirname(rel_py)
+                    if (!identical(rel_dir, ".")) {
+                        segs <- strsplit(rel_dir, "/", fixed = TRUE)[[1L]]
+                        segs <- segs[nzchar(segs)]
+                        acc <- ""
+                        for (seg in segs) {
+                            acc <- if (nzchar(acc)) file.path(acc, seg) else seg
+                            pkg_init_src <- file.path(info$search_dir, acc, "__init__.py")
+                            if (utils::file_test("-f", pkg_init_src)) {
+                                pkg_init_dst <- file.path(new_dir, acc, "__init__.py")
+                                if (!identical(normalizePath(pkg_init_src, mustWork = FALSE),
+                                               normalizePath(pkg_init_dst, mustWork = FALSE))) {
+                                    dir.create(dirname(pkg_init_dst), recursive = TRUE, showWarnings = FALSE)
+                                    ok_init <- file.copy(pkg_init_src, pkg_init_dst, copy.date = TRUE, overwrite = TRUE)
+                                    if (!ok_init) {
+                                        m <- format_external_dep_rows(collapse::ss(val, k, check = FALSE))
+                                        abort(paste0("Failed to copy external file into the output directory ",
+                                            surround(new_dir), ":\n", m, collapse = "\n"
+                                        ))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (n_csd > 0L) {
+                sp_res <- idf__ensure_python_search_paths(
+                    idd_env, idf_env, copied_search_dirs[seq_len(n_csd)], old_dir, copy = TRUE
+                )
+                if (sp_res$modified) modified <- TRUE
+            }
+        }
+
+        # 3. EPMacro ##include files (copy preserving relative subdir when safe, skip self-copy)
+        if (any(is_macro)) {
+            m_idx <- collapse::whichv(is_macro, TRUE)
+            for (k in m_idx) {
+                raw_m <- val$value_chr[[k]]
+                use_rel <- !is_abs_dep_path(raw_m) && !grepl("(^|[/\\\\])\\.\\.([/\\\\]|$)", raw_m)
+                dest_m <- if (use_rel) file.path(new_dir, raw_m) else file.path(new_dir, basename(val$path[[k]]))
+                src_norm <- normalizePath(val$path[[k]], mustWork = FALSE)
+                dest_norm <- normalizePath(dest_m, mustWork = FALSE)
+                if (identical(src_norm, dest_norm)) next
+                dest_parent <- dirname(dest_m)
+                if (!dir.exists(dest_parent)) dir.create(dest_parent, recursive = TRUE, showWarnings = FALSE)
+                ok <- file.copy(val$path[[k]], dest_m, copy.date = TRUE, overwrite = TRUE)
+                if (!ok) {
+                    m <- format_external_dep_rows(collapse::ss(val, k, check = FALSE))
+                    abort(paste0("Failed to copy external file into the output directory ",
+                        surround(new_dir), ":\n", m, collapse = "\n"
+                    ))
+                }
+            }
+        }
+
+        set(val, NULL, "new_value", new_vals)
+    }
+
+    # update object value table for standard file-path rows whose value changed
+    upd_idx <- collapse::whichv(!is.na(val$value_id) & val$value_chr != val$new_value, TRUE)
+    if (length(upd_idx)) {
         idf_state_detach(idf_env, "value", preserve_cache = TRUE)
-        m_v <- idf_value_id_rows(idf_env, val$value_id)
+        m_v <- idf_value_id_rows(idf_env, val$value_id[upd_idx])
         ok_v <- collapse::whichNA(m_v, invert = TRUE)
         if (length(ok_v)) {
-            set(idf_env$value, m_v[ok_v], "value_chr", val$new_value[ok_v])
+            set(idf_env$value, m_v[ok_v], "value_chr", val$new_value[upd_idx[ok_v]])
         }
         idf_state_commit(
             idf_env,
             structural = FALSE, name_changed = FALSE,
-            dirty_oids = collapse::funique(val$object_id)
+            dirty_oids = collapse::funique(val$object_id[upd_idx])
         )
-        TRUE
+        modified <- TRUE
     }
+
+    if (length(added_ids)) attr(modified, "added_ids") <- added_ids
+    modified
 }
 # }}}
 

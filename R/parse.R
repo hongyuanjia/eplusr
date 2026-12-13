@@ -234,6 +234,8 @@ parse_idf_file <- function(path, idd = NULL, ref = TRUE, encoding = "unknown") {
 
     # mark line types
     idf_dt <- mark_idf_lines(idf_dt, type_enum)
+    m_rows <- collapse::whichv(idf_dt$type, type_enum$macro)
+    macro_lines <- if (length(m_rows)) idf_dt$string[m_rows] else NULL
 
     # header options
     dt <- sep_header_options(idf_dt, type_enum)
@@ -279,9 +281,11 @@ parse_idf_file <- function(path, idd = NULL, ref = TRUE, encoding = "unknown") {
     setcolorder(dt_object, c("object_id", "object_name", "object_name_lower", "comment", "class_id"))
     setcolorder(dt_value, c("value_id", "value_chr", "value_num", "object_id", "field_id"))
 
-    list(version = idd_ver, options = options,
-         object = dt_object, value = dt_value, reference = dt_reference
+    res <- list(version = idd_ver, options = options,
+        object = dt_object, value = dt_value, reference = dt_reference
     )
+    if (!is.null(macro_lines)) setattr(res, "macro", macro_lines)
+    res
 }
 # }}}
 
@@ -1494,13 +1498,15 @@ mark_idf_lines <- function(dt, type_enum) {
         # macro line
         l_m <- collapse::whichv(stri_startswith_fixed(s, "#"), TRUE)
         if (length(l_m)) {
-            macro <- stri_split_fixed(s[l_m], " ", n = 2L, omit_empty = TRUE, simplify = TRUE)[, 1L]
+            macro <- stri_trans_tolower(
+                stringi::stri_split_regex(s[l_m], "[ \\t]+", n = 2L, omit_empty = TRUE, simplify = TRUE)[, 1L]
+            )
             is_m <- macro %chin% MACRO_DICT
             if (any(is_m)) {
                 m_rows <- l_m[is_m]
                 type[m_rows] <- type_enum$macro
                 body[m_rows] <- ""
-                comment[l_m] <- s[l_m]
+                comment[m_rows] <- s[m_rows]
                 set(dt, NULL, "body", body)
                 set(dt, NULL, "comment", comment)
 

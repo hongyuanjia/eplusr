@@ -218,6 +218,78 @@ test_that("$external_deps()", {
             path = normalizePath(sch), exist = TRUE
         )
     )
+
+    # PythonPlugin:Instance (+ PythonPlugin:SearchPaths) & EPMacro ##include
+    root <- tempfile("eplusr-ext-deps-")
+    src_dir <- file.path(root, "src")
+    plug_dir <- file.path(src_dir, "plugins")
+    parts_dir <- file.path(src_dir, "parts")
+    copy_dir <- file.path(root, "copied")
+    nocopy_dir <- file.path(root, "nocopy")
+    dir.create(plug_dir, recursive = TRUE)
+    dir.create(parts_dir, recursive = TRUE)
+    dir.create(copy_dir, recursive = TRUE)
+    dir.create(nocopy_dir, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    # Stdlib-only PythonPlugin:Instance returns empty 8-column table on full = TRUE
+    idf_std <- empty_idf()
+    idf_std$add(PythonPlugin_Instance = list("StdlibPlug", "No", "json", "JSONDecoder"))
+    expect_null(idf_std$external_deps())
+    expect_identical(
+        idf_std$external_deps(full = TRUE),
+        data.table(
+            id = integer(), name = character(), class = character(), index = integer(),
+            field = character(), value = character(), path = character(), exist = logical()
+        )
+    )
+
+    # Local PythonPlugin without SearchPaths -> copy_external = FALSE & eplus_job() add SearchPaths
+    local_py <- file.path(src_dir, "local_mod.py")
+    writeLines("class LocalMod:\n    pass\n", local_py)
+    idf_local <- empty_idf()
+    idf_local$add(PythonPlugin_Instance = list("LocalOnly", "No", "local_mod", "LocalMod"))
+    local_idf_path <- file.path(src_dir, "local_py.idf")
+    idf_local$save(local_idf_path, copy_external = FALSE)
+    expect_s3_class(eplus_job(local_idf_path, NULL), "EplusJob")
+    idf_local$save(file.path(nocopy_dir, "local_py.idf"), copy_external = FALSE)
+    expect_identical(read_idf(file.path(nocopy_dir, "local_py.idf"))$external_deps(), normalizePath(local_py))
+
+    # PythonPlugin with SearchPaths (Add Input Dir = No) -> copy_external = TRUE updates SearchPaths so copy resolves
+    py_file <- file.path(plug_dir, "my_plugin.py")
+    writeLines("class MyPlugin:\n    pass\n", py_file)
+    idf_py <- empty_idf()
+    idf_py$add(
+        PythonPlugin_SearchPaths = list("Paths", "No", "No", "No", "plugins"),
+        PythonPlugin_Instance = list("LocalPlug", "No", "my_plugin", "MyPlugin")
+    )
+    py_idf_path <- file.path(src_dir, "py_model.idf")
+    idf_py$save(py_idf_path, copy_external = FALSE)
+    expect_identical(idf_py$external_deps(), normalizePath(py_file))
+    copied_py_idf <- file.path(copy_dir, "py_model.idf")
+    expect_silent(idf_py$save(copied_py_idf, copy_external = TRUE))
+    expect_identical(read_idf(copied_py_idf)$external_deps(), normalizePath(file.path(copy_dir, "my_plugin.py")))
+    expect_identical(read_idf(copied_py_idf)$object("LocalPlug")$value("Python Module Name")[[1L]], "my_plugin")
+
+    # EPMacro ##fileprefix + nested ##include + copy_external + same-dir save safety
+    wall_file <- file.path(parts_dir, "wall.idf")
+    roof_file <- file.path(parts_dir, "roof.idf")
+    writeLines("##include roof.idf", wall_file)
+    writeLines("! roof part", roof_file)
+    macro_idf_path <- file.path(src_dir, "macro_model.idf")
+    writeLines(
+        c("##fileprefix parts/", "##include wall.idf", sprintf("Version, %s;", idf_std$version())),
+        macro_idf_path
+    )
+    idf_m <- suppressWarnings(read_idf(macro_idf_path))
+    expect_identical(idf_m$external_deps(), normalizePath(c(wall_file, roof_file)))
+    expect_identical(
+        idf_m$external_deps(full = TRUE)[, list(class, field, exist)],
+        data.table(class = c("EPMacro", "EPMacro"), field = c("##include", "##include"), exist = c(TRUE, TRUE))
+    )
+    expect_silent(idf_m$save(file.path(src_dir, "macro_same_dir.idf"), copy_external = TRUE))
+    idf_m$save(file.path(copy_dir, "macro_model.idf"), copy_external = TRUE)
+    expect_true(all(file.exists(file.path(copy_dir, "parts", c("wall.idf", "roof.idf")))))
 })
 # }}}
 

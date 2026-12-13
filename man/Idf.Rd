@@ -3813,7 +3813,14 @@ Currently, classes below are checked:
 \item \code{ExternalInterface:FunctionalMockupUnitImport:To:Variable}
 \item \code{Table:IndependentVariable}
 \item \code{Table:Lookup}
+\item \code{PythonPlugin:Instance} (local \code{.py} modules resolved via
+\code{PythonPlugin:SearchPaths}, \code{epin}, the input directory, and the
+working directory; standard-library or site-packages modules without
+a local file are ignored)
 }
+
+EPMacro \verb{##include} and \verb{##includesilent} directives (honoring
+\verb{##fileprefix} and nested includes) are also detected.
 
 Note that, for \code{ExternalInterface:FunctionalMockupUnitImport} and
 \verb{ExternalInterface:FunctionalMockupUnitImport:*}, resources of FMU
