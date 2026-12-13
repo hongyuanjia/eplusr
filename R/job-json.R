@@ -26,10 +26,14 @@ NULL
 #' references only persistent on-disk model paths (`run_path` or `source_path`),
 #' avoiding redundant IDF copies when external workflows already track the input
 #' or materialized models. Candidate files are validated against the stored
-#' model before being referenced; temporary model stores (including those of
-#' other jobs) and prior `<stem>_files/model_store/` snapshot directories are
-#' never referenced, and overwriting a prior `snapshot = TRUE` manifest with
-#' `snapshot = FALSE` leaves any existing `<stem>_files/` directory untouched.
+#' model before being referenced; package-managed temporary model stores
+#' (including those of other jobs or processes) are never referenced, and
+#' unmaterialized parametric cases restored from a prior `snapshot = TRUE`
+#' manifest cannot be re-saved with `snapshot = FALSE` until materialized on
+#' disk (whereas an existing on-disk IDF explicitly supplied as an input or seed
+#' `source_path` may be referenced). Overwriting a prior `snapshot = TRUE`
+#' manifest with `snapshot = FALSE` leaves any existing `<stem>_files/`
+#' directory untouched.
 #' For [ParametricJob], arbitrary R measure functions passed to
 #' `$apply_measure()` are not serialized; the restored job uses the stored or
 #' referenced model files and case data.
@@ -55,9 +59,10 @@ NULL
 #'   directories.
 #' @param validate Whether to validate the JSON manifest against eplusr's job
 #'   manifest schema before restoring the object.
-#' @param verify How to handle saved EnergyPlus result files whose current
-#'   checksum or metadata no longer match the manifest. `"warn"` restores the
-#'   job and emits a warning, `"error"` stops, and `"ignore"` skips the check.
+#' @param verify How to handle saved model or EnergyPlus result files whose
+#'   current checksum or metadata no longer match the manifest. `"warn"`
+#'   restores the job and emits a warning, `"error"` stops, and `"ignore"` skips
+#'   the check.
 #'
 #' @return `save_job()` invisibly returns the manifest path. `read_job()` returns
 #'   an [EplusJob], [EplusGroupJob], or [ParametricJob].
@@ -817,7 +822,7 @@ job_json_verify_files <- function(manifest, base, action) {
     if (!nrow(changes)) return(invisible(NULL))
 
     msg <- paste0(
-        "Saved EnergyPlus result files may have changed since the job manifest was written.\n",
+        "Saved job model or EnergyPlus result files may have changed since the job manifest was written.\n",
         job_json_file_change_summary(changes), "\n",
         "Re-run the simulation or restore the files from a trusted copy before using these results for analysis.\n",
         "Use `read_job(..., verify = \"ignore\")` to skip this check, or `verify = \"error\"` to fail instead.\n\n",
@@ -928,13 +933,36 @@ job_json_file_changes <- function(manifest, base) {
 
 job_json_file_records <- function(manifest) {
     records <- list()
-    run <- job_json_get(manifest, "run")
 
     add_records <- function(info) {
         if (is.null(info)) return()
         records <<- c(records, info)
     }
 
+    models <- job_json_get(
+        job_json_get(job_json_get(manifest, "inputs"), "model_store"),
+        "models"
+    )
+    if (length(models)) {
+        model_recs <- lapply(models, function(m) {
+            sig <- job_json_scalar_character(job_json_get(m, "signature"))
+            has_sig <- !is.null(sig) && !is.na(sig) && nzchar(sig)
+            role <- job_json_scalar_character(job_json_get(m, "role")) %||% "model"
+            list(
+                type = paste0("model:", role),
+                index = job_json_scalar_integer(job_json_get(m, "model_id"), default = NA_integer_),
+                path = job_json_get(m, "prepared_path"),
+                exists = TRUE,
+                size = job_json_get(m, "size"),
+                mtime = job_json_get(m, "mtime"),
+                hash_algorithm = if (has_sig) "md5" else NULL,
+                hash = if (has_sig) sig else NULL
+            )
+        })
+        add_records(model_recs)
+    }
+
+    run <- job_json_get(manifest, "run")
     add_records(job_json_get(run, "file_info"))
     jobs <- job_json_get(run, "jobs")
     if (!is.null(jobs)) {

@@ -45,9 +45,10 @@ directories.}
 \item{validate}{Whether to validate the JSON manifest against eplusr's job
 manifest schema before restoring the object.}
 
-\item{verify}{How to handle saved EnergyPlus result files whose current
-checksum or metadata no longer match the manifest. \code{"warn"} restores the
-job and emits a warning, \code{"error"} stops, and \code{"ignore"} skips the check.}
+\item{verify}{How to handle saved model or EnergyPlus result files whose
+current checksum or metadata no longer match the manifest. \code{"warn"}
+restores the job and emits a warning, \code{"error"} stops, and \code{"ignore"} skips
+the check.}
 }
 \value{
 \code{save_job()} invisibly returns the manifest path. \code{read_job()} returns
@@ -79,10 +80,14 @@ manifest for \link{EplusJob}, \link{EplusGroupJob}, and \link{ParametricJob}. Wh
 references only persistent on-disk model paths (\code{run_path} or \code{source_path}),
 avoiding redundant IDF copies when external workflows already track the input
 or materialized models. Candidate files are validated against the stored
-model before being referenced; temporary model stores (including those of
-other jobs) and prior \verb{<stem>_files/model_store/} snapshot directories are
-never referenced, and overwriting a prior \code{snapshot = TRUE} manifest with
-\code{snapshot = FALSE} leaves any existing \verb{<stem>_files/} directory untouched.
+model before being referenced; package-managed temporary model stores
+(including those of other jobs or processes) are never referenced, and
+unmaterialized parametric cases restored from a prior \code{snapshot = TRUE}
+manifest cannot be re-saved with \code{snapshot = FALSE} until materialized on
+disk (whereas an existing on-disk IDF explicitly supplied as an input or seed
+\code{source_path} may be referenced). Overwriting a prior \code{snapshot = TRUE}
+manifest with \code{snapshot = FALSE} leaves any existing \verb{<stem>_files/}
+directory untouched.
 For \link{ParametricJob}, arbitrary R measure functions passed to
 \verb{$apply_measure()} are not serialized; the restored job uses the stored or
 referenced model files and case data.

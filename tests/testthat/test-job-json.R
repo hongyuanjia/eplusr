@@ -555,6 +555,147 @@ test_that("save_job(snapshot = FALSE) validates candidate identity, copy_externa
     )
 })
 
+test_that("save_job(snapshot = FALSE) enforces hash, canonical, source-change, and cross-process temp guards", {
+    skip_on_cran()
+
+    root <- tempfile("eplusr-nosnap-guards-")
+    raw_dir <- file.path(root, "raw")
+    dir.create(raw_dir, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    epw_path <- file.path(raw_dir, "weather.epw")
+    writeLines("", epw_path)
+
+    # 1. hash = FALSE re-save rejects equal-size modified IDF (40 -> 70)
+    seed_deg <- empty_idf(LATEST_EPLUS_VER)
+    with_silent(seed_deg$add(Building = list(name = "Bldg", north_axis = 0)))
+    seed_deg_path <- file.path(raw_dir, "seed_deg.idf")
+    seed_deg$save(seed_deg_path, overwrite = TRUE)
+
+    p_deg <- param_job(seed_deg_path, epw_path)
+    p_deg$param(Building := list(north_axis = c(40, 50)), .case_names = c("c1", "c2"))
+    deg_dir <- file.path(root, "deg_models")
+    p_deg$save(deg_dir)
+
+    p_deg_nohash <- file.path(root, "deg_nohash.json")
+    save_job(p_deg, p_deg_nohash, snapshot = FALSE, hash = FALSE)
+    r_deg_nohash <- read_job(p_deg_nohash, verify = "ignore")
+
+    c1_path <- file.path(deg_dir, "c1", "c1.idf")
+    c1_txt <- readLines(c1_path)
+    c1_mod <- sub("40,", "70,", c1_txt, fixed = TRUE)
+    expect_false(identical(c1_mod, c1_txt))
+    writeLines(c1_mod, c1_path)
+    expect_identical(
+        as.numeric(file.info(c1_path)$size),
+        as.numeric(jsonlite::fromJSON(p_deg_nohash, simplifyVector = FALSE)$inputs$model_store$models[[2L]]$size)
+    )
+    expect_error(
+        save_job(r_deg_nohash, file.path(root, "deg_nohash_resave.json"), snapshot = FALSE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+
+    # Restored snapshot = TRUE, hash = FALSE compares actual bytes against snapshot
+    p_deg_snap <- file.path(root, "deg_snap_nohash.json")
+    save_job(p_deg, p_deg_snap, snapshot = TRUE, hash = FALSE)
+    r_deg_snap <- read_job(p_deg_snap, verify = "ignore")
+    expect_error(
+        save_job(r_deg_snap, file.path(root, "deg_snap_resave.json"), snapshot = FALSE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+
+    # 2. Changed hashed source_path (0 -> 30) triggers verify and refuses snapshot = FALSE re-save
+    p_seed_hash <- file.path(root, "seed_hashed.json")
+    p_seed_only <- param_job(seed_deg_path, epw_path)
+    save_job(p_seed_only, p_seed_hash, snapshot = FALSE, hash = TRUE)
+
+    seed_deg$set(Building := list(north_axis = 30))
+    seed_deg$save(seed_deg_path, overwrite = TRUE)
+
+    expect_error(
+        read_job(p_seed_hash, verify = "error"),
+        class = "eplusr_error_job_json_file_changed"
+    )
+    expect_warning(
+        r_seed_changed <- read_job(p_seed_hash, verify = "warn"),
+        class = "eplusr_warning_job_json_file_changed"
+    )
+    expect_error(
+        save_job(r_seed_changed, file.path(root, "seed_changed_resave.json"), snapshot = FALSE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+
+    # 3. Canonical comparison rejects A/sched.csv vs B/sched.csv (same basename)
+    dir_a <- file.path(raw_dir, "A")
+    dir_b <- file.path(raw_dir, "B")
+    dir.create(dir_a)
+    dir.create(dir_b)
+    writeLines(c("1", "1"), file.path(dir_a, "sched.csv"))
+    writeLines(c("0", "0"), file.path(dir_b, "sched.csv"))
+
+    ext_idf <- empty_idf(LATEST_EPLUS_VER)
+    with_silent(ext_idf$add(
+        Building = list(name = "ExtBldg"),
+        Schedule_File = list("MySched", "", "A/sched.csv", 1, 0, 8760)
+    ))
+    ext_path <- file.path(raw_dir, "ext_model.idf")
+    ext_idf$save(ext_path, overwrite = TRUE, copy_external = FALSE)
+    job_ext <- eplus_job(ext_path, epw_path)
+
+    ext_idf$set(Schedule_File := list(file_name = "B/sched.csv"))
+    ext_idf$save(ext_path, overwrite = TRUE, copy_external = FALSE)
+    expect_error(
+        save_job(job_ext, file.path(root, "ext_mismatch.json"), snapshot = FALSE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+
+    # 4. Canonical comparison preserves case for PythonPlugin:Instance class names
+    py_idf <- empty_idf(LATEST_EPLUS_VER)
+    with_silent(py_idf$add(
+        Building = list(name = "PyBldg"),
+        PythonPlugin_Instance = list("Inst1", "No", "my_mod", "MyPluginClass")
+    ))
+    py_path <- file.path(raw_dir, "py_model.idf")
+    py_idf$save(py_path, overwrite = TRUE, copy_external = FALSE)
+    job_py <- eplus_job(py_path, epw_path)
+
+    py_idf$set(PythonPlugin_Instance := list(plugin_class_name = "mypluginclass"))
+    py_idf$save(py_path, overwrite = TRUE, copy_external = FALSE)
+    expect_error(
+        save_job(job_py, file.path(root, "py_case_mismatch.json"), snapshot = FALSE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+
+    # 5. Unchanged symlinked schedule with different target basename is accepted
+    shared_dir <- file.path(root, "shared")
+    dir.create(shared_dir)
+    target_csv <- file.path(shared_dir, "real_schedule_target.csv")
+    writeLines(c("1", "2"), target_csv)
+    link_csv <- file.path(raw_dir, "sched_link.csv")
+    if (isTRUE(suppressWarnings(file.symlink(target_csv, link_csv)))) {
+        sym_idf <- empty_idf(LATEST_EPLUS_VER)
+        with_silent(sym_idf$add(
+            Building = list(name = "SymBldg"),
+            Schedule_File = list("SymSched", "", "sched_link.csv", 1, 0, 8760)
+        ))
+        sym_path <- file.path(raw_dir, "sym_model.idf")
+        sym_idf$save(sym_path, overwrite = TRUE, copy_external = FALSE)
+        job_sym <- eplus_job(sym_path, epw_path)
+        expect_silent(save_job(job_sym, file.path(root, "sym_ok.json"), snapshot = FALSE))
+    }
+
+    # 6. Cross-process temp-store guard rejects eplusr-job-model-store-* outside current tempdir()
+    other_store_dir <- file.path(root, "other_proc_tmp", "eplusr-job-model-store-parent123", "models", "0001")
+    dir.create(other_store_dir, recursive = TRUE)
+    other_idf <- file.path(other_store_dir, "model.idf")
+    empty_idf(LATEST_EPLUS_VER)$save(other_idf)
+    job_other_tmp <- eplus_job(other_idf, epw_path)
+    expect_error(
+        save_job(job_other_tmp, file.path(root, "other_tmp.json"), snapshot = FALSE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+})
+
 test_that("save_job(snapshot = FALSE) restores completed outputs and runs unrun restored jobs", {
     skip_on_cran()
     skip_if_not_integration()
@@ -653,4 +794,57 @@ test_that("save_job(snapshot = FALSE) restores completed outputs and runs unrun 
     r_param$run(dir = file.path(moved, "rerun_param"), echo = FALSE)
     expect_true(r_param$status()$successful)
     expect_gt(nrow(r_param$report_data()), 0L)
+
+    # 3. Restored unrun snapshot = FALSE job with relative Schedule:File and
+    #    pre-existing Output:SQLite/Output:VariableDictionary (sql = FALSE, dict = FALSE)
+    #    must resolve relative external deps against dirname(source_path) AND restore
+    #    output objects if the source is regenerated without them.
+    ext_dir <- file.path(moved, "ext_src")
+    dir.create(ext_dir)
+    writeLines(rep.int("1", 8760L), file.path(ext_dir, "sched.csv"))
+
+    ext_idf_path <- file.path(ext_dir, "model_ext.idf")
+    expect_true(file.copy(
+        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf", strict = TRUE),
+        ext_idf_path
+    ))
+    ext_idf <- read_idf(ext_idf_path)
+    ext_idf$set(RunPeriod := list(begin_month = 1L, begin_day_of_month = 1L,
+        end_month = 1L, end_day_of_month = 1L))
+    with_silent(ext_idf$add(
+        Schedule_File = list("ExtSched", "", "sched.csv", 1L, 0L, 8760L)
+    ))
+    ext_idf_no_out <- ext_idf$clone(deep = TRUE)
+    with_silent(ext_idf$add(Output_SQLite = list("SimpleAndTabular")))
+    if (!ext_idf$is_valid_class("Output:VariableDictionary")) {
+        with_silent(ext_idf$add(Output_VariableDictionary = list("IDF")))
+    }
+    ext_idf$save(ext_idf_path, overwrite = TRUE, copy_external = FALSE)
+    moved_epw <- file.path(moved, "data-raw", "weather.epw")
+
+    job_ext <- eplus_job(ext_idf_path, moved_epw)
+    p_ext_unrun <- file.path(moved, "ext_unrun.json")
+    save_job(job_ext, p_ext_unrun, snapshot = FALSE, relative = TRUE)
+    m_ext <- jsonlite::fromJSON(p_ext_unrun,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    expect_false(isTRUE(m_ext$inputs$model_store$models[[1L]]$sql))
+    expect_false(isTRUE(m_ext$inputs$model_store$models[[1L]]$dict))
+
+    r_ext <- read_job(p_ext_unrun, validate = TRUE, verify = "error")
+    r_ext$run(dir = file.path(moved, "rerun_ext"), copy_external = FALSE, echo = FALSE)
+    expect_true(r_ext$status()$successful)
+    expect_gt(nrow(r_ext$report_data()), 0L)
+
+    # Regenerate source without Output:SQLite: verify flags the change, and
+    # verify = "ignore" restores Output:SQLite before run
+    ext_idf_no_out$save(ext_idf_path, overwrite = TRUE, copy_external = FALSE)
+    expect_error(
+        read_job(p_ext_unrun, verify = "error"),
+        class = "eplusr_error_job_json_file_changed"
+    )
+    r_ext_regen <- read_job(p_ext_unrun, verify = "ignore")
+    r_ext_regen$run(dir = file.path(moved, "rerun_ext_regen"), copy_external = FALSE, echo = FALSE)
+    expect_true(r_ext_regen$status()$successful)
+    expect_gt(nrow(r_ext_regen$report_data()), 0L)
+    expect_s3_class(r_ext_regen$read_rdd(), "RddFile")
 })
