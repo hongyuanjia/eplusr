@@ -137,8 +137,9 @@ input model directory.</p></dd>
 
 
 <dt id="arg-relative">relative<a class="anchor" aria-label="anchor" href="#arg-relative"></a></dt>
-<dd><p>Whether paths under the manifest directory should be written
-as relative paths.</p></dd>
+<dd><p>Whether paths sharing a filesystem root with the manifest
+directory should be written as relative paths using <code>/</code> separators (and
+host-local EnergyPlus executable paths omitted for portability).</p></dd>
 
 
 <dt id="arg-hash">hash<a class="anchor" aria-label="anchor" href="#arg-hash"></a></dt>
@@ -165,8 +166,10 @@ an <a href="EplusJob.html">EplusJob</a>, <a href="EplusGroupJob.html">EplusGroup
     <div id="details">
     <h2>Details</h2>
     <p>The JSON manifest stores references to input and output files instead of
-embedding EnergyPlus files. By default, paths under the manifest directory
-are stored relative to the manifest so the directory can be moved together.
+embedding EnergyPlus files. By default, paths sharing a filesystem root with
+the manifest directory are stored as portable relative paths using <code>/</code>
+separators so a project directory can be moved together, while host-local
+EnergyPlus executable paths are omitted.
 EnergyPlus result files are also recorded with file size, modification time,
 and a checksum when available. These file metadata are informational and do
 not prevent <code>read_job()</code> from restoring the job object if files have been
