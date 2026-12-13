@@ -361,7 +361,7 @@ idf_format_template <- function(
         seed_path = priv$m_path,
         seed_view_in_ip = priv$m_log$view_in_ip,
         seed_save_format = priv$m_log$save_format,
-        ext_class_ids = ext_watch_class_ids,
+        ext_watch_class_ids = ext_watch_class_ids,
         seed_has_ext_class = seed_has_ext_class,
         seed_has_external = seed_has_external,
         seed_ext_needs_resolve = seed_ext_needs_resolve,
@@ -512,8 +512,8 @@ save_idf_from_template <- function(
         # If any external-dependency object was added or modified, delegate to
         # idf$save() so relative path resolution, broken-link warnings, and
         # copy_external behave identically.
-        if (length(template$ext_class_ids) &&
-            length(sub_obj$class_id %iin% template$ext_class_ids)) {
+        if (length(template$ext_watch_class_ids) &&
+            length(sub_obj$class_id %iin% template$ext_watch_class_ids)) {
             return(idf$save(path = path, format = format, overwrite = overwrite, copy_external = copy_external))
         }
     }
@@ -674,8 +674,8 @@ plan_idf_direct_patch <- function(idd_env, idf_env, dt_patch, template, check_ca
     if (collapse::anyv(sub_obj$class_id, 1L)) {
         return(list(eligible = FALSE))
     }
-    if (length(template$ext_class_ids) &&
-        length(sub_obj$class_id %iin% template$ext_class_ids)) {
+    if (length(template$ext_watch_class_ids) &&
+        length(sub_obj$class_id %iin% template$ext_watch_class_ids)) {
         return(list(eligible = FALSE))
     }
 

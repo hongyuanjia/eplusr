@@ -290,6 +290,18 @@ test_that("$external_deps()", {
     expect_silent(idf_m$save(file.path(src_dir, "macro_same_dir.idf"), copy_external = TRUE))
     idf_m$save(file.path(copy_dir, "macro_model.idf"), copy_external = TRUE)
     expect_true(all(file.exists(file.path(copy_dir, "parts", c("wall.idf", "roof.idf")))))
+
+    # Cross-path parity: ParametricJob$param() modifying PythonPlugin:SearchPaths matches full resolution
+    seed_py <- empty_idf()
+    seed_py$add(
+        PythonPlugin_SearchPaths = list("Paths", "No", "No", "No", "missing_dir"),
+        PythonPlugin_Instance = list("LocalPlug", "No", "my_plugin", "MyPlugin")
+    )
+    seed_py_path <- file.path(src_dir, "param_py.idf")
+    seed_py$save(seed_py_path, copy_external = FALSE)
+    p_py <- param_job(seed_py_path, NULL)
+    do.call(p_py$param, list(Paths = list(`Search Path 1` = normalizePath(plug_dir))))
+    expect_identical(p_py$models()[[1L]]$external_deps(), normalizePath(py_file))
 })
 # }}}
 
