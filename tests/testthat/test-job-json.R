@@ -46,6 +46,13 @@ test_that("save_job() and read_job() round-trip job manifests", {
     expect_equal(restored$path(), job$path())
     expect_equal(restored$status(), job$status())
 
+    sub_path <- file.path(tempfile("job-rel-"), "job.json")
+    save_job(job, sub_path)
+    sub_manifest <- jsonlite::fromJSON(sub_path,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    expect_identical(sub_manifest$inputs$model_store$models[[1L]]$source_path, "../1ZoneUncontrolled.idf")
+    expect_identical(read_job(sub_path)$path(), job$path())
+
     invalid <- tempfile(fileext = ".json")
     writeLines('{"format":"eplusr-job"}', invalid)
     expect_error(read_job(invalid), "job manifest")
@@ -80,12 +87,14 @@ test_that("completed EplusJob results can be restored from JSON", {
     bundle <- copy_latest_output_bundle()
     job <- bundle$job
 
-    path <- tempfile(fileext = ".json")
+    path <- file.path(job$output_dir(), "completed_job.json")
     save_job(job, path)
 
     manifest <- jsonlite::fromJSON(path,
         simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
     expect_true(has_hashed_result_file(manifest$run$file_info))
+    expect_identical(manifest$run$output_dir, ".")
+    expect_null(manifest$run$energyplus)
 
     restored <- read_job(path)
     expect_equal(restored$status(), job$status())
@@ -138,6 +147,8 @@ test_that("EplusGroupJob run state can be restored from JSON", {
     manifest <- jsonlite::fromJSON(path,
         simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
     expect_true(has_hashed_result_file(manifest$run$jobs[[1L]]$result$file_info))
+    expect_null(manifest$run$jobs[[1L]]$energyplus_exe)
+    expect_null(manifest$run$jobs[[1L]]$result$energyplus)
 
     invalid_kind <- manifest
     invalid_kind$run$version <- as.character(LATEST_EPLUS_VER)
@@ -149,6 +160,7 @@ test_that("EplusGroupJob run state can be restored from JSON", {
     expect_s3_class(restored, "EplusGroupJob")
     expect_equal(restored$status()[1:5], group$status()[1:5])
     expect_equal(restored$status()$job_status$exit_status, 0L)
+    expect_identical(restored$status()$job_status$version, group$status()$job_status$version)
     expect_equal(restored$list_files(1, simplify = TRUE), group$list_files(1, simplify = TRUE))
 })
 

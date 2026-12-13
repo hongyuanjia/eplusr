@@ -18,8 +18,9 @@ input model directory.}
 \item{overwrite}{Whether an existing manifest, and any generated
 \link{ParametricJob} model snapshots, may be overwritten.}
 
-\item{relative}{Whether paths under the manifest directory should be written
-as relative paths.}
+\item{relative}{Whether paths sharing a filesystem root with the manifest
+directory should be written as relative paths using \code{/} separators (and
+host-local EnergyPlus executable paths omitted for portability).}
 
 \item{hash}{Whether to hash existing EnergyPlus result files. File size and
 modification time are still recorded when \code{FALSE}.}
@@ -43,8 +44,10 @@ simulation outputs can be collected.
 }
 \details{
 The JSON manifest stores references to input and output files instead of
-embedding EnergyPlus files. By default, paths under the manifest directory
-are stored relative to the manifest so the directory can be moved together.
+embedding EnergyPlus files. By default, paths sharing a filesystem root with
+the manifest directory are stored as portable relative paths using \code{/}
+separators so a project directory can be moved together, while host-local
+EnergyPlus executable paths are omitted.
 EnergyPlus result files are also recorded with file size, modification time,
 and a checksum when available. These file metadata are informational and do
 not prevent \code{read_job()} from restoring the job object if files have been

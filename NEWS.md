@@ -80,6 +80,11 @@
   EnergyPlus v9.4+ models without losing object comments or altering unrelated
   file flags (#688).
 
+* `save_job(..., relative = TRUE)` now encodes sibling and ancestor paths using
+  portable `/` relative paths, encodes `ParametricJob` run-case weather paths
+  relatively, and omits host-local EnergyPlus executable paths for cross-host
+  portability (#690).
+
 # eplusr 0.18.0
 
 ## New features
