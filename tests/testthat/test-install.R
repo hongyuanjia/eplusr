@@ -205,6 +205,41 @@ test_that("EnergyPlus discovery enforces 4-tier precedence across explicit, env,
     })
 })
 
+test_that("locate_eplus() upgrades non-explicit entries when higher tiers appear and drops removed installs", {
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-rescan-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+        cache_root <- file.path(base, "cache")
+        root_def <- file.path(base, "default")
+        def_251 <- fake_eplus_install(root_def, ver = "25.1.0")
+
+        local_mocked_bindings(
+            eplus_default_path = function(ver, local = FALSE) {
+                ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
+                ver_dash <- paste0(ver[, 1L], "-", ver[, 2L], "-", ver[, 3L])
+                file.path(root_def, paste0("EnergyPlus-", ver_dash))
+            }
+        )
+
+        # Start with EPLUSR_CACHE_DIR already pointing at empty cache_root
+        Sys.setenv(EPLUSR_CACHE_DIR = cache_root)
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(def_251))
+
+        # Installing into the same cache_root without changing env vars: locate_eplus() upgrades Tier 4 -> Tier 3
+        cache_251 <- fake_eplus_install(file.path(cache_root, "eplus"), ver = "25.1.0")
+        locate_eplus()
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(cache_251))
+
+        # Removing the cached install under strict mode: locate_eplus() drops the stale dead entry
+        Sys.setenv(EPLUSR_STRICT = "true")
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(cache_251))
+        unlink(cache_251, recursive = TRUE)
+        expect_null(locate_eplus())
+        expect_false(is_avail_eplus("25.1.0"))
+    })
+})
+
 test_that("EPLUSR_STRICT skips user/system defaults while allowing explicit, env, option, and cache paths", {
     with_clean_eplus_cache({
         base <- tempfile("eplus-strict-")

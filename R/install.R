@@ -1182,17 +1182,16 @@ locate_eplus <- function(dirs = NULL) {
     }
 
     for (ver in vers_scan) {
-        if (is.null(dirs)) {
-            if (!is.na(convert_to_eplus_ver(ver, all_ver = names(.globals$eplus)))) {
-                next
-            }
-        } else if (is_explicit_eplus_entry(ver)) {
+        if (is_explicit_eplus_entry(ver)) {
             next
         }
 
         found <- find_eplus_install(ver, dirs = dirs, default = TRUE)
         if (!is.null(found)) {
             register_eplus(found$version, found$dir, source = found$source, verbose = FALSE)
+        } else if (!is.null(.globals$eplus[[ver]]) && !is_eplus_path(.globals$eplus[[ver]]$dir)) {
+            .globals$eplus[[ver]] <- NULL
+            .globals$eplus_source[[ver]] <- NULL
         }
     }
 
