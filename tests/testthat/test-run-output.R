@@ -127,3 +127,54 @@ test_that("run__configure_idf_output() configures v9.4+ switches without mutatin
     )
     expect_false(idf_nosql$is_valid_class("Output:SQLite"))
 })
+
+test_that("run__apply_output_profile() resolves explicit IDD paths and aborts on missing inputs", {
+    skip_on_cran()
+
+    root <- tempfile("eplus-out-apply-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    prof_min <- run__output_profile("minimal")
+
+    # Missing simulation IDF aborts clearly
+    expect_error(
+        run__apply_output_profile(list(
+            output_profile = prof_min,
+            cmd = list(idf = file.path(root, "missing.idf"))
+        )),
+        class = "eplusr_error_output_profile_apply"
+    )
+
+    idf_path <- file.path(root, "model.idf")
+    empty_idf(LATEST_EPLUS_VER)$save(idf_path, overwrite = TRUE)
+
+    # Unresolvable IDD aborts clearly
+    expect_error(
+        run__apply_output_profile(list(
+            output_profile = prof_min,
+            idd = NULL,
+            eplus_ver = "99.9.9",
+            cmd = list(idf = idf_path, energyplus = NULL)
+        )),
+        class = "eplusr_error_output_profile_apply"
+    )
+
+    # Explicit IDD file path is used when provided
+    idd_path <- if (is_avail_eplus(LATEST_EPLUS_VER)) {
+        path_eplus(LATEST_EPLUS_VER, "Energy+.idd")
+    } else {
+        use_idd(LATEST_EPLUS_VER)$path()
+    }
+    if (!is.null(idd_path) && file.exists(idd_path)) {
+        pipe <- list(
+            output_profile = prof_min,
+            idd = idd_path,
+            eplus_ver = "99.9.9",
+            cmd = list(idf = idf_path, model = idf_path, energyplus = NULL)
+        )
+        expect_true(run__apply_output_profile(pipe))
+        written <- with_silent(read_idf(idf_path, idd = idd_path))
+        expect_true(written$is_valid_class("OutputControl:Files"))
+    }
+})

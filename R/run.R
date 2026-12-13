@@ -1745,6 +1745,16 @@ ep_pipeline_cleanup <- function(pipe) {
     if (!is.null(pipe$cmd) && !is.null(pipe$cmd$sim_dir) && dir.exists(pipe$cmd$sim_dir)) {
         unlink(pipe$path_sim("tmp-fmus"), recursive = TRUE, force = TRUE, expand = FALSE)
         unlink(pipe$cmd$sim_dir, recursive = TRUE, force = TRUE, expand = FALSE)
+        # On Windows, NTFS file handles or antivirus scanners may briefly hold
+        # unmoved files in EPTEMP right after energyplus.exe exits (especially
+        # when post-processors are skipped under non-default output profiles).
+        if (is_windows() && dir.exists(pipe$cmd$sim_dir)) {
+            for (i in seq_len(10L)) {
+                Sys.sleep(0.05)
+                unlink(pipe$cmd$sim_dir, recursive = TRUE, force = TRUE, expand = FALSE)
+                if (!dir.exists(pipe$cmd$sim_dir)) break
+            }
+        }
     }
     pipe$cleaned <- TRUE
     invisible(NULL)

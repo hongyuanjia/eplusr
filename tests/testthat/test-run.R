@@ -3573,6 +3573,45 @@ describe("run-api", {
         expect_identical(res_norv$file$eso, "model.eso")
         expect_identical(res_norv$file$mtr, "model.mtr")
 
+        # 4b. eso_to_ip = TRUE with single-stream ReadVarsESO skip retains requested ipmtr/ipeso
+        dir_ip_var <- file.path(root, "ip_var_only")
+        dir.create(dir_ip_var)
+        model_ip_var <- file.path(dir_ip_var, "model.idf")
+        file.copy(src_1z, model_ip_var)
+        res_ip_var <- energyplus(
+            model_ip_var,
+            NULL,
+            output_dir = dir_ip_var,
+            design_day = TRUE,
+            eso_to_ip = TRUE,
+            echo = FALSE,
+            output = c("variable", "ipmtr", "mtr")
+        )
+        expect_identical(res_ip_var$exit_status, 0L)
+        expect_identical(res_ip_var$file$variable, "model.csv")
+        expect_identical(res_ip_var$file$ipmtr, "model.ipmtr")
+        expect_identical(res_ip_var$file$mtr, "model.mtr")
+        expect_identical(res_ip_var$file$meter, NA_character_)
+
+        dir_ip_mtr <- file.path(root, "ip_mtr_only")
+        dir.create(dir_ip_mtr)
+        model_ip_mtr <- file.path(dir_ip_mtr, "model.idf")
+        file.copy(src_1z, model_ip_mtr)
+        res_ip_mtr <- energyplus(
+            model_ip_mtr,
+            NULL,
+            output_dir = dir_ip_mtr,
+            design_day = TRUE,
+            eso_to_ip = TRUE,
+            echo = FALSE,
+            output = c("meter", "ipeso", "eso")
+        )
+        expect_identical(res_ip_mtr$exit_status, 0L)
+        expect_identical(res_ip_mtr$file$meter, "modelMeter.csv")
+        expect_identical(res_ip_mtr$file$ipeso, "model.ipeso")
+        expect_identical(res_ip_mtr$file$eso, "model.eso")
+        expect_identical(res_ip_mtr$file$variable, NA_character_)
+
         # 5. Real space_sizing and plant_sizing outputs are retained and inventoried
         sz_example <- path_eplus_example(
             LATEST_EPLUS_VER,
