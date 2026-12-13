@@ -1225,8 +1225,16 @@ use_idd <- function(idd, download = FALSE, encoding = "unknown") {
 
     # make sure to print multiple version message only once
     ver_in <- standardize_ver(idd, complete = FALSE)
-    # first check if version already exists
-    ver <- match_minor_ver(ver_in, c(names(.globals$idd), names(.globals$eplus)), "idd")
+    # first check parsed IDD cache and currently visible cached EnergyPlus versions
+    ver <- match_minor_ver(ver_in, c(names(.globals$idd), eplus_visible_cached_versions()), "idd")
+    # resolve an available allowed installation before falling back to ALL_IDD_VER
+    if (is.na(ver) && !isTRUE(download)) {
+        cfg <- tryCatch(
+            suppressWarnings(eplus_config(ver_in)),
+            eplusr_error_eplus_version_not_allowed = function(e) list()
+        )
+        if (length(cfg)) ver <- cfg$version
+    }
     # if not exists, try to find more
     if (is.na(ver)) ver <- match_minor_ver(ver_in, ALL_IDD_VER, "idd")
 

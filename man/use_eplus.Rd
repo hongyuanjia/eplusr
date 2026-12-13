@@ -64,7 +64,9 @@ and returns versions of EnergyPlus it finds.
 available or not.
 \subsection{Discovery Precedence and Environment Variables}{
 
-EnergyPlus discovery follows a strict 4-tier precedence (highest to lowest):
+EnergyPlus discovery follows a strict 4-tier precedence (highest to lowest)
+to break ties between installations of the same version, while partial
+version requests (e.g., \code{"9.0"}) always select the highest available patch:
 \enumerate{
 \item \strong{Explicit path}: an installation path passed directly to \code{use_eplus()}
 (or already registered via \code{use_eplus(path)}), and explicit \code{dirs} passed
@@ -82,7 +84,8 @@ is enabled.
 }
 
 The following environment variables control discovery and are inherited
-automatically by child R processes (such as \code{callr} / \code{crew} workers):
+automatically by child R processes (such as \code{callr} / \code{crew} workers);
+prefer absolute paths for cross-process configuration:
 \itemize{
 \item \code{EPLUSR_EPLUS_DIRS}: Extra EnergyPlus search directories separated by
 \code{.Platform$path.sep}, searched ahead of \code{options(eplusr.eplus_dirs)}.

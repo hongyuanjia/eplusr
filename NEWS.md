@@ -56,6 +56,7 @@
   `is_avail_eplus()` (explicit path, `EPLUSR_EPLUS_DIRS` /
   `options(eplusr.eplus_dirs)`, global cache, then user/system defaults skipped
   in strict mode) (#693).
+
 ## Performance
 
 * Replace per-case `callr` wrapper processes in `run_multi()`, `EplusGroupJob`,

@@ -239,7 +239,7 @@ eplus_api <- function(eplus = "26.1") {
     config <- if (
         is.character(eplus) && length(eplus) == 1L && is_eplus_path(eplus)
     ) {
-        suppressMessages(use_eplus(eplus))
+        resolve_eplus_dir_config(eplus)
     } else {
         suppressMessages(eplus_config(eplus))
     }
@@ -1964,7 +1964,7 @@ eplus_session <- function(
     config <- if (
         is.character(eplus) && length(eplus) == 1L && is_eplus_path(eplus)
     ) {
-        suppressMessages(use_eplus(eplus))
+        resolve_eplus_dir_config(eplus)
     } else {
         suppressMessages(eplus_config(eplus))
     }
@@ -2258,7 +2258,7 @@ api_session__initialize <- function(ctx, timeout = ctx$config$timeout) {
     ctx$phase <- "initializing"
     api_session__guard(ctx, {
         # Select the constructor's frozen installation immediately before dispatch resolves its path.
-        suppressMessages(use_eplus(ctx$config$installation))
+        resolve_eplus_dir_config(ctx$config$installation)
         ctx$job$run(
             dir = ctx$config$directory,
             wait = FALSE,

@@ -57,7 +57,7 @@ export_eplus_plugin <- function(
         )
     }
     config <- if (is_eplus_path(eplus)) {
-        suppressMessages(use_eplus(eplus))
+        resolve_eplus_dir_config(eplus)
     } else {
         eplus_config(eplus)
     }
