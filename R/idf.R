@@ -2442,6 +2442,9 @@ Idf <- R6::R6Class(classname = "Idf",
         #' * `ExternalInterface:FunctionalMockupUnitImport:To:Variable`
         #' * `Table:IndependentVariable`
         #' * `Table:Lookup`
+        #' * `PythonPlugin:Instance` (local `.py` modules resolved from the IDF
+        #'   directory and `PythonPlugin:SearchPaths`; stdlib/site-packages
+        #'   modules without a local file are ignored)
         #'
         #' Note that, for `ExternalInterface:FunctionalMockupUnitImport` and
         #' `ExternalInterface:FunctionalMockupUnitImport:*`, resources of FMU
@@ -3021,6 +3024,14 @@ idf_external_deps <- function(self, private, full = FALSE) {
     deps <- get_idf_external_deps(private$idd_env(), private$idf_env(), base_dir)
 
     if (!full) return(c(unique(deps$path), unlist(attr(deps, "extra"), FALSE, FALSE)))
+
+    if (!nrow(deps)) {
+        return(data.table(
+            id = integer(), name = character(), class = character(),
+            index = integer(), field = character(), value = character(),
+            path = character(), exist = logical()
+        ))
+    }
 
     setnames(deps,
         c("object_id", "object_name", "class_name", "field_index", "field_name", "value_chr"),
@@ -3795,28 +3806,34 @@ idf_add_output_vardict <- function(idf) {
 idf_set_output_files <- function(idf, sql = FALSE, dict = FALSE) {
     if (!is_idf(idf)) idf <- read_idf(idf)
     modified <- FALSE
-    cls <- "Output:Control:Files"
+    cls <- "OutputControl:Files"
     if (idf$version() < "9.4" || !idf$is_valid_class(cls)) return(modified)
 
     obj <- idf$object_unique(cls)
     val <- obj$value(all = TRUE)
-    if (sql && is.na(val[["Output SQLite"]]) || tolower(val[["Output SQLite"]]) == "no") {
-        verbose_info("Setting 'Output SQLite' in ", surround(cls), " from 'No' to 'Yes'")
-        val[["Output SQLite"]] <- "Yes"
+    updates <- list()
+
+    needs_yes <- function(x) {
+        is.null(x) || is.na(x) || !nzchar(trimws(x)) || tolower(trimws(x)) == "no"
+    }
+
+    if (sql && needs_yes(val[["Output SQLite"]])) {
+        verbose_info("Setting 'Output SQLite' in ", surround(cls), " to 'Yes'.")
+        updates[["Output SQLite"]] <- "Yes"
         modified <- TRUE
     }
-    if (dict && is.na(val[["Output RDD"]]) || tolower(val[["Output RDD"]]) == "no") {
-        verbose_info("Setting 'Output RDD' in ", surround(cls), " from 'No' to 'Yes'")
-        val[["Output RDD"]] <- "Yes"
+    if (dict && needs_yes(val[["Output RDD"]])) {
+        verbose_info("Setting 'Output RDD' in ", surround(cls), " to 'Yes'.")
+        updates[["Output RDD"]] <- "Yes"
         modified <- TRUE
     }
-    if (dict && is.na(val[["Output MDD"]]) || tolower(val[["Output MDD"]]) == "no") {
-        verbose_info("Setting 'Output MDD' in ", surround(cls), " from 'No' to 'Yes'")
-        val[["Output MDD"]] <- "Yes"
+    if (dict && needs_yes(val[["Output MDD"]])) {
+        verbose_info("Setting 'Output MDD' in ", surround(cls), " to 'Yes'.")
+        updates[["Output MDD"]] <- "Yes"
         modified <- TRUE
     }
 
-    if (modified) obj$set(val[sprintf("Output %s", c("SQLite", "RDD", "MDD"))])
+    if (modified) with_silent(idf$objects_in_class(cls)$set(updates))
 
     modified
 }

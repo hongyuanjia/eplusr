@@ -1474,11 +1474,19 @@ get_init_idf <- function(idf, sql = TRUE, dict = TRUE) {
     }
 
     # add Output:SQLite if necessary
-    if (sql) sql <- idf_add_output_sqlite(idf) || idf_set_output_files(idf, sql = TRUE)
+    if (sql) {
+        sql_added <- idf_add_output_sqlite(idf)
+        sql_enabled <- idf_set_output_files(idf, sql = TRUE)
+        sql <- sql_added || sql_enabled
+    }
     setattr(idf, "sql", sql)
 
     # add Output:VariableDictionary if necessary
-    if (dict) dict <- idf_add_output_vardict(idf) || idf_set_output_files(idf, dict = TRUE)
+    if (dict) {
+        dict_added <- idf_add_output_vardict(idf)
+        dict_enabled <- idf_set_output_files(idf, dict = TRUE)
+        dict <- dict_added || dict_enabled
+    }
     setattr(idf, "dict", dict)
 
     idf

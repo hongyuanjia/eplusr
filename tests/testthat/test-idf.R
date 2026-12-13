@@ -218,6 +218,31 @@ test_that("$external_deps()", {
             path = normalizePath(sch), exist = TRUE
         )
     )
+
+    # PythonPlugin:Instance (local .py via SearchPaths + stdlib exclusion + copy_external)
+    py_root <- tempfile("eplusr-py-deps-")
+    py_dir <- file.path(py_root, "src", "plugins")
+    py_out <- file.path(py_root, "out")
+    dir.create(py_dir, recursive = TRUE)
+    dir.create(py_out, recursive = TRUE)
+    on.exit(unlink(py_root, recursive = TRUE), add = TRUE)
+
+    py_file <- file.path(py_dir, "my_plugin.py")
+    writeLines("class MyPlugin:\n    pass\n", py_file)
+    idf_py <- empty_idf()
+    idf_py$add(
+        PythonPlugin_SearchPaths = list("Paths", "Yes", "Yes", "Yes", "plugins"),
+        PythonPlugin_Instance = list("LocalPlug", "No", "my_plugin", "MyPlugin"),
+        PythonPlugin_Instance = list("StdlibPlug", "No", "json", "JSONDecoder")
+    )
+    idf_py$save(file.path(py_root, "src", "model.idf"), copy_external = FALSE)
+    expect_identical(idf_py$external_deps(), normalizePath(py_file))
+    expect_silent(idf_py$save(file.path(py_out, "model.idf"), copy_external = TRUE))
+    expect_true(file.exists(file.path(py_out, "my_plugin.py")))
+    expect_identical(
+        read_idf(file.path(py_out, "model.idf"))$object("LocalPlug")$value("Python Module Name")[[1L]],
+        "my_plugin"
+    )
 })
 # }}}
 

@@ -8702,6 +8702,66 @@ save_idf <- function(idd_env, idf_env, dt_order = NULL, path, in_ip = FALSE,
 }
 # }}}
 
+# get_python_plugin_search_dirs {{{
+# Resolve ordered local directories for PythonPlugin:Instance modules from
+# PythonPlugin:SearchPaths (reverse explicit order) and the IDF directory.
+get_python_plugin_search_dirs <- function(idd_env, idf_env, base_dir = NULL) {
+    add_input <- TRUE
+    extra_dirs <- character()
+
+    cid_row <- collapse::fmatch("PythonPlugin:SearchPaths", idd_env$class$class_name)
+    if (!is.na(cid_row)) {
+        cid <- idd_env$class$class_id[[cid_row]]
+        if (length(collapse::whichv(idf_env$object$class_id, cid))) {
+            first_ext <- idd_env$class$first_extensible[[cid_row]]
+            if (is.na(first_ext) || first_ext <= 0L) first_ext <- 5L
+            sp_val <- get_idf_value(idd_env, idf_env, class = "PythonPlugin:SearchPaths", all = FALSE)
+            if (nrow(sp_val)) {
+                inp_rows <- collapse::whichv(sp_val$field_index, 3L)
+                if (length(inp_rows)) {
+                    inp_vals <- trimws(sp_val$value_chr[inp_rows])
+                    add_input <- any(is.na(inp_vals) | !nzchar(inp_vals) | tolower(inp_vals) != "no")
+                }
+                p_rows <- collapse::whichv(sp_val$field_index >= first_ext, TRUE)
+                if (length(p_rows)) {
+                    ps <- trimws(sp_val$value_chr[p_rows])
+                    extra_dirs <- ps[!is.na(ps) & nzchar(ps)]
+                }
+            }
+        }
+    }
+
+    # EnergyPlus inserts each explicit search path at sys.path[0], so later entries win.
+    dirs <- character(length(extra_dirs) + 1L)
+    n_dirs <- 0L
+    for (d in rev(extra_dirs)) {
+        d_exp <- path.expand(d)
+        n_dirs <- n_dirs + 1L
+        dirs[[n_dirs]] <- if (is_abs_path(d_exp) || is.null(base_dir)) d_exp else file.path(base_dir, d_exp)
+    }
+    if (add_input && !is.null(base_dir)) {
+        n_dirs <- n_dirs + 1L
+        dirs[[n_dirs]] <- base_dir
+    }
+    if (n_dirs == 0L) return(character())
+    dirs <- normalizePath(dirs[seq_len(n_dirs)], mustWork = FALSE)
+    unique(dirs[nzchar(dirs) & dir.exists(dirs)])
+}
+# }}}
+# resolve_python_plugin_module {{{
+# Resolve a PythonPlugin:Instance module name to a local .py file across
+# search_dirs; return NA_character_ if no local file matches (stdlib guard).
+resolve_python_plugin_module <- function(mod, search_dirs) {
+    if (is.na(mod) || !nzchar(mod <- trimws(mod)) || !length(search_dirs)) return(NA_character_)
+
+    mod_rel <- gsub(".", "/", sub("\\.py$", "", mod, ignore.case = TRUE), fixed = TRUE)
+    for (d in search_dirs) {
+        full <- file.path(d, paste0(mod_rel, ".py"))
+        if (utils::file_test("-f", full)) return(normalizePath(full, mustWork = TRUE))
+    }
+    NA_character_
+}
+# }}}
 # get_idf_external_deps {{{
 get_idf_external_deps <- function(idd_env, idf_env, base_dir = NULL) {
     if (!idf_has_external_dep_class(idd_env, idf_env)) return(data.table())
@@ -8711,24 +8771,6 @@ get_idf_external_deps <- function(idd_env, idf_env, base_dir = NULL) {
     obj_cls_nm <- .subset2(cls_dt, "class_name")[
         idd_class_id_rows(idd_cache, cls_dt, .subset2(idf_env$object, "class_id"))
     ]
-
-    map <- data.table(
-        class_name = IDF_EXTERNAL_DEP_CLASSES,
-        field_name = c(
-            "File Name",
-            "File Name",
-            "File Name",
-            "FMU File Name",
-            "FMU File Name",
-            "FMU File Name",
-            "FMU File Name",
-            "FMU File Name",
-            "External File Name",
-            "External File Name"
-        )
-    )
-
-    if (!nrow(map <- map[class_name %chin% obj_cls_nm])) return(data.table())
 
     # get full path of the base directory
     if (!is.null(base_dir)) {
@@ -8740,20 +8782,50 @@ get_idf_external_deps <- function(idd_env, idf_env, base_dir = NULL) {
         setwd(base_dir)
     }
 
-    # get object table and value table
-    val <- get_idf_value(idd_env, idf_env, class = map$class_name, field = map$field_name,
-        property = c("units", "ip_units", "type_enum")
-    )[!J(NA_character_), on = "value_chr"] # remove empty fields. See #366
+    parts <- list()
 
-    # remove empty fields. See #366
-    if (!nrow(val)) return(data.table())
+    # Standard file-path external dependency classes
+    is_py_cls <- IDF_EXTERNAL_DEP_CLASSES == "PythonPlugin:Instance"
+    file_cls <- IDF_EXTERNAL_DEP_CLASSES[!is_py_cls]
+    file_fld <- IDF_EXTERNAL_DEP_FIELDS[!is_py_cls]
+    hit_file <- file_cls %chin% obj_cls_nm
+    if (any(hit_file)) {
+        val_file <- get_idf_value(idd_env, idf_env,
+            class = file_cls[hit_file], field = file_fld[hit_file],
+            property = c("units", "ip_units", "type_enum")
+        )[!J(NA_character_), on = "value_chr"] # remove empty fields. See #366
 
-    # check existence of old files
-    val[, by = "value_chr", c("path", "exist") := {
-        path <- normalizePath(value_chr, mustWork = FALSE)
-        exist <- file.exists(path)
-        list(path, exist)
-    }]
+        if (nrow(val_file)) {
+            paths_f <- normalizePath(val_file$value_chr, mustWork = FALSE)
+            set(val_file, NULL, "path", paths_f)
+            set(val_file, NULL, "exist", file.exists(paths_f))
+            parts[[length(parts) + 1L]] <- val_file
+        }
+    }
+
+    # PythonPlugin:Instance modules resolved to local .py files
+    if ("PythonPlugin:Instance" %chin% obj_cls_nm) {
+        val_py <- get_idf_value(idd_env, idf_env,
+            class = "PythonPlugin:Instance", field = "Python Module Name",
+            property = c("units", "ip_units", "type_enum")
+        )[!J(NA_character_), on = "value_chr"]
+
+        if (nrow(val_py)) {
+            search_dirs <- get_python_plugin_search_dirs(idd_env, idf_env, base_dir)
+            py_paths <- vcapply(val_py$value_chr, resolve_python_plugin_module,
+                search_dirs = search_dirs, use.names = FALSE)
+            found <- collapse::whichNA(py_paths, invert = TRUE)
+            if (length(found)) {
+                val_py <- collapse::ss(val_py, found, check = FALSE)
+                set(val_py, NULL, "path", py_paths[found])
+                set(val_py, NULL, "exist", rep.int(TRUE, length(found)))
+                parts[[length(parts) + 1L]] <- val_py
+            }
+        }
+    }
+
+    if (!length(parts)) return(data.table())
+    val <- if (length(parts) == 1L) parts[[1L]] else rbindlist(parts, use.names = TRUE, fill = TRUE)
 
     if (!any(val$exist)) return(val)
 
@@ -8792,7 +8864,7 @@ extract_schema_path_from_xml <- function(xml) {
 #  auto change full file path in `Schedule:File` and other classes to relative
 #  path and copy those files into the same directory of the model
 resolve_idf_external_link <- function(idd_env, idf_env, old, new, copy = TRUE) {
-    val <- get_idf_external_deps(idd_env, idf_env, dirname(old))
+    val <- get_idf_external_deps(idd_env, idf_env, if (missing(old)) NULL else dirname(old))
 
     if (!nrow(val)) return(FALSE)
 
@@ -8818,17 +8890,25 @@ resolve_idf_external_link <- function(idd_env, idf_env, old, new, copy = TRUE) {
 
     if (!nrow(val)) return(FALSE)
 
-    # change all paths to full paths
+    is_py <- val$class_name == "PythonPlugin:Instance"
+    new_vals <- val$value_chr
+
+    # change all paths to full paths (keep PythonPlugin module names intact)
     if (!copy) {
-        set(val, NULL, "new_value", val$path)
+        if (any(!is_py)) {
+            std_idx <- collapse::whichv(is_py, FALSE)
+            new_vals[std_idx] <- val$path[std_idx]
+        }
         to_copy <- character()
-    # copy external files and change values to relative paths
+    # copy external files and change values to relative paths (keep PythonPlugin module names intact)
     } else {
-        set(val, NULL, "file_name", basename(val$path))
-        set(val, NULL, "new_value", val$file_name)
+        if (any(!is_py)) {
+            std_idx <- collapse::whichv(is_py, FALSE)
+            new_vals[std_idx] <- basename(val$path[std_idx])
+        }
 
         # get files to copy
-        to_copy <- unique(val$path, unlist(extra, FALSE, FALSE))
+        to_copy <- unique(c(val$path, unlist(extra, FALSE, FALSE)))
 
         flag <- file.copy(to_copy, new_dir, copy.date = TRUE, overwrite = TRUE)
         if (any(!flag)) {
@@ -8840,6 +8920,7 @@ resolve_idf_external_link <- function(idd_env, idf_env, old, new, copy = TRUE) {
             ))
         }
     }
+    set(val, NULL, "new_value", new_vals)
 
     # update object value table
     if (all(val$value_chr == val$new_value)) {
