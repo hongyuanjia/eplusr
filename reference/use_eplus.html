@@ -161,10 +161,11 @@ returned.</p>
 <p><code>avail_eplus()</code> returns all versions of available EnergyPlus. The first call
 will locate EnergyPlus installations in default installation locations and
 extra locations set via <code>options(eplusr.eplus_dirs = ...)</code>.</p>
-<p><code>locate_eplus()</code> re-searches all EnergyPlus installations at the <strong>default</strong>
-locations and any extra <code>dirs</code>, and returns versions of EnergyPlus it finds.
-Extra search locations can also be configured for the session using
-<code>options(eplusr.eplus_dirs = ...)</code>.</p>
+<p><code>locate_eplus()</code> searches EnergyPlus installations in priority order:
+explicit <code>dirs</code>, <code>options(eplusr.eplus_dirs = ...)</code>, user-level default
+locations, and system-level default locations. Existing manual registrations
+from <code>use_eplus(path)</code> are preserved, while previously auto-discovered
+entries can be updated when explicit <code>dirs</code> are provided.</p>
 <p><code>is_avail_eplus()</code> checks if the specified version of EnergyPlus is
 available or not.</p>
     </div>

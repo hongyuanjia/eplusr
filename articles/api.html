@@ -463,11 +463,11 @@ required).</li>
 <span>    readvars <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span>
 <span><span class="co">#&gt; <span style="color: #00BB00;">──</span> <span style="color: #00BB00;">EnergPlus Simulation Job</span> <span style="color: #00BB00;">────────────────────────────────────────────────────</span></span></span>
-<span><span class="co">#&gt;  • Path: '/tmp/Rtmpy9TA7b/eplusr-api-vignette-29a15d7d9061/controlled.idf'</span></span>
+<span><span class="co">#&gt;  • Path: '/tmp/RtmpYjRzmF/eplusr-api-vignette-2a295542ad7/controlled.idf'</span></span>
 <span><span class="co">#&gt;  • Version: '/home/runner/.local/EnergyPlus-26-2-0/WeatherData/USA_CO_Golden-NR…</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Version: '26.2.0'</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Path: '/home/runner/.local/EnergyPlus-26-2-0'</span></span>
-<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-13 11:18:53.730719' and completed successfully after 0.3 secs.</span></span></span>
+<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-13 14:35:39.359833' and completed successfully after 0.33 secs.</span></span></span>
 <span></span>
 <span><span class="co"># 2. Define a reusable host R plugin with a bounded 2-hour temperature trend</span></span>
 <span><span class="va">dr_plugin</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/eplus_plugin.html">eplus_plugin</a></span><span class="op">(</span></span>
@@ -555,11 +555,11 @@ required).</li>
 <span>    readvars <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span>
 <span><span class="co">#&gt; <span style="color: #00BB00;">──</span> <span style="color: #00BB00;">EnergPlus Simulation Job</span> <span style="color: #00BB00;">────────────────────────────────────────────────────</span></span></span>
-<span><span class="co">#&gt;  • Path: '/tmp/Rtmpy9TA7b/eplusr-api-vignette-29a15d7d9061/controlled.idf'</span></span>
+<span><span class="co">#&gt;  • Path: '/tmp/RtmpYjRzmF/eplusr-api-vignette-2a295542ad7/controlled.idf'</span></span>
 <span><span class="co">#&gt;  • Version: '/home/runner/.local/EnergyPlus-26-2-0/WeatherData/USA_CO_Golden-NR…</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Version: '26.2.0'</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Path: '/home/runner/.local/EnergyPlus-26-2-0'</span></span>
-<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-13 11:18:54.086059' and completed successfully after 1.96 secs.</span></span></span>
+<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-13 14:35:39.763296' and completed successfully after 2.64 secs.</span></span></span>
 <span></span>
 <span><span class="co"># Inspect API status and ordinary plugin summary metadata</span></span>
 <span><span class="va">job_dr</span><span class="op">$</span><span class="fu">status</span><span class="op">(</span><span class="op">)</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"successful"</span>, <span class="st">"backend"</span><span class="op">)</span><span class="op">]</span></span>
@@ -1154,7 +1154,7 @@ standard <strong><code>backend = "cli"</code></strong>:</p>
 <span><span class="fu"><a href="https://rdrr.io/r/base/basename.html" class="external-link">basename</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.files.html" class="external-link">list.files</a></span><span class="op">(</span><span class="va">exported</span><span class="op">$</span><span class="va">directory</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] "r_setpoint_plugin.json" "r_setpoint_plugin.py"   "r_setpoint_plugin.rds"</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span><span class="va">exported</span><span class="op">$</span><span class="va">idf</span>, sep <span class="op">=</span> <span class="st">"\n"</span><span class="op">)</span></span>
-<span><span class="co">#&gt; PythonPlugin:SearchPaths,r_setpoint_plugin,Yes,Yes,No,/tmp/Rtmpy9TA7b/eplusr-api-vignette-29a15d7d9061/exported-plugin;</span></span>
+<span><span class="co">#&gt; PythonPlugin:SearchPaths,r_setpoint_plugin,Yes,Yes,No,/tmp/RtmpYjRzmF/eplusr-api-vignette-2a295542ad7/exported-plugin;</span></span>
 <span><span class="co">#&gt; PythonPlugin:Instance,r_setpoint_plugin,Yes,r_setpoint_plugin,r_setpoint_plugin;</span></span>
 <span></span>
 <span><span class="co"># 3. Add the PythonPlugin objects to our 1-day model and run via standard CLI backend</span></span>
@@ -1182,11 +1182,11 @@ standard <strong><code>backend = "cli"</code></strong>:</p>
 <span>    readvars <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span>
 <span><span class="co">#&gt; <span style="color: #00BB00;">──</span> <span style="color: #00BB00;">EnergPlus Simulation Job</span> <span style="color: #00BB00;">────────────────────────────────────────────────────</span></span></span>
-<span><span class="co">#&gt;  • Path: '/tmp/Rtmpy9TA7b/eplusr-api-vignette-29a15d7d9061/with-r-plugin.idf'</span></span>
+<span><span class="co">#&gt;  • Path: '/tmp/RtmpYjRzmF/eplusr-api-vignette-2a295542ad7/with-r-plugin.idf'</span></span>
 <span><span class="co">#&gt;  • Version: '/home/runner/.local/EnergyPlus-26-2-0/WeatherData/USA_CO_Golden-NR…</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Version: '26.2.0'</span></span>
 <span><span class="co">#&gt;  • EnergyPlus Path: '/home/runner/.local/EnergyPlus-26-2-0'</span></span>
-<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-13 11:19:13.576728' and completed successfully after 1.78 secs.</span></span></span>
+<span><span class="co">#&gt; <span style="color: #000000; background-color: #00BB00;"> Simulation started at '2026-12-13 14:36:04.741261' and completed successfully after 2.24 secs.</span></span></span>
 <span></span>
 <span><span class="co"># Confirm the job ran through the stock CLI executable</span></span>
 <span><span class="va">job_cli</span><span class="op">$</span><span class="fu">status</span><span class="op">(</span><span class="op">)</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"successful"</span>, <span class="st">"terminated"</span><span class="op">)</span><span class="op">]</span></span>
