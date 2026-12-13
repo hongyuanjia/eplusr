@@ -70,6 +70,11 @@
 * Preserve per-case resource list slots in `JobModelStore$materialize_cases()`
   when a case has no external file dependencies (#684).
 
+* Fix EnergyPlus discovery candidate priority and highest-version tie-breaking
+  in `locate_eplus()` and `use_eplus()`, align `install_eplus(..., portable =
+  TRUE, dir = ...)` on macOS to append `EnergyPlus-X-Y-Z`, and resolve custom
+  EnergyPlus paths before spawning background `callr` workers (#689).
+
 # eplusr 0.18.0
 
 ## New features
