@@ -531,4 +531,61 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
         save_job(job93, m93)
         expect_no_error(read_job(m93, validate = TRUE, verify = "error"))
     }
+
+    # Failed synchronous CLI rerun invalidates previous successful result & report_data()
+    dir_fail <- file.path(root, "sync_cli_fail")
+    dir.create(dir_fail)
+    dep_csv <- file.path(dir_fail, "model.csv")
+    writeLines(c("Val", rep("1", 8760L)), dep_csv)
+    idf_fail <- read_idf(idf_path)
+    idf_fail$add(
+        Schedule_File = list(
+            Name = "FailSched",
+            File_Name = dep_csv,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    model_fail <- file.path(root, "model.idf")
+    idf_fail$save(model_fail, overwrite = TRUE, copy_external = FALSE)
+    job_fail <- eplus_job(model_fail, NULL)
+    job_fail$run(dir = dir_fail, echo = FALSE, output = "minimal")
+    expect_true(job_fail$status()$successful)
+    expect_gt(nrow(job_fail$report_data()), 0L)
+    expect_error(
+        job_fail$run(dir = dir_fail, echo = FALSE, output = "variable"),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_false(job_fail$status()$successful)
+    expect_warning(
+        expect_error(job_fail$report_data(), class = "eplusr_error_missing_output_file"),
+        "Simulation ended with errors"
+    )
+
+    # Strict locate_output() excludes copied resource inputs (e.g. model.txt)
+    dir_txt_src <- file.path(root, "txt_src")
+    dir_txt_run <- file.path(root, "txt_run")
+    dir.create(dir_txt_src)
+    dir.create(dir_txt_run)
+    sched_txt <- file.path(dir_txt_src, "model.txt")
+    writeLines(c("Val", rep("1", 8760L)), sched_txt)
+    idf_txt <- read_idf(idf_path)
+    idf_txt$add(
+        Schedule_File = list(
+            Name = "TxtSched",
+            File_Name = sched_txt,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    model_txt <- file.path(dir_txt_src, "model.idf")
+    idf_txt$save(model_txt, overwrite = TRUE, copy_external = FALSE)
+    job_txt <- eplus_job(model_txt, NULL)
+    job_txt$run(dir = dir_txt_run, copy_external = TRUE, echo = FALSE, output = "bare")
+    expect_true(job_txt$status()$successful)
+    expect_true(file.exists(file.path(dir_txt_run, "model.txt")))
+    expect_error(
+        job_txt$locate_output(".txt", strict = TRUE),
+        class = "eplusr_error_missing_output_file"
+    )
 })

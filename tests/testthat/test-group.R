@@ -1007,4 +1007,22 @@ test_that("EplusGroupJob$run() supports output profiles", {
         expect_true(grp$status()$successful)
         expect_error(grp$report_data(), "Path does not exist")
     }
+
+    # Shared-directory overlapping outputs (A.idf vs AMeter.idf) abort and invalidate prior run
+    dir_shared <- file.path(root, "shared_collision")
+    dir.create(dir_shared)
+    m_a <- file.path(root, "A.idf")
+    m_ameter <- file.path(root, "AMeter.idf")
+    file.copy(idf_path, m_a)
+    file.copy(idf_path, m_ameter)
+    grp_col <- group_job(c(m_a, m_ameter), NULL)
+    grp_col$run(dir = dir_shared, separate = FALSE, echo = FALSE, output = "bare")
+    expect_true(grp_col$status()$successful)
+    expect_gt(nrow(grp_col$report_data()), 0L)
+    expect_error(
+        grp_col$run(dir = dir_shared, separate = FALSE, echo = FALSE, output = "csv"),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_false(grp_col$status()$successful)
+    expect_error(grp_col$report_data(), class = "eplusr_error_job_error")
 })

@@ -555,12 +555,12 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #'   types (e.g. `c("sql", "err", "eio")`; see [energyplus()] for all
         #'   supported types and aliases). On EnergyPlus v9.4+,
         #'   `OutputControl:Files` is configured in the temporary simulation
-        #'   copy of each IDF; pre-existing files in `dir` are not speculatively
-        #'   cleaned before running, only requested outputs produced in the
-        #'   temporary simulation directory are moved into `dir` (overwriting
-        #'   matching non-protected outputs), and execution aborts before
-        #'   overwriting protected input models, weather files, or external
-        #'   dependencies. Default: `"default"`.
+        #'   copy of each IDF; for non-default profiles, pre-existing files in
+        #'   `dir` are not speculatively cleaned before running, only requested
+        #'   outputs produced in the temporary simulation directory are moved
+        #'   into `dir` (overwriting matching non-protected outputs), and
+        #'   execution aborts before overwriting protected input models,
+        #'   weather files, or external dependencies. Default: `"default"`.
         #'
         run = function(
             dir = NULL,

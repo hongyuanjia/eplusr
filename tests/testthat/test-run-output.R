@@ -50,14 +50,11 @@ test_that("run__output_profile() resolves presets, named vectors, aliases, and p
     expect_true(p_min_rv$readvars)
     expect_true(all(c("variable", "meter") %in% p_min_rv$file_keys))
 
-    # Validation errors including unimplemented tarcog
+    # Validation errors: one representative case per validation branch
     for (bad in list(
         character(),
-        NA_character_,
         "",
-        1L,
         "tarcog",
-        "not_a_type",
         c("minimal", "eio")
     )) {
         expect_error(
@@ -166,15 +163,93 @@ test_that("run__apply_output_profile() resolves explicit IDD paths and aborts on
     } else {
         use_idd(LATEST_EPLUS_VER)$path()
     }
-    if (!is.null(idd_path) && file.exists(idd_path)) {
-        pipe <- list(
-            output_profile = prof_min,
-            idd = idd_path,
-            eplus_ver = "99.9.9",
-            cmd = list(idf = idf_path, model = idf_path, energyplus = NULL)
+    skip_if(
+        is.null(idd_path) || !file.exists(idd_path),
+        "No usable IDD file on disk."
+    )
+    pipe <- list(
+        output_profile = prof_min,
+        idd = idd_path,
+        eplus_ver = "99.9.9",
+        cmd = list(idf = idf_path, model = idf_path, energyplus = NULL)
+    )
+    expect_true(run__apply_output_profile(pipe))
+    written <- with_silent(read_idf(idf_path, idd = idd_path))
+    expect_true(written$is_valid_class("OutputControl:Files"))
+})
+
+test_that("run__assert_output_prefix(), run__assert_safe_copy(), and run__inventory_has_output() enforce boundaries", {
+    expect_null(run__assert_output_prefix(NULL))
+    expect_null(run__assert_output_prefix("case[1]_ok"))
+    for (bad in list(
+        "",
+        ".",
+        "..",
+        "../test",
+        "sub/test",
+        "sub\\test",
+        "C:test"
+    )) {
+        expect_error(
+            run__assert_output_prefix(bad),
+            class = "eplusr_error_invalid_output_prefix"
         )
-        expect_true(run__apply_output_profile(pipe))
-        written <- with_silent(read_idf(idf_path, idd = idd_path))
-        expect_true(written$is_valid_class("OutputControl:Files"))
     }
+
+    root <- tempfile("eplus-safe-copy-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    dir_out <- file.path(root, "out")
+    dir_other <- file.path(root, "other")
+    dir.create(dir_out)
+    dir.create(dir_other)
+    f_out <- file.path(dir_out, "sched.csv")
+    f_other <- file.path(dir_other, "sched.csv")
+    writeLines("keep out", f_out)
+    writeLines("from other", f_other)
+
+    # Duplicate basenames pointing to different files are rejected; same file is allowed
+    expect_error(
+        run__assert_safe_copy(c(f_out, f_other), c(f_out, f_out), "resource"),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_null(run__assert_safe_copy(
+        c(f_other, f_other),
+        c(f_out, f_out),
+        "resource"
+    ))
+
+    # Destination symlink to an unrelated target is rejected; symlink to same target is allowed
+    outside <- file.path(root, "outside.csv")
+    writeLines("keep outside", outside)
+    link_dst <- file.path(dir_out, "linked.csv")
+    if (
+        !is_windows() &&
+            isTRUE(suppressWarnings(file.symlink(outside, link_dst)))
+    ) {
+        expect_error(
+            run__assert_safe_copy(f_other, link_dst, "resource"),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_null(run__assert_safe_copy(outside, link_dst, "resource"))
+    }
+
+    # Strict output inventory excludes resource/epw/imf inputs while keeping real outputs and idf
+    res <- list(
+        file = list(
+            idf = "model.idf",
+            imf = "model.imf",
+            epw = "model.epw",
+            resource = c("model.txt", "model.csv"),
+            sqlite = "model.sql",
+            err = "model.err"
+        )
+    )
+    expect_true(run__inventory_has_output(res, "/dir/model.sql"))
+    expect_true(run__inventory_has_output(res, "/dir/model.idf"))
+    expect_false(run__inventory_has_output(res, "/dir/model.txt"))
+    expect_false(run__inventory_has_output(res, "/dir/model.csv"))
+    expect_false(run__inventory_has_output(res, "/dir/model.epw"))
+    expect_false(run__inventory_has_output(res, "/dir/model.imf"))
 })

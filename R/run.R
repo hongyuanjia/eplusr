@@ -144,11 +144,7 @@ clean_wd <- function(path) .clean_wd(path, "C")
 
     suffix_type <- match.arg(suffix_type)
 
-    # Keep historical clean_wd() deletion scope without speculatively wiping
-    # pre-existing sizing outputs (spsz/psz) that were not previously cleaned.
-    out_names <- get_eplus_output_name(path, suffix_type)
-    out_names[c("spsz", "psz")] <- NULL
-    out_files <- unlist(out_names, use.names = FALSE)
+    out_files <- unlist(get_eplus_output_name(path, suffix_type), use.names = FALSE)
 
     individuals <- c(
         "Energy+.ini", "Energy+.idd",
@@ -628,6 +624,7 @@ pre_eplus_command <- function(exectuable,
     assert_flag(echo)
     assert_flag(strict)
     assert_flag(legacy)
+    run__assert_output_prefix(output_prefix)
 
     if (!strict) {
         assert_file_exists(model, "r")
@@ -670,13 +667,16 @@ pre_eplus_command <- function(exectuable,
 
     # always copy input files to the output directory
     if (output_dir != dir_model) {
-        file_copy(model, file.path(output_dir, file_model))
+        dst_model <- file.path(output_dir, file_model)
+        run__assert_safe_copy(model, dst_model, "input model")
+        file_copy(model, dst_model)
     }
     if (!is.null(weather) && output_dir != dir_weather) {
-        file_copy(weather, file.path(output_dir, file_weather))
+        dst_weather <- file.path(output_dir, file_weather)
+        run__assert_safe_copy(weather, dst_weather, "weather file")
+        file_copy(weather, dst_weather)
     }
 
-    assert_string(output_prefix, null.ok = TRUE)
     if (is.null(output_prefix)) {
         output_prefix <- tools::file_path_sans_ext(file_model)
     }
@@ -1028,6 +1028,7 @@ EnergyPlus <- function(
     configuration <- run__backend(backend)
     backend <- configuration$engine
     api_setup <- configuration$setup
+    run__assert_output_prefix(output_prefix)
     if (backend == "api" && !wait) {
         eplus <- resolve_eplus_for_worker(model, eplus)
         # Orchestration returns a normal R process; live API objects stay in its engine child.
@@ -1094,8 +1095,14 @@ EnergyPlus <- function(
         abort("Cannot force both design-day and annual simulations", "both_ddy_annual")
     }
 
-    # clean up working directory
-    .clean_wd(cmd$idf, "L")
+    # clean up working directory only when legacy or writing directly into it
+    # so isolated EPTEMP output subdirectories never delete staged resources
+    if (legacy || identical(
+        run__path_key(file.path(dirname(cmd$idf), ".")),
+        run__path_key(file.path(cmd$output_dir, "."))
+    )) {
+        .clean_wd(cmd$idf, "L")
+    }
 
     # get all legacy EnergyPlus output file names
     legacy_files <- get_eplus_output_name(NULL, "L")
@@ -1651,6 +1658,7 @@ energyplus <- function(
     api_setup <- configuration$setup
     assert_flag(wait)
     if (!missing(readvars)) assert_flag(readvars)
+    run__assert_output_prefix(output_prefix)
     profile <- run__output_profile(output, readvars = if (missing(readvars)) NULL else readvars)
 
     if (wait) {
@@ -1742,21 +1750,22 @@ ep_pipeline_cleanup <- function(pipe) {
         pipe$active_res$run$process <- NULL
     }
     if (isTRUE(pipe$cleaned)) return(invisible(NULL))
-    if (!is.null(pipe$cmd) && !is.null(pipe$cmd$sim_dir) && dir.exists(pipe$cmd$sim_dir)) {
+    sim_dir <- if (!is.null(pipe$cmd)) pipe$cmd$sim_dir else NULL
+    if (!is.null(sim_dir) && dir.exists(sim_dir)) {
         unlink(pipe$path_sim("tmp-fmus"), recursive = TRUE, force = TRUE, expand = FALSE)
-        unlink(pipe$cmd$sim_dir, recursive = TRUE, force = TRUE, expand = FALSE)
+        unlink(sim_dir, recursive = TRUE, force = TRUE, expand = FALSE)
         # On Windows, NTFS file handles or antivirus scanners may briefly hold
         # unmoved files in EPTEMP right after energyplus.exe exits (especially
         # when post-processors are skipped under non-default output profiles).
-        if (is_windows() && dir.exists(pipe$cmd$sim_dir)) {
+        if (is_windows() && dir.exists(sim_dir)) {
             for (i in seq_len(10L)) {
                 Sys.sleep(0.05)
-                unlink(pipe$cmd$sim_dir, recursive = TRUE, force = TRUE, expand = FALSE)
-                if (!dir.exists(pipe$cmd$sim_dir)) break
+                unlink(sim_dir, recursive = TRUE, force = TRUE, expand = FALSE)
+                if (!dir.exists(sim_dir)) break
             }
         }
     }
-    pipe$cleaned <- TRUE
+    pipe$cleaned <- is.null(sim_dir) || !dir.exists(sim_dir)
     invisible(NULL)
 }
 
@@ -1765,7 +1774,7 @@ ep_pipeline_init <- function(
     epmacro = TRUE, expand_obj = TRUE, annual = FALSE, design_day = FALSE,
     eso_to_ip = FALSE, readvars = NULL, echo = TRUE, idd = NULL, eplus = NULL,
     resources = NULL, adapter = default_sim_runner_adapter(), backend = "cli",
-    output = "default"
+    output = "default", extra_protected_paths = NULL
 ) {
     configuration <- run__backend(backend)
     backend <- configuration$engine
@@ -1774,6 +1783,7 @@ ep_pipeline_init <- function(
     assert_flag(expand_obj)
     assert_flag(eso_to_ip)
     assert_flag(readvars, null.ok = TRUE)
+    run__assert_output_prefix(output_prefix)
     output_profile <- run__output_profile(output, readvars = readvars)
     if (!is.null(resources)) assert_file_exists(resources)
     output_suffix <- match.arg(output_suffix)
@@ -1810,6 +1820,7 @@ ep_pipeline_init <- function(
 
     pipe <- new.env(parent = emptyenv())
     pipe$cmd <- cmd
+    pipe$cmd$eplus_out_dir <- normalizePath(file.path(cmd$sim_dir, "_eplus_out"), mustWork = FALSE)
     pipe$eplus_ver <- eplus_ver
     pipe$start_time <- start_time
     pipe$output_suffix <- output_suffix
@@ -1840,6 +1851,7 @@ ep_pipeline_init <- function(
     pipe$result <- NULL
 
     pipe$path_sim <- function(file) normalizePath(file.path(pipe$cmd$sim_dir, basename(file)), mustWork = FALSE)
+    pipe$path_eplus <- function(file) normalizePath(file.path(pipe$cmd$eplus_out_dir, basename(file)), mustWork = FALSE)
     pipe$path_out <- function(file) file.path(pipe$cmd$output_dir, basename(file))
     pipe$path_sim2 <- function(suffix) normalizePath(file.path(pipe$cmd$sim_dir, sprintf("%s%s", pipe$cmd$output_prefix, suffix)), mustWork = FALSE)
     pipe$path_out2 <- function(suffix) file.path(pipe$cmd$output_dir, sprintf("%s%s", pipe$cmd$output_prefix, suffix))
@@ -1879,24 +1891,48 @@ ep_pipeline_init <- function(
     committed <- FALSE
     on.exit(if (!committed) ep_pipeline_cleanup(pipe), add = TRUE)
 
-    # compute protected input, resource, and external dependency paths before
-    # any directory cleanup or file transfers
+    # snapshot pre-existing output_dir files and validate resource destinations
+    # before any directory cleanup or file transfers
+    pipe$preexisting_out_files <- run__list_existing_files(cmd$output_dir)
     orig_resources <- resources
-    ext_deps <- run__model_external_deps(pipe)
+    if (!is.null(orig_resources) && length(orig_resources)) {
+        res_dst <- pipe$path_out(orig_resources)
+        run__assert_safe_copy(orig_resources, res_dst, "resource")
+        base_src <- c(cmd$model, if (!is.null(cmd$weather)) cmd$weather)
+        base_dst <- pipe$path_out(base_src)
+        run__assert_safe_copy(
+            c(base_src, orig_resources),
+            c(base_dst, res_dst),
+            "resource"
+        )
+        orig_resources <- orig_resources[!duplicated(run__path_key(res_dst))]
+    }
+    ext_info <- run__model_external_deps(pipe)
+    pipe$ext_dep_uncertain <- isTRUE(ext_info$uncertain)
     pipe$protected_paths <- run__protected_output_paths(
         pipe,
         resources = orig_resources,
-        extra_paths = ext_deps
+        extra_paths = c(
+            ext_info$paths,
+            if (pipe$ext_dep_uncertain) pipe$preexisting_out_files
+        ),
+        extra_keys = extra_protected_paths
     )
 
     # clean output directory only for default profile while preserving protected files;
-    # non-default profiles leave pre-existing files untouched and overwrite only kept outputs
+    # defer cleanup for EPMacro inputs until after macro expansion reveals any
+    # included external dependencies; non-default profiles never speculatively clean
+    pipe$defer_default_clean <- FALSE
     if (identical(output_profile$mode, "default")) {
-        .clean_wd(
-            pipe$path_out(cmd$model),
-            output_suffix,
-            exclude_keys = pipe$protected_paths
-        )
+        if (epmacro && has_ext(cmd$model, "imf")) {
+            pipe$defer_default_clean <- TRUE
+        } else {
+            .clean_wd(
+                pipe$path_out(cmd$model),
+                output_suffix,
+                exclude_keys = pipe$protected_paths
+            )
+        }
     }
 
     file <- list()
@@ -2028,11 +2064,14 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
         },
         EnergyPlus = {
             run__apply_output_profile(pipe)
+            if (!dir.exists(pipe$cmd$eplus_out_dir)) {
+                dir.create(pipe$cmd$eplus_out_dir, FALSE)
+            }
             res <- if (identical(pipe$backend, "api")) {
                 adapter$EnergyPlus(
                     model = pipe$cmd$idf,
                     weather = pipe$cmd$epw,
-                    output_dir = pipe$cmd$sim_dir,
+                    output_dir = pipe$cmd$eplus_out_dir,
                     output_prefix = pipe$cmd$output_prefix,
                     output_suffix = pipe$output_suffix,
                     wait = wait, echo = pipe$echo,
@@ -2044,7 +2083,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
                 adapter$EnergyPlus(
                     model = pipe$cmd$idf,
                     weather = pipe$cmd$epw,
-                    output_dir = pipe$cmd$sim_dir,
+                    output_dir = pipe$cmd$eplus_out_dir,
                     output_prefix = pipe$cmd$output_prefix,
                     output_suffix = pipe$output_suffix,
                     wait = wait, echo = pipe$echo,
@@ -2319,7 +2358,7 @@ ep_pipeline_apply_stage_result <- function(pipe, stage, res) {
                 if (defer_bnd && nm == "bnd") next
                 f <- res$file[[nm]]
                 if (length(f) == 1L && is.na(f)) next
-                res$file[[nm]] <- pipe$move_out(pipe$path_sim(f), pipe$path_out(f), key = nm)
+                res$file[[nm]] <- pipe$move_out(pipe$path_eplus(f), pipe$path_out(f), key = nm)
             }
             if (is.null(res$file$eso)) res$file$eso <- NA_character_
             if (is.null(res$file$mtr)) res$file$mtr <- NA_character_
@@ -2329,12 +2368,12 @@ ep_pipeline_apply_stage_result <- function(pipe, stage, res) {
                 res$file$eso <- if (is.na(eso_sim)) {
                     NA_character_
                 } else {
-                    file_rename_if_exist(pipe$path_sim(eso_sim), pipe$path_sim("eplusout.eso"))
+                    file_rename_if_exist(pipe$path_eplus(eso_sim), pipe$path_sim("eplusout.eso"))
                 }
                 res$file$mtr <- if (is.na(mtr_sim)) {
                     NA_character_
                 } else {
-                    file_rename_if_exist(pipe$path_sim(mtr_sim), pipe$path_sim("eplusout.mtr"))
+                    file_rename_if_exist(pipe$path_eplus(mtr_sim), pipe$path_sim("eplusout.mtr"))
                 }
             } else {
                 pipe$file$eso <- res$file$eso
@@ -2342,7 +2381,7 @@ ep_pipeline_apply_stage_result <- function(pipe, stage, res) {
             }
 
             if (defer_bnd) {
-                res$file$bnd <- if (is.na(bnd_sim)) NA_character_ else pipe$path_sim(bnd_sim)
+                res$file$bnd <- if (is.na(bnd_sim)) NA_character_ else pipe$path_eplus(bnd_sim)
             }
 
             # Retain native EnergyPlus CSV outputs in pipe$file so finalize()
@@ -2575,6 +2614,9 @@ run_sim_event_loop <- function(state, adapter = NULL) {
 
     # in case run in background
     setDT(state$jobs)
+
+    # validate cross-case output collisions and aggregate shared protections
+    state <- run__prepare_multi_protection(state)
 
     # initialize job status and worker
     set(state$jobs, NULL,
@@ -2858,7 +2900,8 @@ do_sim <- function(state) {
             resources = state$jobs$resources[[i]],
             adapter = adapter,
             backend = state$options$api_setup %||% state$options$backend %||% "cli",
-            output = output
+            output = output,
+            extra_protected_paths = if (!is.null(state$extra_protected_paths)) state$extra_protected_paths[[i]] else NULL
         )
         state$pipelines[[i]] <- pipe
 
@@ -3274,6 +3317,7 @@ run_multi <- function(
         expand_obj = expand_obj, readvars = profile$readvars, output = profile,
         backend = backend, api_setup = api_setup)
     state <- list(jobs = jobs, options = options)
+    state <- run__prepare_multi_protection(state)
 
     if (wait) {
         post_process_sim_state(run_sim_event_loop(state))
@@ -3854,6 +3898,68 @@ run__prepare_setup <- function(setup) {
     result
 }
 
+# Record a caller-side CLI pipeline failure with an empty output inventory so
+# failed reruns never report prior run status or stale outputs.
+run__cli_failure <- function(
+    condition,
+    output_dir,
+    weather,
+    terminated = FALSE
+) {
+    message <- conditionMessage(condition)
+    if (!length(message) || !nzchar(message[[1L]])) {
+        message <- if (inherits(condition, "interrupt")) {
+            "Simulation interrupted."
+        } else {
+            "Simulation pipeline failed."
+        }
+    }
+    code <- if (terminated) 130L else 1L
+    list(
+        exit_status = code,
+        output_dir = output_dir,
+        backend = "cli",
+        file = list(
+            epw = if (is.null(weather) || !length(weather) || is.na(weather[[1L]])) {
+                NA_character_
+            } else {
+                basename(weather[[1L]])
+            }
+        ),
+        run = data.table(
+            program = "EnergyPlus",
+            exit_status = list(code),
+            start_time = list(as.POSIXct(NA)),
+            end_time = list(current()),
+            stdout = list(NULL),
+            stderr = list(message)
+        )
+    )
+}
+
+# Build a failed group/parametric CLI state with empty per-case output
+# inventories when foreground execution aborts before returning.
+run__cli_failed_state <- function(state, condition, terminated = FALSE) {
+    jobs <- copy(state$jobs)
+    results <- Map(
+        function(directory, weather) {
+            run__cli_failure(condition, directory, weather, terminated)
+        },
+        jobs$output_dir,
+        jobs$weather
+    )
+    code <- if (terminated) 130L else 1L
+    set(jobs, NULL, "result", results)
+    set(jobs, NULL, "status", if (terminated) "terminated" else "failed")
+    set(jobs, NULL, "exit_status", code)
+    set(jobs, NULL, "stdout", list(lapply(results, function(x) unlist(x$run$stdout))))
+    set(jobs, NULL, "stderr", list(lapply(results, function(x) unlist(x$run$stderr))))
+    set(jobs, NULL, "start_time", as.POSIXct(NA))
+    set(jobs, NULL, "end_time", current())
+    state$jobs <- jobs
+    state
+}
+
 # Report an unavailable pipeline result without inventing native identity or cleanup outcomes.
 run__api_failure <- function(
     condition,
@@ -3875,10 +3981,10 @@ run__api_failure <- function(
         output_dir = output_dir,
         backend = "api",
         file = list(
-            epw = if (is.null(weather) || is.na(weather)) {
+            epw = if (is.null(weather) || !length(weather) || is.na(weather[[1L]])) {
                 NA_character_
             } else {
-                basename(weather)
+                basename(weather[[1L]])
             }
         ),
         run = list(stdout = NULL, stderr = message),

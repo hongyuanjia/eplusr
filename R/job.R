@@ -214,12 +214,12 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #'   types (e.g. `c("sql", "err", "eio")`; see [energyplus()] for all
         #'   supported types and aliases). On EnergyPlus v9.4+,
         #'   `OutputControl:Files` is configured in the temporary simulation
-        #'   copy of the IDF; pre-existing files in `dir` are not speculatively
-        #'   cleaned before running, only requested outputs produced in the
-        #'   temporary simulation directory are moved into `dir` (overwriting
-        #'   matching non-protected outputs), and execution aborts before
-        #'   overwriting protected input models, weather files, or external
-        #'   dependencies. Default: `"default"`.
+        #'   copy of the IDF; for non-default profiles, pre-existing files in
+        #'   `dir` are not speculatively cleaned before running, only requested
+        #'   outputs produced in the temporary simulation directory are moved
+        #'   into `dir` (overwriting matching non-protected outputs), and
+        #'   execution aborts before overwriting protected input models,
+        #'   weather files, or external dependencies. Default: `"default"`.
         #'
         run = function(
             epw,
@@ -1059,12 +1059,10 @@ job_run <- function(
 
     resrc <- if (copy_external) materialized$resources[[1L]] else NULL
 
-    # An interrupted new API run must not leave a previous successful result in the job.
+    # Invalidate any prior result before launch so a failed or interrupted
+    # rerun never retains previous status or stale output inventory.
     failure <- NULL
-    if (backend == "api") {
-        private$m_job <- NULL
-    }
-    # Keep CLI dispatch unchanged while applying failure recording only to the API backend.
+    private$m_job <- NULL
     launch <- function() {
         energyplus(
             model = path_idf,
@@ -1081,25 +1079,26 @@ job_run <- function(
             output = profile
         )
     }
-    # Record a caller-side pipeline failure without claiming native return or deletion.
+    # Record a caller-side pipeline failure with an empty output inventory
+    # before rethrowing so status() and strict readers reflect the failure.
     capture <- function(condition) {
         failure <<- condition
         interrupted <- inherits(condition, "interrupt")
         private$m_log$killed <- interrupted
-        result <- run__api_failure(condition, run_dir, path_epw, interrupted)
-        result$api$stop_reason <- if (interrupted) {
-            "interrupt"
+        if (backend == "api") {
+            result <- run__api_failure(condition, run_dir, path_epw, interrupted)
+            result$api$stop_reason <- if (interrupted) {
+                "interrupt"
+            } else {
+                "pipeline_error"
+            }
+            result$exit_status <- if (interrupted) 130L else 1L
+            result
         } else {
-            "pipeline_error"
+            run__cli_failure(condition, run_dir, path_epw, interrupted)
         }
-        result$exit_status <- if (interrupted) 130L else 1L
-        result
     }
-    private$m_job <- if (backend == "api") {
-        tryCatch(launch(), error = capture, interrupt = capture)
-    } else {
-        launch()
-    }
+    private$m_job <- tryCatch(launch(), error = capture, interrupt = capture)
 
     private$log_new_uuid()
     if (wait) private$m_log$end_time <- current()

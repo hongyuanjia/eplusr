@@ -161,12 +161,12 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
         #'   types (e.g. `c("sql", "err", "eio")`; see [energyplus()] for all
         #'   supported types and aliases). On EnergyPlus v9.4+,
         #'   `OutputControl:Files` is configured in the temporary simulation
-        #'   copy of each IDF; pre-existing files in `dir` are not speculatively
-        #'   cleaned before running, only requested outputs produced in the
-        #'   temporary simulation directory are moved into `dir` (overwriting
-        #'   matching non-protected outputs), and execution aborts before
-        #'   overwriting protected input models, weather files, or external
-        #'   dependencies. Default: `"default"`.
+        #'   copy of each IDF; for non-default profiles, pre-existing files in
+        #'   `dir` are not speculatively cleaned before running, only requested
+        #'   outputs produced in the temporary simulation directory are moved
+        #'   into `dir` (overwriting matching non-protected outputs), and
+        #'   execution aborts before overwriting protected input models,
+        #'   weather files, or external dependencies. Default: `"default"`.
         #'
         run = function(
             dir = NULL,
@@ -1109,32 +1109,34 @@ epgroup_run_models <- function(
 
     failure <- NULL
     if (wait) {
-        # Keep case inputs and failure metadata even when the foreground event loop cannot return.
+        # Keep case inputs and failure metadata with empty output inventories
+        # whenever the foreground event loop aborts before returning.
         capture <- function(condition) {
             failure <<- condition
             interrupted <- inherits(condition, "interrupt")
             private$m_log$killed <- interrupted
-            result <- run__api_failed_state(state, condition, interrupted)
-            result$jobs$result <- lapply(result$jobs$result, function(entry) {
-                entry$api$stop_reason <- if (interrupted) {
-                    "interrupt"
-                } else {
-                    "pipeline_error"
-                }
-                entry
-            })
-            result
+            if (backend == "api") {
+                result <- run__api_failed_state(state, condition, interrupted)
+                result$jobs$result <- lapply(result$jobs$result, function(entry) {
+                    entry$api$stop_reason <- if (interrupted) {
+                        "interrupt"
+                    } else {
+                        "pipeline_error"
+                    }
+                    entry
+                })
+                result
+            } else {
+                run__cli_failed_state(state, condition, interrupted)
+            }
         }
-        private$m_job <- if (backend == "api") {
-            tryCatch(
-                run_sim_event_loop(state),
-                error = capture,
-                interrupt = capture
-            )
-        } else {
-            run_sim_event_loop(state)
-        }
+        private$m_job <- tryCatch(
+            run_sim_event_loop(state),
+            error = capture,
+            interrupt = capture
+        )
     } else {
+        state <- run__prepare_multi_protection(state)
         # always echo in order to catch standard output and error
         state$options$echo <- TRUE
         private$m_job <- callr::r_bg(

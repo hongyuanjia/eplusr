@@ -3700,12 +3700,330 @@ describe("run-api", {
                 output = "minimal"
             )
             proc_bad$wait(30000)
-            expect_error(proc_bad$get_result())
+            expect_false(proc_bad$is_alive())
+            err_bg <- expect_error(proc_bad$get_result())
+            bg_msg <- paste(
+                conditionMessage(err_bg),
+                tryCatch(conditionMessage(err_bg$parent), error = function(e) "")
+            )
+            expect_match(bg_msg, "Failed to apply output profile")
             expect_identical(
                 list.dirs(dir_bad_bg, full.names = FALSE, recursive = FALSE),
                 character()
             )
         }
+    })
+
+    test_that("output profiles harden prefix, resource copy, EPTEMP isolation, expanded deps, and shared-dir collisions", {
+        skip_on_cran()
+        if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+            skip("Latest EnergyPlus is not installed.")
+        }
+
+        root <- tempfile("eplusr-out-harden-")
+        dir.create(root, recursive = TRUE)
+        on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+        src_1z <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+
+        # 0. clean_wd() cleans spsz and psz consistently alongside zsz and ssz
+        dir_cln <- file.path(root, "clean_sizing")
+        dir.create(dir_cln)
+        for (f in c("mZsz.csv", "mSsz.csv", "mSpsz.csv", "mPsz.csv", "keep.csv")) {
+            writeLines("x", file.path(dir_cln, f))
+        }
+        clean_wd(file.path(dir_cln, "m"))
+        expect_identical(list.files(dir_cln), "keep.csv")
+
+        # 1. Path-containing output_prefix is rejected before any file writes
+        dir_pfx <- file.path(root, "bad_prefix")
+        dir.create(dir_pfx)
+        model_pfx <- file.path(dir_pfx, "model.idf")
+        file.copy(src_1z, model_pfx)
+        guard_err <- file.path(root, "test.err")
+        writeLines("keep parent err", guard_err)
+        expect_error(
+            energyplus(
+                model_pfx,
+                NULL,
+                output_dir = dir_pfx,
+                output_prefix = "../test",
+                design_day = TRUE,
+                echo = FALSE,
+                output = "bare"
+            ),
+            class = "eplusr_error_invalid_output_prefix"
+        )
+        expect_identical(readLines(guard_err), "keep parent err")
+        expect_false(file.exists(file.path(root, "test.eio")))
+
+        # 2. Resource copying rejects conflicting basenames and destination symlinks
+        dir_rc <- file.path(root, "res_conflict")
+        dir_other <- file.path(root, "res_other")
+        dir.create(dir_rc)
+        dir.create(dir_other)
+        model_rc <- file.path(dir_rc, "model.idf")
+        file.copy(src_1z, model_rc)
+        sched_a <- file.path(dir_rc, "sched.csv")
+        sched_b <- file.path(dir_other, "sched.csv")
+        writeLines("orig a", sched_a)
+        writeLines("from b", sched_b)
+        expect_error(
+            energyplus(
+                model_rc,
+                NULL,
+                output_dir = dir_rc,
+                design_day = TRUE,
+                echo = FALSE,
+                resources = c(sched_a, sched_b),
+                output = "bare"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_identical(readLines(sched_a), "orig a")
+
+        outside_csv <- file.path(root, "outside_sched.csv")
+        outside_idf <- file.path(root, "outside_model.idf")
+        writeLines("keep outside csv", outside_csv)
+        writeLines("keep outside idf", outside_idf)
+        dir_sym <- file.path(root, "res_symlink")
+        dir.create(dir_sym)
+        if (!is_windows() && isTRUE(suppressWarnings(file.symlink(outside_csv, file.path(dir_sym, "sched.csv"))))) {
+            file.copy(src_1z, file.path(dir_sym, "model.idf"))
+            expect_error(
+                energyplus(
+                    file.path(dir_sym, "model.idf"),
+                    NULL,
+                    output_dir = dir_sym,
+                    design_day = TRUE,
+                    echo = FALSE,
+                    resources = sched_b,
+                    output = "bare"
+                ),
+                class = "eplusr_error_output_file_collision"
+            )
+            expect_identical(readLines(outside_csv), "keep outside csv")
+        }
+        dir_sym_m <- file.path(root, "model_symlink")
+        dir.create(dir_sym_m)
+        if (!is_windows() && isTRUE(suppressWarnings(file.symlink(outside_idf, file.path(dir_sym_m, "model.idf"))))) {
+            expect_error(
+                energyplus(
+                    model_rc,
+                    NULL,
+                    output_dir = dir_sym_m,
+                    design_day = TRUE,
+                    echo = FALSE,
+                    output = "bare"
+                ),
+                class = "eplusr_error_output_file_collision"
+            )
+            expect_identical(readLines(outside_idf), "keep outside idf")
+        }
+
+        # 3. Relative ../model.csv Schedule:File (resolved from EPTEMP) is protected
+        dir_rel <- file.path(root, "rel_extdep")
+        dir.create(dir_rel)
+        rel_csv <- file.path(dir_rel, "model.csv")
+        writeLines(c("Val", rep("1", 8760L)), rel_csv)
+        idf_rel <- read_idf(src_1z)
+        idf_rel$add(
+            Schedule_File = list(
+                Name = "RelSched",
+                File_Name = "../model.csv",
+                Column_Number = 1L,
+                Rows_to_Skip_at_Top = 1L
+            )
+        )
+        model_rel <- file.path(dir_rel, "model.idf")
+        suppressWarnings(idf_rel$save(model_rel, overwrite = TRUE, copy_external = FALSE))
+        expect_error(
+            energyplus(
+                model_rel,
+                NULL,
+                output_dir = dir_rel,
+                design_day = TRUE,
+                echo = FALSE,
+                output = "variable"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_identical(readLines(rel_csv, n = 1L), "Val")
+
+        # 4. EPMacro ##include introducing model.csv dependency is protected under "default"
+        dir_imf <- file.path(root, "imf_extdep")
+        dir.create(dir_imf)
+        imf_csv <- file.path(dir_imf, "model.csv")
+        writeLines(c("Val", rep("1", 8760L)), imf_csv)
+        inc_file <- file.path(root, "inc_sched.imf")
+        writeLines(
+            c(
+                "Schedule:File,",
+                "  IncSched,",
+                "  ,",
+                paste0("  ", imf_csv, ","),
+                "  1,",
+                "  1,",
+                "  8760;"
+            ),
+            inc_file
+        )
+        model_imf <- file.path(dir_imf, "model.imf")
+        writeLines(
+            c(readLines(src_1z, warn = FALSE), paste("##include", inc_file)),
+            model_imf
+        )
+        expect_error(
+            energyplus(
+                model_imf,
+                NULL,
+                output_dir = dir_imf,
+                design_day = TRUE,
+                echo = FALSE,
+                output = "default"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_identical(readLines(imf_csv, n = 1L), "Val")
+
+        # 5. Unparseable IDF (two objects on one line) with Schedule:File under "default":
+        # protects pre-existing colliding model.csv, while succeeding with no collision
+        dir_unp <- file.path(root, "unparseable_default")
+        dir.create(dir_unp)
+        unp_csv <- file.path(dir_unp, "model.csv")
+        writeLines(c("Val", rep("1", 8760L)), unp_csv)
+        model_unp <- file.path(dir_unp, "model.idf")
+        writeLines(
+            c(
+                readLines(src_1z, warn = FALSE),
+                "Output:Variable,*,Zone Air Temperature,Hourly; Output:Variable,*,Zone Air Humidity Ratio,Hourly;",
+                sprintf("Schedule:File, UnpSched, , %s, 1, 1, 8760;", unp_csv)
+            ),
+            model_unp
+        )
+        expect_error(
+            energyplus(
+                model_unp,
+                NULL,
+                output_dir = dir_unp,
+                design_day = TRUE,
+                echo = FALSE,
+                output = "default"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_identical(readLines(unp_csv, n = 1L), "Val")
+
+        dir_unp_ok <- file.path(root, "unparseable_ok")
+        dir.create(dir_unp_ok)
+        ok_csv <- file.path(dir_unp_ok, "other_sched.csv")
+        writeLines(c("Val", rep("1", 8760L)), ok_csv)
+        model_unp_ok <- file.path(dir_unp_ok, "model.idf")
+        writeLines(
+            c(
+                readLines(src_1z, warn = FALSE),
+                "Output:Variable,*,Zone Air Temperature,Hourly; Output:Variable,*,Zone Air Humidity Ratio,Hourly;",
+                sprintf("Schedule:File, UnpSched, , %s, 1, 1, 8760;", ok_csv)
+            ),
+            model_unp_ok
+        )
+        res_unp_ok <- energyplus(
+            model_unp_ok,
+            NULL,
+            output_dir = dir_unp_ok,
+            design_day = TRUE,
+            echo = FALSE,
+            output = "default"
+        )
+        expect_identical(res_unp_ok$exit_status, 0L)
+        expect_identical(readLines(ok_csv, n = 1L), "Val")
+
+        # 6. Model actively consuming Schedule:File named model.csv with copy_external = TRUE
+        # succeeds under output = "bare" without inner EnergyPlus deleting staged EPTEMP input
+        dir_consume_src <- file.path(root, "consume_src")
+        dir_consume_run <- file.path(root, "consume_run")
+        dir.create(dir_consume_src)
+        dir.create(dir_consume_run)
+        consume_csv <- file.path(dir_consume_src, "model.csv")
+        writeLines(c("Val", rep("0.5", 8760L)), consume_csv)
+        idf_consume <- read_idf(src_1z)
+        idf_consume$add(
+            Schedule_File = list(
+                Name = "ActiveSched",
+                File_Name = consume_csv,
+                Column_Number = 1L,
+                Rows_to_Skip_at_Top = 1L
+            ),
+            OtherEquipment = list(
+                Name = "TestLoad",
+                Fuel_Type = "Electricity",
+                Zone_or_ZoneList_or_Space_or_SpaceList_Name = "ZONE ONE",
+                Schedule_Name = "ActiveSched",
+                Design_Level_Calculation_Method = "EquipmentLevel",
+                Design_Level = 100
+            )
+        )
+        model_consume <- file.path(dir_consume_src, "model.idf")
+        idf_consume$save(model_consume, overwrite = TRUE, copy_external = FALSE)
+        job_consume <- eplus_job(model_consume, NULL)
+        job_consume$run(
+            dir = dir_consume_run,
+            copy_external = TRUE,
+            echo = FALSE,
+            output = "bare"
+        )
+        expect_true(job_consume$status()$successful)
+        expect_identical(readLines(file.path(dir_consume_run, "model.csv"), n = 1L), "Val")
+        expect_true(all(c("model.sql", "model.err") %in% list.files(dir_consume_run)))
+
+        # 7. Shared-directory multi-case collisions in run_multi()
+        dir_shared_dep <- file.path(root, "shared_dep")
+        dir.create(dir_shared_dep)
+        a_csv <- file.path(dir_shared_dep, "A.csv")
+        writeLines(c("Val", rep("1", 8760L)), a_csv)
+        model_a <- file.path(dir_shared_dep, "A.idf")
+        file.copy(src_1z, model_a)
+        idf_b <- read_idf(src_1z)
+        idf_b$add(
+            Schedule_File = list(
+                Name = "SharedDep",
+                File_Name = a_csv,
+                Column_Number = 1L,
+                Rows_to_Skip_at_Top = 1L
+            )
+        )
+        model_b <- file.path(dir_shared_dep, "B.idf")
+        idf_b$save(model_b, overwrite = TRUE, copy_external = FALSE)
+        expect_error(
+            run_multi(
+                c(model_a, model_b),
+                NA_character_,
+                output_dir = c(dir_shared_dep, dir_shared_dep),
+                design_day = TRUE,
+                echo = FALSE,
+                output = "variable"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_identical(readLines(a_csv, n = 1L), "Val")
+
+        dir_shared_out <- file.path(root, "shared_out")
+        dir.create(dir_shared_out)
+        m_a <- file.path(dir_shared_out, "A.idf")
+        m_ameter <- file.path(dir_shared_out, "AMeter.idf")
+        file.copy(src_1z, m_a)
+        file.copy(src_1z, m_ameter)
+        expect_error(
+            run_multi(
+                c(m_a, m_ameter),
+                NA_character_,
+                output_dir = c(dir_shared_out, dir_shared_out),
+                design_day = TRUE,
+                echo = FALSE,
+                output = "csv"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
     })
 })
 
