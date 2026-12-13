@@ -897,6 +897,133 @@ test_that("save_job(snapshot = FALSE) enforces hash, canonical, result-run, and 
     }
 })
 
+test_that("restored snapshot = FALSE jobs handle shared-model caches, absolute deps, legacy manifests, and post-restore changes", {
+    skip_on_cran()
+
+    root <- tempfile("eplusr-nosnap-cov-")
+    raw_dir <- file.path(root, "raw")
+    dir.create(raw_dir, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    epw1 <- file.path(raw_dir, "w1.epw")
+    epw2 <- file.path(raw_dir, "w2.epw")
+    sched_csv <- file.path(raw_dir, "sched.csv")
+    writeLines("", epw1)
+    writeLines("", epw2)
+    writeLines(c("1", "1"), sched_csv)
+
+    # 1. Multi-weather restored ParametricJob reuses rewritten IDF across weather cases sharing a model_id
+    seed_rel <- empty_idf(LATEST_EPLUS_VER)
+    with_silent(seed_rel$add(
+        Building = list(name = "RelMW", north_axis = 0),
+        Schedule_File = list("ExtSched", "", "sched.csv", 1L, 0L, 8760L)
+    ))
+    seed_rel_path <- file.path(raw_dir, "seed_rel.idf")
+    seed_rel$save(seed_rel_path, overwrite = TRUE, copy_external = FALSE)
+
+    p_mw <- param_job(seed_rel_path, c(epw1, epw2))
+    p_mw$param(Building := list(north_axis = c(10, 20)), .case_names = c("m1", "m2"))
+    mat_mw1 <- file.path(root, "mat_mw1")
+    p_mw$save(mat_mw1, copy_external = TRUE)
+    ref_mw <- file.path(root, "ref_mw.json")
+    save_job(p_mw, ref_mw, snapshot = FALSE)
+
+    r_mw <- read_job(ref_mw, validate = TRUE)
+    mat_mw2 <- file.path(root, "mat_mw2")
+    saved_mw2 <- r_mw$save(mat_mw2, copy_external = FALSE)
+    expect_identical(nrow(saved_mw2), 4L)
+    expect_identical(
+        normalizePath(with_silent(read_idf(saved_mw2$model[[1L]]))$object("ExtSched")$File_Name, mustWork = TRUE),
+        normalizePath(with_silent(read_idf(saved_mw2$model[[2L]]))$object("ExtSched")$File_Name, mustWork = TRUE)
+    )
+
+    # 2. Restored job with already-absolute Schedule:File takes fast direct-copy on
+    #    materialization and skips rewriting when converted to snapshot = TRUE
+    seed_abs <- empty_idf(LATEST_EPLUS_VER)
+    with_silent(seed_abs$add(
+        Building = list(name = "AbsOnly", north_axis = 0),
+        Schedule_File = list("AbsSched", "", normalizePath(sched_csv, mustWork = TRUE), 1L, 0L, 8760L)
+    ))
+    seed_abs_path <- file.path(raw_dir, "seed_abs.idf")
+    seed_abs$save(seed_abs_path, overwrite = TRUE, copy_external = FALSE)
+
+    p_abs <- param_job(seed_abs_path, epw1)
+    p_abs$param(Building := list(north_axis = 30), .case_names = "abs_c")
+    mat_abs1 <- file.path(root, "mat_abs1")
+    p_abs$save(mat_abs1, copy_external = FALSE)
+    ref_abs <- file.path(root, "ref_abs.json")
+    save_job(p_abs, ref_abs, snapshot = FALSE)
+
+    r_abs1 <- read_job(ref_abs, validate = TRUE)
+    saved_abs2 <- r_abs1$save(file.path(root, "mat_abs2"), copy_external = FALSE)
+    saved_abs3 <- r_abs1$save(file.path(root, "mat_abs3"), copy_external = FALSE)
+    expect_identical(
+        normalizePath(with_silent(read_idf(saved_abs3$model[[1L]]))$object("AbsSched")$File_Name, mustWork = TRUE),
+        normalizePath(sched_csv, mustWork = TRUE)
+    )
+
+    r_abs2 <- read_job(ref_abs, validate = TRUE)
+    snap_abs <- file.path(root, "snap_abs.json")
+    expect_silent(save_job(r_abs2, snap_abs, snapshot = TRUE))
+    r_abs_snap <- read_job(snap_abs, validate = TRUE, verify = "error")
+    expect_identical(
+        normalizePath(r_abs_snap$models()[[1L]]$object("AbsSched")$File_Name, mustWork = TRUE),
+        normalizePath(sched_csv, mustWork = TRUE)
+    )
+
+    # 3. Legacy manifests omitting has_external (plain model and comment-only
+    #    Schedule:File mention) convert cleanly to snapshot = TRUE and copy_external = FALSE
+    plain_idf <- empty_idf(LATEST_EPLUS_VER)
+    with_silent(plain_idf$add(Building = list(name = "PlainLegacy")))
+    plain_path <- file.path(raw_dir, "plain.idf")
+    plain_idf$save(plain_path, overwrite = TRUE)
+
+    ref_plain <- file.path(root, "ref_plain.json")
+    save_job(eplus_job(plain_path, epw1), ref_plain, snapshot = FALSE)
+    m_plain <- jsonlite::fromJSON(ref_plain,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    m_plain$inputs$model_store$models[[1L]]$has_external <- NULL
+    jsonlite::write_json(m_plain, ref_plain, auto_unbox = TRUE, null = "null", pretty = TRUE)
+    r_plain_legacy <- read_job(ref_plain, validate = FALSE)
+    expect_silent(save_job(r_plain_legacy, file.path(root, "snap_plain.json"), snapshot = TRUE))
+
+    comm_path <- file.path(raw_dir, "comment_ext.idf")
+    plain_idf$save(comm_path, overwrite = TRUE)
+    write("! Schedule:File mentioned only in a comment", file = comm_path, append = TRUE)
+    p_comm <- param_job(comm_path, epw1)
+    p_comm$param(Building := list(north_axis = 15), .case_names = "comm_c")
+    p_comm$save(file.path(root, "mat_comm1"), copy_external = FALSE)
+    ref_comm <- file.path(root, "ref_comm.json")
+    save_job(p_comm, ref_comm, snapshot = FALSE)
+    m_comm <- jsonlite::fromJSON(ref_comm,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    for (k in seq_along(m_comm$inputs$model_store$models)) {
+        m_comm$inputs$model_store$models[[k]]$has_external <- NULL
+    }
+    jsonlite::write_json(m_comm, ref_comm, auto_unbox = TRUE, null = "null", pretty = TRUE)
+
+    r_comm1 <- read_job(ref_comm, validate = FALSE)
+    expect_true(file.exists(r_comm1$save(file.path(root, "mat_comm2"), copy_external = FALSE)$model[[1L]]))
+    r_comm2 <- read_job(ref_comm, validate = FALSE)
+    expect_silent(save_job(r_comm2, file.path(root, "snap_comm.json"), snapshot = TRUE))
+
+    # 4. Deleting or mutating a manifest-referenced file after read_job() blocks snapshot = FALSE re-save
+    r_plain_post <- read_job(ref_plain, validate = TRUE, verify = "error")
+    plain_idf$set(Building := list(north_axis = 45))
+    plain_idf$save(plain_path, overwrite = TRUE)
+    expect_error(
+        save_job(r_plain_post, file.path(root, "plain_mutated.json"), snapshot = FALSE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+    unlink(plain_path)
+    expect_error(
+        suppressWarnings(
+            save_job(r_plain_post, file.path(root, "plain_deleted.json"), snapshot = FALSE)
+        ),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+})
+
 test_that("save_job(snapshot = FALSE) restores completed outputs and runs unrun restored jobs", {
     skip_on_cran()
     skip_if_not_integration()
