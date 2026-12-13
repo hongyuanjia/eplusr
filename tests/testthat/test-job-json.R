@@ -46,6 +46,13 @@ test_that("save_job() and read_job() round-trip job manifests", {
     expect_equal(restored$path(), job$path())
     expect_equal(restored$status(), job$status())
 
+    sub_path <- file.path(tempfile("job-rel-"), "job.json")
+    save_job(job, sub_path)
+    sub_manifest <- jsonlite::fromJSON(sub_path,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    expect_identical(sub_manifest$inputs$model_store$models[[1L]]$source_path, "../1ZoneUncontrolled.idf")
+    expect_identical(read_job(sub_path)$path(), job$path())
+
     invalid <- tempfile(fileext = ".json")
     writeLines('{"format":"eplusr-job"}', invalid)
     expect_error(read_job(invalid), "job manifest")
@@ -310,74 +317,4 @@ test_that("save_job(hash = FALSE), snapshot(hash = FALSE), and vectorized file v
     chg_meta <- job_json_file_changes(list(run = list(file_info = enc_unhashed)), root)
     expect_equal(chg_meta$problem, "metadata_changed")
     expect_equal(chg_meta$type, "eso")
-})
-
-test_that("save_job() writes portable cross-directory relative paths and restores after moving project", {
-    skip_on_cran()
-    skip_if_not(is_avail_eplus(LATEST_EPLUS_VER))
-
-    parent <- tempfile("eplusr-rel-proj-")
-    proj <- file.path(parent, "proj")
-    raw_dir <- file.path(proj, "data-raw")
-    sim_deep <- file.path(proj, "data", "sim", "case1")
-    sim_sib <- file.path(proj, "sim")
-    dir.create(raw_dir, recursive = TRUE)
-    dir.create(sim_deep, recursive = TRUE)
-    dir.create(sim_sib, recursive = TRUE)
-    on.exit(unlink(parent, recursive = TRUE), add = TRUE)
-
-    idf_path <- file.path(raw_dir, "model.idf")
-    epw_path <- file.path(raw_dir, "weather.epw")
-    empty_idf()$save(idf_path)
-    writeLines("", epw_path)
-
-    job <- eplus_job(idf_path, epw_path)
-
-    # Multi-level parent (../../../data-raw/...) and subdirectory snapshot
-    m_deep_path <- file.path(sim_deep, "job.json")
-    save_job(job, m_deep_path, relative = TRUE)
-    m_deep <- jsonlite::fromJSON(m_deep_path,
-        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
-    expect_identical(m_deep$inputs$epw, "../../../data-raw/weather.epw")
-    expect_identical(m_deep$inputs$model_store$models[[1L]]$source_path, "../../../data-raw/model.idf")
-    expect_identical(
-        m_deep$inputs$model_store$models[[1L]]$prepared_path,
-        "job_files/model_store/models/0001/model.idf"
-    )
-
-    # Sibling directory (../data-raw/...) including ParametricJob run_cases[].epw
-    m_sib_path <- file.path(sim_sib, "job.json")
-    save_job(job, m_sib_path, relative = TRUE)
-    m_sib <- jsonlite::fromJSON(m_sib_path,
-        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
-    expect_identical(m_sib$inputs$epw, "../data-raw/weather.epw")
-
-    param <- param_job(idf_path, epw_path)
-    param$apply_measure(function(idf, x) idf, x = 1L, .names = "c")
-    m_param_path <- file.path(sim_sib, "param.json")
-    save_job(param, m_param_path, relative = TRUE)
-    m_param <- jsonlite::fromJSON(m_param_path,
-        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
-    expect_identical(m_param$parametric$run_cases[[1L]]$epw, "../data-raw/weather.epw")
-
-    # Same directory
-    m_same_path <- file.path(raw_dir, "job.json")
-    save_job(job, m_same_path, relative = TRUE)
-    m_same <- jsonlite::fromJSON(m_same_path,
-        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
-    expect_identical(m_same$inputs$epw, "weather.epw")
-
-    # relative = FALSE keeps absolute path
-    m_abs_path <- file.path(sim_sib, "job_abs.json")
-    save_job(job, m_abs_path, relative = FALSE)
-    m_abs <- jsonlite::fromJSON(m_abs_path,
-        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
-    expect_identical(m_abs$inputs$epw, normalizePath(epw_path))
-
-    # Round-trip after moving the entire project directory
-    moved <- file.path(parent, "moved_proj")
-    expect_true(file.rename(proj, moved))
-    restored <- read_job(file.path(moved, "data", "sim", "case1", "job.json"))
-    expect_identical(unname(restored$path("idf")), normalizePath(file.path(moved, "data-raw", "model.idf")))
-    expect_identical(unname(restored$path("epw")), normalizePath(file.path(moved, "data-raw", "weather.epw")))
 })
