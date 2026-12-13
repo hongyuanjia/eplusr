@@ -3113,6 +3113,84 @@ describe("api", {
         })
     })
 
+    test_that("replay branch construction does not promote strict-hidden or overwrite explicit installations", {
+        with_clean_eplus_cache({
+            base <- tempfile("eplusr-replay-strict-")
+            on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+            dir_def <- normalizePath(fake_eplus_install(base, ver = "26.1.0", name = "default-26-1"))
+            dir_exp <- normalizePath(fake_eplus_install(base, ver = "26.1.0", name = "explicit-26-1"))
+            model_path <- file.path(base, "model.idf")
+            weather_path <- file.path(base, "weather.epw")
+            writeLines("Version, 26.1;", model_path)
+            writeLines("LOCATION,Test;", weather_path)
+
+            local_mocked_bindings(
+                eplus_default_path = function(ver, local = FALSE) {
+                    ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
+                    if (identical(as.character(ver), "26.1.0")) dir_def else file.path(base, "missing")
+                }
+            )
+
+            # Discover default installation before strict mode is enabled
+            expect_identical(eplus_config("26.1")$dir, dir_def)
+            Sys.setenv(EPLUSR_STRICT = "true")
+            expect_false(is_avail_eplus("26.1"))
+
+            ctx <- testapi__session_context()
+            ctx$config$installation <- dir_def
+            ctx$config$variables <- list()
+            ctx$config$actuators <- list()
+            ctx$config$setup <- NULL
+            replay_files <- c(model_path, weather_path)
+            ctx$replay <- list(
+                model = model_path,
+                weather = weather_path,
+                files = replay_files,
+                input_files = replay_files,
+                engine_files = character(),
+                engine_size = numeric(),
+                engine_mtime = as.POSIXct(numeric()),
+                fingerprint = tools::md5sum(replay_files)
+            )
+            history <- list(list(
+                action = NULL,
+                observation = list(step = 1L, controller_state = NULL)
+            ))
+
+            # Intercept branch initialization right after eplus_session() construction
+            branch_install <- NULL
+            local_mocked_bindings(
+                eplus_job = function(...) list(version = function() numeric_version("26.1.0")),
+                api_session__initialize = function(ctx, timeout = ctx$config$timeout) {
+                    branch_install <<- ctx$config$installation
+                    api_session__error("stop after branch construction")
+                }
+            )
+
+            # Strict-hidden default installation must remain unregistered after replay branch construction
+            expect_error(
+                api_replay__branch(ctx, history, list(), 1L, 0, 5, file.path(base, "b1")),
+                "stop after branch construction"
+            )
+            expect_identical(branch_install, dir_def)
+            expect_null(.globals$eplus[["26.1.0"]])
+            expect_null(.globals$eplus_source[["26.1.0"]])
+            expect_false(is_avail_eplus("26.1"))
+
+            # A different explicit installation of the same version must not be overwritten
+            suppressMessages(use_eplus(dir_exp))
+            branch_install <- NULL
+            expect_error(
+                api_replay__branch(ctx, history, list(), 1L, 0, 5, file.path(base, "b2")),
+                "stop after branch construction"
+            )
+            expect_identical(branch_install, dir_def)
+            expect_identical(eplus_config("26.1")$dir, dir_exp)
+            expect_identical(.globals$eplus_source[["26.1.0"]]$source, "explicit")
+        })
+    })
+
     test_that("collecting a paused stock session reaps the native worker and pipeline", {
         skip_if_not_installed("ps")
         fixture <- testrun__api_fixture()

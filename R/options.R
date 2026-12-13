@@ -24,13 +24,19 @@ rm_global_cache <- function(type = c("idd", "epw", "eplus"), ver = NULL) {
             .globals$eplus_scanned <- FALSE
         }
     } else {
+        removed <- FALSE
         for (v in as.character(standardize_ver(ver))) {
             if (v %in% names(.globals[[type]])) {
                 .globals[[type]][[v]] <- NULL
+                removed <- TRUE
             }
             if (type == "eplus" && v %in% names(.globals$eplus_source)) {
                 .globals$eplus_source[[v]] <- NULL
+                removed <- TRUE
             }
+        }
+        if (type == "eplus" && removed) {
+            .globals$eplus_scanned <- FALSE
         }
     }
 }

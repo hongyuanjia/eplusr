@@ -376,6 +376,12 @@ eplus_exe <- function(eplus, register = TRUE) {
     config <- tryCatch(eplus_config(eplus),
         eplusr_warning_miss_eplus_config = function(w) abort(conditionMessage(w), "miss_eplus_config")
     )
+    # Revalidate full on-disk installation identity before executing so an
+    # in-place upgraded or stripped directory cannot bypass version allowlists.
+    if (!is_valid_eplus_install_ver(config$dir, config$version)) {
+        rm_global_cache("eplus", config$version)
+        config <- suppressMessages(use_eplus(eplus))
+    }
 
     normalizePath(file.path(config$dir, config$exe), mustWork = TRUE)
 }

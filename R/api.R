@@ -3524,18 +3524,24 @@ api_replay__branch <- function(
         }
         remaining
     }
-    branch <- eplus_session(
-        ctx$replay$model,
-        ctx$replay$weather,
-        eplus = ctx$config$installation,
-        variables = ctx$config$variables,
-        actuators = ctx$config$actuators,
-        initial_action = history[[1L]]$action,
-        controller = api_replay__controller(history, future, tolerance),
-        controller_state = history[[1L]]$observation$controller_state,
-        dir = directory,
-        # Recreate each binding from the frozen initializer; never transfer its live context.
-        backend = ctx$config$setup %||% "api"
+    # Scope the frozen installation during replay branch construction so a
+    # strict-hidden default installation is never promoted to "explicit" and a
+    # different explicit installation of the same version is never overwritten.
+    branch <- with_eplus_dir_config(
+        ctx$config$installation,
+        eplus_session(
+            ctx$replay$model,
+            ctx$replay$weather,
+            eplus = ctx$config$installation,
+            variables = ctx$config$variables,
+            actuators = ctx$config$actuators,
+            initial_action = history[[1L]]$action,
+            controller = api_replay__controller(history, future, tolerance),
+            controller_state = history[[1L]]$observation$controller_state,
+            dir = directory,
+            # Recreate each binding from the frozen initializer; never transfer its live context.
+            backend = ctx$config$setup %||% "api"
+        )
     )
     on.exit(try(branch$close(), silent = TRUE), add = TRUE)
     observation <- api_replay__advance(

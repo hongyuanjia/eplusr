@@ -3415,5 +3415,10 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
         suppressMessages(use_eplus(def_dir))
         expect_identical(.globals$eplus_source[["25.1.0"]]$source, "explicit")
         expect_identical(eplus_config("25.1.0")$dir, normalizePath(def_dir))
+
+        # Replacing a cached allowlisted installation in-place must block execution
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "25.1.0")
+        writeLines("!IDD_Version 26.1.0", file.path(def_dir, "Energy+.idd"))
+        expect_error(eplus_exe("25.1.0"), class = "eplusr_error_locate_eplus")
     })
 })

@@ -219,18 +219,25 @@ install_eplus_from_file <- function(ver, inst, local = FALSE, dir = NULL, portab
 # uninstall_eplus {{{
 uninstall_eplus <- function(ver) {
     ver <- standardize_ver(ver)
+    sync_eplus_discovery_state()
+    check_eplus_ver_allowed(ver, strict = FALSE)
 
-    # stop if cannot locate EnergyPlus
-    cfg <- tryCatch(eplus_config(ver), eplusr_warning_miss_eplus_config = function(w) abort(conditionMessage(w)))
+    # Check an already-cached visible entry before eplus_config() evicts stale
+    # entries so in-place upgrades still raise the explicit uninstall mismatch error.
+    cached_ver <- convert_to_eplus_ver(ver, all_ver = eplus_visible_cached_versions())
+    if (!is.na(cached_ver)) {
+        cfg <- .globals$eplus[[as.character(cached_ver)]]
+    } else {
+        # stop if cannot locate EnergyPlus
+        cfg <- tryCatch(eplus_config(ver), eplusr_warning_miss_eplus_config = function(w) abort(conditionMessage(w)))
+    }
     dir <- cfg$dir
     ver <- cfg$version
 
     # Revalidate the cached directory against its actual IDD version before
     # running an uninstaller so an in-place upgrade cannot uninstall the wrong version.
     if (!is_valid_eplus_install_ver(dir, ver)) {
-        ver_chr <- as.character(ver)
-        .globals$eplus[[ver_chr]] <- NULL
-        .globals$eplus_source[[ver_chr]] <- NULL
+        rm_global_cache("eplus", ver)
         actual_ver <- if (is_eplus_path(dir)) {
             tryCatch(as.character(get_ver_from_eplus_path(dir)), error = function(e) NA_character_)
         } else {
@@ -265,8 +272,7 @@ uninstall_eplus <- function(ver) {
     verbose_info(sprintf("EnergyPlus v%s ('%s') has been uninstalled successfully.", ver, dir))
 
     # remove config
-    .globals$eplus[[as.character(ver)]] <- NULL
-    .globals$eplus_source[[as.character(ver)]] <- NULL
+    rm_global_cache("eplus", ver)
     verbose_info(sprintf("Configuration of EnergyPlus v%s has been removed.", ver))
 
     attr(res, "path") <- dir
@@ -1167,6 +1173,18 @@ eplus_config <- function(ver) {
     cached_vers <- eplus_visible_cached_versions()
     ver_m <- convert_to_eplus_ver(ver, all_ver = cached_vers)
 
+    # Revalidate cached match against on-disk IDD identity so deleted or
+    # in-place upgraded directories are evicted before returning or dispatching.
+    while (!is.na(ver_m)) {
+        ver_m_chr <- as.character(ver_m)
+        if (is_cached_eplus_consistent(.globals$eplus[[ver_m_chr]]$dir, ver_m_chr)) {
+            break
+        }
+        rm_global_cache("eplus", ver_m_chr)
+        cached_vers <- eplus_visible_cached_versions()
+        ver_m <- convert_to_eplus_ver(ver, all_ver = cached_vers)
+    }
+
     # For partial version requests with multiple eligible patches (e.g., "9.0"),
     # check whether a higher allowed patch exists on disk before accepting a
     # lower cached match; exact versions keep the zero-I/O fast path.
@@ -1245,10 +1263,11 @@ locate_eplus <- function(dirs = NULL) {
 
     # Validate all retained entries (both automatic and explicit) against
     # directory existence and actual IDD version so deleted or in-place
-    # upgraded installations are evicted before rescanning.
+    # upgraded installations are evicted before rescanning. Also clear prior
+    # "dirs" selections so an explicit rescan reflects current dirs/tiers.
     existing_vers <- names(.globals$eplus)
     for (ver in existing_vers) {
-        if (!is_valid_eplus_install_ver(.globals$eplus[[ver]]$dir, ver)) {
+        if (is_dirs_eplus_entry(ver) || !is_valid_eplus_install_ver(.globals$eplus[[ver]]$dir, ver)) {
             .globals$eplus[[ver]] <- NULL
             .globals$eplus_source[[ver]] <- NULL
         }
@@ -1262,7 +1281,7 @@ locate_eplus <- function(dirs = NULL) {
     }
 
     for (ver in vers_scan) {
-        if (is_explicit_eplus_entry(ver)) {
+        if (is_explicit_eplus_entry(ver) || identical(.globals$eplus_source[[ver]]$source, "scoped")) {
             next
         }
 
@@ -1438,12 +1457,42 @@ is_explicit_eplus_entry <- function(ver_chr) {
         identical(meta$dir, entry$dir)
 }
 # }}}
+# Check whether a cached version entry originated from a locate_eplus(dirs = ...)
+# scan so subsequent version lookups preserve that selection until the next
+# explicit rescan or discovery configuration change.
+# is_dirs_eplus_entry {{{
+is_dirs_eplus_entry <- function(ver_chr) {
+    entry <- .globals$eplus[[ver_chr]]
+    meta <- .globals$eplus_source[[ver_chr]]
+    !is.null(entry) &&
+        is.list(meta) &&
+        identical(meta$source, "dirs") &&
+        identical(meta$dir, entry$dir)
+}
+# }}}
 # Check whether `ver` is already cached at `dir` regardless of provenance so
 # internal path forwarding does not promote automatic entries to "explicit".
 # is_registered_eplus_dir {{{
 is_registered_eplus_dir <- function(ver, dir) {
     entry <- .globals$eplus[[as.character(ver)]]
     !is.null(entry) && identical(entry$dir, normalizePath(dir, mustWork = FALSE))
+}
+# }}}
+# Validate that a cached installation directory still exists and, whenever
+# Energy+.idd is present, still reports `ver`. Keeping an existing directory
+# whose root Energy+.idd was removed (when require_idd = FALSE) preserves
+# use_idd()'s fallback to PreProcess/IDFVersionUpdater.
+# is_cached_eplus_consistent {{{
+is_cached_eplus_consistent <- function(dir, ver, require_idd = FALSE) {
+    if (is.null(dir) || !length(dir) || is.na(dir) || !nzchar(dir)) return(FALSE)
+    if (!dir.exists(dir)) return(FALSE)
+    idd_file <- file.path(dir, "Energy+.idd")
+    if (!file.exists(idd_file)) return(!isTRUE(require_idd))
+    actual_ver <- tryCatch(
+        as.character(get_ver_from_eplus_path(dir)),
+        error = function(e) NA_character_
+    )
+    !is.na(actual_ver) && identical(actual_ver, as.character(ver))
 }
 # }}}
 # Validate that `dir` still exists as an EnergyPlus installation whose
@@ -1586,6 +1635,18 @@ eplus_explicit_candidates <- function(ver) {
     vcapply(.globals$eplus[nms[keep]], `[[`, "dir", use.names = FALSE)
 }
 # }}}
+# Collect active locate_eplus(dirs = ...) installation directories matching `ver`
+# for Tier 1b candidate precedence on subsequent version lookups.
+# eplus_dirs_candidates {{{
+eplus_dirs_candidates <- function(ver) {
+    if (!length(.globals$eplus) || !length(.globals$eplus_source)) return(character())
+    ver_chr <- as.character(ver)
+    nms <- names(.globals$eplus)
+    keep <- (nms %chin% ver_chr) & vlapply(nms, is_dirs_eplus_entry)
+    if (!any(keep)) return(character())
+    vcapply(.globals$eplus[nms[keep]], `[[`, "dir", use.names = FALSE)
+}
+# }}}
 # Parse a directory vector or path-separator-delimited string into expanded,
 # deduplicated search roots while keeping existing literal paths intact.
 # split_eplus_dirs {{{
@@ -1640,11 +1701,13 @@ eplus_candidate_entries <- function(ver, dirs = NULL, default = TRUE) {
     # Tier 1a: already-registered explicit use_eplus(path) entries
     add_entries(eplus_explicit_candidates(ver), "explicit")
 
-    # Tier 1b: explicit dirs argument (e.g., locate_eplus(dirs = ...))
+    # Tier 1b: explicit dirs argument (e.g., locate_eplus(dirs = ...)) and
+    # active "dirs" selections retained since the last locate_eplus(dirs = ...)
     dir_arg <- split_eplus_dirs(dirs)
     if (length(dir_arg)) {
         add_entries(eplus_extra_candidates(ver, dir_arg), "dirs")
     }
+    add_entries(eplus_dirs_candidates(ver), "dirs")
 
     # Tier 2a: EPLUSR_EPLUS_DIRS environment variable
     env_dirs <- eplus_env_dirs()

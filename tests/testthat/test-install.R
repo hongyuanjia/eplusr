@@ -292,6 +292,11 @@ test_that("EPLUSR_EPLUS_VERSIONS enforces exact version allowlist across discove
 
 test_that("EPLUSR_* discovery env vars propagate cleanly to callr child processes", {
     skip_on_cran()
+    installed_path <- find.package("eplusr", lib.loc = .libPaths(), quiet = TRUE)
+    loaded_path <- normalizePath(getNamespaceInfo(asNamespace("eplusr"), "path"), mustWork = FALSE)
+    if (!length(installed_path) || !identical(loaded_path, normalizePath(installed_path[[1L]], mustWork = FALSE))) {
+        skip("requires installed eplusr package")
+    }
 
     with_clean_eplus_cache({
         base <- tempfile("eplus-callr-env-")
@@ -500,6 +505,109 @@ test_that("eplus_config() resolves highest available patch for partial versions 
 
         expect_identical(eplus_config("9.0.0")$dir, normalizePath(dir_900))
         expect_identical(eplus_config("9.0")$dir, normalizePath(dir_901))
+    })
+})
+
+test_that("in-place upgraded cached installs are evicted across discovery and IDD lookups", {
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-inplace-allowlist-")
+        old_idd <- .globals$idd[["24.2.0"]]
+        on.exit({
+            .globals$idd[["24.2.0"]] <- old_idd
+            unlink(base, recursive = TRUE)
+        }, add = TRUE)
+
+        dir_env <- fake_eplus_install(file.path(base, "env"), ver = "24.2.0")
+        writeLines(idftext("idd", "24.2.0"), file.path(dir_env, "Energy+.idd"))
+        dir.create(file.path(dir_env, "PreProcess", "IDFVersionUpdater"), recursive = TRUE)
+        writeLines(
+            idftext("idd", "9.0.0"),
+            file.path(dir_env, "PreProcess", "IDFVersionUpdater", "V9-0-0-Energy+.idd")
+        )
+        cache_root <- file.path(base, "cache")
+        dir_cache <- fake_eplus_install(file.path(cache_root, "eplus"), ver = "24.2.0")
+        writeLines(idftext("idd", "24.2.0"), file.path(dir_cache, "Energy+.idd"))
+        dir.create(file.path(dir_cache, "PreProcess", "IDFVersionUpdater"), recursive = TRUE)
+        writeLines(
+            idftext("idd", "9.0.0"),
+            file.path(dir_cache, "PreProcess", "IDFVersionUpdater", "V9-0-0-Energy+.idd")
+        )
+        rm_global_cache("idd", "24.2.0")
+
+        Sys.setenv(
+            EPLUSR_EPLUS_DIRS = file.path(base, "env"),
+            EPLUSR_CACHE_DIR = cache_root,
+            EPLUSR_STRICT = "true",
+            EPLUSR_EPLUS_VERSIONS = "24.2.0"
+        )
+        expect_identical(avail_eplus(), numeric_version("24.2.0"))
+        expect_identical(eplus_config("24.2.0")$dir, normalizePath(dir_env))
+
+        # Replace dir_env in-place with disallowed 25.1.0; eplus_config() evicts it and falls back to cache
+        writeLines(idftext("idd", "25.1.0"), file.path(dir_env, "Energy+.idd"))
+        expect_identical(eplus_config("24.2.0")$dir, normalizePath(dir_cache))
+        expect_identical(avail_eplus(), numeric_version("24.2.0"))
+
+        # Replace the remaining cache install in-place while eplus_scanned is TRUE:
+        # find_idd_from_updater() must not search the disallowed directory
+        writeLines(idftext("idd", "25.1.0"), file.path(dir_cache, "Energy+.idd"))
+        expect_null(find_idd_from_updater("9.0"))
+        expect_false(is_avail_eplus("24.2.0"))
+        expect_error(with_silent(use_idd("24.2.0")), class = "eplusr_error_locate_idd")
+    })
+})
+
+test_that("locate_eplus(dirs = ...) selection persists across version lookups until rescan or config change", {
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-dirs-persist-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+        root_dirs <- file.path(base, "dirs")
+        root_env <- file.path(base, "env")
+        dir_242 <- fake_eplus_install(root_dirs, ver = "24.2.0")
+        env_242 <- fake_eplus_install(root_env, ver = "24.2.0")
+
+        # Strict mode with installation only under locate_eplus(dirs = ...)
+        Sys.setenv(EPLUSR_STRICT = "true")
+        expect_identical(locate_eplus(dirs = root_dirs), numeric_version("24.2.0"))
+        expect_identical(suppressMessages(use_eplus("24.2"))$dir, normalizePath(dir_242))
+        expect_identical(path_eplus("24.2", "Energy+.idd"), normalizePath(file.path(dir_242, "Energy+.idd")))
+        expect_identical(.globals$eplus_source[["24.2.0"]]$source, "dirs")
+
+        # Explicit rescan without dirs clears prior "dirs" selection
+        expect_null(locate_eplus())
+        expect_false(is_avail_eplus("24.2"))
+
+        # With a competing lower-priority env dir, "dirs" selection wins until rescan or env change
+        Sys.setenv(EPLUSR_EPLUS_DIRS = root_env)
+        expect_identical(locate_eplus(dirs = root_dirs), numeric_version("24.2.0"))
+        expect_identical(suppressMessages(use_eplus("24.2"))$dir, normalizePath(dir_242))
+        expect_identical(path_eplus("24.2", "Energy+.idd"), normalizePath(file.path(dir_242, "Energy+.idd")))
+        expect_identical(.globals$eplus_source[["24.2.0"]]$source, "dirs")
+
+        # Rescan without dirs falls back to Tier 2a env dir
+        locate_eplus()
+        expect_identical(eplus_config("24.2")$dir, normalizePath(env_242))
+        expect_identical(.globals$eplus_source[["24.2.0"]]$source, "env")
+    })
+})
+
+test_that("per-version cache eviction invalidates full-scan state so avail_eplus() stays consistent", {
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-evict-scan-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+        root_env <- file.path(base, "env")
+        fake_eplus_install(root_env, ver = "24.2.0")
+        Sys.setenv(EPLUSR_EPLUS_DIRS = root_env, EPLUSR_STRICT = "true")
+
+        expect_identical(avail_eplus(), numeric_version("24.2.0"))
+        expect_true(.globals$eplus_scanned)
+
+        rm_global_cache("eplus", "24.2.0")
+        expect_false(.globals$eplus_scanned)
+        expect_identical(avail_eplus(), numeric_version("24.2.0"))
+        expect_true(is_avail_eplus("24.2.0"))
     })
 })
 
