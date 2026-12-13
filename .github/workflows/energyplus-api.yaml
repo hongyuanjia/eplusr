@@ -3,12 +3,14 @@ name: EnergyPlus API
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, labeled]
     paths-ignore:
       - 'NEWS.md'
       - 'README.md'
       - 'README.Rmd'
       - 'LICENSE'
       - 'LICENSE.md'
+      - 'man/figures/README-*.png'
   workflow_dispatch:
     inputs:
       target_version:
@@ -21,7 +23,7 @@ on:
         default: ""
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'energyplus-api-full' && github.run_id || 'active' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: read-all
@@ -29,8 +31,21 @@ permissions: read-all
 jobs:
   matrix:
     name: Select maintained stock matrix
+    if: >-
+      ${{
+        github.event_name != 'pull_request' ||
+        (
+          !contains(github.event.pull_request.title, '[ci skip]') &&
+          !contains(github.event.pull_request.body, '[ci skip]') &&
+          (
+            github.event.action != 'labeled' ||
+            github.event.label.name == 'energyplus-api-full'
+          )
+        )
+      }}
     runs-on: ubuntu-latest
     outputs:
+      run: ${{ steps.select.outputs.run }}
       matrix: ${{ steps.select.outputs.matrix }}
     steps:
       - uses: actions/github-script@v8
@@ -41,10 +56,10 @@ jobs:
         with:
           script: |
             // Select real maintained cells rather than creating skipped placeholder jobs.
-            const cells = [];
+            const fullCells = [];
             const platforms = ["ubuntu-latest", "macos-latest", "windows-latest"];
             for (const os of platforms) {
-              for (const eplus of ["26.1", "26.2"]) cells.push({os, eplus, suite: "full"});
+              for (const eplus of ["26.1", "26.2"]) fullCells.push({os, eplus, suite: "full"});
             }
             const older = {
               "ubuntu-latest": ["9.4", "9.5", "9.6", "22.1", "22.2", "23.1", "23.2", "24.1", "24.2", "25.1", "25.2"],
@@ -52,17 +67,66 @@ jobs:
               "windows-latest": ["9.4", "9.6", "23.2", "24.1", "24.2"]
             };
             for (const [os, releases] of Object.entries(older)) {
-              for (const eplus of releases) cells.push({os, eplus, suite: "contract"});
+              for (const eplus of releases) fullCells.push({os, eplus, suite: "contract"});
             }
-            const version = process.env.TARGET_VERSION || "";
-            const os = process.env.TARGET_OS || "";
-            if (version && !cells.some(cell => cell.eplus === version)) throw new Error("Unknown stock release: " + version);
-            if (os && !platforms.includes(os)) throw new Error("Unknown runner label: " + os);
-            const selected = cells.filter(cell => (!version || cell.eplus === version) && (!os || cell.os === os));
-            if (!selected.length) throw new Error("No maintained stock cell matches the requested release/platform.");
-            core.setOutput("matrix", JSON.stringify({include: selected}));
+            const prBaselineCells = platforms.map(os => ({os, eplus: "26.2", suite: "full"}));
+
+            if (context.eventName === "workflow_dispatch") {
+              const version = process.env.TARGET_VERSION || "";
+              const os = process.env.TARGET_OS || "";
+              if (version && !fullCells.some(cell => cell.eplus === version)) throw new Error("Unknown stock release: " + version);
+              if (os && !platforms.includes(os)) throw new Error("Unknown runner label: " + os);
+              const selected = fullCells.filter(cell => (!version || cell.eplus === version) && (!os || cell.os === os));
+              if (!selected.length) throw new Error("No maintained stock cell matches the requested release/platform.");
+              core.info(`workflow_dispatch selected ${selected.length} cell(s).`);
+              core.setOutput("run", "true");
+              core.setOutput("matrix", JSON.stringify({include: selected}));
+              return;
+            }
+
+            // On pull requests: run the full 25-cell historical matrix only when labeled
+            // `energyplus-api-full`; otherwise run the 3-OS latest baseline only if
+            // C API / native bridge / runtime files changed.
+            const pr = context.payload.pull_request;
+            const labels = (pr.labels || []).map(label => label.name);
+            if (labels.includes("energyplus-api-full")) {
+              core.info(`PR #${pr.number} has label 'energyplus-api-full'; running full ${fullCells.length}-cell compatibility matrix.`);
+              core.setOutput("run", "true");
+              core.setOutput("matrix", JSON.stringify({include: fullCells}));
+              return;
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100
+            });
+            const apiPathPatterns = [
+              /^src\//,
+              /^R\/(api(-[^/]+)?|plugin(-[^/]+)?|run|install)\.R$/,
+              /^tests\/testthat\/test-(api|plugin)[^/]*\.R$/,
+              /^tests\/testthat\/helper-api\.R$/,
+              /^(DESCRIPTION|NAMESPACE)$/,
+              /^\.github\/api-contract\.R$/,
+              /^\.github\/workflows\/energyplus-api\.yaml$/
+            ];
+            const matched = files
+              .map(file => file.filename)
+              .filter(name => apiPathPatterns.some(pattern => pattern.test(name)));
+
+            if (matched.length) {
+              core.info(`PR #${pr.number} touches API/native/runtime paths (${matched.join(", ")}); running ${prBaselineCells.length}-OS 26.2 baseline.`);
+              core.setOutput("run", "true");
+              core.setOutput("matrix", JSON.stringify({include: prBaselineCells}));
+            } else {
+              core.info(`PR #${pr.number} does not touch API/native/runtime paths and lacks 'energyplus-api-full'; skipping EnergyPlus API matrix.`);
+              core.setOutput("run", "false");
+              core.setOutput("matrix", JSON.stringify({include: []}));
+            }
   api:
     needs: matrix
+    if: ${{ needs.matrix.outputs.run == 'true' }}
     name: Stock ${{ matrix.eplus }} (${{ matrix.os }}, ${{ matrix.suite }})
     runs-on: ${{ matrix.os }}
     strategy:
