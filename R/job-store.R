@@ -1185,12 +1185,10 @@ job_model_store_candidate_matches <- function(cand, prep_path, is_source = FALSE
         if (identical(cand_sig, prep_actual_sig)) return(TRUE)
 
         if (isTRUE(is_source)) {
-            return(job_model_store_idf_matches(prep_path, cand,
-                prepare_cand = TRUE, allow_ext_rewrite = TRUE))
+            return(job_model_store_idf_matches(prep_path, cand, prepare_cand = TRUE))
         }
         if (!isFALSE(has_external)) {
-            return(job_model_store_idf_matches(prep_path, cand,
-                prepare_cand = FALSE, allow_ext_rewrite = TRUE))
+            return(job_model_store_idf_matches(prep_path, cand, prepare_cand = FALSE))
         }
         return(FALSE)
     }
@@ -1201,8 +1199,7 @@ job_model_store_candidate_matches <- function(cand, prep_path, is_source = FALSE
 
 # Compare a candidate IDF semantically against the stored prepared IDF.
 job_model_store_idf_matches <- function(prep_path, cand_path,
-                                        prepare_cand = FALSE,
-                                        allow_ext_rewrite = TRUE) {
+                                        prepare_cand = FALSE) {
     tryCatch({
         prep_idf <- with_silent(read_idf(prep_path))
         cand_idf <- if (isTRUE(prepare_cand)) {
@@ -1214,12 +1211,6 @@ job_model_store_idf_matches <- function(prep_path, cand_path,
 
         prep_dir <- dirname(prep_path)
         cand_dir <- dirname(cand_path)
-
-        if (!isTRUE(allow_ext_rewrite)) {
-            canon_prep <- job_model_store_canonical_objects(prep_idf, prep_dir, ext_mode = "exact")
-            canon_cand <- job_model_store_canonical_objects(cand_idf, cand_dir, ext_mode = "exact")
-            return(identical(canon_prep, canon_cand))
-        }
 
         # First require exact resolved external-dependency paths (following symlinks).
         canon_prep <- job_model_store_canonical_objects(prep_idf, prep_dir, ext_mode = "path")
@@ -1244,9 +1235,9 @@ job_model_store_idf_matches <- function(prep_path, cand_path,
 
 # Build an order- and formatting-independent canonical vector of IDF objects,
 # preserving case on string values and resolving external-dependency identities
-# according to ext_mode ("path", "copy", or "exact").
+# according to ext_mode ("path" or "copy").
 job_model_store_canonical_objects <- function(idf, base_dir,
-                                              ext_mode = c("path", "copy", "exact"),
+                                              ext_mode = c("path", "copy"),
                                               is_cand = FALSE) {
     ext_mode <- match.arg(ext_mode)
     priv <- get_priv_env(idf)
@@ -1262,35 +1253,33 @@ job_model_store_canonical_objects <- function(idf, base_dir,
     )
     v[is.na(v)] <- ""
 
-    if (!identical(ext_mode, "exact")) {
-        ext <- get_idf_external_deps(idd_env, idf_env, base_dir)
-        if (nrow(ext)) {
-            std <- ext$class_name != "PythonPlugin:Instance" & !is.na(ext$exist) & ext$exist
-            if (any(std)) {
-                ext_std <- ext[std]
-                idx <- collapse::fmatch(ext_std$value_id, val$value_id)
-                ok <- !is.na(idx)
-                if (any(ok)) {
-                    idx <- idx[ok]
-                    paths <- ext_std$path[ok]
-                    norm_paths <- job_model_store_norm_path(paths)
+    ext <- get_idf_external_deps(idd_env, idf_env, base_dir)
+    if (nrow(ext)) {
+        std <- ext$class_name != "PythonPlugin:Instance" & !is.na(ext$exist) & ext$exist
+        if (any(std)) {
+            ext_std <- ext[std]
+            idx <- collapse::fmatch(ext_std$value_id, val$value_id)
+            ok <- !is.na(idx)
+            if (any(ok)) {
+                idx <- idx[ok]
+                paths <- ext_std$path[ok]
+                norm_paths <- job_model_store_norm_path(paths)
 
-                    if (identical(ext_mode, "path")) {
-                        v[idx] <- paste0("ext:path:", norm_paths)
+                if (identical(ext_mode, "path")) {
+                    v[idx] <- paste0("ext:path:", norm_paths)
+                } else {
+                    bnames <- basename(norm_paths)
+                    hashes <- unname(tools::md5sum(paths))
+                    copy_tok <- paste0("ext:copy:", bnames, ":", hashes)
+                    if (isTRUE(is_cand)) {
+                        in_cand_dir <- job_model_store_same_path(dirname(paths), base_dir)
+                        v[idx] <- data.table::fifelse(
+                            in_cand_dir,
+                            copy_tok,
+                            paste0("ext:path:", norm_paths)
+                        )
                     } else {
-                        bnames <- basename(norm_paths)
-                        hashes <- unname(tools::md5sum(paths))
-                        copy_tok <- paste0("ext:copy:", bnames, ":", hashes)
-                        if (isTRUE(is_cand)) {
-                            in_cand_dir <- job_model_store_same_path(dirname(paths), base_dir)
-                            v[idx] <- data.table::fifelse(
-                                in_cand_dir,
-                                copy_tok,
-                                paste0("ext:path:", norm_paths)
-                            )
-                        } else {
-                            v[idx] <- copy_tok
-                        }
+                        v[idx] <- copy_tok
                     }
                 }
             }

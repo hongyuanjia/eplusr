@@ -696,6 +696,53 @@ test_that("save_job(snapshot = FALSE) enforces hash, canonical, source-change, a
     )
 })
 
+test_that("restored snapshot = FALSE jobs rewrite relative external dependencies with copy_external = FALSE", {
+    skip_on_cran()
+
+    root <- tempfile("eplusr-nosnap-ext-nocopy-")
+    src_dir <- file.path(root, "src")
+    out_dir <- file.path(root, "run_out")
+    dir.create(src_dir, recursive = TRUE)
+    dir.create(out_dir, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    sched_path <- file.path(src_dir, "sched.csv")
+    writeLines(c("1", "1"), sched_path)
+    epw_path <- file.path(src_dir, "weather.epw")
+    writeLines("", epw_path)
+
+    idf <- empty_idf(LATEST_EPLUS_VER)
+    with_silent(idf$add(
+        Building = list(name = "ExtNoCopy"),
+        Schedule_File = list("ExtSched", "", "sched.csv", 1L, 0L, 8760L)
+    ))
+    idf_path <- file.path(src_dir, "model.idf")
+    idf$save(idf_path, overwrite = TRUE, copy_external = FALSE)
+
+    job <- eplus_job(idf_path, epw_path)
+    json_path <- file.path(root, "job.json")
+    save_job(job, json_path, snapshot = FALSE, relative = TRUE)
+
+    restored <- read_job(json_path, validate = TRUE, verify = "error")
+    launched_model <- NULL
+    local_mocked_bindings(
+        energyplus = function(model, ...) {
+            launched_model <<- model
+            list(exit_status = 0L, stdout = character(), stderr = character(),
+                start_time = current(), end_time = current(), file = list())
+        }
+    )
+    restored$run(dir = out_dir, copy_external = FALSE, echo = FALSE)
+
+    expect_true(file.exists(launched_model))
+    expect_false(file.exists(file.path(out_dir, "sched.csv")))
+    mat_idf <- with_silent(read_idf(launched_model))
+    expect_identical(
+        normalizePath(mat_idf$object("ExtSched")$File_Name, mustWork = TRUE),
+        normalizePath(sched_path, mustWork = TRUE)
+    )
+})
+
 test_that("save_job(snapshot = FALSE) restores completed outputs and runs unrun restored jobs", {
     skip_on_cran()
     skip_if_not_integration()
