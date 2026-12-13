@@ -539,6 +539,19 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #'   Inspect API identity and stop metadata with `$status()` (the `job_status`
         #'   table for group jobs). Job orchestration may use additional R processes.
         #'   Foreground caller conditions update the job status before being rethrown.
+        #' @param output Simulation output profile controlling which EnergyPlus
+        #'   output files are kept and which post-processors run: `"default"`
+        #'   (all native outputs, backward-compatible default), `"minimal"`
+        #'   (`c("sql", "err", "rdd", "mdd")`, defaulting `readvars` to `FALSE`
+        #'   unless explicitly supplied and skipping `HVAC_Diagram`), `"bare"`
+        #'   (`c("sql", "err")`, defaulting `readvars` to `FALSE` unless
+        #'   explicitly supplied and skipping `HVAC_Diagram`), or a non-empty
+        #'   character vector of output types (e.g. `c("sql", "err", "eio")`).
+        #'   On EnergyPlus v9.4+, `OutputControl:Files` is configured in the
+        #'   simulation copy of each IDF; on earlier versions (and for
+        #'   unconditionally written files), non-whitelisted output files are
+        #'   removed after simulation while preserving inputs and external
+        #'   resources. Default: `"default"`.
         #'
         run = function(
             dir = NULL,
@@ -548,8 +561,10 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
             echo = wait,
             separate = TRUE,
             readvars = TRUE,
-            backend = "cli"
+            backend = "cli",
+            output = "default"
         ) {
+            if (!missing(readvars)) assert_flag(readvars)
             param_run(
                 self,
                 private,
@@ -559,8 +574,9 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
                 copy_external,
                 echo,
                 separate,
-                readvars,
-                backend
+                if (missing(readvars)) NULL else readvars,
+                backend,
+                output
             )
         },
         # }}}
@@ -1163,8 +1179,9 @@ param_run <- function(
     copy_external = FALSE,
     echo = wait,
     separate = TRUE,
-    readvars = TRUE,
-    backend = "cli"
+    readvars = NULL,
+    backend = "cli",
+    output = "default"
 ) {
     if (!private$m_model_store$has_cases()) {
         abort("No measure has been applied.")
@@ -1173,7 +1190,7 @@ param_run <- function(
 
     private$log_new_uuid()
     if (is.null(output_dir)) output_dir <- private$m_model_store$default_dir(seed = TRUE)
-    epgroup_run_models(self, private, output_dir, wait, force, copy_external, echo, separate, readvars, backend)
+    epgroup_run_models(self, private, output_dir, wait, force, copy_external, echo, separate, readvars, backend, output)
 }
 # }}}
 # param_save {{{

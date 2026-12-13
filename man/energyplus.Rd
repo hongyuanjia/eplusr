@@ -115,7 +115,8 @@ energyplus(
   idd = NULL,
   eplus = NULL,
   resources = NULL,
-  backend = "cli"
+  backend = "cli",
+  output = "default"
 )
 }
 \arguments{
@@ -212,6 +213,27 @@ If \code{TRUE}, ReadVarsESO post-processor is called after to simulation. Defaul
 \item{resources}{[\code{character()} or \code{NULL}]\cr
 Any external file dependencies that EnergyPlus will use for simulation. If
 not \code{NULL}, files will be copied to the output directory. Default: \code{NULL}.}
+
+\item{output}{[\code{character()}]\cr
+Simulation output profile controlling which EnergyPlus output files are
+kept and which post-processors run. Should be one of:
+\itemize{
+\item \code{"default"}: Keep all native EnergyPlus outputs and preserve existing
+defaults (\code{readvars = TRUE} and \code{HVAC_Diagram} when \code{.bnd} exists).
+\item \code{"minimal"}: Keep \code{c("sql", "err", "rdd", "mdd")}, default \code{readvars} to
+\code{FALSE} (unless explicitly supplied), and skip \code{HVAC_Diagram}.
+\item \code{"bare"}: Keep \code{c("sql", "err")}, default \code{readvars} to \code{FALSE} (unless
+explicitly supplied), and skip \code{HVAC_Diagram}.
+\item A non-empty character vector of specific output types (e.g.
+\code{c("sql", "err", "eio")}), keeping only the requested types, running
+\code{ReadVarsESO} by default only when \code{"csv"}/\code{"variable"}/\code{"mtr"}/\code{"meter"}
+is requested, and running \code{HVAC_Diagram} only when \code{"bnd"}/\code{"svg"} is
+requested.
+On EnergyPlus v9.4+, \code{OutputControl:Files} is configured in the simulation
+copy of the IDF; on earlier versions (and for files written unconditionally
+by EnergyPlus), non-whitelisted output files are removed after simulation
+while preserving inputs and external resources. Default: \code{"default"}.
+}}
 }
 \value{
 Functions except for \code{energyplus()} return a list containing:

@@ -145,6 +145,19 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
         #'   Inspect API identity and stop metadata with `$status()` (the `job_status`
         #'   table for group jobs). Job orchestration may use additional R processes.
         #'   Foreground caller conditions update the job status before being rethrown.
+        #' @param output Simulation output profile controlling which EnergyPlus
+        #'   output files are kept and which post-processors run: `"default"`
+        #'   (all native outputs, backward-compatible default), `"minimal"`
+        #'   (`c("sql", "err", "rdd", "mdd")`, defaulting `readvars` to `FALSE`
+        #'   unless explicitly supplied and skipping `HVAC_Diagram`), `"bare"`
+        #'   (`c("sql", "err")`, defaulting `readvars` to `FALSE` unless
+        #'   explicitly supplied and skipping `HVAC_Diagram`), or a non-empty
+        #'   character vector of output types (e.g. `c("sql", "err", "eio")`).
+        #'   On EnergyPlus v9.4+, `OutputControl:Files` is configured in the
+        #'   simulation copy of each IDF; on earlier versions (and for
+        #'   unconditionally written files), non-whitelisted output files are
+        #'   removed after simulation while preserving inputs and external
+        #'   resources. Default: `"default"`.
         #'
         run = function(
             dir = NULL,
@@ -154,8 +167,10 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
             echo = wait,
             separate = TRUE,
             readvars = TRUE,
-            backend = "cli"
+            backend = "cli",
+            output = "default"
         ) {
+            if (!missing(readvars)) assert_flag(readvars)
             epgroup_run(
                 self,
                 private,
@@ -165,8 +180,9 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
                 copy_external,
                 echo,
                 separate,
-                readvars,
-                backend
+                if (missing(readvars)) NULL else readvars,
+                backend,
+                output
             )
         },
         # }}}
@@ -953,13 +969,14 @@ epgroup_run <- function(
     copy_external = FALSE,
     echo = wait,
     separate = TRUE,
-    readvars = TRUE,
-    backend = "cli"
+    readvars = NULL,
+    backend = "cli",
+    output = "default"
 ) {
     private$m_model_store$assert_cases_valid()
     private$log_new_uuid()
 
-    epgroup_run_models(self, private, output_dir, wait, force, copy_external, echo, separate, readvars, backend)
+    epgroup_run_models(self, private, output_dir, wait, force, copy_external, echo, separate, readvars, backend, output)
 }
 # }}}
 # epgroup_run_models {{{
@@ -973,8 +990,9 @@ epgroup_run_models <- function(
     copy_external = FALSE,
     echo = wait,
     separate = TRUE,
-    readvars = TRUE,
-    backend = "cli"
+    readvars = NULL,
+    backend = "cli",
+    output = "default"
 ) {
     configuration <- run__backend(backend)
     backend <- configuration$engine
@@ -982,7 +1000,8 @@ epgroup_run_models <- function(
     assert_flag(wait)
     assert_flag(echo)
     assert_flag(separate)
-    assert_flag(readvars)
+    assert_flag(readvars, null.ok = TRUE)
+    profile <- run__output_profile(output, readvars = readvars)
 
     store <- private$m_model_store
     store$assert_cases_valid()
@@ -1071,7 +1090,7 @@ epgroup_run_models <- function(
     }
 
     options <- list(num_parallel = eplusr_option("num_parallel"), echo = echo,
-        expand_obj = TRUE, readvars = readvars,
+        expand_obj = TRUE, readvars = profile$readvars, output = output,
         backend = backend, api_setup = api_setup)
     state <- list(jobs = jobs, options = options)
     # Keep input metadata for a background orchestration process that exits without a result.

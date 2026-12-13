@@ -1559,6 +1559,25 @@ HVAC_Diagram <- function(bnd, output_dir = NULL, output_prefix = NULL,
 #'   `$api` metadata. Existing CLI result fields
 #'   remain available. Job orchestration may use additional R processes.
 #'
+#' @param output \[`character()`\]\cr
+#'   Simulation output profile controlling which EnergyPlus output files are
+#'   kept and which post-processors run. Should be one of:
+#'   - `"default"`: Keep all native EnergyPlus outputs and preserve existing
+#'     defaults (`readvars = TRUE` and `HVAC_Diagram` when `.bnd` exists).
+#'   - `"minimal"`: Keep `c("sql", "err", "rdd", "mdd")`, default `readvars` to
+#'     `FALSE` (unless explicitly supplied), and skip `HVAC_Diagram`.
+#'   - `"bare"`: Keep `c("sql", "err")`, default `readvars` to `FALSE` (unless
+#'     explicitly supplied), and skip `HVAC_Diagram`.
+#'   - A non-empty character vector of specific output types (e.g.
+#'     `c("sql", "err", "eio")`), keeping only the requested types, running
+#'     `ReadVarsESO` by default only when `"csv"`/`"variable"`/`"mtr"`/`"meter"`
+#'     is requested, and running `HVAC_Diagram` only when `"bnd"`/`"svg"` is
+#'     requested.
+#'   On EnergyPlus v9.4+, `OutputControl:Files` is configured in the simulation
+#'   copy of the IDF; on earlier versions (and for files written unconditionally
+#'   by EnergyPlus), non-whitelisted output files are removed after simulation
+#'   while preserving inputs and external resources. Default: `"default"`.
+#'
 #' @keywords internal
 #' @return
 #'
@@ -1587,21 +1606,23 @@ energyplus <- function(
     model, weather, output_dir = NULL, output_prefix = NULL, output_suffix = c("C", "L", "D"),
     epmacro = TRUE, expand_obj = TRUE, annual = FALSE, design_day = FALSE,
     eso_to_ip = FALSE, readvars = TRUE, echo = TRUE, wait = TRUE,
-    idd = NULL, eplus = NULL, resources = NULL, backend = "cli"
+    idd = NULL, eplus = NULL, resources = NULL, backend = "cli", output = "default"
 ) {
     configuration <- run__backend(backend)
     backend <- configuration$engine
     api_setup <- configuration$setup
     assert_flag(wait)
+    if (!missing(readvars)) assert_flag(readvars)
+    profile <- run__output_profile(output, readvars = if (missing(readvars)) NULL else readvars)
 
     if (wait) {
         run_energyplus(model = model, weather = weather, output_dir = output_dir,
             output_prefix = output_prefix, output_suffix = output_suffix,
             epmacro = epmacro, expand_obj = expand_obj,
             annual = annual, design_day = design_day,
-            eso_to_ip = eso_to_ip, readvars = readvars,
+            eso_to_ip = eso_to_ip, readvars = profile$readvars,
             echo = echo, idd = idd, eplus = eplus, resources = resources,
-            backend = api_setup %||% backend
+            backend = api_setup %||% backend, output = output
         )
     } else {
         eplus <- resolve_eplus_for_worker(model, eplus)
@@ -1612,9 +1633,9 @@ energyplus <- function(
                 output_prefix = output_prefix, output_suffix = output_suffix,
                 epmacro = epmacro, expand_obj = expand_obj,
                 annual = annual, design_day = design_day,
-                eso_to_ip = eso_to_ip, readvars = readvars,
+                eso_to_ip = eso_to_ip, readvars = profile$readvars,
                 echo = echo, idd = idd, eplus = eplus, resources = resources,
-                backend = api_setup %||% backend
+                backend = api_setup %||% backend, output = output
             ),
             wd = tempdir(), call_r = TRUE, wait = FALSE,
             kill_tree = backend == "api"
@@ -1694,8 +1715,9 @@ ep_pipeline_cleanup <- function(pipe) {
 ep_pipeline_init <- function(
     model, weather, output_dir = NULL, output_prefix = NULL, output_suffix = c("C", "L", "D"),
     epmacro = TRUE, expand_obj = TRUE, annual = FALSE, design_day = FALSE,
-    eso_to_ip = FALSE, readvars = TRUE, echo = TRUE, idd = NULL, eplus = NULL,
-    resources = NULL, adapter = default_sim_runner_adapter(), backend = "cli"
+    eso_to_ip = FALSE, readvars = NULL, echo = TRUE, idd = NULL, eplus = NULL,
+    resources = NULL, adapter = default_sim_runner_adapter(), backend = "cli",
+    output = "default"
 ) {
     configuration <- run__backend(backend)
     backend <- configuration$engine
@@ -1703,7 +1725,8 @@ ep_pipeline_init <- function(
     assert_flag(epmacro)
     assert_flag(expand_obj)
     assert_flag(eso_to_ip)
-    assert_flag(readvars)
+    assert_flag(readvars, null.ok = TRUE)
+    output_profile <- run__output_profile(output, readvars = readvars)
     if (!is.null(resources)) assert_file_exists(resources)
     output_suffix <- match.arg(output_suffix)
 
@@ -1747,7 +1770,9 @@ ep_pipeline_init <- function(
     pipe$annual <- annual
     pipe$design_day <- design_day
     pipe$eso_to_ip <- eso_to_ip
-    pipe$readvars <- readvars
+    pipe$output_profile <- output_profile
+    pipe$readvars <- output_profile$readvars
+    pipe$hvac_diagram <- output_profile$hvac_diagram
     pipe$echo <- echo
     pipe$idd <- idd
     pipe$backend <- backend
@@ -1922,6 +1947,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
             list(action = "run", res = res)
         },
         EnergyPlus = {
+            run__apply_output_profile(pipe)
             res <- if (identical(pipe$backend, "api")) {
                 adapter$EnergyPlus(
                     model = pipe$cmd$idf,
@@ -2001,7 +2027,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
             list(action = "run", res = res)
         },
         HVAC_Diagram = {
-            if (is.null(pipe$res_eplus$file$bnd) || is.na(pipe$res_eplus$file$bnd)) {
+            if (!isTRUE(pipe$hvac_diagram) || is.null(pipe$res_eplus$file$bnd) || is.na(pipe$res_eplus$file$bnd)) {
                 return(list(action = "skip", next_stage = "done"))
             }
             pipe$res_eplus$file$bnd <- file_rename(pipe$res_eplus$file$bnd, pipe$path_sim("eplusout.bnd"))
@@ -2179,6 +2205,9 @@ ep_pipeline_apply_stage_result <- function(pipe, stage, res) {
             if (pipe$eso_to_ip || pipe$readvars) {
                 res$file$eso <- file_rename_if_exist(res$file$eso, pipe$path_sim("eplusout.eso"))
                 res$file$mtr <- file_rename_if_exist(res$file$mtr, pipe$path_sim("eplusout.mtr"))
+            } else {
+                pipe$file$eso <- res$file$eso
+                pipe$file$mtr <- res$file$mtr
             }
             pipe$res_eplus <- res
             pipe$run$EnergyPlus <- res$run
@@ -2309,6 +2338,7 @@ ep_pipeline_finalize <- function(pipe) {
     resources <- pipe$resources
     if (is.null(resources)) resources <- NA_character_
     file["resource"] <- list(basename(resources))
+    file <- run__clean_output_files(pipe, file)
 
     run <- data.table(
         program = names(pipe$run),
@@ -2377,8 +2407,8 @@ ep_pipeline_advance <- function(pipe, adapter, wait = FALSE) {
 run_energyplus <- function(
     model, weather, output_dir = NULL, output_prefix = NULL, output_suffix = c("C", "L", "D"),
     epmacro = TRUE, expand_obj = TRUE, annual = FALSE, design_day = FALSE,
-    eso_to_ip = FALSE, readvars = TRUE, echo = TRUE, idd = NULL, eplus = NULL, resources = NULL,
-    backend = "cli"
+    eso_to_ip = FALSE, readvars = NULL, echo = TRUE, idd = NULL, eplus = NULL, resources = NULL,
+    backend = "cli", output = "default"
 ) {
     adapter <- default_sim_runner_adapter()
     pipe <- ep_pipeline_init(
@@ -2389,7 +2419,7 @@ run_energyplus <- function(
         eso_to_ip = eso_to_ip, readvars = readvars,
         echo = echo, idd = idd, eplus = eplus,
         resources = resources, adapter = adapter,
-        backend = backend
+        backend = backend, output = output
     )
     on.exit(ep_pipeline_cleanup(pipe), add = TRUE)
 
@@ -2642,7 +2672,8 @@ do_sim <- function(state) {
     epmacro <- isTRUE(state$options$epmacro %||% TRUE)
     expand_obj <- isTRUE(state$options$expand_obj %||% TRUE)
     eso_to_ip <- isTRUE(state$options$eso_to_ip %||% FALSE)
-    readvars <- isTRUE(state$options$readvars %||% TRUE)
+    output <- state$options$output %||% "default"
+    readvars <- if (is.null(state$options$readvars)) NULL else isTRUE(state$options$readvars)
     output_prefix <- state$options$output_prefix %||% NULL
     output_suffix <- state$options$output_suffix %||% "C"
     idd <- state$options$idd %||% NULL
@@ -2679,7 +2710,8 @@ do_sim <- function(state) {
             eplus = state$jobs$energyplus_exe[[i]],
             resources = state$jobs$resources[[i]],
             adapter = adapter,
-            backend = state$options$api_setup %||% state$options$backend %||% "cli"
+            backend = state$options$api_setup %||% state$options$backend %||% "cli",
+            output = output
         )
         state$pipelines[[i]] <- pipe
 
@@ -2844,6 +2876,17 @@ pre_job_inputs <- function(model, weather, output_dir, design_day = FALSE, annua
 #'   `$api` metadata. Existing CLI result fields
 #'   remain available. Job orchestration may use additional R processes.
 #'
+#' @param output Simulation output profile controlling which EnergyPlus output
+#'   files are kept and which post-processors run: `"default"` (all native
+#'   outputs, backward-compatible default), `"minimal"` (`c("sql", "err", "rdd",
+#'   "mdd")`, skipping `ReadVarsESO` and `HVAC_Diagram`), `"bare"` (`c("sql",
+#'   "err")`, skipping `ReadVarsESO` and `HVAC_Diagram`), or a non-empty
+#'   character vector of output types (e.g. `c("sql", "err", "eio")`). On
+#'   EnergyPlus v9.4+, `OutputControl:Files` is configured in the simulation
+#'   copy of the IDF; on earlier versions (and for unconditionally written
+#'   files), non-whitelisted output files are removed after simulation while
+#'   preserving inputs and external resources. Default: `"default"`.
+#'
 #' @param expand_obj Whether to run ExpandObjects preprocessor before simulation.
 #'        Default: TRUE.
 #'
@@ -2984,12 +3027,14 @@ run_idf <- function(
     wait = TRUE,
     echo = TRUE,
     eplus = NULL,
-    backend = "cli"
+    backend = "cli",
+    output = "default"
 ) {
     configuration <- run__backend(backend)
     backend <- configuration$engine
     api_setup <- configuration$setup
     assert_flag(wait)
+    profile <- run__output_profile(output)
 
     if (is.null(weather)) design_day <- TRUE
 
@@ -3024,15 +3069,17 @@ run_idf <- function(
     }
 
     proc <- run_command(
-        function(model, weather, output_dir, annual, design_day, echo, eplus, post_fun, expand_obj, backend) {
+        function(model, weather, output_dir, annual, design_day, echo, eplus, post_fun, expand_obj, backend, output, readvars) {
             post_fun(energyplus(model = model, weather = weather, output_dir = output_dir,
                 annual = annual, design_day = design_day, echo = echo, eplus = eplus,
-                expand_obj = expand_obj, backend = backend
+                expand_obj = expand_obj, readvars = readvars, backend = backend,
+                output = output
             ))
         },
         list(model = model, weather = weather, output_dir = output_dir,
             annual = annual, design_day = design_day, echo = echo, eplus = eplus,
-            post_fun = post_fun, expand_obj = expand_obj, backend = api_setup %||% backend
+            post_fun = post_fun, expand_obj = expand_obj, backend = api_setup %||% backend,
+            output = output, readvars = profile$readvars
         ),
         wd = tempdir(), call_r = TRUE, wait = wait,
         kill_tree = backend == "api"
@@ -3057,7 +3104,8 @@ run_multi <- function(
     wait = TRUE,
     echo = TRUE,
     eplus = NULL,
-    backend = "cli"
+    backend = "cli",
+    output = "default"
 ) {
     configuration <- run__backend(backend)
     backend <- configuration$engine
@@ -3066,11 +3114,12 @@ run_multi <- function(
     assert_flag(expand_obj)
     assert_flag(wait)
     assert_flag(echo)
+    profile <- run__output_profile(output)
 
     jobs <- pre_job_inputs(model, weather, output_dir, design_day, annual, eplus)
     set(jobs, NULL, "resources", list())
     options <- list(num_parallel = eplusr_option("num_parallel"), echo = echo,
-        expand_obj = expand_obj, readvars = TRUE,
+        expand_obj = expand_obj, readvars = profile$readvars, output = output,
         backend = backend, api_setup = api_setup)
     state <- list(jobs = jobs, options = options)
 

@@ -15,7 +15,8 @@ run_idf(
   wait = TRUE,
   echo = TRUE,
   eplus = NULL,
-  backend = "cli"
+  backend = "cli",
+  output = "default"
 )
 
 run_multi(
@@ -28,7 +29,8 @@ run_multi(
   wait = TRUE,
   echo = TRUE,
   eplus = NULL,
-  backend = "cli"
+  backend = "cli",
+  output = "default"
 )
 }
 \arguments{
@@ -91,6 +93,15 @@ results with condition metadata; an explicit stop yields a stopped result.
 Results record the resolved \code{"cli"} or \code{"api"} backend; API results also carry
 \verb{$api} metadata. Existing CLI result fields
 remain available. Job orchestration may use additional R processes.}
+
+\item{output}{Simulation output profile controlling which EnergyPlus output
+files are kept and which post-processors run: \code{"default"} (all native
+outputs, backward-compatible default), \code{"minimal"} (\code{c("sql", "err", "rdd", "mdd")}, skipping \code{ReadVarsESO} and \code{HVAC_Diagram}), \code{"bare"} (\code{c("sql", "err")}, skipping \code{ReadVarsESO} and \code{HVAC_Diagram}), or a non-empty
+character vector of output types (e.g. \code{c("sql", "err", "eio")}). On
+EnergyPlus v9.4+, \code{OutputControl:Files} is configured in the simulation
+copy of the IDF; on earlier versions (and for unconditionally written
+files), non-whitelisted output files are removed after simulation while
+preserving inputs and external resources. Default: \code{"default"}.}
 }
 \value{
 \itemize{

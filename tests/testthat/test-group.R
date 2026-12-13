@@ -964,3 +964,26 @@ test_that("stopped API group jobs print STOPPED and allow partial output reads w
     )
     expect_length(errs, 1L)
 })
+
+test_that("EplusGroupJob$run() supports output profiles", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) skip("Latest EnergyPlus is not installed.")
+
+    root <- tempfile("eplusr-group-output-profile-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
+    file.copy(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"), idf_path)
+
+    grp <- group_job(idf_path, NULL)
+    expect_error(grp$run(dir = root, echo = FALSE, output = "bogus"), class = "eplusr_error_invalid_output_profile")
+
+    out_dir <- file.path(root, "run")
+    grp$run(dir = out_dir, echo = FALSE, output = "bare")
+    expect_true(grp$status()$successful)
+    expect_identical(
+        sort(list.files(file.path(out_dir, "1ZoneUncontrolled"))),
+        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.sql", "1ZoneUncontrolled.err"))
+    )
+})

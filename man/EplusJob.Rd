@@ -459,7 +459,8 @@ job$path("epw")
   echo = wait,
   copy_external = FALSE,
   readvars = TRUE,
-  backend = "cli"
+  backend = "cli",
+  output = "default"
 )}
     \if{html}{\out{</div>}}
   }
@@ -509,6 +510,19 @@ results with condition metadata; an explicit stop yields a stopped result.
 Inspect API identity and stop metadata with \verb{$status()} (the \code{job_status}
 table for group jobs). Job orchestration may use additional R processes.
 Foreground caller conditions update the job status before being rethrown.}
+      \item{\code{output}}{Simulation output profile controlling which EnergyPlus
+output files are kept and which post-processors run: \code{"default"}
+(all native outputs, backward-compatible default), \code{"minimal"}
+(\code{c("sql", "err", "rdd", "mdd")}, defaulting \code{readvars} to \code{FALSE}
+unless explicitly supplied and skipping \code{HVAC_Diagram}), \code{"bare"}
+(\code{c("sql", "err")}, defaulting \code{readvars} to \code{FALSE} unless
+explicitly supplied and skipping \code{HVAC_Diagram}), or a non-empty
+character vector of output types (e.g. \code{c("sql", "err", "eio")}).
+On EnergyPlus v9.4+, \code{OutputControl:Files} is configured in the
+simulation copy of the IDF; on earlier versions (and for
+unconditionally written files), non-whitelisted output files are
+removed after simulation while preserving inputs and external
+resources. Default: \code{"default"}.}
     }
     \if{html}{\out{</div>}}
   }

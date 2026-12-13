@@ -406,3 +406,58 @@ test_that("CLI job cancellation failures do not claim successful termination", {
     expect_false(job_kill(NULL, private))
     expect_false(isTRUE(private$m_log$killed))
 })
+
+test_that("Idf$run() and EplusJob$run() support output profiles with save_job() and cross-version parity", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) skip("Latest EnergyPlus is not installed.")
+
+    root <- tempfile("eplusr-job-output-profile-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
+    file.copy(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"), idf_path)
+    idf <- read_idf(idf_path)
+    had_ocf <- idf$is_valid_class("OutputControl:Files")
+
+    dir_min <- file.path(root, "minimal")
+    job_min <- idf$run(NULL, dir = dir_min, echo = FALSE, output = "minimal")
+    expect_identical(idf$is_valid_class("OutputControl:Files"), had_ocf)
+    expect_identical(
+        sort(list.files(dir_min)),
+        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.sql", "1ZoneUncontrolled.err", "1ZoneUncontrolled.rdd", "1ZoneUncontrolled.mdd"))
+    )
+    expect_s3_class(job_min$errors(), "ErrFile")
+    expect_s3_class(job_min$read_rdd(), "RddFile")
+    expect_s3_class(job_min$report_data(), "data.table")
+
+    # save_job() / read_job(verify = "error") stays consistent with kept inventory
+    manifest <- file.path(dir_min, "job.json")
+    save_job(job_min, manifest)
+    restored <- read_job(manifest, validate = TRUE, verify = "error")
+    expect_identical(sort(restored$list_files(simplify = TRUE)), sort(job_min$list_files(simplify = TRUE)))
+
+    # Re-running the same job with "bare" keeps only .sql and .err
+    dir_bare <- file.path(root, "bare")
+    job_min$run(NULL, dir = dir_bare, echo = FALSE, output = "bare")
+    expect_identical(
+        sort(list.files(dir_bare)),
+        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.sql", "1ZoneUncontrolled.err"))
+    )
+
+    # Cross-version parity when a pre-9.4 EnergyPlus (e.g. 9.3.0) is also installed
+    if (is_avail_eplus("9.3.0")) {
+        idf93_path <- file.path(root, "1ZoneUncontrolled93.idf")
+        file.copy(path_eplus_example("9.3.0", "1ZoneUncontrolled.idf"), idf93_path)
+        dir_93 <- file.path(root, "minimal_93")
+        job93 <- eplus_job(idf93_path, NULL)
+        job93$run(dir = dir_93, echo = FALSE, output = "minimal")
+        expect_identical(
+            sort(list.files(dir_93)),
+            sort(c("1ZoneUncontrolled93.idf", "1ZoneUncontrolled93.sql", "1ZoneUncontrolled93.err", "1ZoneUncontrolled93.rdd", "1ZoneUncontrolled93.mdd"))
+        )
+        m93 <- file.path(dir_93, "job93.json")
+        save_job(job93, m93)
+        expect_no_error(read_job(m93, validate = TRUE, verify = "error"))
+    }
+})

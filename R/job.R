@@ -198,6 +198,19 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #'   Inspect API identity and stop metadata with `$status()` (the `job_status`
         #'   table for group jobs). Job orchestration may use additional R processes.
         #'   Foreground caller conditions update the job status before being rethrown.
+        #' @param output Simulation output profile controlling which EnergyPlus
+        #'   output files are kept and which post-processors run: `"default"`
+        #'   (all native outputs, backward-compatible default), `"minimal"`
+        #'   (`c("sql", "err", "rdd", "mdd")`, defaulting `readvars` to `FALSE`
+        #'   unless explicitly supplied and skipping `HVAC_Diagram`), `"bare"`
+        #'   (`c("sql", "err")`, defaulting `readvars` to `FALSE` unless
+        #'   explicitly supplied and skipping `HVAC_Diagram`), or a non-empty
+        #'   character vector of output types (e.g. `c("sql", "err", "eio")`).
+        #'   On EnergyPlus v9.4+, `OutputControl:Files` is configured in the
+        #'   simulation copy of the IDF; on earlier versions (and for
+        #'   unconditionally written files), non-whitelisted output files are
+        #'   removed after simulation while preserving inputs and external
+        #'   resources. Default: `"default"`.
         #'
         run = function(
             epw,
@@ -207,8 +220,10 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
             echo = wait,
             copy_external = FALSE,
             readvars = TRUE,
-            backend = "cli"
+            backend = "cli",
+            output = "default"
         ) {
+            if (!missing(readvars)) assert_flag(readvars)
             job_run(
                 self,
                 private,
@@ -218,8 +233,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
                 force,
                 echo,
                 copy_external,
-                readvars,
-                backend
+                if (missing(readvars)) NULL else readvars,
+                backend,
+                output
             )
         },
         # }}}
@@ -963,12 +979,14 @@ job_run <- function(
     force = FALSE,
     echo = wait,
     copy_external = FALSE,
-    readvars = TRUE,
-    backend = "cli"
+    readvars = NULL,
+    backend = "cli",
+    output = "default"
 ) {
     configuration <- run__backend(backend)
     backend <- configuration$engine
     api_setup <- configuration$setup
+    profile <- run__output_profile(output, readvars = readvars)
     if (missing(epw)) epw <- private$m_epw_path
 
     if (is.null(epw)) {
@@ -1043,12 +1061,13 @@ job_run <- function(
             design_day = is.null(private$m_epw_path),
             output_dir = run_dir,
             eso_to_ip = FALSE,
-            readvars = readvars,
+            readvars = profile$readvars,
             echo = echo,
             wait = wait,
             eplus = private$m_model_store$model_version(model_id),
             resources = resrc,
-            backend = api_setup %||% backend
+            backend = api_setup %||% backend,
+            output = output
         )
     }
     # Record a caller-side pipeline failure without claiming native return or deletion.
