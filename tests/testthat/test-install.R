@@ -92,6 +92,56 @@ test_that("invalid extra EnergyPlus dirs are ignored quietly", {
     })
 })
 
+test_that("locate_eplus() and use_eplus() honor candidate priority and highest-version tie-breaking", {
+    with_clean_eplus_cache({
+        root_explicit <- tempfile("eplus-explicit-")
+        root_opt1 <- tempfile("eplus-opt1-")
+        root_opt2 <- tempfile("eplus-opt2-")
+        on.exit(unlink(c(root_explicit, root_opt1, root_opt2), recursive = TRUE), add = TRUE)
+
+        explicit_901 <- fake_eplus_install(root_explicit, ver = "9.0.1")
+        opt1_901 <- fake_eplus_install(root_opt1, ver = "9.0.1")
+        opt2_900 <- fake_eplus_install(root_opt2, ver = "9.0.0")
+
+        # Highest version wins regardless of order, and ties pick the first candidate
+        options(eplusr.eplus_dirs = c(root_opt2, root_opt1, explicit_901))
+        cfg_auto <- suppressMessages(use_eplus("9.0"))
+        expect_identical(cfg_auto$dir, normalizePath(opt1_901))
+
+        # Explicit dirs in locate_eplus() overrides previously auto-discovered entry
+        locate_eplus(dirs = root_explicit)
+        expect_identical(eplus_config("9.0.1")$dir, normalizePath(explicit_901))
+    })
+})
+
+test_that("install_eplus() appends versioned subdir for macOS portable custom dir", {
+    with_clean_eplus_cache({
+        parent <- tempfile("eplus-macos-portable-")
+        tarball <- tempfile(fileext = ".tar.gz")
+        file.create(tarball)
+        on.exit(unlink(c(parent, tarball), recursive = TRUE), add = TRUE)
+
+        local_mocked_bindings(
+            os_type = function() "macos",
+            download_eplus = function(ver, dir, portable = FALSE) {
+                res <- 0L
+                attr(res, "file") <- tarball
+                res
+            },
+            install_eplus_portable = function(ver, file, dir) {
+                res <- 0L
+                attr(res, "path") <- dir
+                res
+            },
+            use_eplus = function(eplus) invisible(list(dir = eplus))
+        )
+
+        res <- install_eplus("26.2", dir = parent, portable = TRUE, force = TRUE)
+        expected <- normalizePath(file.path(parent, "EnergyPlus-26-2-0"), mustWork = FALSE)
+        expect_identical(attr(res, "path"), expected)
+    })
+})
+
 test_that("macOS Qt installer executable is found inside a mounted app bundle", {
     skip_on_os("windows")
 

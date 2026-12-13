@@ -586,6 +586,22 @@ get_eplus_loc_from_input <- function(idf, eplus = NULL) {
     eplus_exe(eplus)
 }
 
+# Resolve EnergyPlus executable path in the parent process before spawning a
+# background callr worker without mutating the parent's .globals$eplus cache
+# when an explicit installation directory or executable path is passed.
+resolve_eplus_for_worker <- function(idf, eplus = NULL) {
+    if (checkmate::test_string(eplus)) {
+        if (checkmate::test_file_exists(eplus, "x") || (is_windows() && has_ext(eplus, "exe"))) {
+            return(normalizePath(eplus, mustWork = TRUE))
+        }
+        if (is_eplus_path(eplus)) {
+            return(normalizePath(file.path(eplus, eplus_exe_name(eplus)), mustWork = TRUE))
+        }
+    }
+
+    get_eplus_loc_from_input(idf, eplus)
+}
+
 get_ver_from_output_string <- function(line) {
     re <- "Program Version,EnergyPlus, Version (\\d{1,2}\\.\\d\\.\\d)-[0-9a-f]+, YMD=\\d+\\.\\d{2}\\.\\d{2} \\d{2}:\\d{2}"
     standardize_ver(regmatches(line, regexec(re, line))[[1L]][2L])
@@ -1001,6 +1017,7 @@ EnergyPlus <- function(
     backend <- configuration$engine
     api_setup <- configuration$setup
     if (backend == "api" && !wait) {
+        eplus <- resolve_eplus_for_worker(model, eplus)
         # Orchestration returns a normal R process; live API objects stay in its engine child.
         runner <- run_command(
             function(...) {
@@ -1593,6 +1610,7 @@ energyplus <- function(
             backend = api_setup %||% backend
         )
     } else {
+        eplus <- resolve_eplus_for_worker(model, eplus)
         run_command(
             function(...) energyplus(...),
             args = list(
@@ -1851,7 +1869,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
                 model = pipe$cmd$idf,
                 output_dir = pipe$cmd$sim_dir,
                 output_prefix = pipe$cmd$output_prefix,
-                wait = wait, echo = pipe$echo, eplus = pipe$eplus_ver
+                wait = wait, echo = pipe$echo, eplus = pipe$cmd$energyplus
             )
             list(action = "run", res = res)
         },
@@ -1863,7 +1881,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
                 model = pipe$cmd$idf,
                 output_dir = pipe$cmd$sim_dir,
                 output_prefix = pipe$cmd$output_prefix,
-                wait = wait, echo = pipe$echo, eplus = pipe$eplus_ver, idd = pipe$idd
+                wait = wait, echo = pipe$echo, eplus = pipe$cmd$energyplus, idd = pipe$idd
             )
             list(action = "run", res = res)
         },
@@ -1884,7 +1902,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
                 weather = pipe$cmd$epw,
                 output_dir = pipe$cmd$sim_dir,
                 output_prefix = pipe$cmd$output_prefix,
-                wait = wait, echo = pipe$echo, eplus = pipe$eplus_ver
+                wait = wait, echo = pipe$echo, eplus = pipe$cmd$energyplus
             )
             list(action = "run", res = res)
         },
@@ -1905,7 +1923,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
                 weather = pipe$cmd$epw,
                 output_dir = pipe$cmd$sim_dir,
                 output_prefix = pipe$cmd$output_prefix,
-                wait = wait, echo = pipe$echo, eplus = pipe$eplus_ver
+                wait = wait, echo = pipe$echo, eplus = pipe$cmd$energyplus
             )
             list(action = "run", res = res)
         },
@@ -1919,7 +1937,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
                     output_suffix = pipe$output_suffix,
                     wait = wait, echo = pipe$echo,
                     annual = pipe$annual, design_day = pipe$design_day,
-                    idd = pipe$idd, eplus = pipe$eplus_ver,
+                    idd = pipe$idd, eplus = pipe$cmd$energyplus,
                     backend = pipe$api_setup %||% pipe$backend
                 )
             } else {
@@ -1931,7 +1949,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
                     output_suffix = pipe$output_suffix,
                     wait = wait, echo = pipe$echo,
                     annual = pipe$annual, design_day = pipe$design_day,
-                    idd = pipe$idd, eplus = pipe$eplus_ver
+                    idd = pipe$idd, eplus = pipe$cmd$energyplus
                 )
             }
             list(action = "run", res = res)
@@ -1950,7 +1968,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
                 eso = eso_in,
                 output_dir = pipe$cmd$sim_dir,
                 output_prefix = pipe$cmd$output_prefix,
-                wait = wait, echo = pipe$echo, eplus = pipe$eplus_ver
+                wait = wait, echo = pipe$echo, eplus = pipe$cmd$energyplus
             )
             list(action = "run", res = res)
         },
@@ -1967,7 +1985,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
                 output_dir = pipe$cmd$output_dir,
                 output_prefix = pipe$cmd$output_prefix,
                 output_suffix = pipe$output_suffix,
-                wait = wait, echo = pipe$echo, eplus = pipe$eplus_ver
+                wait = wait, echo = pipe$echo, eplus = pipe$cmd$energyplus
             )
             list(action = "run", res = res)
         },
@@ -1984,7 +2002,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
                 output_dir = pipe$cmd$output_dir,
                 output_prefix = pipe$cmd$output_prefix,
                 output_suffix = pipe$output_suffix,
-                wait = wait, echo = pipe$echo, eplus = pipe$eplus_ver
+                wait = wait, echo = pipe$echo, eplus = pipe$cmd$energyplus
             )
             list(action = "run", res = res)
         },
@@ -1997,7 +2015,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
                 bnd = pipe$res_eplus$file$bnd,
                 output_dir = pipe$cmd$sim_dir,
                 output_prefix = pipe$cmd$output_prefix,
-                wait = wait, echo = FALSE, eplus = pipe$eplus_ver
+                wait = wait, echo = FALSE, eplus = pipe$cmd$energyplus
             )
             list(action = "run", res = res)
         }
@@ -2999,7 +3017,7 @@ run_idf <- function(
         out$end_time <- res$end_time
         out$output_dir <- res$output_dir
         out$energyplus <- normalizePath(
-            file.path(res$energyplus, sprintf("energyplus%s", c(".exe", "")[c(is_windows(), !is_windows())]))
+            file.path(res$energyplus, eplus_exe_name(res$energyplus))
         )
         out$stdout <- unlist(res$run$stdout)
         # in case there is no stderr message

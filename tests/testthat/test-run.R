@@ -3305,3 +3305,62 @@ describe("run-api", {
         ctx$api$close()
     })
 })
+
+test_that("background runners resolve custom EnergyPlus paths before spawning workers", {
+    skip_on_cran()
+    skip_if_not(is_avail_eplus(LATEST_EPLUS_VER))
+
+    root <- tempfile("eplus-custom-bg-")
+    custom_dir <- file.path(root, "custom-eplus")
+    other_dir <- file.path(root, "other-eplus")
+    dir.create(custom_dir, recursive = TRUE)
+    dir.create(other_dir, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    idf_path <- file.path(root, "model.idf")
+    empty_idf()$save(idf_path)
+    epw_path <- file.path(root, "weather.epw")
+    writeLines("", epw_path)
+
+    old_eplus <- .globals$eplus
+    old_scanned <- .globals$eplus_scanned
+    old_dirs <- getOption("eplusr.eplus_dirs")
+    on.exit({
+        .globals$eplus <- old_eplus
+        .globals$eplus_scanned <- old_scanned
+        options(eplusr.eplus_dirs = old_dirs)
+    }, add = TRUE)
+
+    .globals$eplus <- list()
+    .globals$eplus_scanned <- FALSE
+    options(eplusr.eplus_dirs = NULL)
+
+    exe_name <- paste0("energyplus", if (is_windows()) ".exe" else "")
+    for (d in c(custom_dir, other_dir)) {
+        writeLines(paste0("!IDD_Version ", LATEST_EPLUS_VER), file.path(d, "Energy+.idd"))
+        p <- file.path(d, exe_name)
+        file.create(p)
+        if (!is_windows()) Sys.chmod(p, "755")
+    }
+    exe_custom <- normalizePath(file.path(custom_dir, exe_name), mustWork = TRUE)
+    exe_other <- normalizePath(file.path(other_dir, exe_name), mustWork = TRUE)
+
+    suppressMessages(use_eplus(custom_dir))
+
+    captured <- list()
+    local_mocked_bindings(
+        run_command = function(command, args = NULL, ...) {
+            captured <<- c(captured, list(args$eplus))
+            list(process = "mock_proc")
+        }
+    )
+
+    energyplus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = LATEST_EPLUS_VER)
+    EnergyPlus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = LATEST_EPLUS_VER, backend = "api")
+    eplus_job(idf_path, epw_path)$run(dir = root, wait = FALSE, echo = FALSE)
+    # Explicit directory path for a one-off background run must not mutate parent config
+    energyplus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = other_dir)
+
+    expect_identical(captured, list(exe_custom, exe_custom, exe_custom, exe_other))
+    expect_identical(eplus_config(LATEST_EPLUS_VER)$dir, normalizePath(custom_dir))
+})
