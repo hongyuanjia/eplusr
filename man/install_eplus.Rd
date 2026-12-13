@@ -41,9 +41,9 @@ Default: \code{"."}.
 of EnergyPlus installation, i.e. the \strong{parent} directory of
 \code{EnergyPlusVX-Y-0} on Windows and \code{EnergyPlus-X-Y-0} on Linux and macOS.
 If \code{NULL}, the default installation path will be used.
-See details for more information. Please note that \code{dir} only works
-when on macOS and EnergyPlus will always be installed into the default
-location. Default: \code{NULL}.
+See details for more information. Please note that on macOS, \code{dir} only
+works when \code{portable} is \code{TRUE}; otherwise EnergyPlus will always be
+installed into the default location. Default: \code{NULL}.
 }}
 
 \item{force}{Whether to install EnergyPlus even if it has already been

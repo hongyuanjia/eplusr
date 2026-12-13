@@ -30,9 +30,9 @@ NULL
 #'     of EnergyPlus installation, i.e. the **parent** directory of
 #'     `EnergyPlusVX-Y-0` on Windows and `EnergyPlus-X-Y-0` on Linux and macOS.
 #'     If `NULL`, the default installation path will be used.
-#'     See details for more information. Please note that `dir` only works
-#'     when on macOS and EnergyPlus will always be installed into the default
-#'     location. Default: `NULL`.
+#'     See details for more information. Please note that on macOS, `dir` only
+#'     works when `portable` is `TRUE`; otherwise EnergyPlus will always be
+#'     installed into the default location. Default: `NULL`.
 #'
 #' @param force Whether to install EnergyPlus even if it has already been
 #'        installed. Setting to `TRUE` if you want to install the downloaded
@@ -541,23 +541,21 @@ macos_qt_installer_exec <- function(mount_dir, no_ext) {
 install_eplus_macos <- function(ver, exec, local = FALSE, dir = NULL, portable = FALSE) {
     ver <- standardize_ver(ver)
     no_ext <- tools::file_path_sans_ext(basename(exec))
-
-    if ((portable && is.null(dir)) || (!portable && ver >= "9.1")) {
-        ver_dash <- gsub(".", "-", ver, fixed = TRUE)
-        if (local) {
-            dir <- normalizePath(file.path("~/Applications", paste0("EnergyPlus-", ver_dash)), mustWork = FALSE)
-        } else {
-            dir <- file.path("/Applications", paste0("EnergyPlus-", ver_dash))
-        }
-    }
+    ver_dash <- gsub(".", "-", ver, fixed = TRUE)
+    default_parent <- if (local) "~/Applications" else "/Applications"
 
     if (portable) {
+        parent <- if (is.null(dir)) default_parent else dir
+        dir <- file.path(parent, paste0("EnergyPlus-", ver_dash))
         if (!dir.exists(dir)) dir.create(dir, recursive = TRUE)
         dir <- normalizePath(dir, mustWork = TRUE)
 
         # install using the portable version
         res <- install_eplus_portable(ver, exec, dir)
     } else {
+        if (ver >= "9.1") {
+            dir <- normalizePath(file.path(default_parent, paste0("EnergyPlus-", ver_dash)), mustWork = FALSE)
+        }
         # mount
         res <- macos_mount_dmg(exec, no_ext)
         if (res != 0L) return(res)
@@ -940,10 +938,11 @@ uninstall_eplus_portable <- function(ver, dir) {
 #' will locate EnergyPlus installations in default installation locations and
 #' extra locations set via `options(eplusr.eplus_dirs = ...)`.
 #'
-#' `locate_eplus()` re-searches all EnergyPlus installations at the **default**
-#' locations and any extra `dirs`, and returns versions of EnergyPlus it finds.
-#' Extra search locations can also be configured for the session using
-#' `options(eplusr.eplus_dirs = ...)`.
+#' `locate_eplus()` searches EnergyPlus installations in priority order:
+#' explicit `dirs`, `options(eplusr.eplus_dirs = ...)`, user-level default
+#' locations, and system-level default locations. Existing manual registrations
+#' from `use_eplus(path)` are preserved, while previously auto-discovered
+#' entries can be updated when explicit `dirs` are provided.
 #'
 #' `is_avail_eplus()` checks if the specified version of EnergyPlus is
 #' available or not.
@@ -1003,19 +1002,40 @@ use_eplus <- function(eplus) {
 
         ver <- found$version
         eplus_dir <- found$dir
+        source <- "auto"
     } else if (is_eplus_path(eplus)) {
         ver <- get_ver_from_eplus_path(eplus)
         eplus_dir <- eplus
+        source <- "manual"
     } else {
         abort("`eplus` should be either a valid EnergyPlus version or an EnergyPlus installation path.")
     }
 
+    invisible(register_eplus_config(ver, eplus_dir, source = source))
+}
+# }}}
+# eplus_exe_name {{{
+# Return the actual EnergyPlus executable filename in `dir`, honoring both
+# lowercase and capitalized variants on case-sensitive filesystems.
+eplus_exe_name <- function(dir) {
+    cands <- paste0(c("energyplus", "EnergyPlus"), if (is_windows()) ".exe" else "")
+    hit <- cands[file.exists(file.path(dir, cands))]
+    if (length(hit)) hit[[1L]] else cands[[1L]]
+}
+# }}}
+# register_eplus_config {{{
+# Store a resolved EnergyPlus installation in .globals$eplus while tagging
+# whether it came from auto-discovery ("auto") or an explicit path ("manual").
+register_eplus_config <- function(ver, eplus_dir, source = c("auto", "manual")) {
+    source <- match.arg(source)
     eplus_dir <- normalizePath(eplus_dir)
-    exe <- paste0("energyplus", if (is_windows()) ".exe" else "")
+    exe <- eplus_exe_name(eplus_dir)
     res <- list(version = ver, dir = eplus_dir, exe = exe)
+    stored <- res
+    attr(stored, "source") <- source
 
     ori <- .globals$eplus[[as.character(ver)]]
-    .globals$eplus[[as.character(ver)]] <- res
+    .globals$eplus[[as.character(ver)]] <- stored
 
     if (is.null(ori)) {
         verbose_info("EnergyPlus v", ver, " located at ", surround(eplus_dir),
@@ -1037,7 +1057,7 @@ use_eplus <- function(eplus) {
         )
     }
 
-    invisible(res)
+    res
 }
 # }}}
 
@@ -1057,7 +1077,9 @@ eplus_config <- function(ver) {
         return(list())
     }
 
-    .globals$eplus[[as.character(ver_m)]]
+    res <- .globals$eplus[[as.character(ver_m)]]
+    attr(res, "source") <- NULL
+    res
 }
 # }}}
 
@@ -1090,25 +1112,22 @@ is_avail_eplus <- function(ver) {
 #' @export
 # locate_eplus {{{
 locate_eplus <- function(dirs = NULL) {
-    find_eplus <- function(ver) {
-        if (!is.na(convert_to_eplus_ver(ver, all_ver = names(.globals$eplus)))) {
-            return(NULL)
+    for (ver in rev(ALL_EPLUS_RELEASE_COMMIT$version)) {
+        cached_ver <- convert_to_eplus_ver(ver, all_ver = names(.globals$eplus))
+        if (!is.na(cached_ver)) {
+            cached <- .globals$eplus[[as.character(cached_ver)]]
+            if (identical(attr(cached, "source"), "manual")) {
+                next
+            }
         }
 
-        suppressMessages(tryCatch(use_eplus(ver),
-            error = function(e) NULL))
-    }
-
-    dirs <- eplus_extra_dirs(dirs)
-    lapply(rev(ALL_EPLUS_RELEASE_COMMIT$version), find_eplus)
-    if (length(dirs)) {
-        lapply(rev(ALL_EPLUS_RELEASE_COMMIT$version), function(ver) {
-            found <- find_eplus_install(ver, dirs = dirs, default = FALSE)
-            if (!is.null(found) &&
-                is.na(convert_to_eplus_ver(found$version, all_ver = names(.globals$eplus)))) {
-                suppressMessages(use_eplus(found$dir))
-            }
-        })
+        found <- find_eplus_install(ver, dirs = dirs, default = TRUE)
+        if (!is.null(found)) {
+            suppressMessages(tryCatch(
+                register_eplus_config(found$version, found$dir, source = "auto"),
+                error = function(e) NULL
+            ))
+        }
     }
 
     .globals$eplus_scanned <- TRUE
@@ -1130,7 +1149,7 @@ find_eplus_install <- function(ver, dirs = NULL, default = TRUE) {
 
     paths <- paths[keep]
     vers <- numeric_version(vers[keep])
-    i <- max(order(vers))
+    i <- which(vers == max(vers))[[1L]]
 
     list(version = vers[i], dir = paths[i])
 }
@@ -1138,13 +1157,14 @@ find_eplus_install <- function(ver, dirs = NULL, default = TRUE) {
 # eplus_install_candidates {{{
 eplus_install_candidates <- function(ver, dirs = NULL, default = TRUE) {
     paths <- character()
-    if (default) {
-        paths <- c(eplus_default_path(ver, local = TRUE), eplus_default_path(ver))
-    }
 
     extra <- eplus_extra_dirs(dirs)
     if (length(extra)) {
         paths <- c(paths, eplus_extra_candidates(ver, extra))
+    }
+
+    if (default) {
+        paths <- c(paths, eplus_default_path(ver, local = TRUE), eplus_default_path(ver))
     }
 
     unique(paths[!is.na(paths) & nzchar(paths)])
@@ -1152,7 +1172,7 @@ eplus_install_candidates <- function(ver, dirs = NULL, default = TRUE) {
 # }}}
 # eplus_extra_dirs {{{
 eplus_extra_dirs <- function(dirs = NULL) {
-    dirs <- c(getOption("eplusr.eplus_dirs"), dirs)
+    dirs <- c(dirs, getOption("eplusr.eplus_dirs"))
     dirs <- path.expand(as.character(dirs))
     unique(dirs[!is.na(dirs) & nzchar(dirs)])
 }
@@ -1161,13 +1181,18 @@ eplus_extra_dirs <- function(dirs = NULL) {
 eplus_extra_candidates <- function(ver, dirs) {
     if (!length(dirs)) return(character())
 
-    exact <- dirs[is_eplus_path(dirs)]
-    parent <- dirs[dir.exists(dirs) & !is_eplus_path(dirs)]
-    child <- unlist(lapply(parent, function(dir) {
-        file.path(dir, eplus_dir_names(ver))
+    names <- eplus_dir_names(ver)
+    paths <- unlist(lapply(dirs, function(dir) {
+        if (is_eplus_path(dir)) {
+            dir
+        } else if (dir.exists(dir)) {
+            file.path(dir, names)
+        } else {
+            character()
+        }
     }), use.names = FALSE)
 
-    unique(c(exact, child))
+    unique(paths)
 }
 # }}}
 # eplus_dir_names {{{

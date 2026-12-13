@@ -80,6 +80,11 @@
   EnergyPlus v9.4+ models without losing object comments or altering unrelated
   file flags (#688).
 
+* Fix EnergyPlus discovery candidate priority and highest-version tie-breaking
+  in `locate_eplus()` and `use_eplus()`, align `install_eplus(..., portable =
+  TRUE, dir = ...)` on macOS to append `EnergyPlus-X-Y-Z`, and resolve custom
+  EnergyPlus paths before spawning background `callr` workers (#689).
+
 * `save_job(..., relative = TRUE)` now encodes sibling and ancestor paths using
   portable `/` relative paths, encodes `ParametricJob` run-case weather paths
   relatively, and omits host-local EnergyPlus executable paths for cross-host
