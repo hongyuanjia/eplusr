@@ -146,6 +146,9 @@ test_that("can fall back across installed IDD locations", {
     expect_true(file.rename(f1_bak, f1))
 
     # Verify the error and auto-selection paths when an updater IDD is absent.
+    # Restrict discovery to LATEST_EPLUS_VER so other installed EnergyPlus
+    # versions (e.g. 9.0 or 9.5) cannot mask the missing updater IDD.
+    withr::local_envvar(EPLUSR_EPLUS_VERSIONS = LATEST_EPLUS_VER)
     rm_global_cache("eplus")
     use_eplus(LATEST_EPLUS_VER)
     rm_global_cache("idd")
@@ -153,10 +156,6 @@ test_that("can fall back across installed IDD locations", {
     f2_bak <- paste0(f2, ".bak")
     expect_true(file.rename(f2, f2_bak))
     on.exit(if (file.exists(f2_bak)) file.rename(f2_bak, f2), add = TRUE)
-    # Force the updater path even when this machine also has EnergyPlus 9.0.
-    local_mocked_bindings(
-        is_avail_eplus = function(ver) standardize_ver(ver)[, 1:2] != "9.0"
-    )
     expect_error(use_idd("9.0"), class = "eplusr_error_locate_idd")
     expect_s3_class(use_idd("9.0", "auto"), "Idd")
     expect_true(file.rename(f2_bak, f2))

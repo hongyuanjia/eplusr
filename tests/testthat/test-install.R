@@ -321,18 +321,9 @@ test_that("EPLUSR_* discovery env vars propagate cleanly to callr child processe
             EPLUSR_EPLUS_VERSIONS = "23.2.0,24.2.0,25.1.0"
         )
 
-        pkg_root <- if (requireNamespace("pkgload", quietly = TRUE) && pkgload::is_dev_package("eplusr")) {
-            getNamespaceInfo(asNamespace("eplusr"), "path")
-        } else {
-            NULL
-        }
-
         home_env <- if (is_windows()) c(LOCALAPPDATA = fake_home) else c(HOME = fake_home)
         res <- withr::with_envvar(home_env, callr::r(
-            function(pkg_root) {
-                if (!is.null(pkg_root)) {
-                    pkgload::load_all(pkg_root, quiet = TRUE)
-                }
+            function() {
                 err_cls <- tryCatch(
                     {
                         eplusr::eplus_config("26.2.0")
@@ -358,9 +349,7 @@ test_that("EPLUSR_* discovery env vars propagate cleanly to callr child processe
                     avail_262 = avail_262,
                     err_cls = err_cls
                 )
-            },
-            args = list(pkg_root = pkg_root),
-            libpath = .libPaths()
+            }
         ))
 
         expect_identical(res$avail, c("24.2.0", "25.1.0"))
