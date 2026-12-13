@@ -906,8 +906,10 @@ job_model_store_models <- function(x = NULL) {
     x
 }
 
+# Normalize a JobModelStore cases table, returning a typed empty table when
+# absent or zero-row so adding columns never creates a phantom row.
 job_model_store_cases <- function(x = NULL) {
-    if (is.null(x)) {
+    if (is.null(x) || !nrow(x <- setDT(x))) {
         return(data.table(
             case_index = integer(),
             model_id = integer(),
@@ -916,7 +918,6 @@ job_model_store_cases <- function(x = NULL) {
         ))
     }
 
-    x <- setDT(x)
     if (!"run_path" %in% names(x)) set(x, NULL, "run_path", NA_character_)
     x
 }

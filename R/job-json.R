@@ -1611,7 +1611,9 @@ job_json_restore_parametric_job <- function(manifest, base) {
         inputs$weather, base)
 
     model_cases <- job_json_decode_model_cases(manifest$parametric$model_cases)
-    if (!nrow(model_cases) && store$has_cases()) {
+    # Reconstruct legacy model_cases only when the field is absent; preserve an
+    # explicitly empty array (e.g., seed-only multi-weather parametric jobs).
+    if (is.null(manifest$parametric$model_cases) && store$has_cases()) {
         model_cases <- data.table(
             model_index = seq_len(store$case_count()),
             model_id = store$case_model_ids(),

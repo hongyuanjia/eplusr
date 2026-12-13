@@ -441,6 +441,30 @@ test_that("save_job(snapshot = FALSE) skips snapshots, keeps portable references
         c("../models/case_1/case_1.idf", "../models/case_2/case_2.idf")
     )
     expect_s3_class(read_job(p_param2, validate = TRUE), "ParametricJob")
+
+    # 4. Seed-only ParametricJob (1-EPW and 2-EPW) round-trips cleanly with snapshot = FALSE
+    epw2_path <- file.path(moved, "data-raw", "weather2.epw")
+    writeLines("", epw2_path)
+    moved_idf1 <- file.path(moved, "data-raw", "model1.idf")
+    moved_epw1 <- file.path(moved, "data-raw", "weather.epw")
+
+    seed1 <- param_job(moved_idf1, moved_epw1)
+    p_seed1 <- file.path(moved, "data", "sim", "seed1.json")
+    save_job(seed1, p_seed1, snapshot = FALSE, relative = TRUE)
+    r_seed1 <- read_job(p_seed1, validate = TRUE)
+    expect_s3_class(r_seed1, "ParametricJob")
+    expect_null(with_silent(r_seed1$models()))
+    expect_null(with_silent(r_seed1$cases()))
+    expect_true(r_seed1$seed()$is_valid_class("Output:SQLite"))
+
+    seed2 <- param_job(moved_idf1, c(moved_epw1, epw2_path))
+    p_seed2 <- file.path(moved, "data", "sim", "seed2.json")
+    save_job(seed2, p_seed2, snapshot = FALSE, relative = TRUE)
+    r_seed2 <- read_job(p_seed2, validate = TRUE)
+    expect_s3_class(r_seed2, "ParametricJob")
+    expect_null(with_silent(r_seed2$models()))
+    expect_null(with_silent(r_seed2$cases()))
+    expect_equal(r_seed2$cases("run"), seed2$cases("run"))
 })
 
 test_that("save_job(snapshot = FALSE) validates candidate identity, copy_external, and relative materialization", {
