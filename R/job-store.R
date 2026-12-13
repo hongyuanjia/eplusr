@@ -220,6 +220,13 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
             invisible(self)
         },
 
+        set_case_run_paths = function(paths) {
+            assert_character(paths)
+            assert_same_len(paths, private$m_cases$model_id)
+            set(private$m_cases, NULL, "run_path", as.character(paths))
+            invisible(self)
+        },
+
         invalidate_cases = function(reason) {
             private$m_cases_valid <- FALSE
             private$m_invalid_reason <- reason
@@ -605,6 +612,89 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
             )
         },
 
+        reference = function(hash = TRUE, model_ids = NULL) {
+            assert_flag(hash)
+            models <- data.table::copy(private$m_models)
+            cases <- data.table::copy(private$m_cases)
+
+            keep_ids <- unique(c(
+                private$m_seed_model_id,
+                cases$model_id,
+                if (!is.null(model_ids)) as.integer(model_ids)
+            ))
+            keep_ids <- keep_ids[!is.na(keep_ids)]
+            if (length(keep_ids)) {
+                models <- models[models$model_id %in% keep_ids]
+            }
+
+            n_mod <- nrow(models)
+            if (n_mod) {
+                dests <- rep.int(NA_character_, n_mod)
+                run_paths <- cases$run_path
+                case_mids <- cases$model_id
+
+                for (i in seq_len(n_mod)) {
+                    mid <- models$model_id[[i]]
+                    cands <- character()
+                    if (length(case_mids)) {
+                        rp <- run_paths[case_mids == mid]
+                        rp <- rp[!is.na(rp) & nzchar(rp)]
+                        if (length(rp)) cands <- c(cands, rp)
+                    }
+                    sp <- models$source_path[[i]]
+                    if (!is.na(sp) && nzchar(sp)) cands <- c(cands, sp)
+                    pp <- models$prepared_path[[i]]
+                    if (!is.na(pp) && nzchar(pp)) cands <- c(cands, pp)
+
+                    cands <- unique(cands)
+                    if (length(cands)) {
+                        ex <- utils::file_test("-f", cands)
+                        if (any(ex)) {
+                            ex_cands <- cands[ex]
+                            ok <- !job_model_store_is_under(ex_cands, private$m_root)
+                            if (any(ok)) {
+                                dests[[i]] <- ex_cands[which(ok)[[1L]]]
+                            }
+                        }
+                    }
+                }
+
+                missing_idx <- which(is.na(dests))
+                if (length(missing_idx)) {
+                    labels <- models$name[missing_idx]
+                    no_nm <- is.na(labels) | !nzchar(labels)
+                    if (any(no_nm)) {
+                        labels[no_nm] <- sprintf("model #%d (%s)",
+                            models$model_id[missing_idx[no_nm]],
+                            models$role[missing_idx[no_nm]])
+                    }
+                    abort(paste0(
+                        "Cannot save job with `snapshot = FALSE` because ",
+                        length(missing_idx), " model(s) only exist in the temporary model store ",
+                        "and have no existing on-disk file path: ",
+                        collapse_chr(labels), ".\n",
+                        "Run or save the job models to disk first, or use `snapshot = TRUE`."
+                    ), "job_json_snapshot_required")
+                }
+
+                dests <- normalizePath(dests, mustWork = TRUE)
+                info <- file.info(dests)
+                sigs <- if (isTRUE(hash)) unname(tools::md5sum(dests)) else rep.int(NA_character_, n_mod)
+                set(models, NULL, "prepared_path", dests)
+                set(models, NULL, "signature", sigs)
+                set(models, NULL, "size", as.numeric(info$size))
+                set(models, NULL, "mtime", as.POSIXct(info$mtime, tz = "UTC"))
+            }
+
+            list(
+                seed_model_id = private$m_seed_model_id,
+                cases_valid = private$m_cases_valid,
+                invalid_reason = private$m_invalid_reason,
+                models = models,
+                cases = cases
+            )
+        },
+
         first_prepared_path = function() {
             if (nrow(private$m_cases)) return(self$case_model_paths()[[1L]])
             if (!is.null(private$m_seed_model_id)) return(self$model_prepared_path(private$m_seed_model_id))
@@ -834,6 +924,20 @@ job_model_store_ext_class_regex <- function() {
 
 job_model_store_is_abs_path <- function(path) {
     grepl("^(/|[A-Za-z]:[/\\\\]|\\\\\\\\)", path)
+}
+
+job_model_store_is_under <- function(path, root) {
+    if (is.null(root) || is.na(root) || !nzchar(root)) {
+        return(rep.int(FALSE, length(path)))
+    }
+    r <- normalizePath(root, winslash = "/", mustWork = FALSE)
+    r <- sub("/+$", "", r)
+    p <- normalizePath(path, winslash = "/", mustWork = FALSE)
+    if (is_windows()) {
+        r <- tolower(r)
+        p <- tolower(p)
+    }
+    p == r | startsWith(p, paste0(r, "/"))
 }
 
 job_model_store_ext_fixed_pats <- function() {

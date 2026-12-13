@@ -5,7 +5,14 @@
 \alias{read_job}
 \title{Save and Read EnergyPlus Job Manifests}
 \usage{
-save_job(x, path = NULL, overwrite = FALSE, relative = TRUE, hash = TRUE)
+save_job(
+  x,
+  path = NULL,
+  overwrite = FALSE,
+  relative = TRUE,
+  hash = TRUE,
+  snapshot = TRUE
+)
 
 read_job(path, validate = TRUE, verify = c("warn", "error", "ignore"))
 }
@@ -24,6 +31,12 @@ host-local EnergyPlus executable paths omitted for portability).}
 
 \item{hash}{Whether to hash existing EnergyPlus result files. File size and
 modification time are still recorded when \code{FALSE}.}
+
+\item{snapshot}{Whether to copy prepared models into a
+\verb{<stem>_files/model_store/} directory beside the manifest. When \code{FALSE},
+the manifest references existing on-disk model paths instead of creating a
+snapshot directory, and errors if any active model only exists in the
+temporary model store.}
 
 \item{validate}{Whether to validate the JSON manifest against eplusr's job
 manifest schema before restoring the object.}
@@ -55,10 +68,15 @@ removed.
 }
 \section{Model snapshots}{
 
-The manifest stores a prepared model snapshot store for \link{EplusJob},
-\link{EplusGroupJob}, and \link{ParametricJob}. For \link{ParametricJob}, arbitrary R
-measure functions passed to \verb{$apply_measure()} are not serialized; the
-restored job uses the generated model snapshots and stored case data.
+By default (\code{snapshot = TRUE}), the manifest copies prepared models from the
+internal model store into a \verb{<stem>_files/model_store/} directory beside the
+manifest for \link{EplusJob}, \link{EplusGroupJob}, and \link{ParametricJob}. When
+\code{snapshot = FALSE}, no snapshot directory is created and the manifest instead
+references existing on-disk model paths (\code{run_path} or \code{source_path}), which
+avoids redundant IDF copies when external workflows already track the input
+or materialized models. For \link{ParametricJob}, arbitrary R measure functions
+passed to \verb{$apply_measure()} are not serialized; the restored job uses the
+stored or referenced model files and case data.
 }
 
 \examples{

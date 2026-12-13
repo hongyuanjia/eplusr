@@ -318,3 +318,193 @@ test_that("save_job(hash = FALSE), snapshot(hash = FALSE), and vectorized file v
     expect_equal(chg_meta$problem, "metadata_changed")
     expect_equal(chg_meta$type, "eso")
 })
+
+test_that("save_job(snapshot = FALSE) skips snapshots, keeps portable references, and guards temp-only models", {
+    skip_on_cran()
+
+    parent <- tempfile("eplusr-nosnap-")
+    proj <- file.path(parent, "proj")
+    raw_dir <- file.path(proj, "data-raw")
+    sim_dir <- file.path(proj, "data", "sim")
+    model_dir <- file.path(proj, "data", "models")
+    dir.create(raw_dir, recursive = TRUE)
+    dir.create(sim_dir, recursive = TRUE)
+    on.exit(unlink(parent, recursive = TRUE), add = TRUE)
+
+    idf1 <- file.path(raw_dir, "model1.idf")
+    idf2 <- file.path(raw_dir, "model2.idf")
+    epw_path <- file.path(raw_dir, "weather.epw")
+    empty_idf(LATEST_EPLUS_VER)$save(idf1)
+    empty_idf(LATEST_EPLUS_VER)$save(idf2)
+    writeLines("", epw_path)
+
+    # 1. EplusJob: no <stem>_files created, portable relative reference, survives move
+    job <- eplus_job(idf1, epw_path)
+    p_job <- file.path(sim_dir, "single.json")
+    expect_equal(
+        normalizePath(save_job(job, p_job, snapshot = FALSE, relative = TRUE)),
+        normalizePath(p_job)
+    )
+    expect_false(dir.exists(file.path(sim_dir, "single_files")))
+
+    m_job <- jsonlite::fromJSON(p_job,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    expect_identical(m_job$inputs$model_store$models[[1L]]$source_path, "../../data-raw/model1.idf")
+    expect_identical(m_job$inputs$model_store$models[[1L]]$prepared_path, "../../data-raw/model1.idf")
+
+    r_job <- read_job(p_job, validate = TRUE)
+    expect_s3_class(r_job, "EplusJob")
+    expect_equal(r_job$path(), job$path())
+    expect_equal(r_job$status(), job$status())
+
+    # 2. EplusGroupJob: no <stem>_files created, round-trips cleanly
+    group <- group_job(c(idf1, idf2), epw_path)
+    p_grp <- file.path(sim_dir, "group.json")
+    save_job(group, p_grp, snapshot = FALSE, relative = TRUE)
+    expect_false(dir.exists(file.path(sim_dir, "group_files")))
+
+    m_grp <- jsonlite::fromJSON(p_grp,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    expect_identical(
+        vapply(m_grp$inputs$model_store$models, `[[`, character(1L), "prepared_path"),
+        c("../../data-raw/model1.idf", "../../data-raw/model2.idf")
+    )
+
+    r_grp <- read_job(p_grp, validate = TRUE)
+    expect_s3_class(r_grp, "EplusGroupJob")
+    expect_equal(r_grp$status()[1:5], group$status()[1:5])
+    expect_equal(nrow(r_grp$status()$job_status), 2L)
+
+    # 3. ParametricJob: unrun/unsaved temp-only models must error cleanly
+    param <- param_job(idf1, epw_path)
+    param$apply_measure(function(idf, num) idf, num = 1:2, .names = "old")
+    p_unrun <- file.path(sim_dir, "param_unrun.json")
+    expect_error(
+        save_job(param, p_unrun, snapshot = FALSE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+    expect_false(file.exists(p_unrun))
+    expect_false(dir.exists(file.path(sim_dir, "param_unrun_files")))
+
+    # Re-apply measure (leaving superseded temp models in store) and materialize active cases
+    param$apply_measure(function(idf, num) idf, num = 1:2, .names = "case")
+    param$save(model_dir)
+
+    p_param <- file.path(sim_dir, "param.json")
+    save_job(param, p_param, snapshot = FALSE, relative = TRUE)
+    expect_false(dir.exists(file.path(sim_dir, "param_files")))
+
+    m_param <- jsonlite::fromJSON(p_param,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    expect_length(m_param$inputs$model_store$models, 3L)
+    expect_identical(
+        vapply(m_param$inputs$model_store$models, `[[`, character(1L), "prepared_path"),
+        c("../../data-raw/model1.idf", "../models/case_1/case_1.idf", "../models/case_2/case_2.idf")
+    )
+
+    # Move the whole project and verify all three job manifests restore cleanly
+    moved <- file.path(parent, "moved_proj")
+    expect_true(file.rename(proj, moved))
+
+    r_job_m <- read_job(file.path(moved, "data", "sim", "single.json"), validate = TRUE)
+    expect_identical(unname(r_job_m$path("idf")), normalizePath(file.path(moved, "data-raw", "model1.idf")))
+
+    r_grp_m <- read_job(file.path(moved, "data", "sim", "group.json"), validate = TRUE)
+    expect_equal(nrow(r_grp_m$status()$job_status), 2L)
+
+    r_param_m <- read_job(file.path(moved, "data", "sim", "param.json"), validate = TRUE)
+    expect_s3_class(r_param_m, "ParametricJob")
+    expect_equal(names(r_param_m$models()), c("case_1", "case_2"))
+    expect_equal(r_param_m$cases(), param$cases())
+    expect_equal(nrow(r_param_m$cases("run")), nrow(param$cases("run")))
+
+    # Re-saving a restored snapshot = FALSE ParametricJob preserves references without snapshots
+    p_param2 <- file.path(moved, "data", "sim", "param_resaved.json")
+    expect_silent(save_job(r_param_m, p_param2, snapshot = FALSE, relative = TRUE))
+    expect_false(dir.exists(file.path(moved, "data", "sim", "param_resaved_files")))
+    expect_s3_class(read_job(p_param2, validate = TRUE), "ParametricJob")
+})
+
+test_that("save_job(snapshot = FALSE) restores completed EplusJob, EplusGroupJob, and ParametricJob outputs", {
+    skip_on_cran()
+    skip_if_not_integration()
+    skip_if_not(is_avail_eplus(LATEST_EPLUS_VER))
+
+    parent <- tempfile("eplusr-nosnap-run-")
+    proj <- file.path(parent, "proj")
+    raw_dir <- file.path(proj, "data-raw")
+    sim_single <- file.path(proj, "data", "sim", "single")
+    sim_group <- file.path(proj, "data", "sim", "group")
+    sim_param <- file.path(proj, "data", "sim", "param")
+    dir.create(raw_dir, recursive = TRUE)
+    dir.create(sim_single, recursive = TRUE)
+    dir.create(sim_group, recursive = TRUE)
+    dir.create(sim_param, recursive = TRUE)
+    on.exit(unlink(parent, recursive = TRUE), add = TRUE)
+
+    # Use a 1-day RunPeriod copy of 1ZoneUncontrolled.idf for fast full output generation
+    seed_idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf", strict = TRUE))
+    seed_idf$set(RunPeriod := list(begin_month = 1L, begin_day_of_month = 1L,
+        end_month = 1L, end_day_of_month = 1L))
+    idf_path <- file.path(raw_dir, "model.idf")
+    seed_idf$save(idf_path)
+    epw_path <- file.path(raw_dir, "weather.epw")
+    expect_true(file.copy(
+        path_eplus_weather(LATEST_EPLUS_VER, "USA_CO_Golden-NREL.724666_TMY3.epw"),
+        epw_path
+    ))
+
+    # 1. Completed EplusJob
+    job <- eplus_job(idf_path, epw_path)
+    job$run(dir = sim_single, echo = FALSE)
+    p_single <- file.path(sim_single, "job.json")
+    save_job(job, p_single, snapshot = FALSE, relative = TRUE, hash = TRUE)
+    expect_false(dir.exists(file.path(sim_single, "job_files")))
+
+    # 2. Completed EplusGroupJob
+    group <- group_job(idf_path, epw_path)
+    group$run(dir = sim_group, echo = FALSE)
+    p_group <- file.path(sim_group, "group.json")
+    save_job(group, p_group, snapshot = FALSE, relative = TRUE, hash = TRUE)
+    expect_false(dir.exists(file.path(sim_group, "group_files")))
+
+    # 3. Completed ParametricJob
+    param <- param_job(idf_path, epw_path)
+    param$apply_measure(function(idf, num) idf, num = 1:2, .names = "case")
+    param$run(dir = sim_param, echo = FALSE)
+    p_param <- file.path(sim_param, "param.json")
+    save_job(param, p_param, snapshot = FALSE, relative = TRUE, hash = TRUE)
+    expect_false(dir.exists(file.path(sim_param, "param_files")))
+
+    # Move entire project before restoring to verify portability + full output readers
+    moved <- file.path(parent, "moved_proj")
+    expect_true(file.rename(proj, moved))
+
+    r_job <- read_job(file.path(moved, "data", "sim", "single", "job.json"),
+        validate = TRUE, verify = "error")
+    expect_true(r_job$status()$successful)
+    expect_s3_class(r_job$errors(), "ErrFile")
+    expect_gt(nrow(r_job$report_data()), 0L)
+    expect_gt(nrow(r_job$tabular_data()), 0L)
+    expect_s3_class(r_job$read_rdd(), "RddFile")
+    expect_s3_class(r_job$read_mdd(), "MddFile")
+
+    r_grp <- read_job(file.path(moved, "data", "sim", "group", "group.json"),
+        validate = TRUE, verify = "error")
+    expect_true(r_grp$status()$successful)
+    expect_s3_class(r_grp$errors()[[1L]], "ErrFile")
+    expect_gt(nrow(r_grp$report_data()), 0L)
+    expect_gt(nrow(r_grp$tabular_data()), 0L)
+    expect_gt(nrow(r_grp$read_rdd()), 0L)
+    expect_gt(nrow(r_grp$read_mdd()), 0L)
+
+    r_param <- read_job(file.path(moved, "data", "sim", "param", "param.json"),
+        validate = TRUE, verify = "error")
+    expect_true(r_param$status()$successful)
+    expect_equal(r_param$cases(), param$cases())
+    expect_length(r_param$errors(), 2L)
+    expect_gt(nrow(r_param$report_data()), 0L)
+    expect_gt(nrow(r_param$tabular_data()), 0L)
+    expect_equal(unique(r_param$read_rdd()$case), c("case_1", "case_2"))
+    expect_equal(unique(r_param$read_mdd()$case), c("case_1", "case_2"))
+})

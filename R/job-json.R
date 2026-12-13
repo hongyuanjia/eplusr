@@ -19,10 +19,15 @@ NULL
 #' removed.
 #'
 #' @section Model snapshots:
-#' The manifest stores a prepared model snapshot store for [EplusJob],
-#' [EplusGroupJob], and [ParametricJob]. For [ParametricJob], arbitrary R
-#' measure functions passed to `$apply_measure()` are not serialized; the
-#' restored job uses the generated model snapshots and stored case data.
+#' By default (`snapshot = TRUE`), the manifest copies prepared models from the
+#' internal model store into a `<stem>_files/model_store/` directory beside the
+#' manifest for [EplusJob], [EplusGroupJob], and [ParametricJob]. When
+#' `snapshot = FALSE`, no snapshot directory is created and the manifest instead
+#' references existing on-disk model paths (`run_path` or `source_path`), which
+#' avoids redundant IDF copies when external workflows already track the input
+#' or materialized models. For [ParametricJob], arbitrary R measure functions
+#' passed to `$apply_measure()` are not serialized; the restored job uses the
+#' stored or referenced model files and case data.
 #'
 #' @param x An [EplusJob], [EplusGroupJob], or [ParametricJob].
 #' @param path A JSON file path. If `NULL`, a default file name is used in the
@@ -34,6 +39,11 @@ NULL
 #'   host-local EnergyPlus executable paths omitted for portability).
 #' @param hash Whether to hash existing EnergyPlus result files. File size and
 #'   modification time are still recorded when `FALSE`.
+#' @param snapshot Whether to copy prepared models into a
+#'   `<stem>_files/model_store/` directory beside the manifest. When `FALSE`,
+#'   the manifest references existing on-disk model paths instead of creating a
+#'   snapshot directory, and errors if any active model only exists in the
+#'   temporary model store.
 #' @param validate Whether to validate the JSON manifest against eplusr's job
 #'   manifest schema before restoring the object.
 #' @param verify How to handle saved EnergyPlus result files whose current
@@ -55,10 +65,11 @@ NULL
 #'
 #' @export
 save_job <- function(x, path = NULL, overwrite = FALSE, relative = TRUE,
-                     hash = TRUE) {
+                     hash = TRUE, snapshot = TRUE) {
     checkmate::assert_flag(overwrite)
     checkmate::assert_flag(relative)
     checkmate::assert_flag(hash)
+    checkmate::assert_flag(snapshot)
 
     if (!job_json_is_supported_job(x)) {
         abort("'x' must be an EplusJob, EplusGroupJob, or ParametricJob object.",
@@ -95,7 +106,7 @@ save_job <- function(x, path = NULL, overwrite = FALSE, relative = TRUE,
     }
 
     manifest <- job_json_manifest(x, path, overwrite = overwrite,
-        relative = relative, hash = hash)
+        relative = relative, hash = hash, snapshot = snapshot)
     job_json_validate_manifest(manifest)
 
     jsonlite::write_json(
@@ -981,7 +992,7 @@ job_json_default_path <- function(x) {
     normalizePath(file.path(dir, file), mustWork = FALSE)
 }
 
-job_json_manifest <- function(x, path, overwrite, relative, hash) {
+job_json_manifest <- function(x, path, overwrite, relative, hash, snapshot = TRUE) {
     priv <- get_priv_env(x)
     base <- dirname(path)
     kind <- job_json_kind(x)
@@ -994,9 +1005,12 @@ job_json_manifest <- function(x, path, overwrite, relative, hash) {
         created_at = job_json_format_time(current()),
         paths_relative_to = if (relative) "." else NULL,
         inputs = switch(kind,
-            EplusJob = job_json_eplus_inputs(priv, path, overwrite, relative, hash = hash),
-            EplusGroupJob = job_json_group_inputs(priv, path, overwrite, relative, hash = hash),
-            ParametricJob = job_json_parametric_inputs(priv, path, overwrite, relative, hash = hash)
+            EplusJob = job_json_eplus_inputs(priv, path, overwrite, relative,
+                hash = hash, snapshot = snapshot),
+            EplusGroupJob = job_json_group_inputs(priv, path, overwrite, relative,
+                hash = hash, snapshot = snapshot),
+            ParametricJob = job_json_parametric_inputs(priv, path, overwrite, relative,
+                hash = hash, snapshot = snapshot)
         ),
         log = switch(kind,
             EplusJob = job_json_eplus_log(priv),
@@ -1017,25 +1031,28 @@ job_json_manifest <- function(x, path, overwrite, relative, hash) {
     out
 }
 
-job_json_eplus_inputs <- function(private, path, overwrite, relative, hash = TRUE) {
+job_json_eplus_inputs <- function(private, path, overwrite, relative,
+                                  hash = TRUE, snapshot = TRUE) {
     base <- dirname(path)
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
-            path = path, overwrite = overwrite, hash = hash),
+            path = path, overwrite = overwrite, hash = hash, snapshot = snapshot),
         epw = job_json_encode_path(private$m_epw_path, base, relative)
     )
 }
 
-job_json_group_inputs <- function(private, path, overwrite, relative, hash = TRUE) {
+job_json_group_inputs <- function(private, path, overwrite, relative,
+                                  hash = TRUE, snapshot = TRUE) {
     base <- dirname(path)
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
-            path = path, overwrite = overwrite, hash = hash),
+            path = path, overwrite = overwrite, hash = hash, snapshot = snapshot),
         epws = job_json_encode_path(private$m_epws_path, base, relative)
     )
 }
 
-job_json_parametric_inputs <- function(private, path, overwrite, relative, hash = TRUE) {
+job_json_parametric_inputs <- function(private, path, overwrite, relative,
+                                       hash = TRUE, snapshot = TRUE) {
     base <- dirname(path)
     weather_tbl <- private$m_case_state$weather_cases_table()
     weather_cases <- job_json_encode_weather_cases(weather_tbl, base, relative)
@@ -1047,7 +1064,8 @@ job_json_parametric_inputs <- function(private, path, overwrite, relative, hash 
 
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
-            path = path, overwrite = overwrite, hash = hash),
+            path = path, overwrite = overwrite, hash = hash, snapshot = snapshot,
+            model_ids = private$m_case_state$model_ids()),
         weather = job_json_encode_path(legacy_weather, base, relative),
         weather_cases = weather_cases
     )
@@ -1062,13 +1080,18 @@ job_json_encode_weather_cases <- function(weather, base, relative) {
     job_json_encode_table(weather)
 }
 
-job_json_encode_model_store <- function(store, base, relative, path, overwrite, hash = TRUE) {
-    stem <- tools::file_path_sans_ext(basename(path))
-    dir <- normalizePath(file.path(base, paste0(stem, "_files"), "model_store"),
-        mustWork = FALSE)
-    snapshot <- store$snapshot(dir, overwrite = overwrite, hash = hash)
+job_json_encode_model_store <- function(store, base, relative, path, overwrite,
+                                        hash = TRUE, snapshot = TRUE, model_ids = NULL) {
+    if (isTRUE(snapshot)) {
+        stem <- tools::file_path_sans_ext(basename(path))
+        dir <- normalizePath(file.path(base, paste0(stem, "_files"), "model_store"),
+            mustWork = FALSE)
+        snap <- store$snapshot(dir, overwrite = overwrite, hash = hash)
+    } else {
+        snap <- store$reference(hash = hash, model_ids = model_ids)
+    }
 
-    models <- snapshot$models
+    models <- snap$models
     if (nrow(models)) {
         set(models, NULL, "source_path",
             job_json_encode_path(models$source_path, base, relative))
@@ -1077,7 +1100,7 @@ job_json_encode_model_store <- function(store, base, relative, path, overwrite, 
         set(models, NULL, "mtime", job_json_format_time(models$mtime))
     }
 
-    cases <- snapshot$cases
+    cases <- snap$cases
     if (nrow(cases)) {
         set(cases, NULL, "run_path",
             job_json_encode_path(cases$run_path, base, relative))
@@ -1085,9 +1108,9 @@ job_json_encode_model_store <- function(store, base, relative, path, overwrite, 
 
     list(
         version = 1L,
-        seed_model_id = job_json_scalar_or_null(snapshot$seed_model_id),
-        cases_valid = isTRUE(snapshot$cases_valid),
-        invalid_reason = snapshot$invalid_reason,
+        seed_model_id = job_json_scalar_or_null(snap$seed_model_id),
+        cases_valid = isTRUE(snap$cases_valid),
+        invalid_reason = snap$invalid_reason,
         models = job_json_encode_table(models),
         cases = job_json_encode_table(cases)
     )
@@ -1562,6 +1585,7 @@ job_json_restore_group_job <- function(manifest, base) {
 job_json_restore_parametric_job <- function(manifest, base) {
     inputs <- manifest$inputs
     store <- job_json_decode_model_store(inputs$model_store, base)
+    cases_before <- store$cases_table()
     job <- param_job(
         store$model_prepared_path(store$seed_model_id()),
         NULL
@@ -1591,6 +1615,11 @@ job_json_restore_parametric_job <- function(manifest, base) {
         model_cases = model_cases,
         run_cases = run_cases
     )
+    if (nrow(cases_before) && store$case_count() == nrow(cases_before) &&
+        identical(as.integer(store$case_model_ids()), as.integer(cases_before$model_id)) &&
+        identical(store$cases_table()$name, cases_before$name)) {
+        store$set_case_run_paths(cases_before$run_path)
+    }
     private$m_epws_path <- private$m_case_state$epws_path()
     job_json_restore_parametric_log(private, manifest$log, manifest$parametric)
     private$m_job <- job_json_decode_group_run(manifest$run, base)
