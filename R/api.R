@@ -236,13 +236,7 @@
 #' @useDynLib eplusr, .registration = TRUE
 #' @export
 eplus_api <- function(eplus = "26.1") {
-    config <- if (
-        is.character(eplus) && length(eplus) == 1L && is_eplus_path(eplus)
-    ) {
-        suppressMessages(use_eplus(eplus))
-    } else {
-        suppressMessages(eplus_config(eplus))
-    }
+    config <- resolve_eplus_config(eplus)
     api94__check_constructor(as.character(config$version))
     api_profile__select(config$version)
     api__check_bridge()
@@ -1961,13 +1955,7 @@ eplus_session <- function(
     }
     checkmate::assert_flag(record)
     checkmate::assert_int(sample_every, lower = 1L)
-    config <- if (
-        is.character(eplus) && length(eplus) == 1L && is_eplus_path(eplus)
-    ) {
-        suppressMessages(use_eplus(eplus))
-    } else {
-        suppressMessages(eplus_config(eplus))
-    }
+    config <- resolve_eplus_config(eplus)
     run__api_version(config$version)
     api_session__timeout(timeout)
     variables <- api_session__definitions(variables, 2L, "variables")
@@ -2000,6 +1988,8 @@ eplus_session <- function(
     ctx <- new.env(parent = emptyenv())
     ctx$config <- list(
         installation = normalizePath(config$dir),
+        executable = validate_eplus_exe(config$dir),
+        version = as.character(standardize_ver(config$version)),
         setup = backend$setup,
         variables = variables,
         actuators = actuators,
@@ -2257,15 +2247,23 @@ api_session__initialize <- function(ctx, timeout = ctx$config$timeout) {
     )
     ctx$phase <- "initializing"
     api_session__guard(ctx, {
-        # Select the constructor's frozen installation immediately before dispatch resolves its path.
-        suppressMessages(use_eplus(ctx$config$installation))
-        ctx$job$run(
-            dir = ctx$config$directory,
-            wait = FALSE,
-            echo = FALSE,
-            copy_external = TRUE,
-            readvars = FALSE,
-            backend = setup
+        # Scope the constructor's frozen installation to job dispatch so
+        # automatic or strict-hidden installations are never promoted to explicit
+        # and invalid frozen installations fail explicitly.
+        with_eplus_dir_config(
+            ctx$config$installation,
+            ver = ctx$config$version,
+            expected_exe = ctx$config$executable,
+            {
+                ctx$job$run(
+                    dir = ctx$config$directory,
+                    wait = FALSE,
+                    echo = FALSE,
+                    copy_external = TRUE,
+                    readvars = FALSE,
+                    backend = setup
+                )
+            }
         )
         ctx$process <- get_priv_env(ctx$job)$m_job
         deadline <- Sys.time() + timeout
@@ -3142,6 +3140,7 @@ api_replay__freeze <- function(ctx) {
         file.path(
             ctx$config$installation,
             c(
+                eplus_exe_name(ctx$config$installation),
                 "Energy+.idd",
                 "Energy+.schema.epJSON",
                 "ExpandObjects",
@@ -3522,18 +3521,27 @@ api_replay__branch <- function(
         }
         remaining
     }
-    branch <- eplus_session(
-        ctx$replay$model,
-        ctx$replay$weather,
-        eplus = ctx$config$installation,
-        variables = ctx$config$variables,
-        actuators = ctx$config$actuators,
-        initial_action = history[[1L]]$action,
-        controller = api_replay__controller(history, future, tolerance),
-        controller_state = history[[1L]]$observation$controller_state,
-        dir = directory,
-        # Recreate each binding from the frozen initializer; never transfer its live context.
-        backend = ctx$config$setup %||% "api"
+    # Scope the frozen installation directory during replay branch construction
+    # so a strict-hidden default installation is never promoted to "explicit"
+    # and a different explicit installation of the same version is never
+    # overwritten.
+    branch <- with_eplus_dir_config(
+        ctx$config$installation,
+        ver = ctx$config$version,
+        expected_exe = ctx$config$executable,
+        eplus_session(
+            ctx$replay$model,
+            ctx$replay$weather,
+            eplus = ctx$config$installation,
+            variables = ctx$config$variables,
+            actuators = ctx$config$actuators,
+            initial_action = history[[1L]]$action,
+            controller = api_replay__controller(history, future, tolerance),
+            controller_state = history[[1L]]$observation$controller_state,
+            dir = directory,
+            # Recreate each binding from the frozen initializer; never transfer its live context.
+            backend = ctx$config$setup %||% "api"
+        )
     )
     on.exit(try(branch$close(), silent = TRUE), add = TRUE)
     observation <- api_replay__advance(

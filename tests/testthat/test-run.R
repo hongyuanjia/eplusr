@@ -4302,10 +4302,8 @@ test_that("background runners resolve custom EnergyPlus paths before spawning wo
     skip_if_not(is_avail_eplus(LATEST_EPLUS_VER))
 
     root <- tempfile("eplus-custom-bg-")
-    custom_dir <- file.path(root, "custom-eplus")
-    other_dir <- file.path(root, "other-eplus")
-    dir.create(custom_dir, recursive = TRUE)
-    dir.create(other_dir, recursive = TRUE)
+    custom_dir <- fake_eplus_install(root, ver = LATEST_EPLUS_VER, name = "custom-eplus")
+    other_dir <- fake_eplus_install(root, ver = LATEST_EPLUS_VER, name = "other-eplus")
     on.exit(unlink(root, recursive = TRUE), add = TRUE)
 
     idf_path <- file.path(root, "model.idf")
@@ -4313,45 +4311,138 @@ test_that("background runners resolve custom EnergyPlus paths before spawning wo
     epw_path <- file.path(root, "weather.epw")
     writeLines("", epw_path)
 
-    old_eplus <- .globals$eplus
-    old_scanned <- .globals$eplus_scanned
-    old_dirs <- getOption("eplusr.eplus_dirs")
-    on.exit({
-        .globals$eplus <- old_eplus
-        .globals$eplus_scanned <- old_scanned
-        options(eplusr.eplus_dirs = old_dirs)
-    }, add = TRUE)
+    with_clean_eplus_cache({
+        exe_name <- paste0("energyplus", if (is_windows()) ".exe" else "")
+        exe_custom <- normalizePath(file.path(custom_dir, exe_name), mustWork = TRUE)
+        exe_other <- normalizePath(file.path(other_dir, exe_name), mustWork = TRUE)
 
-    .globals$eplus <- list()
-    .globals$eplus_scanned <- FALSE
-    options(eplusr.eplus_dirs = NULL)
+        suppressMessages(use_eplus(custom_dir))
 
-    exe_name <- paste0("energyplus", if (is_windows()) ".exe" else "")
-    for (d in c(custom_dir, other_dir)) {
-        writeLines(paste0("!IDD_Version ", LATEST_EPLUS_VER), file.path(d, "Energy+.idd"))
-        p <- file.path(d, exe_name)
-        file.create(p)
-        if (!is_windows()) Sys.chmod(p, "755")
-    }
-    exe_custom <- normalizePath(file.path(custom_dir, exe_name), mustWork = TRUE)
-    exe_other <- normalizePath(file.path(other_dir, exe_name), mustWork = TRUE)
+        captured <- list()
+        local_mocked_bindings(
+            run_command = function(command, args = NULL, ...) {
+                captured <<- c(captured, list(args$eplus))
+                list(process = "mock_proc")
+            }
+        )
 
-    suppressMessages(use_eplus(custom_dir))
+        energyplus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = LATEST_EPLUS_VER)
+        EnergyPlus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = LATEST_EPLUS_VER, backend = "api")
+        eplus_job(idf_path, epw_path)$run(dir = root, wait = FALSE, echo = FALSE)
+        # Explicit directory path for a one-off background run must not mutate parent config
+        energyplus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = other_dir)
 
-    captured <- list()
-    local_mocked_bindings(
-        run_command = function(command, args = NULL, ...) {
-            captured <<- c(captured, list(args$eplus))
-            list(process = "mock_proc")
+        expect_identical(captured, list(exe_custom, exe_custom, exe_custom, exe_other))
+        expect_identical(eplus_config(LATEST_EPLUS_VER)$dir, normalizePath(custom_dir))
+    })
+})
+
+test_that("internal simulation stage forwarding preserves automatic discovery provenance and enforces allowlist", {
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-stage-prov-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+        root_def <- file.path(base, "default")
+        def_dir <- fake_eplus_install(root_def, ver = "25.1.0")
+        exe_name <- paste0("energyplus", if (is_windows()) ".exe" else "")
+        def_exe <- normalizePath(file.path(def_dir, exe_name), mustWork = TRUE)
+        expand_exe <- file.path(def_dir, paste0("ExpandObjects", if (is_windows()) ".exe" else ""))
+        file.create(expand_exe)
+        if (!is_windows()) Sys.chmod(expand_exe, "755")
+        out_dir <- file.path(base, "out")
+        dir.create(out_dir, recursive = TRUE)
+
+        idf_path <- file.path(base, "model.idf")
+        writeLines(c("Version, 25.1;", "Building, Test;"), idf_path)
+
+        dispatched <- list()
+        local_mocked_bindings(
+            eplus_default_path = mock_eplus_default_path(root_def),
+            run_command = function(command, ...) {
+                dispatched <<- c(dispatched, list(command))
+                list(process = "mock_proc")
+            }
+        )
+
+        # Stage 1 discovers default install; forwarding the executable path to
+        # ExpandObjects() and EnergyPlus() must preserve automatic provenance.
+        EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = NULL)
+        ExpandObjects(model = idf_path, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = def_exe)
+        EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = def_exe)
+        expect_identical(dispatched, list(def_exe, normalizePath(expand_exe, mustWork = TRUE), def_exe))
+
+        # Enabling strict mode must now invalidate the automatic default entry
+        Sys.setenv(EPLUSR_STRICT = "true")
+        expect_false(is_avail_eplus("25.1.0"))
+
+        # Non-registering background worker resolution must still enforce EPLUSR_EPLUS_VERSIONS
+        local_mocked_bindings(
+            run_command = function(...) abort("run_command should not be called")
+        )
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "24.2.0")
+        expect_error(
+            energyplus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, eplus = def_dir),
+            class = "eplusr_error_eplus_version_not_allowed"
+        )
+
+        # Executable symlinks: same-dir symlinks succeed; cross-dir symlinks to
+        # disallowed installations are blocked via both version and external link paths.
+        if (!is_windows()) {
+            dir_242 <- fake_eplus_install(file.path(base, "allowed"), ver = "24.2.0")
+            exe_242 <- file.path(dir_242, "energyplus")
+            real_242 <- file.path(dir_242, "energyplus-24.2.0")
+            expect_true(file.rename(exe_242, real_242))
+            expect_true(file.symlink(real_242, exe_242))
+            Sys.setenv(EPLUSR_EPLUS_DIRS = file.path(base, "allowed"))
+
+            seen_cmd <- NULL
+            local_mocked_bindings(
+                run_command = function(command, ...) {
+                    seen_cmd <<- command
+                    list(process = "mock_proc")
+                }
+            )
+            EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = "24.2.0")
+            expect_identical(seen_cmd, normalizePath(real_242, mustWork = TRUE))
+            ext_ok <- file.path(base, "ext-energyplus-ok")
+            expect_true(file.symlink(real_242, ext_ok))
+            EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = ext_ok)
+            expect_identical(seen_cmd, normalizePath(real_242, mustWork = TRUE))
+
+            expect_identical(unlink(exe_242), 0L)
+            expect_true(file.symlink(def_exe, exe_242))
+            expect_error(
+                EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = "24.2.0"),
+                class = "eplusr_error_eplus_version_not_allowed"
+            )
+            ext_link <- file.path(base, "ext-energyplus")
+            expect_true(file.symlink(def_exe, ext_link))
+            expect_error(
+                EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = ext_link),
+                class = "eplusr_error_eplus_version_not_allowed"
+            )
+
+            # Same-version symlinked staging directory (e.g. wrapper/SDK tests) is accepted
+            stage_242 <- file.path(base, "stage-242")
+            dir.create(stage_242)
+            expect_true(file.symlink(real_242, file.path(stage_242, "energyplus")))
+            expect_true(file.symlink(file.path(dir_242, "Energy+.idd"), file.path(stage_242, "Energy+.idd")))
+            EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = stage_242)
+            expect_identical(seen_cmd, normalizePath(real_242, mustWork = TRUE))
+            Sys.unsetenv("EPLUSR_EPLUS_DIRS")
         }
-    )
 
-    energyplus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = LATEST_EPLUS_VER)
-    EnergyPlus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = LATEST_EPLUS_VER, backend = "api")
-    eplus_job(idf_path, epw_path)$run(dir = root, wait = FALSE, echo = FALSE)
-    # Explicit directory path for a one-off background run must not mutate parent config
-    energyplus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = other_dir)
+        # Genuine user use_eplus(path) still records "explicit" and survives strict mode
+        Sys.unsetenv("EPLUSR_EPLUS_VERSIONS")
+        suppressMessages(use_eplus(def_dir))
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(def_dir))
 
-    expect_identical(captured, list(exe_custom, exe_custom, exe_custom, exe_other))
-    expect_identical(eplus_config(LATEST_EPLUS_VER)$dir, normalizePath(custom_dir))
+        # Replacing a cached allowlisted installation in-place must block execution
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "25.1.0")
+        writeLines("!IDD_Version 26.1.0", file.path(def_dir, "Energy+.idd"))
+        expect_error(
+            energyplus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, eplus = "25.1.0"),
+            class = "eplusr_error_locate_eplus"
+        )
+    })
 })
