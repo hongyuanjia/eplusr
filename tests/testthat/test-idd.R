@@ -166,11 +166,12 @@ test_that("can fall back across installed IDD locations", {
         expect_true(file.copy(real_latest_updater, file.path(priv_updater_dir, latest_updater_name)))
         expect_true(file.copy(real_90_updater, file.path(priv_updater_dir, "V9-0-0-Energy+.idd")))
 
-        withr::local_envvar(EPLUSR_EPLUS_DIRS = base, EPLUSR_STRICT = "true")
-        expect_identical(avail_eplus(), numeric_version(LATEST_EPLUS_VER))
+        Sys.setenv(EPLUSR_EPLUS_DIRS = base, EPLUSR_STRICT = "true")
+        suppressMessages(use_eplus(priv_dir))
+        expect_false(.globals$eplus_scanned)
         rm_global_cache("idd")
 
-        # (a) Fallback to IDFVersionUpdater when root Energy+.idd is deleted after scan
+        # (a) Fallback to IDFVersionUpdater on a cold cache when root Energy+.idd is deleted
         expect_identical(unlink(file.path(priv_dir, "Energy+.idd")), 0L)
         idd_latest <- use_idd(LATEST_EPLUS_VER)
         expect_s3_class(idd_latest, "Idd")
@@ -185,6 +186,56 @@ test_that("can fall back across installed IDD locations", {
         rm_global_cache("idd")
         expect_error(use_idd("9.0"), class = "eplusr_error_locate_idd")
         expect_s3_class(use_idd("9.0", "auto"), "Idd")
+    })
+})
+
+test_that("cold-cache use_idd() falls back to IDFVersionUpdater with all EPLUSR_* unset while simulation still validates installation", {
+    with_clean_eplus_cache({
+        old_idd_251 <- .globals$idd[["25.1.0"]]
+        old_r_cache <- Sys.getenv("R_USER_CACHE_DIR", unset = NA_character_)
+        base <- tempfile("eplusr-cold-updater-")
+        on.exit({
+            .globals$idd[["25.1.0"]] <- old_idd_251
+            if (is.na(old_r_cache)) {
+                Sys.unsetenv("R_USER_CACHE_DIR")
+            } else {
+                Sys.setenv(R_USER_CACHE_DIR = old_r_cache)
+            }
+            unlink(base, recursive = TRUE)
+        }, add = TRUE)
+
+        priv_dir <- fake_eplus_install(base, ver = "25.1.0", name = "explicit-25-1")
+        writeLines(idftext("idd", "25.1.0"), file.path(priv_dir, "Energy+.idd"))
+        updater_dir <- file.path(priv_dir, "PreProcess", "IDFVersionUpdater")
+        dir.create(updater_dir, recursive = TRUE)
+        updater_idd <- file.path(updater_dir, "V25-1-0-Energy+.idd")
+        writeLines(idftext("idd", "25.1.0"), updater_idd)
+        idf_path <- file.path(base, "model.idf")
+        writeLines(c("Version, 25.1;", "Building, Test;"), idf_path)
+
+        # Leave all EPLUSR_* environment variables unset and isolate default/cache roots
+        Sys.unsetenv("EPLUSR_CACHE_DIR")
+        Sys.setenv(R_USER_CACHE_DIR = file.path(base, "empty-cache"))
+        local_mocked_bindings(
+            eplus_default_path = mock_eplus_default_path(file.path(base, "empty-default")),
+            run_command = function(...) abort("run_command should not be called")
+        )
+
+        suppressMessages(use_eplus(priv_dir))
+        expect_false(.globals$eplus_scanned)
+        rm_global_cache("idd", "25.1.0")
+
+        # Removing root Energy+.idd on a cold cache must still find updater IDD
+        expect_identical(unlink(file.path(priv_dir, "Energy+.idd")), 0L)
+        idd_251 <- with_silent(use_idd("25.1.0"))
+        expect_s3_class(idd_251, "Idd")
+        expect_identical(idd_251$path(), normalizePath(updater_idd))
+
+        # Simulation dispatch must still reject the stripped installation
+        expect_error(
+            energyplus(model = idf_path, weather = NULL, output_dir = base, wait = FALSE, eplus = "25.1.0"),
+            class = "eplusr_error_locate_eplus"
+        )
     })
 })
 

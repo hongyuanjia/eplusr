@@ -373,9 +373,17 @@ eplus_exe <- function(eplus, register = TRUE) {
         eplusr_warning_miss_eplus_config = function(w) abort(conditionMessage(w), "miss_eplus_config")
     )
     # Revalidate full on-disk installation identity before executing so an
-    # in-place upgraded or stripped directory cannot bypass version allowlists.
+    # in-place upgraded or stripped directory cannot bypass version allowlists
+    # or silently substitute another installation during scoped dispatch.
     if (!is_valid_eplus_install_ver(config$dir, config$version)) {
+        is_scoped <- is_eplus_entry_source(as.character(config$version), "scoped")
         rm_global_cache("eplus", config$version)
+        if (is_scoped) {
+            abort(paste0(
+                "Scoped EnergyPlus v", config$version, " installation directory ",
+                surround(config$dir), " is no longer a valid installation."
+            ), "miss_eplus_config")
+        }
         config <- suppressMessages(use_eplus(eplus))
     }
 

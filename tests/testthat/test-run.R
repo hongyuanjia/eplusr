@@ -3311,10 +3311,8 @@ test_that("background runners resolve custom EnergyPlus paths before spawning wo
     skip_if_not(is_avail_eplus(LATEST_EPLUS_VER))
 
     root <- tempfile("eplus-custom-bg-")
-    custom_dir <- file.path(root, "custom-eplus")
-    other_dir <- file.path(root, "other-eplus")
-    dir.create(custom_dir, recursive = TRUE)
-    dir.create(other_dir, recursive = TRUE)
+    custom_dir <- fake_eplus_install(root, ver = LATEST_EPLUS_VER, name = "custom-eplus")
+    other_dir <- fake_eplus_install(root, ver = LATEST_EPLUS_VER, name = "other-eplus")
     on.exit(unlink(root, recursive = TRUE), add = TRUE)
 
     idf_path <- file.path(root, "model.idf")
@@ -3324,12 +3322,6 @@ test_that("background runners resolve custom EnergyPlus paths before spawning wo
 
     with_clean_eplus_cache({
         exe_name <- paste0("energyplus", if (is_windows()) ".exe" else "")
-        for (d in c(custom_dir, other_dir)) {
-            writeLines(paste0("!IDD_Version ", LATEST_EPLUS_VER), file.path(d, "Energy+.idd"))
-            p <- file.path(d, exe_name)
-            file.create(p)
-            if (!is_windows()) Sys.chmod(p, "755")
-        }
         exe_custom <- normalizePath(file.path(custom_dir, exe_name), mustWork = TRUE)
         exe_other <- normalizePath(file.path(other_dir, exe_name), mustWork = TRUE)
 
@@ -3397,10 +3389,13 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
         Sys.setenv(EPLUSR_STRICT = "true")
         expect_false(is_avail_eplus("25.1.0"))
 
-        # Non-registering worker resolution must still enforce EPLUSR_EPLUS_VERSIONS
+        # Non-registering background worker resolution must still enforce EPLUSR_EPLUS_VERSIONS
+        local_mocked_bindings(
+            run_command = function(...) abort("run_command should not be called")
+        )
         Sys.setenv(EPLUSR_EPLUS_VERSIONS = "24.2.0")
         expect_error(
-            eplus_exe(def_dir, register = FALSE),
+            energyplus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, eplus = def_dir),
             class = "eplusr_error_eplus_version_not_allowed"
         )
 
@@ -3412,6 +3407,9 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
         # Replacing a cached allowlisted installation in-place must block execution
         Sys.setenv(EPLUSR_EPLUS_VERSIONS = "25.1.0")
         writeLines("!IDD_Version 26.1.0", file.path(def_dir, "Energy+.idd"))
-        expect_error(eplus_exe("25.1.0"), class = "eplusr_error_locate_eplus")
+        expect_error(
+            energyplus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, eplus = "25.1.0"),
+            class = "eplusr_error_locate_eplus"
+        )
     })
 })

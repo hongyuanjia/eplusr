@@ -1988,6 +1988,7 @@ eplus_session <- function(
     ctx <- new.env(parent = emptyenv())
     ctx$config <- list(
         installation = normalizePath(config$dir),
+        version = as.character(standardize_ver(config$version)),
         setup = backend$setup,
         variables = variables,
         actuators = actuators,
@@ -2246,8 +2247,9 @@ api_session__initialize <- function(ctx, timeout = ctx$config$timeout) {
     ctx$phase <- "initializing"
     api_session__guard(ctx, {
         # Scope the constructor's frozen installation to job dispatch so
-        # automatic or strict-hidden installations are never promoted to explicit.
-        with_eplus_dir_config(ctx$config$installation, {
+        # automatic or strict-hidden installations are never promoted to explicit
+        # and invalid frozen installations fail explicitly.
+        with_eplus_dir_config(ctx$config$installation, ver = ctx$config$version, {
             ctx$job$run(
                 dir = ctx$config$directory,
                 wait = FALSE,
@@ -3515,9 +3517,10 @@ api_replay__branch <- function(
     # Scope the frozen installation directory during replay branch construction
     # so a strict-hidden default installation is never promoted to "explicit"
     # and a different explicit installation of the same version is never
-    # overwritten. Non-directory placeholders (e.g. version strings in unit
-    # tests mocking eplus_session) delegate directly to eplus_session().
-    build_branch <- function() {
+    # overwritten.
+    branch <- with_eplus_dir_config(
+        ctx$config$installation,
+        ver = ctx$config$version,
         eplus_session(
             ctx$replay$model,
             ctx$replay$weather,
@@ -3531,13 +3534,7 @@ api_replay__branch <- function(
             # Recreate each binding from the frozen initializer; never transfer its live context.
             backend = ctx$config$setup %||% "api"
         )
-    }
-    inst <- ctx$config$installation
-    branch <- if (is_existing_dir(inst)) {
-        with_eplus_dir_config(inst, build_branch())
-    } else {
-        build_branch()
-    }
+    )
     on.exit(try(branch$close(), silent = TRUE), add = TRUE)
     observation <- api_replay__advance(
         branch,

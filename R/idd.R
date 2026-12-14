@@ -1432,11 +1432,36 @@ is_avail_idd <- function(ver) {
 # find_idd_from_updater {{{
 find_idd_from_updater <- function(ver) {
     ver <- standardize_ver(ver, strict = TRUE)
+    sync_eplus_discovery_state()
+
+    # Preserve visible cached installation directories before avail_eplus()
+    # triggers a cold locate_eplus() scan, so an installation whose root
+    # Energy+.idd was removed can still supply its PreProcess/IDFVersionUpdater
+    # IDD while still rejecting deleted or version-mismatched directories.
+    known_dirs <- list()
+    for (v in eplus_visible_cached_versions()) {
+        dir_v <- .globals$eplus[[v]]$dir
+        if (numeric_version(v) >= ver &&
+            is_valid_eplus_install_ver(dir_v, v, require_idd = FALSE)) {
+            known_dirs[[v]] <- dir_v
+        }
+    }
+
     # check if there are any EnergyPlus detected whose version is
     # newer than specified version
-    vers <- rev(avail_eplus()[avail_eplus() >= ver])
+    avail <- avail_eplus()
+    if (length(avail)) {
+        avail <- avail[avail >= ver]
+        for (v in as.character(avail)) {
+            cfg <- suppressWarnings(eplus_config(v))
+            if (length(cfg)) {
+                known_dirs[[v]] <- unique(c(known_dirs[[v]], cfg$dir))
+            }
+        }
+    }
 
-    if (!length(vers)) return(NULL)
+    if (!length(known_dirs)) return(NULL)
+    vers <- sort(numeric_version(names(known_dirs)), decreasing = TRUE)
 
     # use the IDD file distributed with IDFVersionUpdater
     file <- paste0("V", ver[, 1L], "-", ver[, 2L], "-0-Energy+.idd")
@@ -1444,22 +1469,24 @@ find_idd_from_updater <- function(ver) {
 
     msg <- NULL
     for (i in seq_along(vers)) {
-        cfg <- suppressWarnings(eplus_config(vers[i]))
-        if (!length(cfg)) next
-        line_break <- if (is.null(msg)) "" else "\n"
-        dir <- file.path(cfg$dir, "PreProcess", "IDFVersionUpdater")
-        idd_path <- normalizePath(file.path(dir, file), mustWork = FALSE)
-        msg <- paste0(msg, line_break, "Try to locate ", surround(file), " in EnergyPlus v",
-            vers[i], " IDFVersionUpdater folder ", surround(dir), "."
-        )
+        v_chr <- as.character(vers[i])
+        for (base_dir in known_dirs[[v_chr]]) {
+            line_break <- if (is.null(msg)) "" else "\n"
+            dir <- file.path(base_dir, "PreProcess", "IDFVersionUpdater")
+            idd_path <- normalizePath(file.path(dir, file), mustWork = FALSE)
+            msg <- paste0(msg, line_break, "Try to locate ", surround(file), " in EnergyPlus v",
+                vers[i], " IDFVersionUpdater folder ", surround(dir), "."
+            )
 
-        if (!file.exists(idd_path)) {
-            msg <- paste0(msg, " --> Failed")
-        } else {
-            msg <- paste0(msg, " --> Succeeded")
-            idd <- idd_path
-            break
+            if (!file.exists(idd_path)) {
+                msg <- paste0(msg, " --> Failed")
+            } else {
+                msg <- paste0(msg, " --> Succeeded")
+                idd <- idd_path
+                break
+            }
         }
+        if (!is.null(idd)) break
     }
 
     if (!is.null(msg)) verbose_info(msg)

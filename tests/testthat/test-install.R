@@ -354,7 +354,7 @@ test_that("EPLUSR_* discovery env vars propagate cleanly to callr child processe
     })
 })
 
-test_that("install_eplus() validates allowlist and guards existing target directories before downloading", {
+test_that("install_eplus() and download_eplus() validate allowlist and guard existing target directories before downloading", {
     with_clean_eplus_cache({
         base <- tempfile("eplus-install-guard-")
         on.exit(unlink(base, recursive = TRUE), add = TRUE)
@@ -366,6 +366,13 @@ test_that("install_eplus() validates allowlist and guards existing target direct
 
         root_def <- file.path(base, "default")
         def_242 <- fake_eplus_install(root_def, ver = "24.2.0")
+
+        # Direct download_eplus() enforces EPLUSR_EPLUS_VERSIONS before evaluating dir or URL
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "25.1.0")
+        expect_error(
+            download_eplus("24.2.0", stop("destination reached")),
+            class = "eplusr_error_eplus_version_not_allowed"
+        )
 
         downloaded <- FALSE
         local_mocked_bindings(
@@ -479,26 +486,64 @@ test_that("relative discovery paths invalidate when working directory changes", 
     })
 })
 
-test_that("eplus_config() resolves highest available patch for partial versions regardless of cache history", {
+test_that("eplus_config() and use_eplus() resolve highest available patch consistently for partial versions", {
     with_clean_eplus_cache({
         base <- tempfile("eplus-partial-patch-")
         on.exit(unlink(base, recursive = TRUE), add = TRUE)
 
         dir_900 <- fake_eplus_install(base, ver = "9.0.0")
-        dir_901 <- fake_eplus_install(base, ver = "9.0.1")
         Sys.setenv(EPLUSR_EPLUS_DIRS = base, EPLUSR_STRICT = "true")
 
-        expect_identical(eplus_config("9.0.0")$dir, normalizePath(dir_900))
+        # Full scan caches 9.0.0; adding 9.0.1 under the same root must still be
+        # resolved consistently by both eplus_config("9.0") and use_eplus("9.0").
+        expect_identical(avail_eplus(), numeric_version("9.0.0"))
+        dir_901 <- fake_eplus_install(base, ver = "9.0.1")
+
         expect_identical(eplus_config("9.0")$dir, normalizePath(dir_901))
+        expect_identical(suppressMessages(use_eplus("9.0"))$dir, normalizePath(dir_901))
+        expect_identical(eplus_config("9.0.0")$dir, normalizePath(dir_900))
+    })
+})
+
+test_that("locate_eplus() drops unreachable automatic symlink registrations under strict mode while preserving explicit ones", {
+    skip_on_os("windows")
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-symlink-strict-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+        env_root <- file.path(base, "env")
+        dir.create(env_root, recursive = TRUE)
+        target_251 <- fake_eplus_install(file.path(base, "external"), ver = "25.1.0")
+        link_251 <- file.path(env_root, "EnergyPlus-25-1-0")
+        expect_true(file.symlink(target_251, link_251))
+        dir_explicit <- fake_eplus_install(file.path(base, "explicit"), ver = "24.2.0", name = "custom-24-2")
+
+        Sys.setenv(EPLUSR_EPLUS_DIRS = env_root, EPLUSR_STRICT = "true")
+        suppressMessages(use_eplus(dir_explicit))
+        expect_identical(locate_eplus(), numeric_version(c("24.2.0", "25.1.0")))
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(target_251))
+
+        # Removing the symlink leaves target_251 intact on disk, but it is no
+        # longer reachable through EPLUSR_EPLUS_DIRS under strict mode.
+        expect_identical(unlink(link_251), 0L)
+        expect_identical(locate_eplus(), numeric_version("24.2.0"))
+        expect_warning(cfg_251 <- eplus_config("25.1.0"), class = "eplusr_warning_miss_eplus_config")
+        expect_identical(cfg_251, list())
+        expect_error(use_eplus("25.1.0"), class = "eplusr_error_locate_eplus")
+        expect_identical(eplus_config("24.2.0")$dir, normalizePath(dir_explicit))
     })
 })
 
 test_that("in-place upgraded cached installs are evicted across discovery and IDD lookups", {
     with_clean_eplus_cache({
         base <- tempfile("eplus-inplace-allowlist-")
-        old_idd <- .globals$idd[["24.2.0"]]
+        old_idd_242 <- .globals$idd[["24.2.0"]]
+        old_idd_900 <- .globals$idd[["9.0.0"]]
+        old_idd_901 <- .globals$idd[["9.0.1"]]
         on.exit({
-            .globals$idd[["24.2.0"]] <- old_idd
+            .globals$idd[["24.2.0"]] <- old_idd_242
+            .globals$idd[["9.0.0"]] <- old_idd_900
+            .globals$idd[["9.0.1"]] <- old_idd_901
             unlink(base, recursive = TRUE)
         }, add = TRUE)
 
@@ -517,7 +562,7 @@ test_that("in-place upgraded cached installs are evicted across discovery and ID
             idftext("idd", "9.0.0"),
             file.path(dir_cache, "PreProcess", "IDFVersionUpdater", "V9-0-0-Energy+.idd")
         )
-        rm_global_cache("idd", "24.2.0")
+        rm_global_cache("idd", c("24.2.0", "9.0.0", "9.0.1"))
 
         Sys.setenv(
             EPLUSR_EPLUS_DIRS = file.path(base, "env"),
@@ -534,9 +579,9 @@ test_that("in-place upgraded cached installs are evicted across discovery and ID
         expect_identical(avail_eplus(), numeric_version("24.2.0"))
 
         # Replace the remaining cache install in-place while eplus_scanned is TRUE:
-        # find_idd_from_updater() must not search the disallowed directory
+        # use_idd("9.0") must not fall back to the disallowed directory's updater IDD
         writeLines(idftext("idd", "25.1.0"), file.path(dir_cache, "Energy+.idd"))
-        expect_null(find_idd_from_updater("9.0"))
+        expect_error(with_silent(use_idd("9.0")), class = "eplusr_error_locate_idd")
         expect_false(is_avail_eplus("24.2.0"))
         expect_error(with_silent(use_idd("24.2.0")), class = "eplusr_error_locate_idd")
     })

@@ -88,7 +88,7 @@ NULL
 #' located by eplusr. Similar as `install_eplus()`, administrative privileges
 #' may be required.
 #'
-#' Both `install_eplus()` and `uninstall_eplus()` honor the
+#' `install_eplus()`, `download_eplus()`, and `uninstall_eplus()` honor the
 #' `EPLUSR_EPLUS_VERSIONS` allowlist (see [use_eplus()]) and raise a typed error
 #' (`eplusr_error_eplus_version_not_allowed`) when given a disallowed version.
 #' When `force = FALSE`, `install_eplus()` checks both discovered installations
@@ -168,26 +168,37 @@ install_eplus <- function(ver = "latest", local = FALSE, dir = NULL, force = FAL
     invisible(res)
 }
 # }}}
-# Compute the destination directory that install_eplus() will write into
-# without creating folders, so force = FALSE can guard existing installs before
-# downloading or extracting.
+# Compute the destination directory that install_eplus() and the platform
+# installers write into without creating folders, so the force = FALSE guard
+# and each platform installer share a single path definition.
 # eplus_install_target_dir {{{
-eplus_install_target_dir <- function(ver, local = FALSE, dir = NULL, portable = FALSE) {
+eplus_install_target_dir <- function(ver, local = FALSE, dir = NULL, portable = FALSE, os = NULL) {
     ver <- standardize_ver(ver)
     ver_dash <- gsub(".", "-", as.character(ver), fixed = TRUE)
-    os <- os_type()
-
-    if (is.null(dir) || (identical(os, "macos") && !isTRUE(portable))) {
-        def <- eplus_default_path(ver, local = local)
-        if (is.na(def) || !nzchar(def)) return(NA_character_)
-        return(normalizePath(path.expand(def), mustWork = FALSE))
-    }
+    use_default_os <- is.null(os)
+    if (use_default_os) os <- os_type()
 
     subdir <- if (identical(os, "windows")) {
         paste0("EnergyPlusV", ver_dash)
     } else {
         paste0("EnergyPlus-", ver_dash)
     }
+
+    if (is.null(dir) || (identical(os, "macos") && !isTRUE(portable))) {
+        if (use_default_os) {
+            def <- eplus_default_path(ver, local = local)
+            if (is.na(def) || !nzchar(def)) return(NA_character_)
+            return(normalizePath(path.expand(def), mustWork = FALSE))
+        }
+        parent <- switch(
+            os,
+            windows = if (isTRUE(local)) get_win_user_path(error = TRUE) else "C:\\",
+            linux = if (isTRUE(local)) "~/.local" else "/usr/local",
+            macos = if (isTRUE(local)) "~/Applications" else "/Applications"
+        )
+        return(normalizePath(file.path(path.expand(parent), subdir), mustWork = FALSE))
+    }
+
     normalizePath(file.path(path.expand(dir), subdir), mustWork = FALSE)
 }
 # }}}
@@ -296,7 +307,17 @@ uninstall_eplus <- function(ver) {
 # download_eplus {{{
 download_eplus <- function(ver = "latest", dir, portable = FALSE) {
     checkmate::assert_flag(portable)
-    ver <- match_minor_ver(standardize_ver(ver, complete = FALSE), ALL_EPLUS_VER, "eplus")
+    ver_req <- ver
+    # Enforce EPLUSR_EPLUS_VERSIONS before selecting a patch, evaluating `dir`,
+    # or constructing the download URL.
+    check_eplus_ver_allowed(ver_req, strict = FALSE)
+    allowed <- eplus_allowed_versions()
+    all_ver <- if (is.null(allowed)) {
+        ALL_EPLUS_VER
+    } else {
+        intersect(ALL_EPLUS_VER, as.character(allowed))
+    }
+    ver <- match_minor_ver(standardize_ver(ver_req, complete = FALSE), all_ver, "eplus")
     url <- eplus_download_url(ver, portable = portable)
 
     file <- basename(url)
@@ -512,16 +533,13 @@ download_file <- function(url, dest) {
 # install_eplus_win {{{
 install_eplus_win <- function(ver, exec, local = FALSE, dir = NULL, portable = FALSE) {
     ver <- standardize_ver(ver)
-    if (is.null(dir)) {
-        if (local) {
-            dir <- get_win_user_path(error = TRUE)
-        } else {
-            dir <- "C:\\"
-        }
-    }
-
-    if (!dir.exists(dir)) dir.create(dir, recursive = TRUE)
-    dir <- normalizePath(file.path(dir, paste0("EnergyPlusV", gsub("\\.", "-", ver))), mustWork = FALSE)
+    dir_eplus <- eplus_install_target_dir(ver, local = local, dir = dir, portable = portable, os = "windows")
+    parent <- dirname(dir_eplus)
+    if (!dir.exists(parent)) dir.create(parent, recursive = TRUE)
+    dir <- eplus_install_target_dir(
+        ver, local = local, dir = normalizePath(parent, mustWork = TRUE),
+        portable = portable, os = "windows"
+    )
 
     if (isTRUE(portable)) {
         # install using the portable version
@@ -620,21 +638,15 @@ macos_qt_installer_exec <- function(mount_dir, no_ext) {
 install_eplus_macos <- function(ver, exec, local = FALSE, dir = NULL, portable = FALSE) {
     ver <- standardize_ver(ver)
     no_ext <- tools::file_path_sans_ext(basename(exec))
-    ver_dash <- gsub(".", "-", ver, fixed = TRUE)
-    default_parent <- if (local) "~/Applications" else "/Applications"
+    dir_eplus <- eplus_install_target_dir(ver, local = local, dir = dir, portable = portable, os = "macos")
 
     if (isTRUE(portable)) {
-        parent <- if (is.null(dir)) default_parent else dir
-        dir <- file.path(parent, paste0("EnergyPlus-", ver_dash))
-        if (!dir.exists(dir)) dir.create(dir, recursive = TRUE)
-        dir <- normalizePath(dir, mustWork = TRUE)
+        if (!dir.exists(dir_eplus)) dir.create(dir_eplus, recursive = TRUE)
+        dir <- normalizePath(dir_eplus, mustWork = TRUE)
 
         # install using the portable version
         res <- install_eplus_portable(ver, exec, dir)
     } else {
-        if (ver >= "9.1") {
-            dir <- normalizePath(file.path(default_parent, paste0("EnergyPlus-", ver_dash)), mustWork = FALSE)
-        }
         # mount
         res <- macos_mount_dmg(exec, no_ext)
         if (res != 0L) return(res)
@@ -649,11 +661,11 @@ install_eplus_macos <- function(ver, exec, local = FALSE, dir = NULL, portable =
             } else {
                 res <- sudo_on_mac(sprintf("installer -pkg %s -target LocalSystem", shQuote(pkg)))
             }
-            attr(res, "path") <- eplus_default_path(ver, local = local)
+            attr(res, "path") <- dir_eplus
         } else {
             qt_exec <- macos_qt_installer_exec(mount_dir, no_ext)
-            res <- install_eplus_qt(ver, qt_exec, dir, local = local)
-            attr(res, "path") <- dir
+            res <- install_eplus_qt(ver, qt_exec, dir_eplus, local = local)
+            attr(res, "path") <- dir_eplus
         }
     }
     res
@@ -663,13 +675,10 @@ install_eplus_macos <- function(ver, exec, local = FALSE, dir = NULL, portable =
 #' @importFrom checkmate assert_string
 install_eplus_linux <- function(ver, exec, local = FALSE, dir = NULL, dir_bin = NULL, portable = FALSE) {
     ver <- standardize_ver(ver)
-
-    if (local) {
-        if (is.null(dir)) dir <- "~/.local"
-        if (is.null(dir_bin)) dir_bin <- "~/.local/bin"
-    } else {
-        if (is.null(dir)) dir <- "/usr/local"
-        if (is.null(dir_bin)) dir_bin <- "/usr/local/bin"
+    dir_eplus <- eplus_install_target_dir(ver, local = local, dir = dir, portable = portable, os = "linux")
+    dir <- dirname(dir_eplus)
+    if (is.null(dir_bin)) {
+        dir_bin <- if (local) "~/.local/bin" else "/usr/local/bin"
     }
 
     assert_string(dir_bin)
@@ -678,9 +687,7 @@ install_eplus_linux <- function(ver, exec, local = FALSE, dir = NULL, dir_bin = 
 
     dir <- normalizePath(dir, mustWork = TRUE)
     dir_bin <- normalizePath(dir_bin, mustWork = TRUE)
-
-    ver_dash <- gsub("\\.", "-", ver)
-    dir_eplus <- file.path(dir, paste0("EnergyPlus-", ver_dash))
+    dir_eplus <- eplus_install_target_dir(ver, local = local, dir = dir, portable = portable, os = "linux")
 
     if (isTRUE(portable)) {
         # install using the portable version
@@ -1194,9 +1201,10 @@ eplus_config <- function(ver) {
     }
 
     # For partial version requests with multiple eligible patches (e.g., "9.0"),
-    # check whether a higher allowed patch exists on disk before accepting a
-    # lower cached match; exact versions keep the zero-I/O fast path.
-    if (!is.na(ver_m) && !isTRUE(.globals$eplus_scanned)) {
+    # probe for a higher allowed patch on disk before returning a lower cached
+    # match so eplus_config() stays consistent with use_eplus(); exact versions
+    # skip this extra directory scan.
+    if (!is.na(ver_m)) {
         ver_cands <- convert_to_eplus_ver(ver, strict = FALSE, all_ver = eplus_known_versions(), max = FALSE)[[1L]]
         if (!anyNA(ver_cands) && length(ver_cands) > 1L) {
             allowed <- eplus_allowed_versions()
@@ -1269,13 +1277,17 @@ is_avail_eplus <- function(ver) {
 locate_eplus <- function(dirs = NULL) {
     sync_eplus_discovery_state()
 
-    # Validate all retained entries (both automatic and explicit) against
-    # directory existence and actual IDD version so deleted or in-place
-    # upgraded installations are evicted before rescanning. Also clear prior
-    # "dirs" selections so an explicit rescan reflects current dirs/tiers.
+    # Drop all prior automatic registrations before rescanning so installations
+    # that are no longer reachable through the current candidate set (e.g.,
+    # after removing a symlink) are not retained; preserve valid explicit and
+    # scoped registrations while evicting deleted or version-mismatched ones.
     existing_vers <- names(.globals$eplus)
     for (ver in existing_vers) {
-        if (is_eplus_entry_source(ver, "dirs") || !is_valid_eplus_install_ver(.globals$eplus[[ver]]$dir, ver)) {
+        if (is_eplus_entry_source(ver, c("explicit", "scoped"))) {
+            if (!is_valid_eplus_install_ver(.globals$eplus[[ver]]$dir, ver)) {
+                rm_global_cache("eplus", ver)
+            }
+        } else {
             rm_global_cache("eplus", ver)
         }
     }
@@ -1512,42 +1524,63 @@ resolve_eplus_config <- function(eplus, fallback = eplus_config) {
     }
 }
 # }}}
-# Resolve an EnergyPlus installation directory while enforcing allowlist rules
-# and preserving existing discovery provenance when the directory is already
-# registered for its version.
+# Resolve an EnergyPlus installation directory while enforcing completeness,
+# optional expected version match, and allowlist rules, preserving existing
+# discovery provenance when the directory is already registered for its version.
 # resolve_eplus_dir_config {{{
-resolve_eplus_dir_config <- function(dir, register = TRUE) {
+resolve_eplus_dir_config <- function(dir, register = TRUE, ver = NULL) {
     sync_eplus_discovery_state()
     if (!is_existing_dir(dir)) {
         if (isTRUE(register)) {
             return(suppressMessages(use_eplus(dir)))
         }
+        abort(paste0(
+            "EnergyPlus installation directory ", surround(dir),
+            " does not exist or is no longer a valid EnergyPlus installation."
+        ), "miss_eplus_config")
     }
     norm_dir <- normalizePath(dir, mustWork = TRUE)
-    ver <- get_ver_from_eplus_path(norm_dir)
-    filter_eplus_allowed_ver(ver, requested = ver)
+    if (!is_eplus_path(norm_dir)) {
+        abort(paste0(
+            "EnergyPlus installation directory ", surround(norm_dir),
+            " is not a complete EnergyPlus installation (missing executable or 'Energy+.idd')."
+        ), "miss_eplus_config")
+    }
+    actual_ver <- get_ver_from_eplus_path(norm_dir)
+    if (!is.null(ver)) {
+        expected_ver <- standardize_ver(ver)
+        if (!identical(as.character(actual_ver), as.character(expected_ver))) {
+            abort(paste0(
+                "EnergyPlus installation directory ", surround(norm_dir),
+                " now contains EnergyPlus v", actual_ver,
+                " instead of expected v", expected_ver, "."
+            ), "eplus_ver_mismatch")
+        }
+    }
+    filter_eplus_allowed_ver(actual_ver, requested = actual_ver)
 
-    if (is_registered_eplus_dir(ver, norm_dir)) {
-        return(.globals$eplus[[as.character(ver)]])
+    if (is_registered_eplus_dir(actual_ver, norm_dir)) {
+        return(.globals$eplus[[as.character(actual_ver)]])
     }
     if (isTRUE(register)) {
         return(suppressMessages(use_eplus(norm_dir)))
     }
-    list(version = ver, dir = norm_dir, exe = eplus_exe_name(norm_dir))
+    list(version = actual_ver, dir = norm_dir, exe = eplus_exe_name(norm_dir))
 }
 # }}}
-# Temporarily bind an installation directory in .globals$eplus only for the
-# duration of a single dispatch expression so automatic or strict-hidden
-# installations are never permanently promoted to "explicit".
+# Temporarily bind a validated installation directory in .globals$eplus only
+# for the duration of a single dispatch expression so automatic or strict-hidden
+# installations are never permanently promoted to "explicit" and invalid frozen
+# installations fail explicitly instead of silently switching installations.
 # with_eplus_dir_config {{{
-with_eplus_dir_config <- function(dir, expr) {
+with_eplus_dir_config <- function(dir, expr, ver = NULL) {
     sync_eplus_discovery_state()
     if (!is_existing_dir(dir)) {
         suppressMessages(use_eplus(dir))
         return(force(expr))
     }
 
-    cfg <- resolve_eplus_dir_config(dir, register = FALSE)
+    cfg <- resolve_eplus_dir_config(dir, register = FALSE, ver = ver)
     ver_chr <- as.character(cfg$version)
     prev_entry <- .globals$eplus[[ver_chr]]
     prev_source <- .globals$eplus_source[[ver_chr]]
