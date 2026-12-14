@@ -10,9 +10,9 @@ save_job(
   path = NULL,
   overwrite = FALSE,
   relative = TRUE,
-  root = NULL,
   hash = TRUE,
-  snapshot = TRUE
+  snapshot = TRUE,
+  root = NULL
 )
 
 read_job(path, validate = TRUE, verify = c("warn", "error", "ignore"))
@@ -31,14 +31,6 @@ directory (or \code{root}, when supplied) should be written as relative paths
 using \code{/} separators (and host-local EnergyPlus executable paths omitted
 for portability).}
 
-\item{root}{Optional directory path used as the base directory for relative
-paths when \code{relative = TRUE}. When \code{NULL} (default), paths are encoded
-relative to the manifest directory (\code{dirname(path)}). When supplied, \code{root}
-must exist and paths in the manifest are encoded relative to \code{root}, while
-\code{paths_relative_to} stores the relative offset from \code{dirname(path)} to
-\code{root} so relocating the project tree still resolves every path cleanly.
-Ignored when \code{relative = FALSE}.}
-
 \item{hash}{Whether to compute checksums for saved model files (model
 signatures) and existing EnergyPlus result files. When \code{FALSE}, file size
 and modification time are still recorded so \code{read_job()} falls back to
@@ -55,6 +47,14 @@ unmaterialized parametric models, models from temporary stores, or
 overwritten output directories). Overwriting an earlier snapshot manifest
 with \code{snapshot = FALSE} does not delete existing \verb{<stem>_files/}
 directories.}
+
+\item{root}{Optional directory path used as the base directory for relative
+paths when \code{relative = TRUE}. When \code{NULL} (default), paths are encoded
+relative to the manifest directory (\code{dirname(path)}). When supplied, \code{root}
+must exist and paths in the manifest are encoded relative to \code{root}, while
+\code{paths_relative_to} stores the relative offset from \code{dirname(path)} to
+\code{root} so relocating the project tree still resolves every path cleanly.
+Ignored when \code{relative = FALSE}.}
 
 \item{validate}{Whether to validate the JSON manifest against eplusr's job
 manifest schema before restoring the object.}

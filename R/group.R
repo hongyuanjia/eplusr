@@ -1122,8 +1122,49 @@ epgroup_run_models <- function(
     if (!is.null(failure)) {
         stop(failure)
     }
-    store$trust_models(c(store$seed_model_id(), store$case_model_ids()))
+    # Establish manifest-origin trust only after synchronous execution confirms
+    # successful case completion; background runs defer until collection in
+    # epgroup_status(), and the unexecuted ParametricJob seed is never unlocked.
+    if (isTRUE(wait)) {
+        epgroup_trust_completed_models(private)
+    }
     self
+}
+# }}}
+# epgroup_trust_completed_models {{{
+# Unlock manifest-origin trust only for executed case models whose simulation
+# runs completed with exit_status == 0 (never the unexecuted ParametricJob seed,
+# never failed or killed runs, and zero overhead for already-trusted or
+# non-manifest jobs).
+epgroup_trust_completed_models <- function(private) {
+    if (isTRUE(private$m_log$killed)) return(invisible(NULL))
+    store <- private$m_model_store
+    if (is.null(store) || !store$has_untrusted_origin()) return(invisible(NULL))
+
+    res <- private$m_job
+    if (!is.list(res) || is.data.frame(res) ||
+        !inherits(res$jobs, "data.table") || !nrow(res$jobs)) {
+        return(invisible(NULL))
+    }
+
+    cases <- store$cases_table()
+    if (!nrow(cases)) return(invisible(NULL))
+
+    jobs <- res$jobs
+    c_pos <- collapse::fmatch(jobs$index, cases$case_index)
+    valid <- !is.na(c_pos)
+    if (!any(valid)) return(invisible(NULL))
+
+    mids <- as.integer(cases$model_id[c_pos[valid]])
+    ok <- !is.na(jobs$exit_status[valid]) & jobs$exit_status[valid] == 0L
+    # A model shared across multiple weather cases is trusted only if every run
+    # referencing that model succeeded.
+    failed_mids <- unique(mids[!ok])
+    passed_mids <- setdiff(unique(mids[ok]), failed_mids)
+    if (length(passed_mids)) {
+        store$trust_models(passed_mids)
+    }
+    invisible(NULL)
 }
 # }}}
 # epgroup_kill {{{
@@ -1269,6 +1310,13 @@ epgroup_status <- function(self, private, include_job_status = TRUE) {
                 status$successful <- TRUE
             } else {
                 status$successful <- FALSE
+            }
+
+            # Background runs defer manifest-origin trust establishment until
+            # collection confirms which executed case models completed with
+            # exit_status == 0 (never unlocking failed runs or unexecuted seeds).
+            if (!isTRUE(status$terminated) && !is.na(exit_status) && exit_status == 0L && has_jobs) {
+                epgroup_trust_completed_models(private)
             }
         }
 
@@ -1564,6 +1612,9 @@ epgroup_retrieve_data <- function(self, private, status) {
                             private$m_log$stderr, call. = FALSE)
                     }
                 )
+                # Mirror epgroup_status() when a finished background process is
+                # collected directly through output retrieval.
+                epgroup_trust_completed_models(private)
             }
             if (is.null(private$m_log$end_time)) {
                 jobs_dt <- if (is.list(private$m_job) && !is.data.frame(private$m_job)) private$m_job$jobs else private$m_job
