@@ -274,17 +274,7 @@ run__output_profile <- function(output = "default", readvars = NULL) {
     assert_flag(readvars, null.ok = TRUE)
 
     if (inherits(output, "eplusr_output_profile")) {
-        if (
-            is.null(readvars) ||
-                identical(isTRUE(readvars), isTRUE(output$readvars))
-        ) {
-            return(output)
-        }
-        output <- if (identical(output$mode, "custom")) {
-            output$keep
-        } else {
-            output$mode
-        }
+        return(output)
     }
 
     if (!is.character(output) || !length(output) || anyNA(output)) {
@@ -398,21 +388,9 @@ run__output_profile <- function(output = "default", readvars = NULL) {
             ep_fields <- unique(c(ep_fields, "Output CSV", "Output MTR"))
         }
         if (!any(keep %chin% c("csv", "variable", "meter"))) {
-            if ("rvaudit" %chin% keep) {
-                # Audit-only profile: enable ESO/MTR inputs for ReadVarsESO
-                # without adding variable/meter CSVs to kept output keys.
-                ep_fields <- unique(c(ep_fields, "Output ESO", "Output MTR"))
-            } else {
-                # Explicit readvars = TRUE override on minimal/bare/custom without
-                # CSV/rvaudit types: enable ESO/MTR inputs and keep CSVs.
-                ep_fields <- unique(c(
-                    ep_fields,
-                    "Output CSV",
-                    "Output ESO",
-                    "Output MTR"
-                ))
-                file_keys <- unique(c(file_keys, "variable", "meter"))
-            }
+            # Enable ESO/MTR inputs for ReadVarsESO without expanding the
+            # requested output file retention whitelist.
+            ep_fields <- unique(c(ep_fields, "Output ESO", "Output MTR"))
         }
     }
 
@@ -472,29 +450,14 @@ run__resolve_output_idd <- function(pipe) {
 }
 
 # Configure Output:SQLite, Output:VariableDictionary, and (on EnergyPlus
-# v9.4+) OutputControl:Files on an Idf object according to `profile`. Clones
-# by default so caller-owned Idf objects are never mutated; passes `in_place =
-# TRUE` only for the temporary EPTEMP copy.
+# v9.4+) OutputControl:Files in place on the temporary EPTEMP simulation Idf
+# according to a resolved non-default `profile`.
 run__configure_idf_output <- function(
     idf,
     profile,
-    eplus_ver = NULL,
-    in_place = FALSE
+    eplus_ver = NULL
 ) {
-    if (!is_idf(idf)) {
-        abort("'idf' must be an Idf object.", "invalid_output_profile")
-    }
-    if (is.character(profile)) {
-        profile <- run__output_profile(profile)
-    }
-    if (identical(profile$mode, "default")) {
-        out <- if (in_place) idf else idf$clone(deep = TRUE)
-        setattr(out, "output_modified", FALSE)
-        return(out)
-    }
-
-    target <- if (in_place) idf else idf$clone(deep = TRUE)
-    ver <- eplus_ver %||% target$version()
+    ver <- eplus_ver %||% idf$version()
     if (!inherits(ver, "numeric_version")) {
         ver <- numeric_version(as.character(ver))
     }
@@ -505,22 +468,22 @@ run__configure_idf_output <- function(
 
     with_silent(without_checking({
         if (want_sql) {
-            if (idf_add_output_sqlite(target)) modified <- TRUE
-        } else if (ver < "9.4" && target$is_valid_class("Output:SQLite")) {
-            target$del(
-                target$object_id("Output:SQLite", simplify = TRUE),
+            if (idf_add_output_sqlite(idf)) modified <- TRUE
+        } else if (ver < "9.4" && idf$is_valid_class("Output:SQLite")) {
+            idf$del(
+                idf$object_id("Output:SQLite", simplify = TRUE),
                 .force = TRUE
             )
             modified <- TRUE
         }
 
         if (want_dict) {
-            if (idf_add_output_vardict(target)) modified <- TRUE
+            if (idf_add_output_vardict(idf)) modified <- TRUE
         }
 
         cls <- "OutputControl:Files"
-        if (ver >= "9.4" && target$is_valid_class(cls, all = TRUE)) {
-            all_fields <- target$definition(cls)$field_name()
+        if (ver >= "9.4" && idf$is_valid_class(cls, all = TRUE)) {
+            all_fields <- idf$definition(cls)$field_name()
             yes_fields <- intersect(profile$ep_fields, all_fields)
 
             vals <- as.list(rep.int("No", length(all_fields)))
@@ -529,22 +492,22 @@ run__configure_idf_output <- function(
                 vals[yes_fields] <- "Yes"
             }
 
-            if (target$is_valid_class(cls)) {
-                target$object_unique(cls)$set(vals)
+            if (idf$is_valid_class(cls)) {
+                idf$object_unique(cls)$set(vals)
             } else {
-                target$add(OutputControl_Files = vals)
+                idf$add(OutputControl_Files = vals)
             }
             modified <- TRUE
         }
     }))
 
-    setattr(target, "output_modified", modified)
-    target
+    setattr(idf, "output_modified", modified)
+    idf
 }
 
 # Validate that an explicit output_prefix is a single filename component without
-# directory separators, relative directory segments, or Windows drive prefixes
-# so EnergyPlus cannot write outside EPTEMP.
+# directory separators, relative directory segments, or (on Windows) drive
+# prefixes so EnergyPlus cannot write outside EPTEMP.
 run__assert_output_prefix <- function(output_prefix) {
     if (is.null(output_prefix)) {
         return(invisible(NULL))
@@ -556,7 +519,7 @@ run__assert_output_prefix <- function(output_prefix) {
             !nzchar(output_prefix) ||
             output_prefix %in% c(".", "..") ||
             grepl("[/\\\\]", output_prefix) ||
-            grepl("^[A-Za-z]:", output_prefix)
+            (is_windows() && grepl("^[A-Za-z]:", output_prefix))
     ) {
         shown <- if (
             is.character(output_prefix) &&
@@ -590,26 +553,18 @@ run__assert_safe_copy <- function(from, to, label = "file") {
     to_keys <- run__path_key(to)
 
     if (length(to_keys) > 1L && anyDuplicated(to_keys)) {
-        dup_keys <- unique(to_keys[duplicated(to_keys)])
-        bad <- vcapply(
-            dup_keys,
-            function(dk) {
-                idx <- which(to_keys == dk)
-                if (length(unique(from_keys[idx])) > 1L) {
-                    basename(to[[idx[[1L]]]])
-                } else {
-                    NA_character_
-                }
-            },
-            use.names = FALSE
-        )
-        bad <- collapse::na_rm(bad)
-        if (length(bad)) {
+        dup_groups <- split(seq_along(to_keys), to_keys)
+        dup_groups <- dup_groups[lengths(dup_groups) > 1L]
+        bad_mask <- vlapply(dup_groups, function(idx) {
+            collapse::fnunique(from_keys[idx]) > 1L
+        })
+        if (any(bad_mask)) {
+            first_idx <- viapply(dup_groups[bad_mask], `[[`, 1L)
             abort(
                 sprintf(
                     "Conflicting %s file(s) map to the same destination %s.",
                     label,
-                    collapse_chr(unique(bad))
+                    collapse_chr(unique(basename(to[first_idx])))
                 ),
                 "output_file_collision"
             )
@@ -668,13 +623,14 @@ run__list_existing_files <- function(dir) {
     entries[!dir.exists(entries)]
 }
 
-# Check whether an existing non-symlink .csv/.txt/.xml file carries a standard
-# EnergyPlus generated output header so reruns under uncertain IDF parsing can
-# safely overwrite prior EnergyPlus CSV/tabular outputs without touching user
+# Check whether an existing non-symlink .csv/.txt/.xml/.json file carries a
+# standard EnergyPlus generated output header so reruns under uncertain IDF
+# parsing can safely overwrite prior EnergyPlus outputs without touching user
 # schedules or other external dependencies.
 run__is_eplus_generated_text_output <- function(path, ext) {
+    n_lines <- if (identical(ext, "json")) 12L else 3L
     hdr <- tryCatch(
-        readLines(path, n = 3L, warn = FALSE),
+        readLines(path, n = n_lines, warn = FALSE),
         error = function(e) character()
     )
     if (!length(hdr)) {
@@ -689,6 +645,15 @@ run__is_eplus_generated_text_output <- function(path, ext) {
         grepl("^Program Version:?[, ]+EnergyPlus,", hdr[[1L]])
     } else if (identical(ext, "xml")) {
         any(grepl("<EnergyPlusTabularReports", hdr, fixed = TRUE))
+    } else if (identical(ext, "json")) {
+        txt <- paste(hdr, collapse = "\n")
+        grepl(
+            '^\\s*\\{\\s*"(?:MeterData|MeterVariables|OutputVariables|SimulationResults|TabularReports)"\\s*:',
+            txt,
+            perl = TRUE
+        ) ||
+            (grepl('^\\s*\\{\\s*"Cols"\\s*:\\s*\\[', txt, perl = TRUE) &&
+                grepl('"(?:Variable|ReportFrequency)"\\s*:', txt, perl = TRUE))
     } else {
         FALSE
     }
@@ -718,7 +683,9 @@ run__list_potential_dep_files <- function(dir, model_paths = NULL) {
             ))
     keep <- !is_pure_eplus
 
-    text_cand <- which(keep & !is_link & exts %chin% c("csv", "txt", "xml"))
+    text_cand <- which(
+        keep & !is_link & exts %chin% c("csv", "txt", "xml", "json")
+    )
     if (length(text_cand)) {
         model_text <- ""
         if (!is.null(model_paths) && length(model_paths)) {
@@ -891,8 +858,7 @@ run__apply_output_profile <- function(pipe) {
     idf <- run__configure_idf_output(
         idf,
         profile,
-        eplus_ver = pipe$eplus_ver,
-        in_place = TRUE
+        eplus_ver = pipe$eplus_ver
     )
     # Protect any external dependencies revealed after EPMacro/ExpandObjects
     ext_info <- run__idf_external_dep_paths(
@@ -928,7 +894,7 @@ run__want_readvars_mtr <- function(pipe) {
         return(TRUE)
     }
     keys <- profile$file_keys
-    "meter" %chin% keys || ("rvaudit" %chin% keys && !"variable" %chin% keys)
+    "meter" %chin% keys || !("variable" %chin% keys)
 }
 
 # Check whether ReadVarsESO should process the .eso output under pipe's profile.
@@ -938,7 +904,7 @@ run__want_readvars_eso <- function(pipe) {
         return(TRUE)
     }
     keys <- profile$file_keys
-    "variable" %chin% keys || ("rvaudit" %chin% keys && !"meter" %chin% keys)
+    "variable" %chin% keys || !("meter" %chin% keys)
 }
 
 # Build a comparable path key by normalizing only the parent directory so
@@ -1161,15 +1127,37 @@ run__protected_output_paths <- function(
     keys
 }
 
+# Abort with a consistent diagnostic when multiple simulations sharing an
+# output directory map to or produce the same output file(s).
+run__abort_multi_output_collision <- function(
+    output_dir,
+    files,
+    first_model,
+    second_model,
+    verb = "target"
+) {
+    abort(
+        sprintf(
+            "Multiple simulations in output directory %s %s the same output file(s) %s (%s and %s). Run them in separate directories or exclude the conflicting output type.",
+            surround(output_dir),
+            verb,
+            collapse_chr(files),
+            surround(first_model),
+            surround(second_model)
+        ),
+        "output_file_collision"
+    )
+}
+
 # Validate cross-case output collisions and aggregate shared protected input and
 # dependency paths for multi-case runs sharing the same output_dir.
 run__prepare_multi_protection <- function(state) {
     run__assert_output_prefix(state$options$output_prefix %||% NULL)
-    if (
-        isTRUE(state$multi_protected) ||
-            is.null(state$jobs) ||
-            nrow(state$jobs) <= 1L
-    ) {
+    if (isTRUE(state$multi_protected)) {
+        return(state)
+    }
+    if (is.null(state$jobs) || nrow(state$jobs) <= 1L) {
+        state$shared_dir_groups <- list()
         return(state)
     }
 
@@ -1184,11 +1172,12 @@ run__prepare_multi_protection <- function(state) {
     extra_protected <- vector("list", n_jobs)
     pre_scanned_ext <- vector("list", n_jobs)
     groups <- split(seq_len(n_jobs), dir_keys)
-    shared_groups <- groups[lengths(groups) >= 2L]
+    shared_groups <- unname(groups[lengths(groups) >= 2L])
 
     if (!length(shared_groups)) {
         state$extra_protected_paths <- extra_protected
         state$pre_scanned_ext <- pre_scanned_ext
+        state$shared_dir_groups <- list()
         state$multi_protected <- TRUE
         return(state)
     }
@@ -1247,38 +1236,25 @@ run__prepare_multi_protection <- function(state) {
             # move-time tracking catches actual overlapping outputs without
             # false positives on unused suffixed outputs like base_hourly.json.
             if (identical(output_suffix, "L")) {
-                abort(
-                    sprintf(
-                        "Multiple simulations in output directory %s target the same output file(s) %s (%s and %s). Run them in separate directories or exclude the conflicting output type.",
-                        surround(dir_i),
-                        collapse_chr("eplusout.err"),
-                        surround(basename(jobs$model[[idx[[1L]]]])),
-                        surround(basename(jobs$model[[idx[[2L]]]]))
-                    ),
-                    "output_file_collision"
+                run__abort_multi_output_collision(
+                    dir_i,
+                    "eplusout.err",
+                    basename(jobs$model[[idx[[1L]]]]),
+                    basename(jobs$model[[idx[[2L]]]])
                 )
             }
-            norm_prefixes <- data.table::fifelse(
-                prefixes == "in",
-                "eplus",
-                prefixes
-            )
-            prefix_keys <- if (ci_fs) tolower(norm_prefixes) else norm_prefixes
+            prefix_keys <- if (ci_fs) tolower(prefixes) else prefixes
             dup_pos <- anyDuplicated(prefix_keys)
             if (dup_pos > 0L) {
                 first_pos <- collapse::fmatch(
                     prefix_keys[[dup_pos]],
                     prefix_keys
                 )
-                abort(
-                    sprintf(
-                        "Multiple simulations in output directory %s target the same output file(s) %s (%s and %s). Run them in separate directories or exclude the conflicting output type.",
-                        surround(dir_i),
-                        collapse_chr(paste0(norm_prefixes[[dup_pos]], ".err")),
-                        surround(basename(jobs$model[[idx[[first_pos]]]])),
-                        surround(basename(jobs$model[[idx[[dup_pos]]]]))
-                    ),
-                    "output_file_collision"
+                run__abort_multi_output_collision(
+                    dir_i,
+                    paste0(prefixes[[dup_pos]], ".err"),
+                    basename(jobs$model[[idx[[first_pos]]]]),
+                    basename(jobs$model[[idx[[dup_pos]]]])
                 )
             }
         } else if (length(kept_keys)) {
@@ -1312,15 +1288,11 @@ run__prepare_multi_protection <- function(state) {
                         all_keys[owner_idx] %chin% earlier_keys
                     ]
                     bad_names <- unique(all_files[hit_idx])
-                    abort(
-                        sprintf(
-                            "Multiple simulations in output directory %s target the same output file(s) %s (%s and %s). Run them in separate directories or exclude the conflicting output type.",
-                            surround(dir_i),
-                            collapse_chr(bad_names),
-                            surround(basename(jobs$model[[first_owner]])),
-                            surround(basename(jobs$model[[dup_owner]]))
-                        ),
-                        "output_file_collision"
+                    run__abort_multi_output_collision(
+                        dir_i,
+                        bad_names,
+                        basename(jobs$model[[first_owner]]),
+                        basename(jobs$model[[dup_owner]])
                     )
                 }
             }
@@ -1408,13 +1380,12 @@ run__prepare_multi_protection <- function(state) {
             )
         }
         shared_keys <- run__expand_path_keys(protected_paths)
-        for (i in idx) {
-            extra_protected[[i]] <- shared_keys
-        }
+        extra_protected[idx] <- list(shared_keys)
     }
 
     state$extra_protected_paths <- extra_protected
     state$pre_scanned_ext <- pre_scanned_ext
+    state$shared_dir_groups <- shared_groups
     state$multi_protected <- TRUE
     state
 }
@@ -1506,15 +1477,12 @@ run__assert_no_output_collision <- function(pipe, dst, key) {
                 inherits = FALSE
             )
             bad <- unique(basename(valid[hit]))
-            abort(
-                sprintf(
-                    "Multiple simulations in output directory %s produced the same output file(s) %s (%s and %s). Run them in separate directories or exclude the conflicting output type.",
-                    surround(pipe$cmd$output_dir),
-                    collapse_chr(bad),
-                    surround(first_owner$model),
-                    surround(basename(pipe$cmd$model))
-                ),
-                "output_file_collision"
+            run__abort_multi_output_collision(
+                pipe$cmd$output_dir,
+                bad,
+                first_owner$model,
+                basename(pipe$cmd$model),
+                verb = "produced"
             )
         }
         owner <- list(

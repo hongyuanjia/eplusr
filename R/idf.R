@@ -2620,7 +2620,8 @@ Idf <- R6::R6Class(classname = "Idf",
         #'        custom profiles requesting `"csv"`, `"variable"`, `"meter"`,
         #'        or `"rvaudit"`, and `FALSE` for `"minimal"`, `"bare"`, and
         #'        other custom profiles. Passing `TRUE` or `FALSE` explicitly
-        #'        overrides the profile default.
+        #'        overrides whether `ReadVarsESO` runs without changing which
+        #'        output file types `output` retains.
         #'
         #' @return An [EplusJob] object of current simulation.
         #'

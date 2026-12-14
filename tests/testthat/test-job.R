@@ -584,4 +584,24 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
         job_txt$locate_output(".txt", strict = TRUE),
         class = "eplusr_error_missing_output_file"
     )
+
+    # Pre-existing destination IDF symlink pointing outside dir is rejected before materialization
+    if (!is_windows()) {
+        dir_sym_out <- file.path(root, "sym_dest_out")
+        dir.create(dir_sym_out)
+        outside_idf <- file.path(root, "outside_target.idf")
+        writeLines("! outside target must remain untouched", outside_idf)
+        sym_dst <- file.path(dir_sym_out, basename(idf_path))
+        if (isTRUE(suppressWarnings(file.symlink(outside_idf, sym_dst)))) {
+            job_sym <- eplus_job(idf_path, NULL)
+            expect_error(
+                job_sym$run(dir = dir_sym_out, echo = FALSE, output = "bare"),
+                class = "eplusr_error_output_file_collision"
+            )
+            expect_identical(
+                readLines(outside_idf),
+                "! outside target must remain untouched"
+            )
+        }
+    }
 })

@@ -160,7 +160,8 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #'        custom profiles requesting `"csv"`, `"variable"`, `"meter"`,
         #'        or `"rvaudit"`, and `FALSE` for `"minimal"`, `"bare"`, and
         #'        other custom profiles. Passing `TRUE` or `FALSE` explicitly
-        #'        overrides the profile default.
+        #'        overrides whether `ReadVarsESO` runs without changing which
+        #'        output file types `output` retains.
         #'
         #' @return The `EplusJob` object itself, invisibly.
         #'
@@ -1016,7 +1017,9 @@ job_run <- function(
     } else {
         run_dir <- dir
     }
-    path_idf <- normalizePath(file.path(run_dir, basename(path_idf)), mustWork = FALSE)
+    # Preserve unresolved destination basename so pre-existing symlinks are
+    # rejected before materialization instead of dereferencing outside run_dir.
+    path_idf <- file.path(normalizePath(run_dir, mustWork = FALSE), basename(path_idf))
 
     materialized <- private$m_model_store$materialize_cases(path_idf,
         copy_external = copy_external)

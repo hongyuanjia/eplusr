@@ -399,7 +399,9 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
             assert_character(paths, any.missing = FALSE)
             assert_same_len(paths, private$m_cases$model_id)
 
-            paths <- normalizePath(paths, mustWork = FALSE)
+            # Normalize only parent directories so pre-existing destination
+            # symlinks are detected before any file copy or save writes through.
+            paths <- file.path(normalizePath(dirname(paths), mustWork = FALSE), basename(paths))
             n <- length(paths)
             resources <- vector("list", n)
             if (!n) {
@@ -407,11 +409,8 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                 return(list(paths = paths, resources = resources))
             }
 
-            dirs <- unique(dirname(paths))
-            miss_dirs <- dirs[!dir.exists(dirs)]
-            for (d in miss_dirs) {
-                dir.create(d, recursive = TRUE, showWarnings = FALSE)
-            }
+            model_ids <- private$m_cases$model_id
+            prepared_paths <- self$case_model_paths()
 
             keep <- which(!duplicated(paths))
             if (!length(keep)) {
@@ -419,10 +418,14 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                 return(list(paths = paths, resources = resources))
             }
 
-            model_ids <- private$m_cases$model_id
-            prepared_paths <- self$case_model_paths()
+            run__assert_safe_copy(prepared_paths[keep], paths[keep], "input model")
 
             if (!copy_external) {
+                dirs <- unique(dirname(paths))
+                miss_dirs <- dirs[!dir.exists(dirs)]
+                for (d in miss_dirs) {
+                    dir.create(d, recursive = TRUE, showWarnings = FALSE)
+                }
                 file_copy(prepared_paths[keep], paths[keep])
             } else {
                 if (!"has_external" %in% names(private$m_models)) {
@@ -442,11 +445,71 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                 }
 
                 no_ext <- keep[!has_ext_keep]
+                yes_ext <- keep[has_ext_keep]
+                preloaded <- vector("list", length(yes_ext))
+
+                # Validate original resource source -> destination pairs across
+                # cases sharing a directory before writing or copying any case.
+                if (length(yes_ext) && length(keep) > 1L) {
+                    keep_dir_keys <- run__path_key(dirname(paths[keep]))
+                    if (anyDuplicated(keep_dir_keys)) {
+                        dup_dir_keys <- unique(keep_dir_keys[duplicated(keep_dir_keys)])
+                        yes_dir_keys <- run__path_key(dirname(paths[yes_ext]))
+                        shared_yes_pos <- which(yes_dir_keys %chin% dup_dir_keys)
+                        if (length(shared_yes_pos)) {
+                            shared_dirs <- unique(yes_dir_keys[shared_yes_pos])
+                            shared_keep <- keep[keep_dir_keys %chin% shared_dirs]
+                            src_chunks <- vector("list", length(shared_yes_pos) + 1L)
+                            dst_chunks <- vector("list", length(shared_yes_pos) + 1L)
+                            src_chunks[[1L]] <- prepared_paths[shared_keep]
+                            dst_chunks[[1L]] <- paths[shared_keep]
+                            for (k in seq_along(shared_yes_pos)) {
+                                idx_y <- shared_yes_pos[[k]]
+                                i <- yes_ext[[idx_y]]
+                                mid <- model_ids[[i]]
+                                prep_path <- prepared_paths[[i]]
+                                new_dir <- dirname(paths[[i]])
+                                idf <- self$load_model(mid)
+                                priv_idf <- get_priv_env(idf)
+                                val <- get_idf_external_deps(
+                                    priv_idf$idd_env(),
+                                    priv_idf$idf_env(),
+                                    dirname(prep_path)
+                                )
+                                preloaded[[idx_y]] <- list(idf = idf, val = val)
+                                if (nrow(val)) {
+                                    dep_src <- unique(c(
+                                        val$path[val$exist],
+                                        unlist(attr(val, "extra"), use.names = FALSE)
+                                    ))
+                                    dep_src <- dep_src[
+                                        !is.na(dep_src) & nzchar(dep_src) & file.exists(dep_src)
+                                    ]
+                                    if (length(dep_src)) {
+                                        src_chunks[[k + 1L]] <- dep_src
+                                        dst_chunks[[k + 1L]] <- file.path(new_dir, basename(dep_src))
+                                    }
+                                }
+                            }
+                            all_src <- unlist(src_chunks, use.names = FALSE)
+                            all_dst <- unlist(dst_chunks, use.names = FALSE)
+                            if (length(all_src)) {
+                                run__assert_safe_copy(all_src, all_dst, "input or resource")
+                            }
+                        }
+                    }
+                }
+
+                dirs <- unique(dirname(paths))
+                miss_dirs <- dirs[!dir.exists(dirs)]
+                for (d in miss_dirs) {
+                    dir.create(d, recursive = TRUE, showWarnings = FALSE)
+                }
+
                 if (length(no_ext)) {
                     file_copy(prepared_paths[no_ext], paths[no_ext])
                 }
 
-                yes_ext <- keep[has_ext_keep]
                 if (length(yes_ext)) {
                     block_cache <- new.env(hash = TRUE, parent = emptyenv())
                     model_written <- new.env(hash = TRUE, parent = emptyenv())
@@ -464,6 +527,18 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                         # Re-check in case an earlier case with the same model_id cleared it
                         if (isFALSE(private$m_models$has_external[[r_mod]])) {
                             file_copy(prep_path, dest_path)
+                            next
+                        }
+
+                        if (!is.null(preloaded[[idx_y]])) {
+                            idf <- preloaded[[idx_y]]$idf
+                            val <- preloaded[[idx_y]]$val
+                            idf$save(dest_path, overwrite = TRUE, copy_external = TRUE)
+                            deps <- idf$external_deps()
+                            resources[i] <- list(if (length(deps)) deps else NULL)
+                            if (!nrow(val)) {
+                                set(private$m_models, r_mod, "has_external", FALSE)
+                            }
                             next
                         }
 
@@ -931,6 +1006,14 @@ job_model_store_replace_blocks <- function(lines, starts, ends, new_blocks) {
 }
 
 job_model_store_copy_ext_files <- function(to_copy, new_dir) {
+    to_copy_ok <- to_copy[file.exists(to_copy)]
+    if (length(to_copy_ok)) {
+        run__assert_safe_copy(
+            to_copy_ok,
+            file.path(new_dir, basename(to_copy_ok)),
+            "external resource"
+        )
+    }
     flag <- file.copy(to_copy, new_dir, copy.date = TRUE, overwrite = TRUE)
     if (any(!flag)) {
         abort(paste0("Failed to copy external file into the output directory ",

@@ -110,7 +110,8 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
         #'        custom profiles requesting `"csv"`, `"variable"`, `"meter"`,
         #'        or `"rvaudit"`, and `FALSE` for `"minimal"`, `"bare"`, and
         #'        other custom profiles. Passing `TRUE` or `FALSE` explicitly
-        #'        overrides the profile default.
+        #'        overrides whether `ReadVarsESO` runs without changing which
+        #'        output file types `output` retains.
         #'
         #' @return The `EplusGroupJob` object itself, invisibly.
         #'
@@ -1075,10 +1076,15 @@ epgroup_run_models <- function(
         }
     }
 
+    # Preserve unresolved destination basenames so pre-existing symlinks are
+    # rejected before materialization instead of dereferencing outside output_dir.
     if (separate) {
-        path_group <- normalizePath(file.path(output_dir, tools::file_path_sans_ext(nms), nms), mustWork = FALSE)
+        path_group <- file.path(
+            normalizePath(file.path(output_dir, tools::file_path_sans_ext(nms)), mustWork = FALSE),
+            nms
+        )
     } else {
-        path_group <- normalizePath(file.path(output_dir, nms), mustWork = FALSE)
+        path_group <- file.path(output_dir, nms)
     }
 
     materialized <- store$materialize_cases(path_group, copy_external = copy_external)

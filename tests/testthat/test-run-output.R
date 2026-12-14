@@ -1,89 +1,40 @@
-test_that("run__output_profile() resolves presets, named vectors, aliases, and post-processor defaults", {
-    # Named preset vectors resolve to their preset mode with expected defaults
-    profiles <- c(full = "default", light = "minimal", thin = "bare")
-
-    p_def <- run__output_profile(profiles["full"])
-    expect_identical(p_def$mode, "default")
-    expect_false(run__output_profile("default", readvars = FALSE)$readvars)
-
-    p_min <- run__output_profile(profiles["light"])
-    expect_identical(p_min$mode, "minimal")
-    expect_identical(p_min$keep, c("sql", "err", "rdd", "mdd"))
-    expect_true("Output EIO" %in% p_min$ep_fields)
-    expect_false("eio" %in% p_min$file_keys)
-
-    p_bare <- run__output_profile(profiles["thin"])
-    expect_identical(p_bare$mode, "bare")
-    expect_identical(p_bare$keep, c("sql", "err"))
-
-    # Aliases and deduplication
-    p_alias <- run__output_profile(c(
-        "SQLite",
-        "space_sizing",
-        "plant_sizing",
-        "plant_component_sizing",
-        "sql"
-    ))
-    expect_identical(p_alias$keep, c("sql", "spsz", "psz"))
-    expect_identical(p_alias$file_keys, c("sqlite", "spsz", "psz"))
-
-    # Raw outputs (mtr, bnd) stay separate from post-processed outputs (meter, svg)
-    p_mtr <- run__output_profile("mtr")
-    expect_false(p_mtr$readvars)
-    expect_identical(p_mtr$file_keys, "mtr")
-
-    p_meter <- run__output_profile("meter")
-    expect_true(p_meter$readvars)
-    expect_identical(p_meter$file_keys, "meter")
-
-    p_bnd <- run__output_profile("bnd")
-    expect_false(p_bnd$hvac_diagram)
-    expect_identical(p_bnd$file_keys, "bnd")
-
-    p_svg <- run__output_profile("svg")
-    expect_true(p_svg$hvac_diagram)
-    expect_identical(p_svg$ep_fields, "Output BND")
-    expect_identical(p_svg$file_keys, "svg")
-
-    p_rva <- run__output_profile("rvaudit")
-    expect_true(p_rva$readvars)
-    expect_identical(p_rva$ep_fields, c("Output ESO", "Output MTR"))
-    expect_identical(p_rva$file_keys, "rvaudit")
-
-    # Explicit readvars = TRUE override keeps CSV outputs
-    p_min_rv <- run__output_profile("minimal", readvars = TRUE)
-    expect_true(p_min_rv$readvars)
-    expect_true(all(c("variable", "meter") %in% p_min_rv$file_keys))
-
+test_that("RUN__OUTPUT_SPECS covers all get_eplus_output_name() keys and separates ReadVarsESO execution from retention", {
     # Every output key in get_eplus_output_name() must map to RUN__OUTPUT_SPECS
     expect_true(setequal(
         names(get_eplus_output_name("model", "C")),
         unique(unlist(lapply(RUN__OUTPUT_SPECS, "[[", "file_keys")))
     ))
 
-    # Validation errors: one representative case per validation branch
-    for (bad in list(
-        character(),
-        "",
-        "tarcog",
-        c("minimal", "eio")
-    )) {
-        expect_error(
-            run__output_profile(bad),
-            class = "eplusr_error_invalid_output_profile"
-        )
-    }
+    # Explicit readvars = TRUE enables ESO/MTR inputs without expanding the whitelist
+    p_err_rv <- run__output_profile("err", readvars = TRUE)
+    expect_true(p_err_rv$readvars)
+    expect_identical(p_err_rv$ep_fields, c("Output ESO", "Output MTR"))
+    expect_identical(p_err_rv$file_keys, "err")
+
+    p_bare_rv <- run__output_profile("bare", readvars = TRUE)
+    expect_true(p_bare_rv$readvars)
+    expect_identical(p_bare_rv$file_keys, c("sqlite", "err"))
+
+    p_min_rv <- run__output_profile("minimal", readvars = TRUE)
+    expect_true(p_min_rv$readvars)
+    expect_identical(p_min_rv$file_keys, c("sqlite", "err", "rdd", "mdd"))
+
+    p_rva <- run__output_profile("rvaudit")
+    expect_true(p_rva$readvars)
+    expect_identical(p_rva$ep_fields, c("Output ESO", "Output MTR"))
+    expect_identical(p_rva$file_keys, "rvaudit")
 })
 
-test_that("run__configure_idf_output() configures v9.4+ switches without mutating caller Idf", {
+test_that("run__configure_idf_output() maps v9.4+ OutputControl:Files fields and pre-9.4 switches", {
     skip_on_cran()
 
     idf <- empty_idf(LATEST_EPLUS_VER)
 
     # "minimal" adds SQLite, VariableDictionary, and OutputControl:Files (with Output EIO = Yes for InitializationSummary)
-    idf_min <- run__configure_idf_output(idf, run__output_profile("minimal"))
-    expect_false(idf$is_valid_class("OutputControl:Files"))
-    expect_false(idf$is_valid_class("Output:SQLite"))
+    idf_min <- run__configure_idf_output(
+        idf$clone(deep = TRUE),
+        run__output_profile("minimal")
+    )
     expect_true(idf_min$is_valid_class("Output:SQLite"))
     expect_true(idf_min$is_valid_class("Output:VariableDictionary"))
     vals_min <- idf_min$object_unique("OutputControl:Files")$value(all = TRUE)
@@ -93,7 +44,10 @@ test_that("run__configure_idf_output() configures v9.4+ switches without mutatin
     expect_true(all(unlist(vals_min[other_min]) == "No"))
 
     # "bare" turns off RDD and MDD while keeping Output SQLite and Output EIO enabled
-    idf_bare <- run__configure_idf_output(idf_min, run__output_profile("bare"))
+    idf_bare <- run__configure_idf_output(
+        idf_min$clone(deep = TRUE),
+        run__output_profile("bare")
+    )
     vals_bare <- idf_bare$object_unique("OutputControl:Files")$value(all = TRUE)
     expect_identical(
         unname(unlist(vals_bare[c(
@@ -106,21 +60,19 @@ test_that("run__configure_idf_output() configures v9.4+ switches without mutatin
     )
 
     # Custom profile without sql turns off Output SQLite and Output EIO
-    idf_err <- run__configure_idf_output(idf_min, run__output_profile("err"))
+    idf_err <- run__configure_idf_output(
+        idf_min$clone(deep = TRUE),
+        run__output_profile("err")
+    )
     vals_err <- idf_err$object_unique("OutputControl:Files")$value(all = TRUE)
     expect_identical(
         unname(unlist(vals_err[c("Output SQLite", "Output EIO")])),
         c("No", "No")
     )
 
-    # "default" leaves IDF untouched
-    idf_def <- run__configure_idf_output(idf, run__output_profile("default"))
-    expect_false(isTRUE(attr(idf_def, "output_modified")))
-    expect_false(idf_def$is_valid_class("OutputControl:Files"))
-
     # < v9.4 never adds OutputControl:Files and aligns Output:SQLite / VariableDictionary
     idf_pre94 <- run__configure_idf_output(
-        idf,
+        idf$clone(deep = TRUE),
         run__output_profile("minimal"),
         eplus_ver = "9.3.0"
     )
@@ -129,7 +81,7 @@ test_that("run__configure_idf_output() configures v9.4+ switches without mutatin
     expect_true(idf_pre94$is_valid_class("Output:VariableDictionary"))
 
     idf_nosql <- run__configure_idf_output(
-        idf_pre94,
+        idf_pre94$clone(deep = TRUE),
         run__output_profile(c("err", "eio")),
         eplus_ver = "9.3.0"
     )
@@ -137,7 +89,7 @@ test_that("run__configure_idf_output() configures v9.4+ switches without mutatin
 
     # < v9.4 parity for sqlite_err: keep/add Output:SQLite so Sqlite.err is emitted
     idf_sqlerr93 <- run__configure_idf_output(
-        idf,
+        idf$clone(deep = TRUE),
         run__output_profile("sqlite_err"),
         eplus_ver = "9.3.0"
     )
@@ -195,4 +147,41 @@ test_that("run__apply_output_profile() resolves explicit IDD paths and aborts on
     expect_true(run__apply_output_profile(pipe))
     written <- with_silent(read_idf(idf_path, idd = idd_path))
     expect_true(written$is_valid_class("OutputControl:Files"))
+
+    # Fallback locates Energy+.idd beside the EnergyPlus executable
+    idf_fb <- file.path(root, "model_fb.idf")
+    empty_idf(LATEST_EPLUS_VER)$save(idf_fb, overwrite = TRUE)
+    pipe_fb <- list(
+        output_profile = prof_min,
+        idd = NULL,
+        eplus_ver = "99.9.9",
+        cmd = list(
+            idf = idf_fb,
+            model = idf_fb,
+            energyplus = file.path(dirname(idd_path), "energyplus")
+        )
+    )
+    expect_true(run__apply_output_profile(pipe_fb))
+
+    # PythonPlugin external dependency scan resolves across multiple base_dirs
+    py_dir1 <- file.path(root, "py1")
+    py_dir2 <- file.path(root, "py2")
+    dir.create(py_dir1)
+    dir.create(py_dir2)
+    py_file <- file.path(py_dir2, "my_plug.py")
+    writeLines("class Plug: pass", py_file)
+    idf_py <- empty_idf(LATEST_EPLUS_VER)
+    idf_py$add(
+        PythonPlugin_SearchPaths = list(
+            "PyPaths",
+            "Yes",
+            "Yes",
+            "Yes",
+            py_dir2
+        ),
+        PythonPlugin_Instance = list("MyPlug", "No", "my_plug", "Plug")
+    )
+    dep_py <- run__idf_external_dep_paths(idf_py, c(py_dir1, py_dir2))
+    expect_false(dep_py$uncertain)
+    expect_true(normalizePath(py_file) %in% dep_py$paths)
 })

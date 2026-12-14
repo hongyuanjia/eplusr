@@ -516,7 +516,8 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #'        custom profiles requesting `"csv"`, `"variable"`, `"meter"`,
         #'        or `"rvaudit"`, and `FALSE` for `"minimal"`, `"bare"`, and
         #'        other custom profiles. Passing `TRUE` or `FALSE` explicitly
-        #'        overrides the profile default.
+        #'        overrides whether `ReadVarsESO` runs without changing which
+        #'        output file types `output` retains.
         #'
         #' @return The `ParametricJob` object itself, invisibly.
         #'

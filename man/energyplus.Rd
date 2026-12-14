@@ -211,7 +211,8 @@ If \code{TRUE}, ReadVarsESO post-processor is called after simulation. When
 omitted, the effective default follows \code{output}: \code{TRUE} for \code{"default"} and
 custom profiles requesting \code{"csv"}, \code{"variable"}, \code{"meter"}, or \code{"rvaudit"},
 and \code{FALSE} for \code{"minimal"}, \code{"bare"}, and other custom profiles. Passing
-\code{TRUE} or \code{FALSE} explicitly overrides the profile default.}
+\code{TRUE} or \code{FALSE} explicitly overrides whether \code{ReadVarsESO} runs without
+changing which output file types \code{output} retains.}
 
 \item{resources}{[\code{character()} or \code{NULL}]\cr
 Any external file dependencies that EnergyPlus will use for simulation. If

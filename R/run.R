@@ -200,7 +200,6 @@ get_eplus_output_name <- function(path, suffix_type = c("C", "L", "D")) {
         without_ext <- "eplus"
     } else {
         without_ext <- basename(path)
-        if (without_ext == "in") without_ext <- "eplus"
     }
 
     pre <- switch(suffix_type, "C" = without_ext, "L" = "eplusout", "D" = without_ext)
@@ -727,12 +726,14 @@ pre_eplus_command <- function(exectuable,
 
 remove_eplus_in_files <- function(model, weather = NULL) {
     wd <- dirname(model)
-    if (tools::file_path_sans_ext(basename(model)) != "in") {
-        unlink(file.path(wd, sprintf("in.%s", tools::file_ext(model))))
+    if (tolower(tools::file_path_sans_ext(basename(model))) != "in") {
+        ext_model <- tools::file_ext(model)
+        if (tolower(ext_model) %in% c("epmidf", "expidf")) ext_model <- "idf"
+        unlink(file.path(wd, sprintf("in.%s", ext_model)))
     }
 
     if (!is.null(weather)) {
-        if (tools::file_path_sans_ext(basename(weather)) != "in") {
+        if (tolower(tools::file_path_sans_ext(basename(weather))) != "in") {
             unlink(file.path(wd, sprintf("in.%s", tools::file_ext(weather))))
         }
     }
@@ -1075,7 +1076,7 @@ run__energyplus_exec <- function(
         model = model, weather = weather,
         output_dir = output_dir, output_prefix = output_prefix,
         wait = wait, echo = echo, eplus = eplus,
-        copy_inputs = copy_inputs
+        legacy = FALSE, copy_inputs = copy_inputs
     )
 
     eplus_ver <- get_ver_from_eplus_path(dirname(cmd$energyplus))
@@ -1103,13 +1104,36 @@ run__energyplus_exec <- function(
         abort("Cannot force both design-day and annual simulations", "both_ddy_annual")
     }
 
+    wd_model <- dirname(cmd$model)
+    if (legacy) {
+        name_model <- tools::file_path_sans_ext(basename(cmd$model))
+        ext_model <- tolower(tools::file_ext(cmd$model))
+        if (tolower(name_model) == "in" && ext_model == "idf") {
+            cmd$idf <- cmd$model
+        } else {
+            if (ext_model %in% c("epmidf", "expidf")) ext_model <- "idf"
+            if (ext_model %in% c("idf", "imf")) {
+                cmd$idf <- file_copy(cmd$model, file.path(wd_model, sprintf("in.%s", ext_model)))
+            }
+        }
+        if (!is.null(cmd$weather)) {
+            weather_in <- tools::file_path_sans_ext(basename(cmd$weather))
+            weather_ext <- tools::file_ext(cmd$weather)
+            if (tolower(weather_in) != "in") {
+                cmd$epw <- file_copy(cmd$weather, file.path(wd_model, sprintf("in.%s", weather_ext)))
+            }
+        }
+    }
+
+    protected_in <- run__expand_path_keys(c(cmd$model, cmd$weather, cmd$idf, cmd$epw))
+
     # clean up working directory only when legacy or writing directly into it
     # so isolated EPTEMP output subdirectories never delete staged resources
     if (legacy || identical(
-        run__path_key(dirname(cmd$idf)),
+        run__path_key(wd_model),
         run__path_key(cmd$output_dir)
     )) {
-        .clean_wd(cmd$idf, "L")
+        .clean_wd(cmd$idf %||% cmd$model, "L", exclude_keys = protected_in)
     }
 
     # get all legacy EnergyPlus output file names
@@ -1118,19 +1142,31 @@ run__energyplus_exec <- function(
     # get all targeted EnergyPlus output file names
     out_files <- get_eplus_output_name(cmd$output_prefix, output_suffix)
 
-    # remove all old output files in the output directory
-    unlink(file.path(cmd$output_dir, unlist(out_files, use.names = FALSE)), expand = FALSE)
-
-    # exclude EPMacro and ExpandObjects outputs
+    # exclude EPMacro and ExpandObjects outputs before cleanup so preprocessor
+    # inputs (.epmidf/.expidf) in output_dir are never deleted
     out_files <- out_files[!names(out_files) %in% c("epmidf", "epmdet", "expidf", "experr")]
     legacy_files <- legacy_files[names(legacy_files) %in% names(out_files)]
+
+    # remove all old output files in the output directory
+    old_out <- file.path(cmd$output_dir, unlist(out_files, use.names = FALSE))
+    old_out <- old_out[!(run__path_key(old_out) %chin% protected_in)]
+    unlink(old_out, expand = FALSE)
+
+    clean_idf_dir <- NULL
+    launched_bg <- FALSE
+    on.exit(
+        if (!launched_bg && !is.null(clean_idf_dir)) {
+            unlink(clean_idf_dir, recursive = TRUE, force = TRUE, expand = FALSE)
+        },
+        add = TRUE
+    )
 
     # handle EnergyPlus < v8.3 where there is no EnergyPlus command line
     # interface
     if (legacy) {
         args <- NULL
 
-        wd <- dirname(cmd$model)
+        wd <- wd_model
 
         # create ini file in and copy idd
         create_energyplus_ini(cmd$energyplus, wd)
@@ -1156,9 +1192,6 @@ run__energyplus_exec <- function(
             file
         }
     } else {
-        # no more need "in.idf" and "in.epw"
-        remove_eplus_in_files(cmd$model, cmd$weather)
-
         if (output_suffix == "L") cmd$output_prefix <- "eplus"
 
         args <- c(
@@ -1172,17 +1205,28 @@ run__energyplus_exec <- function(
         if (!is.null(idd)) args <- c(args, "--idd", normalizePath(idd, mustWork = FALSE))
         if (!is.null(weather)) args <- c(args, "--weather", normalizePath(weather, mustWork = FALSE))
 
-        # NOTE: if input file has an extension of 'epmidf' or 'epmidf', create
-        # an IDF file with the same name
+        # NOTE: if input file has an extension of 'epmidf' or 'expidf', copy it
+        # as '.idf' inside a private temporary directory so sibling '<name>.idf'
+        # files in dirname(model) are never overwritten or deleted
         model <- cmd$model
-        if (clean_idf <- tools::file_ext(model) %in% c("epmidf", "expidf")) {
-            model <- file_copy(model, file.path(dirname(model), sprintf("%s.idf", tools::file_path_sans_ext(basename(model)))))
+        if (tolower(tools::file_ext(model)) %in% c("epmidf", "expidf")) {
+            clean_idf_dir <- tempfile("eplus-idf-")
+            dir.create(clean_idf_dir, recursive = TRUE, showWarnings = FALSE)
+            model <- file_copy(
+                model,
+                file.path(
+                    clean_idf_dir,
+                    sprintf("%s.idf", tools::file_path_sans_ext(basename(model)))
+                )
+            )
         }
 
         args <- c(args, model)
 
         file_callback <- function() {
-            if (clean_idf) unlink(model, expand = FALSE)
+            if (!is.null(clean_idf_dir)) {
+                unlink(clean_idf_dir, recursive = TRUE, force = TRUE, expand = FALSE)
+            }
             file <- list()
             idf_dir <- if (copy_inputs) cmd$output_dir else dirname(cmd$model)
             file$idf <- normalizePath(file.path(idf_dir, basename(cmd$model)))
@@ -1212,16 +1256,17 @@ run__energyplus_exec <- function(
         run__api_command(
             dirname(cmd$energyplus),
             args,
-            dirname(cmd$idf),
+            wd_model,
             echo,
             api_setup
         )
     } else {
-        run_command(cmd$exectuable, args, wd = dirname(cmd$idf), wait = wait, echo = echo,
+        run_command(cmd$exectuable, args, wd = wd_model, wait = wait, echo = echo,
             post_callback = post_callback, post_name = "file",
             exit_msg = interrupted_msg("EnergyPlus", cmd$model, cmd$weather)
         )
     }
+    if (!wait) launched_bg <- TRUE
 
     file <- NULL
     if (wait) file <- file_callback()
@@ -1592,7 +1637,8 @@ HVAC_Diagram <- function(bnd, output_dir = NULL, output_prefix = NULL,
 #' omitted, the effective default follows `output`: `TRUE` for `"default"` and
 #' custom profiles requesting `"csv"`, `"variable"`, `"meter"`, or `"rvaudit"`,
 #' and `FALSE` for `"minimal"`, `"bare"`, and other custom profiles. Passing
-#' `TRUE` or `FALSE` explicitly overrides the profile default.
+#' `TRUE` or `FALSE` explicitly overrides whether `ReadVarsESO` runs without
+#' changing which output file types `output` retains.
 #'
 #' @param echo \[`logical(1)`\]\cr
 #' Whether to show standard output and error from EnergyPlus and its pre- and
@@ -1927,6 +1973,7 @@ ep_pipeline_init <- function(
     pipe$result <- NULL
 
     pipe$path_sim <- function(file) normalizePath(file.path(pipe$cmd$sim_dir, basename(file)), mustWork = FALSE)
+    # Resolve a filename inside the isolated EnergyPlus output subdirectory of EPTEMP.
     pipe$path_eplus <- function(file) normalizePath(file.path(pipe$cmd$eplus_out_dir, basename(file)), mustWork = FALSE)
     pipe$path_out <- function(file) file.path(pipe$cmd$output_dir, basename(file))
     pipe$path_sim2 <- function(suffix) normalizePath(file.path(pipe$cmd$sim_dir, sprintf("%s%s", pipe$cmd$output_prefix, suffix)), mustWork = FALSE)
@@ -1941,6 +1988,8 @@ ep_pipeline_init <- function(
         res[!isna] <- file_rename(file[!isna], pipe$path_sim(sprintf("%s%s", temp_name(), ext)))
         res
     }
+    # Move kept simulation output(s) from EPTEMP into output_dir after validating
+    # against protected inputs and sibling-case claimed outputs.
     pipe$move_out <- function(from, to, key) {
         if (is.null(from) || !length(from)) return(NA_character_)
         if (!run__should_keep_file(pipe$output_profile, key)) return(NA_character_)
@@ -1963,6 +2012,8 @@ ep_pipeline_init <- function(
         res[!isna] <- file_rename(file[!isna], to)
         res
     }
+    # Move deferred .eso/.mtr (and optional IP-converted) streams into output_dir
+    # when retained by the active output profile.
     pipe$flush_stream <- function(stream = c("mtr", "eso")) {
         stream <- match.arg(stream)
         ext <- paste0(".", stream)
@@ -2705,19 +2756,8 @@ run_sim_event_loop <- function(state, adapter = NULL) {
     # output = "default") are caught cleanly without upfront false positives.
     n_jobs <- nrow(state$jobs)
     claimed_outputs <- vector("list", n_jobs)
-    if (n_jobs > 1L) {
-        dir_keys <- normalizePath(state$jobs$output_dir, mustWork = FALSE)
-        if (run__is_case_insensitive_fs()) {
-            dir_keys <- tolower(dir_keys)
-        }
-        for (idx in split(seq_len(n_jobs), dir_keys)) {
-            if (length(idx) >= 2L) {
-                env <- new.env(hash = TRUE, parent = emptyenv())
-                for (i in idx) {
-                    claimed_outputs[[i]] <- env
-                }
-            }
-        }
+    for (idx in state$shared_dir_groups) {
+        claimed_outputs[idx] <- list(new.env(hash = TRUE, parent = emptyenv()))
     }
     state$claimed_outputs <- claimed_outputs
 
@@ -2766,6 +2806,7 @@ run_sim_event_loop <- function(state, adapter = NULL) {
 
     state$pipelines <- NULL
     state$claimed_outputs <- NULL
+    state$shared_dir_groups <- NULL
     state$adapter <- NULL
     state
 }

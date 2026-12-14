@@ -1014,7 +1014,11 @@ test_that("EplusGroupJob$run() supports output profiles", {
     file.copy(idf_path, m_base)
     file.copy(idf_path, m_hourly)
     grp_shared <- group_job(c(m_base, m_hourly), NULL)
+    old_par <- eplusr_option("num_parallel")
+    on.exit(eplusr_option(num_parallel = old_par), add = TRUE)
+    eplusr_option(num_parallel = 1L)
     grp_shared$run(dir = dir_shared, separate = FALSE, echo = FALSE, output = "default")
+    eplusr_option(num_parallel = old_par)
     expect_true(grp_shared$status()$successful)
     expect_gt(nrow(grp_shared$report_data()), 0L)
     expect_true(all(c("base.err", "base_hourly.err") %in% list.files(dir_shared)))
@@ -1024,4 +1028,50 @@ test_that("EplusGroupJob$run() supports output profiles", {
     )
     expect_false(grp_shared$status()$successful)
     expect_error(grp_shared$report_data(), class = "eplusr_error_job_error")
+
+    # Shared-directory copy_external = TRUE rejects distinct resources sharing a basename
+    dir_res1 <- file.path(root, "res_src1")
+    dir_res2 <- file.path(root, "res_src2")
+    dir_res_out <- file.path(root, "res_shared_out")
+    dir.create(dir_res1)
+    dir.create(dir_res2)
+    dir.create(dir_res_out)
+    sched1 <- file.path(dir_res1, "sched.csv")
+    sched2 <- file.path(dir_res2, "sched.csv")
+    writeLines(c("Val", rep("0.1", 8760L)), sched1)
+    writeLines(c("Val", rep("0.2", 8760L)), sched2)
+    idf_r1 <- read_idf(idf_path)
+    idf_r1$add(
+        Schedule_File = list(
+            Name = "SchedOne",
+            File_Name = sched1,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    idf_r2 <- read_idf(idf_path)
+    idf_r2$add(
+        Schedule_File = list(
+            Name = "SchedTwo",
+            File_Name = sched2,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    m_r1 <- file.path(dir_res1, "m1.idf")
+    m_r2 <- file.path(dir_res2, "m2.idf")
+    idf_r1$save(m_r1, overwrite = TRUE, copy_external = FALSE)
+    idf_r2$save(m_r2, overwrite = TRUE, copy_external = FALSE)
+    grp_res <- group_job(c(m_r1, m_r2), NULL)
+    expect_error(
+        grp_res$run(
+            dir = dir_res_out,
+            separate = FALSE,
+            copy_external = TRUE,
+            echo = FALSE,
+            output = "bare"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(list.files(dir_res_out), character())
 })

@@ -8910,6 +8910,15 @@ resolve_idf_external_link <- function(idd_env, idf_env, old, new, copy = TRUE) {
         # get files to copy
         to_copy <- unique(c(val$path, unlist(extra, FALSE, FALSE)))
 
+        to_copy_ok <- to_copy[file.exists(to_copy)]
+        if (length(to_copy_ok)) {
+            run__assert_safe_copy(
+                to_copy_ok,
+                file.path(new_dir, basename(to_copy_ok)),
+                "external resource"
+            )
+        }
+
         flag <- file.copy(to_copy, new_dir, copy.date = TRUE, overwrite = TRUE)
         if (any(!flag)) {
             invld <- val[J(to_copy[!flag]), on = "path"]
