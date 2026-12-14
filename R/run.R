@@ -58,7 +58,7 @@ current <- function() {
 #' @author Hongyuan Jia
 path_eplus <- function(ver, ..., strict = FALSE) {
     inputs <- list(...)
-    dir <- suppressMessages(use_eplus(ver))$dir
+    dir <- resolve_eplus_config(ver, fallback = use_eplus)$dir
 
     path <- normalizePath(do.call(file.path, c(dir, inputs)), mustWork = FALSE)
     if (strict && any(miss <- !file.exists(path))) {
@@ -352,18 +352,24 @@ get_eplus_output_name <- function(path, suffix_type = c("C", "L", "D")) {
     lapply(files, function(f) paste0(f$pre, f$ext))
 }
 
+# Resolve an EnergyPlus executable path from an executable file, installation
+# directory, or version specifier while enforcing EPLUSR_EPLUS_VERSIONS,
+# executable symlink identity, and discovery provenance.
 eplus_exe <- function(eplus, register = TRUE) {
-    if (checkmate::test_file_exists(eplus, "x") || (is_windows() && has_ext(eplus, "exe"))) {
-        if (register) suppressMessages(use_eplus(dirname(eplus)))
-        return(normalizePath(eplus, mustWork = TRUE))
-    }
-
-    if (is_eplus_path(eplus)) {
-        if (register) {
-            config <- suppressMessages(use_eplus(eplus))
-            return(normalizePath(file.path(config$dir, config$exe), mustWork = TRUE))
+    is_exe <- checkmate::test_file_exists(eplus, "x") || (is_windows() && has_ext(eplus, "exe"))
+    if (is_exe || is_eplus_path(eplus)) {
+        eplus_dir <- if (is_exe) dirname(eplus) else eplus
+        if (is_eplus_path(eplus_dir)) {
+            config <- resolve_eplus_dir_config(eplus_dir, register = register)
+            return(validate_eplus_exe(config$dir, exe = if (is_exe) eplus else NULL))
         }
-        return(normalizePath(file.path(eplus, eplus_exe_name(eplus)), mustWork = TRUE))
+        resolved_exe <- normalizePath(eplus, mustWork = TRUE)
+        if (is_eplus_path(dirname(resolved_exe))) {
+            config <- resolve_eplus_dir_config(dirname(resolved_exe), register = register)
+            return(validate_eplus_exe(config$dir, exe = resolved_exe))
+        }
+        if (register) suppressMessages(use_eplus(eplus_dir))
+        return(resolved_exe)
     }
 
     if (!is_avail_eplus(eplus)) use_eplus(eplus)
@@ -371,7 +377,7 @@ eplus_exe <- function(eplus, register = TRUE) {
         eplusr_warning_miss_eplus_config = function(w) abort(conditionMessage(w), "miss_eplus_config")
     )
 
-    normalizePath(file.path(config$dir, config$exe), mustWork = TRUE)
+    validate_eplus_exe(config$dir, file.path(config$dir, config$exe))
 }
 
 create_energyplus_ini <- function(eplus, output_dir) {

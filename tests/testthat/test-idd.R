@@ -136,30 +136,114 @@ test_that("can fall back across installed IDD locations", {
     skip_on_cran()
     skip_if_not_integration()
 
-    # Verify VersionUpdater fallback using the real installed layout.
-    use_eplus(LATEST_EPLUS_VER)
-    f1 <- path_eplus(LATEST_EPLUS_VER, "Energy+.idd")
-    f1_bak <- paste0(f1, ".bak")
-    expect_true(file.rename(f1, f1_bak))
-    on.exit(if (file.exists(f1_bak)) file.rename(f1_bak, f1), add = TRUE)
-    expect_s3_class(use_idd(LATEST_EPLUS_VER), "Idd")
-    expect_true(file.rename(f1_bak, f1))
-
-    # Verify the error and auto-selection paths when an updater IDD is absent.
-    rm_global_cache("eplus")
-    use_eplus(LATEST_EPLUS_VER)
-    rm_global_cache("idd")
-    f2 <- find_idd_from_updater("9.0")
-    f2_bak <- paste0(f2, ".bak")
-    expect_true(file.rename(f2, f2_bak))
-    on.exit(if (file.exists(f2_bak)) file.rename(f2_bak, f2), add = TRUE)
-    # Force the updater path even when this machine also has EnergyPlus 9.0.
-    local_mocked_bindings(
-        is_avail_eplus = function(ver) standardize_ver(ver)[, 1:2] != "9.0"
+    # Copy required IDD files from the real installation into a private fixture
+    # so this test never mutates the shared host installation and works cold.
+    real_cfg <- suppressWarnings(eplus_config(LATEST_EPLUS_VER))
+    skip_if_not(length(real_cfg) > 0L, paste0("EnergyPlus v", LATEST_EPLUS_VER, " is not installed"))
+    real_idd <- file.path(real_cfg$dir, "Energy+.idd")
+    real_updater_dir <- file.path(real_cfg$dir, "PreProcess", "IDFVersionUpdater")
+    ver_latest <- numeric_version(LATEST_EPLUS_VER)
+    latest_updater_name <- paste0("V", ver_latest[, 1L], "-", ver_latest[, 2L], "-0-Energy+.idd")
+    real_latest_updater <- file.path(real_updater_dir, latest_updater_name)
+    real_90_updater <- file.path(real_updater_dir, "V9-0-0-Energy+.idd")
+    skip_if_not(
+        file.exists(real_idd) && file.exists(real_latest_updater) && file.exists(real_90_updater),
+        "required EnergyPlus IDD fixture files are missing"
     )
-    expect_error(use_idd("9.0"), class = "eplusr_error_locate_idd")
-    expect_s3_class(use_idd("9.0", "auto"), "Idd")
-    expect_true(file.rename(f2_bak, f2))
+
+    with_clean_eplus_cache({
+        old_idd <- .globals$idd
+        base <- tempfile("eplusr-idd-fallback-")
+        on.exit({
+            .globals$idd <- old_idd
+            unlink(base, recursive = TRUE)
+        }, add = TRUE)
+
+        priv_dir <- fake_eplus_install(base, ver = LATEST_EPLUS_VER)
+        expect_true(file.copy(real_idd, file.path(priv_dir, "Energy+.idd"), overwrite = TRUE))
+        priv_updater_dir <- file.path(priv_dir, "PreProcess", "IDFVersionUpdater")
+        dir.create(priv_updater_dir, recursive = TRUE)
+        expect_true(file.copy(real_latest_updater, file.path(priv_updater_dir, latest_updater_name)))
+        expect_true(file.copy(real_90_updater, file.path(priv_updater_dir, "V9-0-0-Energy+.idd")))
+
+        Sys.setenv(EPLUSR_EPLUS_DIRS = base, EPLUSR_STRICT = "true")
+        suppressMessages(use_eplus(priv_dir))
+        expect_false(.globals$eplus_scanned)
+        rm_global_cache("idd")
+
+        # (a) Fallback to IDFVersionUpdater on a cold cache when root Energy+.idd is deleted
+        expect_identical(unlink(file.path(priv_dir, "Energy+.idd")), 0L)
+        idd_latest <- use_idd(LATEST_EPLUS_VER)
+        expect_s3_class(idd_latest, "Idd")
+        expect_identical(
+            idd_latest$path(),
+            normalizePath(file.path(priv_updater_dir, latest_updater_name))
+        )
+
+        # (b) Missing updater IDD raises locate_idd error and "auto" downloads it
+        expect_true(file.copy(real_idd, file.path(priv_dir, "Energy+.idd"), overwrite = TRUE))
+        expect_identical(unlink(file.path(priv_updater_dir, "V9-0-0-Energy+.idd")), 0L)
+        rm_global_cache("idd")
+        expect_error(use_idd("9.0"), class = "eplusr_error_locate_idd")
+        expect_s3_class(use_idd("9.0", "auto"), "Idd")
+    })
+})
+
+test_that("cold-cache use_idd() falls back to IDFVersionUpdater with all EPLUSR_* unset while simulation still validates installation", {
+    with_clean_eplus_cache({
+        old_idd_251 <- .globals$idd[["25.1.0"]]
+        old_idd_242 <- .globals$idd[["24.2.0"]]
+        old_r_cache <- Sys.getenv("R_USER_CACHE_DIR", unset = NA_character_)
+        base <- tempfile("eplusr-cold-updater-")
+        on.exit({
+            .globals$idd[["25.1.0"]] <- old_idd_251
+            .globals$idd[["24.2.0"]] <- old_idd_242
+            if (is.na(old_r_cache)) {
+                Sys.unsetenv("R_USER_CACHE_DIR")
+            } else {
+                Sys.setenv(R_USER_CACHE_DIR = old_r_cache)
+            }
+            unlink(base, recursive = TRUE)
+        }, add = TRUE)
+
+        priv_dir <- fake_eplus_install(base, ver = "25.1.0", name = "explicit-25-1")
+        writeLines(idftext("idd", "25.1.0"), file.path(priv_dir, "Energy+.idd"))
+        updater_dir <- file.path(priv_dir, "PreProcess", "IDFVersionUpdater")
+        dir.create(updater_dir, recursive = TRUE)
+        updater_idd_251 <- file.path(updater_dir, "V25-1-0-Energy+.idd")
+        updater_idd_242 <- file.path(updater_dir, "V24-2-0-Energy+.idd")
+        writeLines(idftext("idd", "25.1.0"), updater_idd_251)
+        writeLines(idftext("idd", "24.2.0"), updater_idd_242)
+        idf_path <- file.path(base, "model.idf")
+        writeLines(c("Version, 25.1;", "Building, Test;"), idf_path)
+
+        # Leave all EPLUSR_* environment variables unset and isolate default/cache roots
+        Sys.unsetenv("EPLUSR_CACHE_DIR")
+        Sys.setenv(R_USER_CACHE_DIR = file.path(base, "empty-cache"))
+        local_mocked_bindings(
+            eplus_default_path = mock_eplus_default_path(file.path(base, "empty-default")),
+            run_command = function(...) abort("run_command should not be called")
+        )
+
+        suppressMessages(use_eplus(priv_dir))
+        expect_false(.globals$eplus_scanned)
+        rm_global_cache("idd", c("25.1.0", "24.2.0"))
+
+        # Removing root Energy+.idd on a cold cache must still find updater IDDs across repeated lookups
+        expect_identical(unlink(file.path(priv_dir, "Energy+.idd")), 0L)
+        idd_251 <- with_silent(use_idd("25.1.0"))
+        expect_s3_class(idd_251, "Idd")
+        expect_identical(idd_251$path(), normalizePath(updater_idd_251))
+        idd_242 <- with_silent(use_idd("24.2.0"))
+        expect_s3_class(idd_242, "Idd")
+        expect_identical(idd_242$path(), normalizePath(updater_idd_242))
+
+        # Simulation dispatch must still reject the stripped installation
+        expect_error(
+            energyplus(model = idf_path, weather = NULL, output_dir = base, wait = FALSE, eplus = "25.1.0"),
+            class = "eplusr_error_locate_eplus"
+        )
+    })
 })
 
 # Idd class {{{
@@ -359,15 +443,12 @@ test_that("opt-in disk IDD cache respects cache_idd option, invalidates cleanly,
     on.exit(unlink(tmp_root, recursive = TRUE), add = TRUE)
 
     cache_root <- file.path(tmp_root, "cache")
+    env_cache_root <- file.path(tmp_root, "eplusr-cache")
     idd_path <- file.path(tmp_root, "custom.idd")
     writeLines(idftext("idd", "9.9.8"), idd_path)
 
-    old_env <- Sys.getenv("R_USER_CACHE_DIR", unset = NA)
-    Sys.setenv(R_USER_CACHE_DIR = cache_root)
-    on.exit({
-        if (is.na(old_env)) Sys.unsetenv("R_USER_CACHE_DIR") else Sys.setenv(R_USER_CACHE_DIR = old_env)
-        rm_global_cache("idd", "9.9.8")
-    }, add = TRUE)
+    withr::local_envvar(c(R_USER_CACHE_DIR = cache_root, EPLUSR_CACHE_DIR = NA_character_))
+    on.exit(rm_global_cache("idd", "9.9.8"), add = TRUE)
 
     # 1. Default cache_idd = FALSE: zero files or directories created
     expect_false(eplusr_option("cache_idd"))
@@ -403,7 +484,15 @@ test_that("opt-in disk IDD cache respects cache_idd option, invalidates cleanly,
         expect_gt(data.table::truelength(env_hit$field), 0L)
         expect_gt(data.table::truelength(env_hit$reference), 0L)
 
-        # 3. Invalidation on package version mismatch in cached payload
+        # 3. EPLUSR_CACHE_DIR overrides R_USER_CACHE_DIR for IDD disk cache writes
+        withr::with_envvar(c(EPLUSR_CACHE_DIR = env_cache_root), {
+            rm_global_cache("idd", "9.9.8")
+            expect_s3_class(use_idd(idd_path), "Idd")
+            env_cache_files <- list.files(file.path(env_cache_root, "idd"), pattern = "\\.rds$", full.names = TRUE)
+            expect_length(env_cache_files, 1L)
+        })
+
+        # 4. Invalidation on package version mismatch in cached payload
         payload <- readRDS(cache_files[[1L]])
         payload$meta$package_version <- "0.0.0-stale"
         saveRDS(payload, cache_files[[1L]])
@@ -422,13 +511,13 @@ test_that("opt-in disk IDD cache respects cache_idd option, invalidates cleanly,
         expect_equal(parsed_count, 1L)
         expect_equal(idd_ver_miss$class_name(), idd_fresh$class_name())
 
-        # 4. Invalidation when IDD file content/size/mtime changes
+        # 5. Invalidation when IDD file content/size/mtime changes
         writeLines(c(idftext("idd", "9.9.8"), "\nTestExtra,\n  A1; \\field Extra Field"), idd_path)
         rm_global_cache("idd", "9.9.8")
         idd_mod <- use_idd(idd_path)
         expect_true("TestExtra" %in% idd_mod$class_name())
 
-        # 5. Corrupted cache file falls back silently to fresh parse and heals cache
+        # 6. Corrupted cache file falls back silently to fresh parse and heals cache
         writeBin(charToRaw("corrupted-not-an-rds-file"), cache_files[[1L]])
         rm_global_cache("idd", "9.9.8")
         expect_silent(idd_corr <- use_idd(idd_path))
@@ -436,13 +525,70 @@ test_that("opt-in disk IDD cache respects cache_idd option, invalidates cleanly,
         # Verify healed cache can be read back
         expect_true(is.list(readRDS(cache_files[[1L]])))
 
-        # 6. Unwritable cache directory falls back silently without warning/error
+        # 7. Unwritable cache directory falls back silently without warning/error
         blocker <- file.path(tmp_root, "not_a_dir")
         writeLines("block", blocker)
-        Sys.setenv(R_USER_CACHE_DIR = blocker)
-        rm_global_cache("idd", "9.9.8")
-        expect_silent(idd_unw <- use_idd(idd_path))
-        expect_true("TestExtra" %in% idd_unw$class_name())
+        withr::with_envvar(c(R_USER_CACHE_DIR = blocker, EPLUSR_CACHE_DIR = NA_character_), {
+            rm_global_cache("idd", "9.9.8")
+            expect_silent(idd_unw <- use_idd(idd_path))
+            expect_true("TestExtra" %in% idd_unw$class_name())
+        })
+    })
+})
+
+test_that("use_idd() resolves partial EnergyPlus patches through synchronized discovery", {
+    with_clean_eplus_cache({
+        base <- tempfile("eplusr-idd-allowlist-")
+        old_idd <- list(
+            `9.0.0` = .globals$idd[["9.0.0"]],
+            `9.0.1` = .globals$idd[["9.0.1"]]
+        )
+        on.exit({
+            for (v in names(old_idd)) {
+                .globals$idd[[v]] <- old_idd[[v]]
+            }
+            unlink(base, recursive = TRUE)
+        }, add = TRUE)
+
+        root_900 <- file.path(base, "r900")
+        root_901 <- file.path(base, "r901")
+        dir_900 <- fake_eplus_install(root_900, ver = "9.0.0")
+        dir_901 <- fake_eplus_install(root_901, ver = "9.0.1")
+        writeLines(idftext("idd", "9.0.0"), file.path(dir_900, "Energy+.idd"))
+        writeLines(idftext("idd", "9.0.1"), file.path(dir_901, "Energy+.idd"))
+        rm_global_cache("idd", c("9.0.0", "9.0.1"))
+
+        # Switching discovery roots from 9.0.1 to 9.0.0 resolves 9.0.0 on the first call
+        Sys.setenv(EPLUSR_EPLUS_DIRS = root_901, EPLUSR_STRICT = "true")
+        expect_identical(as.character(eplus_config("9.0.1")$version), "9.0.1")
+        Sys.setenv(EPLUSR_EPLUS_DIRS = root_900)
+        idd_switched <- with_silent(use_idd("9.0"))
+        expect_identical(idd_switched$version(), numeric_version("9.0.0"))
+
+        # Allowlisted partial patch resolves without prior eplus_config()
+        rm_global_cache("idd", c("9.0.0", "9.0.1"))
+        rm_global_cache("eplus")
+        Sys.setenv(
+            EPLUSR_EPLUS_DIRS = root_900,
+            EPLUSR_STRICT = "true",
+            EPLUSR_EPLUS_VERSIONS = "9.0.0"
+        )
+
+        idd <- with_silent(use_idd("9.0"))
+        expect_identical(idd$version(), numeric_version("9.0.0"))
+
+        # With 9.0.0 already parsed and 9.0.1 installed/visible, use_idd("9.0")
+        # resolves the newer 9.0.1 patch; standalone 9.0.0 still works under a
+        # disjoint allowlist.
+        Sys.unsetenv("EPLUSR_EPLUS_VERSIONS")
+        Sys.setenv(EPLUSR_EPLUS_DIRS = root_901)
+        idd_newer <- with_silent(use_idd("9.0"))
+        expect_identical(idd_newer$version(), numeric_version("9.0.1"))
+
+        rm_global_cache("idd", "9.0.1")
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "24.2.0")
+        idd_standalone <- with_silent(use_idd("9.0"))
+        expect_identical(idd_standalone$version(), numeric_version("9.0.0"))
     })
 })
 # }}}

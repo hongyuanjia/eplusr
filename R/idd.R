@@ -1021,7 +1021,7 @@ read_idd <- function(path, encoding = "unknown") {
 IDD_DISK_CACHE_SCHEMA <- 1L
 
 idd_cache_dir <- function() {
-    file.path(tools::R_user_dir("eplusr", "cache"), "idd")
+    file.path(eplusr_cache_dir(), "idd")
 }
 
 idd_cache_key_hash <- function(x) {
@@ -1225,8 +1225,25 @@ use_idd <- function(idd, download = FALSE, encoding = "unknown") {
 
     # make sure to print multiple version message only once
     ver_in <- standardize_ver(idd, complete = FALSE)
-    # first check if version already exists
-    ver <- match_minor_ver(ver_in, c(names(.globals$idd), names(.globals$eplus)), "idd")
+    eplus_cands <- character()
+    if (isTRUE(download)) {
+        sync_eplus_discovery_state()
+        eplus_cands <- eplus_visible_cached_versions()
+    } else if (is.na(ver_in[, 3L]) || !(as.character(ver_in) %chin% names(.globals$idd))) {
+        # Resolve partial requests (and uncached exact requests) through
+        # synchronized discovery so visible newer installed patches are
+        # considered alongside already-parsed IDDs without breaking standalone IDDs.
+        cfg <- tryCatch(
+            suppressWarnings(eplus_config(ver_in)),
+            eplusr_error_eplus_version_not_allowed = function(e) list()
+        )
+        eplus_cands <- unique(c(
+            eplus_visible_cached_versions(),
+            if (length(cfg)) as.character(cfg$version)
+        ))
+    }
+    # first check across parsed IDDs and visible/synchronized installations
+    ver <- match_minor_ver(ver_in, c(names(.globals$idd), eplus_cands), "idd")
     # if not exists, try to find more
     if (is.na(ver)) ver <- match_minor_ver(ver_in, ALL_IDD_VER, "idd")
 
@@ -1415,35 +1432,79 @@ is_avail_idd <- function(ver) {
 # find_idd_from_updater {{{
 find_idd_from_updater <- function(ver) {
     ver <- standardize_ver(ver, strict = TRUE)
-    # check if there are any EnergyPlus detected whose version is
-    # newer than specified version
-    vers <- rev(avail_eplus()[avail_eplus() >= ver])
+    sync_eplus_discovery_state()
 
-    if (!length(vers)) return(NULL)
+    # Run full discovery (which also archives stripped explicit directories
+    # into .globals$eplus_updater) before collecting updater-eligible roots.
+    avail <- avail_eplus()
+    avail_vers <- if (length(avail)) as.character(avail[avail >= ver]) else character()
+
+    updater_vers <- names(.globals$eplus_updater)
+    allowed <- eplus_allowed_versions()
+    if (!is.null(allowed)) {
+        updater_vers <- intersect(updater_vers, as.character(allowed))
+    }
+    if (length(updater_vers)) {
+        keep_upd <- logical(length(updater_vers))
+        for (i in seq_along(updater_vers)) {
+            v <- updater_vers[[i]]
+            u <- .globals$eplus_updater[[v]]
+            if (is.list(u) && is_valid_eplus_updater_dir(u$dir, v)) {
+                keep_upd[[i]] <- numeric_version(v) >= ver
+            } else {
+                .globals$eplus_updater[[v]] <- NULL
+            }
+        }
+        updater_vers <- updater_vers[keep_upd]
+    }
+
+    cand_vers <- unique(c(avail_vers, updater_vers))
+    if (!length(cand_vers)) return(NULL)
+    vers <- sort(numeric_version(cand_vers), decreasing = TRUE)
+
+    dir_list <- vector("list", length(vers))
+    for (i in seq_along(vers)) {
+        v_chr <- as.character(vers[[i]])
+        cfg <- if (v_chr %chin% avail_vers) suppressWarnings(eplus_config(v_chr)) else list()
+        upd <- .globals$eplus_updater[[v_chr]]
+        dirs_i <- unique(c(
+            if (length(cfg)) cfg$dir,
+            if (is.list(upd) && is_valid_eplus_updater_dir(upd$dir, v_chr)) upd$dir
+        ))
+        if (length(dirs_i)) dir_list[[i]] <- dirs_i
+    }
+
+    total_dirs <- sum(lengths(dir_list))
+    if (total_dirs == 0L) return(NULL)
 
     # use the IDD file distributed with IDFVersionUpdater
     file <- paste0("V", ver[, 1L], "-", ver[, 2L], "-0-Energy+.idd")
     idd <- NULL
+    msgs <- character(total_dirs)
+    n_msg <- 0L
 
-    msg <- NULL
     for (i in seq_along(vers)) {
-        line_break <- if (i == 1L) "" else "\n"
-        dir <- file.path(eplus_config(vers[i])$dir, "PreProcess", "IDFVersionUpdater")
-        idd_path <- normalizePath(file.path(dir, file), mustWork = FALSE)
-        msg <- paste0(msg, line_break, "Try to locate ", surround(file), " in EnergyPlus v",
-            vers[i], " IDFVersionUpdater folder ", surround(dir), "."
-        )
-
-        if (!file.exists(idd_path)) {
-            msg <- paste0(msg, " --> Failed")
-        } else {
-            msg <- paste0(msg, " --> Succeeded")
-            idd <- idd_path
-            break
+        dirs_i <- dir_list[[i]]
+        if (!length(dirs_i)) next
+        for (base_dir in dirs_i) {
+            dir <- file.path(base_dir, "PreProcess", "IDFVersionUpdater")
+            idd_path <- normalizePath(file.path(dir, file), mustWork = FALSE)
+            ok <- file.exists(idd_path)
+            n_msg <- n_msg + 1L
+            msgs[[n_msg]] <- paste0(
+                "Try to locate ", surround(file), " in EnergyPlus v",
+                vers[[i]], " IDFVersionUpdater folder ", surround(dir), ".",
+                if (ok) " --> Succeeded" else " --> Failed"
+            )
+            if (ok) {
+                idd <- idd_path
+                break
+            }
         }
+        if (!is.null(idd)) break
     }
 
-    verbose_info(msg)
+    if (n_msg > 0L) verbose_info(paste0(msgs[seq_len(n_msg)], collapse = "\n"))
     idd
 }
 # }}}
