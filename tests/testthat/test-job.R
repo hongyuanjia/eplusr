@@ -560,7 +560,7 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     save_job(job_fail, m_fail)
     expect_false(read_job(m_fail, validate = TRUE)$status()$successful)
 
-    # Single-job copy_external = TRUE rejects same-basename external schedules
+    # Single-job copy_external = TRUE preserves distinct same-basename external schedules
     dir_dup_out <- file.path(root, "dup_sched_out")
     dir_dup_oth <- file.path(root, "dup_sched_oth")
     dir.create(dir_dup_out)
@@ -576,11 +576,19 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     )
     model_dup <- file.path(root, "dup_sched.idf")
     idf_dup$save(model_dup, overwrite = TRUE, copy_external = FALSE)
-    expect_error(
-        eplus_job(model_dup, NULL)$run(dir = dir_dup_out, copy_external = TRUE, echo = FALSE, output = "bare"),
-        class = "eplusr_error_output_file_collision"
-    )
+    job_dup <- eplus_job(model_dup, NULL)
+    job_dup$run(dir = dir_dup_out, copy_external = TRUE, echo = FALSE, output = "bare")
+    expect_true(job_dup$status()$successful)
     expect_identical(readLines(sched_out, n = 2L), c("Val", "0.1"))
+    dup_saved <- read_idf(file.path(dir_dup_out, "dup_sched.idf"))
+    expect_identical(
+        normalizePath(dup_saved$object("SOut")$File_Name, mustWork = TRUE),
+        normalizePath(sched_out, mustWork = TRUE)
+    )
+    expect_identical(
+        readLines(file.path(dir_dup_out, dup_saved$object("SOth")$File_Name), n = 2L),
+        c("Val", "0.2")
+    )
 
     # Strict locate_output() excludes copied resource inputs (e.g. model.txt)
     dir_txt_src <- file.path(root, "txt_src")

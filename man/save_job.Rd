@@ -5,7 +5,15 @@
 \alias{read_job}
 \title{Save and Read EnergyPlus Job Manifests}
 \usage{
-save_job(x, path = NULL, overwrite = FALSE, relative = TRUE, hash = TRUE)
+save_job(
+  x,
+  path = NULL,
+  overwrite = FALSE,
+  relative = TRUE,
+  hash = TRUE,
+  snapshot = TRUE,
+  root = NULL
+)
 
 read_job(path, validate = TRUE, verify = c("warn", "error", "ignore"))
 }
@@ -19,18 +27,42 @@ input model directory.}
 \link{ParametricJob} model snapshots, may be overwritten.}
 
 \item{relative}{Whether paths sharing a filesystem root with the manifest
-directory should be written as relative paths using \code{/} separators (and
-host-local EnergyPlus executable paths omitted for portability).}
+directory (or \code{root}, when supplied) should be written as relative paths
+using \code{/} separators (and host-local EnergyPlus executable paths omitted
+for portability).}
 
-\item{hash}{Whether to hash existing EnergyPlus result files. File size and
-modification time are still recorded when \code{FALSE}.}
+\item{hash}{Whether to compute checksums for saved model files (model
+signatures) and existing EnergyPlus result files. When \code{FALSE}, file size
+and modification time are still recorded so \code{read_job()} falls back to
+metadata-only verification, and restored jobs cannot subsequently be
+re-saved with \code{snapshot = FALSE} until freshly re-run because
+cryptographic model identity signatures are unavailable.}
+
+\item{snapshot}{Whether to copy prepared models into a
+\verb{<stem>_files/model_store/} directory beside the manifest. When \code{FALSE},
+the manifest references verified persistent on-disk model paths (\code{run_path}
+or \code{source_path}) instead of creating a snapshot directory, and errors if
+any active model lacks a trustworthy persistent on-disk file (for example,
+unmaterialized parametric models, models from temporary stores, or
+overwritten output directories). Overwriting an earlier snapshot manifest
+with \code{snapshot = FALSE} does not delete existing \verb{<stem>_files/}
+directories.}
+
+\item{root}{Optional directory path used as the base directory for relative
+paths when \code{relative = TRUE}. When \code{NULL} (default), paths are encoded
+relative to the manifest directory (\code{dirname(path)}). When supplied, \code{root}
+must exist and paths in the manifest are encoded relative to \code{root}, while
+\code{paths_relative_to} stores the relative offset from \code{dirname(path)} to
+\code{root} so relocating the project tree still resolves every path cleanly.
+Ignored when \code{relative = FALSE}.}
 
 \item{validate}{Whether to validate the JSON manifest against eplusr's job
 manifest schema before restoring the object.}
 
-\item{verify}{How to handle saved EnergyPlus result files whose current
-checksum or metadata no longer match the manifest. \code{"warn"} restores the
-job and emits a warning, \code{"error"} stops, and \code{"ignore"} skips the check.}
+\item{verify}{How to handle saved model or EnergyPlus result files whose
+current checksum or metadata no longer match the manifest. \code{"warn"}
+restores the job and emits a warning, \code{"error"} stops, and \code{"ignore"} skips
+the check.}
 }
 \value{
 \code{save_job()} invisibly returns the manifest path. \code{read_job()} returns
@@ -55,10 +87,24 @@ removed.
 }
 \section{Model snapshots}{
 
-The manifest stores a prepared model snapshot store for \link{EplusJob},
-\link{EplusGroupJob}, and \link{ParametricJob}. For \link{ParametricJob}, arbitrary R
-measure functions passed to \verb{$apply_measure()} are not serialized; the
-restored job uses the generated model snapshots and stored case data.
+By default (\code{snapshot = TRUE}), the manifest copies prepared models from the
+internal model store into a \verb{<stem>_files/model_store/} directory beside the
+manifest for \link{EplusJob}, \link{EplusGroupJob}, and \link{ParametricJob}. When
+\code{snapshot = FALSE}, no snapshot directory is created and the manifest instead
+references only persistent on-disk model paths (\code{run_path} or \code{source_path}),
+avoiding redundant IDF copies when external workflows already track the input
+or materialized models. Candidate files are validated against the stored
+model before being referenced; package-managed temporary model stores
+(including those of other jobs or processes) are never referenced, and
+unmaterialized parametric cases restored from a prior \code{snapshot = TRUE}
+manifest cannot be re-saved with \code{snapshot = FALSE} until materialized on
+disk (whereas an existing on-disk IDF explicitly supplied as an input or seed
+\code{source_path} may be referenced). Overwriting a prior \code{snapshot = TRUE}
+manifest with \code{snapshot = FALSE} leaves any existing \verb{<stem>_files/}
+directory untouched.
+For \link{ParametricJob}, arbitrary R measure functions passed to
+\verb{$apply_measure()} are not serialized; the restored job uses the stored or
+referenced model files and case data.
 }
 
 \examples{

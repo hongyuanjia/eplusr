@@ -19,10 +19,24 @@ NULL
 #' removed.
 #'
 #' @section Model snapshots:
-#' The manifest stores a prepared model snapshot store for [EplusJob],
-#' [EplusGroupJob], and [ParametricJob]. For [ParametricJob], arbitrary R
-#' measure functions passed to `$apply_measure()` are not serialized; the
-#' restored job uses the generated model snapshots and stored case data.
+#' By default (`snapshot = TRUE`), the manifest copies prepared models from the
+#' internal model store into a `<stem>_files/model_store/` directory beside the
+#' manifest for [EplusJob], [EplusGroupJob], and [ParametricJob]. When
+#' `snapshot = FALSE`, no snapshot directory is created and the manifest instead
+#' references only persistent on-disk model paths (`run_path` or `source_path`),
+#' avoiding redundant IDF copies when external workflows already track the input
+#' or materialized models. Candidate files are validated against the stored
+#' model before being referenced; package-managed temporary model stores
+#' (including those of other jobs or processes) are never referenced, and
+#' unmaterialized parametric cases restored from a prior `snapshot = TRUE`
+#' manifest cannot be re-saved with `snapshot = FALSE` until materialized on
+#' disk (whereas an existing on-disk IDF explicitly supplied as an input or seed
+#' `source_path` may be referenced). Overwriting a prior `snapshot = TRUE`
+#' manifest with `snapshot = FALSE` leaves any existing `<stem>_files/`
+#' directory untouched.
+#' For [ParametricJob], arbitrary R measure functions passed to
+#' `$apply_measure()` are not serialized; the restored job uses the stored or
+#' referenced model files and case data.
 #'
 #' @param x An [EplusJob], [EplusGroupJob], or [ParametricJob].
 #' @param path A JSON file path. If `NULL`, a default file name is used in the
@@ -30,15 +44,37 @@ NULL
 #' @param overwrite Whether an existing manifest, and any generated
 #'   [ParametricJob] model snapshots, may be overwritten.
 #' @param relative Whether paths sharing a filesystem root with the manifest
-#'   directory should be written as relative paths using `/` separators (and
-#'   host-local EnergyPlus executable paths omitted for portability).
-#' @param hash Whether to hash existing EnergyPlus result files. File size and
-#'   modification time are still recorded when `FALSE`.
+#'   directory (or `root`, when supplied) should be written as relative paths
+#'   using `/` separators (and host-local EnergyPlus executable paths omitted
+#'   for portability).
+#' @param hash Whether to compute checksums for saved model files (model
+#'   signatures) and existing EnergyPlus result files. When `FALSE`, file size
+#'   and modification time are still recorded so `read_job()` falls back to
+#'   metadata-only verification, and restored jobs cannot subsequently be
+#'   re-saved with `snapshot = FALSE` until freshly re-run because
+#'   cryptographic model identity signatures are unavailable.
+#' @param snapshot Whether to copy prepared models into a
+#'   `<stem>_files/model_store/` directory beside the manifest. When `FALSE`,
+#'   the manifest references verified persistent on-disk model paths (`run_path`
+#'   or `source_path`) instead of creating a snapshot directory, and errors if
+#'   any active model lacks a trustworthy persistent on-disk file (for example,
+#'   unmaterialized parametric models, models from temporary stores, or
+#'   overwritten output directories). Overwriting an earlier snapshot manifest
+#'   with `snapshot = FALSE` does not delete existing `<stem>_files/`
+#'   directories.
+#' @param root Optional directory path used as the base directory for relative
+#'   paths when `relative = TRUE`. When `NULL` (default), paths are encoded
+#'   relative to the manifest directory (`dirname(path)`). When supplied, `root`
+#'   must exist and paths in the manifest are encoded relative to `root`, while
+#'   `paths_relative_to` stores the relative offset from `dirname(path)` to
+#'   `root` so relocating the project tree still resolves every path cleanly.
+#'   Ignored when `relative = FALSE`.
 #' @param validate Whether to validate the JSON manifest against eplusr's job
 #'   manifest schema before restoring the object.
-#' @param verify How to handle saved EnergyPlus result files whose current
-#'   checksum or metadata no longer match the manifest. `"warn"` restores the
-#'   job and emits a warning, `"error"` stops, and `"ignore"` skips the check.
+#' @param verify How to handle saved model or EnergyPlus result files whose
+#'   current checksum or metadata no longer match the manifest. `"warn"`
+#'   restores the job and emits a warning, `"error"` stops, and `"ignore"` skips
+#'   the check.
 #'
 #' @return `save_job()` invisibly returns the manifest path. `read_job()` returns
 #'   an [EplusJob], [EplusGroupJob], or [ParametricJob].
@@ -55,10 +91,15 @@ NULL
 #'
 #' @export
 save_job <- function(x, path = NULL, overwrite = FALSE, relative = TRUE,
-                     hash = TRUE) {
+                     hash = TRUE, snapshot = TRUE, root = NULL) {
     checkmate::assert_flag(overwrite)
     checkmate::assert_flag(relative)
     checkmate::assert_flag(hash)
+    checkmate::assert_flag(snapshot)
+    checkmate::assert_string(root, min.chars = 1L, null.ok = TRUE)
+    if (!is.null(root) && isTRUE(relative)) {
+        checkmate::assert_directory_exists(root, "r")
+    }
 
     if (!job_json_is_supported_job(x)) {
         abort("'x' must be an EplusJob, EplusGroupJob, or ParametricJob object.",
@@ -95,7 +136,7 @@ save_job <- function(x, path = NULL, overwrite = FALSE, relative = TRUE,
     }
 
     manifest <- job_json_manifest(x, path, overwrite = overwrite,
-        relative = relative, hash = hash)
+        relative = relative, hash = hash, snapshot = snapshot, root = root)
     job_json_validate_manifest(manifest)
 
     jsonlite::write_json(
@@ -124,16 +165,16 @@ read_job <- function(path, validate = TRUE, verify = c("warn", "error", "ignore"
     base <- dirname(path)
     rel <- job_json_get(manifest, "paths_relative_to")
     if (!is.null(rel)) {
-        base <- normalizePath(file.path(base, rel), mustWork = FALSE)
+        base <- job_json_decode_path(rel, base)
     }
 
-    job_json_verify_files(manifest, base, verify)
+    model_status <- job_json_verify_files(manifest, base, verify)
 
     kind <- job_json_scalar_character(manifest$kind)
     switch(kind,
-        EplusJob = job_json_restore_eplus_job(manifest, base),
-        EplusGroupJob = job_json_restore_group_job(manifest, base),
-        ParametricJob = job_json_restore_parametric_job(manifest, base),
+        EplusJob = job_json_restore_eplus_job(manifest, base, model_status = model_status),
+        EplusGroupJob = job_json_restore_group_job(manifest, base, model_status = model_status),
+        ParametricJob = job_json_restore_parametric_job(manifest, base, model_status = model_status),
         abort(sprintf("Unsupported job manifest kind: %s", surround(kind)),
             "job_json_kind")
     )
@@ -248,6 +289,23 @@ JOB_JSON_SCHEMA_DEFS <- '{
     "check": { "kind": "list", "null.ok": true },
     "rest": { "$ref": "#/$defs/text_or_array" }
   },
+  "model_external_dep": {
+    "check": { "kind": "list" },
+    "keys": {
+      "type": "unique",
+      "must.include": ["raw", "path"],
+      "subset.of": ["raw", "path"]
+    },
+    "fields": {
+      "raw": { "check": { "kind": "string", "min.chars": 1 } },
+      "path": { "check": { "kind": "string", "min.chars": 1 } }
+    }
+  },
+  "model_external_deps": {
+    "check": { "kind": "list", "null.ok": true },
+    "keys": { "type": "unnamed" },
+    "rest": { "$ref": "#/$defs/model_external_dep" }
+  },
   "model_store_model": {
     "check": { "kind": "list" },
     "keys": {
@@ -258,7 +316,8 @@ JOB_JSON_SCHEMA_DEFS <- '{
       ],
       "subset.of": [
         "model_id", "role", "name", "source_path", "prepared_path",
-        "version", "sql", "dict", "has_external", "signature", "size", "mtime"
+        "version", "sql", "dict", "has_external", "external_deps",
+        "trusted", "signature", "size", "mtime"
       ]
     },
     "fields": {
@@ -276,6 +335,8 @@ JOB_JSON_SCHEMA_DEFS <- '{
       "sql": { "check": { "kind": "flag" } },
       "dict": { "check": { "kind": "flag" } },
       "has_external": { "$ref": "#/$defs/flag_or_null" },
+      "external_deps": { "$ref": "#/$defs/model_external_deps" },
+      "trusted": { "$ref": "#/$defs/flag_or_null" },
       "signature": { "$ref": "#/$defs/nullable_string" },
       "size": { "check": { "kind": "number", "lower": 0 } },
       "mtime": { "$ref": "#/$defs/nullable_string" }
@@ -791,13 +852,14 @@ job_json_validate_manifest_model_store <- function(x) {
 }
 
 job_json_verify_files <- function(manifest, base, action) {
-    if (identical(action, "ignore")) return(invisible(NULL))
+    if (identical(action, "ignore")) return(NULL)
 
-    changes <- job_json_file_changes(manifest, base)
-    if (!nrow(changes)) return(invisible(NULL))
+    insp <- job_json_inspect_files(manifest, base)
+    changes <- insp$changes
+    if (!nrow(changes)) return(insp$model_status)
 
     msg <- paste0(
-        "Saved EnergyPlus result files may have changed since the job manifest was written.\n",
+        "Saved job model or EnergyPlus result files may have changed since the job manifest was written.\n",
         job_json_file_change_summary(changes), "\n",
         "Re-run the simulation or restore the files from a trusted copy before using these results for analysis.\n",
         "Use `read_job(..., verify = \"ignore\")` to skip this check, or `verify = \"error\"` to fail instead.\n\n",
@@ -810,19 +872,22 @@ job_json_verify_files <- function(manifest, base, action) {
     }
 
     warn(msg, "job_json_file_changed", changes = changes)
-    invisible(changes)
+    insp$model_status
 }
 
-job_json_file_changes <- function(manifest, base) {
+# Verify all manifest file records in a single stat/hash pass and return both
+# change diagnostics and per-model trust statuses ("trusted", "unsigned",
+# "tampered") so JobModelStore initialization reuses verification hashes.
+job_json_inspect_files <- function(manifest, base) {
     records <- job_json_file_records(manifest)
-    if (!length(records)) return(data.table())
+    if (!length(records)) return(list(changes = data.table(), model_status = NULL))
 
     keep_rec <- vlapply(records, function(r) {
         isTRUE(job_json_scalar_logical(r$exists, default = FALSE))
     })
     records <- records[keep_rec]
     n <- length(records)
-    if (!n) return(data.table())
+    if (!n) return(list(changes = data.table(), model_status = NULL))
 
     paths <- vcapply(records, function(r) {
         p <- job_json_decode_path_nullable(r$path, base)
@@ -837,6 +902,9 @@ job_json_file_changes <- function(manifest, base) {
         if (is.null(s)) NA_real_ else s
     }, numeric(1L))
     expected_mtimes <- job_json_parse_time(lapply(records, "[[", "mtime"))
+    trusted_vec <- vlapply(records, function(r) {
+        !isFALSE(job_json_scalar_logical(job_json_get(r, "trusted"), default = TRUE))
+    })
 
     exists_vec <- logical(n)
     has_path <- which(!is.na(paths))
@@ -847,6 +915,7 @@ job_json_file_changes <- function(manifest, base) {
     problem <- rep.int(NA_character_, n)
     actual_hashes <- rep.int(NA_character_, n)
     actual_sizes <- rep.int(NA_real_, n)
+    has_expected_hash <- !is.na(algorithms) & !is.na(expected_hashes) & nzchar(expected_hashes)
 
     miss_idx <- which(!exists_vec)
     if (length(miss_idx)) {
@@ -860,7 +929,7 @@ job_json_file_changes <- function(manifest, base) {
         ex_mtimes <- info$mtime
         actual_sizes[ex_idx] <- ex_sizes
 
-        use_hash <- !is.na(algorithms[ex_idx]) & !is.na(expected_hashes[ex_idx]) & nzchar(expected_hashes[ex_idx])
+        use_hash <- has_expected_hash[ex_idx]
         hash_pos <- which(use_hash)
         if (length(hash_pos)) {
             h_idx <- ex_idx[hash_pos]
@@ -888,13 +957,25 @@ job_json_file_changes <- function(manifest, base) {
         }
     }
 
+    model_status <- NULL
+    mod_idx <- which(!is.na(types) & startsWith(types, "model:") & !is.na(indices))
+    if (length(mod_idx)) {
+        ms <- data.table::fifelse(
+            !is.na(problem[mod_idx]),
+            "tampered",
+            data.table::fifelse(has_expected_hash[mod_idx] & trusted_vec[mod_idx], "trusted", "unsigned")
+        )
+        names(ms) <- as.character(indices[mod_idx])
+        model_status <- ms
+    }
+
     chg <- which(!is.na(problem))
-    if (!length(chg)) return(data.table())
+    if (!length(chg)) return(list(changes = data.table(), model_status = model_status))
 
     exp_hash_out <- expected_hashes[chg]
     exp_hash_out[problem[chg] == "metadata_changed"] <- NA_character_
 
-    data.table(
+    changes <- data.table(
         problem = problem[chg],
         type = types[chg],
         index = indices[chg],
@@ -904,17 +985,43 @@ job_json_file_changes <- function(manifest, base) {
         expected_size = expected_sizes[chg],
         actual_size = actual_sizes[chg]
     )
+    list(changes = changes, model_status = model_status)
 }
 
 job_json_file_records <- function(manifest) {
     records <- list()
-    run <- job_json_get(manifest, "run")
 
     add_records <- function(info) {
         if (is.null(info)) return()
         records <<- c(records, info)
     }
 
+    models <- job_json_get(
+        job_json_get(job_json_get(manifest, "inputs"), "model_store"),
+        "models"
+    )
+    if (length(models)) {
+        model_recs <- lapply(models, function(m) {
+            sig <- job_json_scalar_character(job_json_get(m, "signature"))
+            has_sig <- !is.null(sig) && !is.na(sig) && nzchar(sig)
+            role <- job_json_scalar_character(job_json_get(m, "role")) %||% "model"
+            trusted_flag <- job_json_scalar_logical(job_json_get(m, "trusted"), default = TRUE)
+            list(
+                type = paste0("model:", role),
+                index = job_json_scalar_integer(job_json_get(m, "model_id"), default = NA_integer_),
+                path = job_json_get(m, "prepared_path"),
+                exists = TRUE,
+                size = job_json_get(m, "size"),
+                mtime = job_json_get(m, "mtime"),
+                trusted = !isFALSE(trusted_flag),
+                hash_algorithm = if (has_sig) "md5" else NULL,
+                hash = if (has_sig) sig else NULL
+            )
+        })
+        add_records(model_recs)
+    }
+
+    run <- job_json_get(manifest, "run")
     add_records(job_json_get(run, "file_info"))
     jobs <- job_json_get(run, "jobs")
     if (!is.null(jobs)) {
@@ -981,10 +1088,23 @@ job_json_default_path <- function(x) {
     normalizePath(file.path(dir, file), mustWork = FALSE)
 }
 
-job_json_manifest <- function(x, path, overwrite, relative, hash) {
+job_json_manifest <- function(x, path, overwrite, relative, hash = TRUE,
+                              snapshot = TRUE, root = NULL) {
     priv <- get_priv_env(x)
-    base <- dirname(path)
+    manifest_dir <- normalizePath(dirname(path), mustWork = TRUE)
+    if (isTRUE(relative) && !is.null(root)) {
+        base <- normalizePath(root, winslash = "/", mustWork = TRUE)
+        paths_relative_to <- job_json_relative_path(
+            base, job_json_split_path(manifest_dir)
+        )
+    } else {
+        base <- manifest_dir
+        paths_relative_to <- if (relative) "." else NULL
+    }
     kind <- job_json_kind(x)
+    # Share one MD5 cache across model export and log signature collection so
+    # prepared models are hashed at most once per save_job() call.
+    hash_cache <- new.env(hash = TRUE, parent = emptyenv())
 
     out <- list(
         format = JOB_JSON_FORMAT,
@@ -992,16 +1112,19 @@ job_json_manifest <- function(x, path, overwrite, relative, hash) {
         kind = kind,
         package_version = as.character(utils::packageVersion("eplusr")),
         created_at = job_json_format_time(current()),
-        paths_relative_to = if (relative) "." else NULL,
+        paths_relative_to = paths_relative_to,
         inputs = switch(kind,
-            EplusJob = job_json_eplus_inputs(priv, path, overwrite, relative, hash = hash),
-            EplusGroupJob = job_json_group_inputs(priv, path, overwrite, relative, hash = hash),
-            ParametricJob = job_json_parametric_inputs(priv, path, overwrite, relative, hash = hash)
+            EplusJob = job_json_eplus_inputs(priv, path, base, overwrite, relative,
+                hash = hash, snapshot = snapshot, hash_cache = hash_cache),
+            EplusGroupJob = job_json_group_inputs(priv, path, base, overwrite, relative,
+                hash = hash, snapshot = snapshot, hash_cache = hash_cache),
+            ParametricJob = job_json_parametric_inputs(priv, path, base, overwrite, relative,
+                hash = hash, snapshot = snapshot, hash_cache = hash_cache)
         ),
         log = switch(kind,
             EplusJob = job_json_eplus_log(priv),
-            EplusGroupJob = job_json_group_log(priv, hash = hash),
-            ParametricJob = job_json_parametric_log(priv, hash = hash)
+            EplusGroupJob = job_json_group_log(priv, hash = hash, hash_cache = hash_cache),
+            ParametricJob = job_json_parametric_log(priv, hash = hash, hash_cache = hash_cache)
         ),
         run = switch(kind,
             EplusJob = job_json_encode_energyplus_result(priv$m_job, base, relative, hash),
@@ -1017,26 +1140,30 @@ job_json_manifest <- function(x, path, overwrite, relative, hash) {
     out
 }
 
-job_json_eplus_inputs <- function(private, path, overwrite, relative, hash = TRUE) {
-    base <- dirname(path)
+job_json_eplus_inputs <- function(private, path, base, overwrite, relative,
+                                  hash = TRUE, snapshot = TRUE, hash_cache = NULL) {
+    result_runs <- if (!isTRUE(snapshot)) job_json_result_run_paths(private, "EplusJob") else NULL
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
-            path = path, overwrite = overwrite, hash = hash),
+            path = path, overwrite = overwrite, hash = hash, snapshot = snapshot,
+            result_runs = result_runs, hash_cache = hash_cache),
         epw = job_json_encode_path(private$m_epw_path, base, relative)
     )
 }
 
-job_json_group_inputs <- function(private, path, overwrite, relative, hash = TRUE) {
-    base <- dirname(path)
+job_json_group_inputs <- function(private, path, base, overwrite, relative,
+                                  hash = TRUE, snapshot = TRUE, hash_cache = NULL) {
+    result_runs <- if (!isTRUE(snapshot)) job_json_result_run_paths(private, "EplusGroupJob") else NULL
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
-            path = path, overwrite = overwrite, hash = hash),
+            path = path, overwrite = overwrite, hash = hash, snapshot = snapshot,
+            result_runs = result_runs, hash_cache = hash_cache),
         epws = job_json_encode_path(private$m_epws_path, base, relative)
     )
 }
 
-job_json_parametric_inputs <- function(private, path, overwrite, relative, hash = TRUE) {
-    base <- dirname(path)
+job_json_parametric_inputs <- function(private, path, base, overwrite, relative,
+                                       hash = TRUE, snapshot = TRUE, hash_cache = NULL) {
     weather_tbl <- private$m_case_state$weather_cases_table()
     weather_cases <- job_json_encode_weather_cases(weather_tbl, base, relative)
     legacy_weather <- NULL
@@ -1044,12 +1171,69 @@ job_json_parametric_inputs <- function(private, path, overwrite, relative, hash 
         !is.na(weather_tbl$epw[[1L]])) {
         legacy_weather <- weather_tbl$epw[[1L]]
     }
+    result_runs <- if (!isTRUE(snapshot)) job_json_result_run_paths(private, "ParametricJob") else NULL
 
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
-            path = path, overwrite = overwrite, hash = hash),
+            path = path, overwrite = overwrite, hash = hash, snapshot = snapshot,
+            model_ids = private$m_case_state$model_ids(),
+            result_runs = result_runs, hash_cache = hash_cache),
         weather = job_json_encode_path(legacy_weather, base, relative),
         weather_cases = weather_cases
+    )
+}
+
+# Collect (model_id, path) pairs for all materialized run IDFs associated with
+# saved simulation results so reference() validates every result-bearing case
+# before allowing export.
+job_json_result_run_paths <- function(private, kind) {
+    if (is.null(private$m_job)) return(NULL)
+    store <- private$m_model_store
+
+    if (identical(kind, "EplusJob")) {
+        mids <- store$case_model_ids()
+        if (!length(mids)) return(NULL)
+        mid <- as.integer(mids[[1L]])
+        rp <- store$case_run_paths()[[1L]]
+        res_idf <- NA_character_
+        od <- job_json_scalar_character(private$m_job$output_dir)
+        f_idf <- if (!is.null(private$m_job$file)) {
+            job_json_scalar_character(private$m_job$file$idf)
+        } else {
+            NULL
+        }
+        if (!is.null(od) && !is.na(od) && nzchar(od) &&
+            !is.null(f_idf) && !is.na(f_idf) && nzchar(f_idf)) {
+            res_idf <- normalizePath(file.path(od, f_idf), mustWork = FALSE)
+        }
+        paths <- c(res_idf, rp)
+        paths <- paths[!is.na(paths) & nzchar(paths)]
+        paths <- if (length(paths)) unique(paths) else NA_character_
+        return(data.table(model_id = rep.int(mid, length(paths)), path = paths))
+    }
+
+    jobs <- private$m_job$jobs
+    if (is.null(jobs) || !nrow(jobs)) return(NULL)
+    has_res <- !vlapply(jobs$result, is.null)
+    if (!any(has_res)) return(NULL)
+
+    cases <- store$cases_table()
+    if (!nrow(cases)) return(NULL)
+
+    res_idx <- which(has_res)
+    c_pos <- collapse::fmatch(jobs$index[res_idx], cases$case_index)
+    ok <- !is.na(c_pos)
+    if (!any(ok)) return(NULL)
+
+    res_idx <- res_idx[ok]
+    c_pos <- c_pos[ok]
+    j_mod <- as.character(jobs$model[res_idx])
+    c_rp <- as.character(cases$run_path[c_pos])
+    use_path <- data.table::fifelse(!is.na(j_mod) & nzchar(j_mod), j_mod, c_rp)
+
+    data.table(
+        model_id = as.integer(cases$model_id[c_pos]),
+        path = use_path
     )
 }
 
@@ -1062,13 +1246,23 @@ job_json_encode_weather_cases <- function(weather, base, relative) {
     job_json_encode_table(weather)
 }
 
-job_json_encode_model_store <- function(store, base, relative, path, overwrite, hash = TRUE) {
-    stem <- tools::file_path_sans_ext(basename(path))
-    dir <- normalizePath(file.path(base, paste0(stem, "_files"), "model_store"),
-        mustWork = FALSE)
-    snapshot <- store$snapshot(dir, overwrite = overwrite, hash = hash)
+job_json_encode_model_store <- function(store, base, relative, path, overwrite,
+                                        hash = TRUE, snapshot = TRUE, model_ids = NULL,
+                                        result_runs = NULL, hash_cache = NULL) {
+    if (isTRUE(snapshot)) {
+        stem <- tools::file_path_sans_ext(basename(path))
+        dir <- normalizePath(file.path(dirname(path), paste0(stem, "_files"), "model_store"),
+            mustWork = FALSE)
+        snap <- store$snapshot(dir, overwrite = overwrite, hash = hash,
+            model_ids = model_ids, collect_external_deps = isTRUE(relative),
+            hash_cache = hash_cache)
+    } else {
+        snap <- store$reference(hash = hash, model_ids = model_ids,
+            result_runs = result_runs, collect_external_deps = isTRUE(relative),
+            hash_cache = hash_cache)
+    }
 
-    models <- snapshot$models
+    models <- snap$models
     if (nrow(models)) {
         set(models, NULL, "source_path",
             job_json_encode_path(models$source_path, base, relative))
@@ -1077,7 +1271,28 @@ job_json_encode_model_store <- function(store, base, relative, path, overwrite, 
         set(models, NULL, "mtime", job_json_format_time(models$mtime))
     }
 
-    cases <- snapshot$cases
+    model_rows <- job_json_encode_table(models)
+    ext_deps <- snap$external_deps
+    if (length(model_rows) && !is.null(ext_deps)) {
+        for (i in seq_along(model_rows)) {
+            dep_i <- ext_deps[[i]]
+            if (!is.null(dep_i) && nrow(dep_i)) {
+                dep_enc <- data.table(
+                    raw = as.character(dep_i$raw),
+                    path = job_json_encode_path(dep_i$path, base, relative)
+                )
+                model_rows[[i]]$external_deps <- job_json_encode_table(dep_enc)
+            }
+        }
+    }
+    model_trusted <- snap$model_trusted
+    if (length(model_rows) && !is.null(model_trusted)) {
+        for (i in which(!model_trusted)) {
+            model_rows[[i]]$trusted <- FALSE
+        }
+    }
+
+    cases <- snap$cases
     if (nrow(cases)) {
         set(cases, NULL, "run_path",
             job_json_encode_path(cases$run_path, base, relative))
@@ -1085,10 +1300,10 @@ job_json_encode_model_store <- function(store, base, relative, path, overwrite, 
 
     list(
         version = 1L,
-        seed_model_id = job_json_scalar_or_null(snapshot$seed_model_id),
-        cases_valid = isTRUE(snapshot$cases_valid),
-        invalid_reason = snapshot$invalid_reason,
-        models = job_json_encode_table(models),
+        seed_model_id = job_json_scalar_or_null(snap$seed_model_id),
+        cases_valid = isTRUE(snap$cases_valid),
+        invalid_reason = snap$invalid_reason,
+        models = model_rows,
         cases = job_json_encode_table(cases)
     )
 }
@@ -1105,11 +1320,11 @@ job_json_eplus_log <- function(private) {
     )
 }
 
-job_json_group_log <- function(private, hash = TRUE) {
+job_json_group_log <- function(private, hash = TRUE, hash_cache = NULL) {
     log <- private$m_log
     store <- private$m_model_store
     idf_uuid <- if (!is.null(store) && store$has_cases()) {
-        unname(store$case_signatures(ensure = isTRUE(hash)))
+        unname(store$case_signatures(ensure = isTRUE(hash), hash_cache = hash_cache))
     } else {
         character()
     }
@@ -1124,14 +1339,15 @@ job_json_group_log <- function(private, hash = TRUE) {
     )
 }
 
-job_json_parametric_log <- function(private, hash = TRUE) {
+job_json_parametric_log <- function(private, hash = TRUE, hash_cache = NULL) {
     store <- private$m_model_store
     seed_uuid <- if (!is.null(store) && !is.null(store$seed_model_id())) {
-        job_json_scalar_or_null(store$model_signature(store$seed_model_id(), ensure = isTRUE(hash)))
+        job_json_scalar_or_null(store$model_signature(store$seed_model_id(),
+            ensure = isTRUE(hash), hash_cache = hash_cache))
     } else {
         NULL
     }
-    utils::modifyList(job_json_group_log(private, hash = hash), list(
+    utils::modifyList(job_json_group_log(private, hash = hash, hash_cache = hash_cache), list(
         seed_uuid = seed_uuid
     ), keep.null = TRUE)
 }
@@ -1445,8 +1661,54 @@ job_json_encode_value <- function(x) {
     x
 }
 
-job_json_decode_model_store <- function(x, base) {
-    models <- job_json_decode_table(x$models)
+job_json_decode_model_store <- function(x, base, model_status = NULL) {
+    raw_models <- x$models
+    n_raw <- length(raw_models)
+    ext_vals <- vector("list", n_raw)
+    ext_keys <- character(n_raw)
+    n_ext <- 0L
+    untrusted_buf <- integer(n_raw)
+    n_untrusted <- 0L
+    if (n_raw) {
+        for (i in seq_len(n_raw)) {
+            mid <- job_json_scalar_integer(raw_models[[i]]$model_id)
+            dep_rows <- job_json_get(raw_models[[i]], "external_deps")
+            if (!is.null(dep_rows) && length(dep_rows) && !is.na(mid)) {
+                raw_v <- vcapply(dep_rows, function(d) job_json_scalar_character(d$raw) %||% NA_character_)
+                path_v <- vcapply(dep_rows, function(d) job_json_decode_path(d$path, base))
+                ok_d <- !is.na(raw_v) & nzchar(raw_v) & !is.na(path_v) & nzchar(path_v)
+                if (any(ok_d)) {
+                    n_ext <- n_ext + 1L
+                    ext_keys[[n_ext]] <- as.character(mid)
+                    ext_vals[[n_ext]] <- data.table(
+                        raw = raw_v[ok_d],
+                        path = path_v[ok_d]
+                    )
+                }
+            }
+            if (isFALSE(job_json_scalar_logical(job_json_get(raw_models[[i]], "trusted"), default = TRUE)) &&
+                !is.na(mid)) {
+                n_untrusted <- n_untrusted + 1L
+                untrusted_buf[[n_untrusted]] <- mid
+            }
+            if ("external_deps" %in% names(raw_models[[i]])) {
+                raw_models[[i]]$external_deps <- NULL
+            }
+            if ("trusted" %in% names(raw_models[[i]])) {
+                raw_models[[i]]$trusted <- NULL
+            }
+        }
+    }
+    ext_deps <- if (n_ext > 0L) {
+        out_ext <- ext_vals[seq_len(n_ext)]
+        names(out_ext) <- ext_keys[seq_len(n_ext)]
+        out_ext
+    } else {
+        NULL
+    }
+    untrusted_ids <- if (n_untrusted > 0L) untrusted_buf[seq_len(n_untrusted)] else NULL
+
+    models <- job_json_decode_table(raw_models)
     if (nrow(models)) {
         set(models, NULL, "model_id", as.integer(models$model_id))
         set(models, NULL, "role", as.character(models$role))
@@ -1475,13 +1737,22 @@ job_json_decode_model_store <- function(x, base) {
             job_json_decode_path_vector(cases$run_path, base))
     }
 
-    JobModelStore$new(
+    store <- JobModelStore$new(
         models = models,
         cases = cases,
         seed_model_id = job_json_scalar_integer(x$seed_model_id, default = NULL),
         cases_valid = job_json_scalar_logical(x$cases_valid, default = TRUE),
-        invalid_reason = job_json_scalar_character(x$invalid_reason)
+        invalid_reason = job_json_scalar_character(x$invalid_reason),
+        from_manifest = TRUE,
+        model_status = model_status,
+        ext_deps = ext_deps,
+        untrusted_ids = untrusted_ids
     )
+    # Re-apply get_init_idf() output preparation to source-backed input/seed
+    # models restored from snapshot = FALSE manifests so running or regenerating
+    # cases still produces SQLite and variable dictionary outputs.
+    store$prepare_source_models()
+    store
 }
 
 job_json_decode_weather_cases <- function(rows, legacy_weather = NULL, base) {
@@ -1520,9 +1791,9 @@ job_json_decode_param_run_cases <- function(rows, base) {
     cases[]
 }
 
-job_json_restore_eplus_job <- function(manifest, base) {
+job_json_restore_eplus_job <- function(manifest, base, model_status = NULL) {
     inputs <- manifest$inputs
-    store <- job_json_decode_model_store(inputs$model_store, base)
+    store <- job_json_decode_model_store(inputs$model_store, base, model_status = model_status)
     epw <- job_json_decode_path_nullable(inputs$epw, base)
     job <- eplus_job(
         store$first_prepared_path(),
@@ -1538,10 +1809,10 @@ job_json_restore_eplus_job <- function(manifest, base) {
     job
 }
 
-job_json_restore_group_job <- function(manifest, base) {
+job_json_restore_group_job <- function(manifest, base, model_status = NULL) {
     inputs <- manifest$inputs
     epws <- job_json_decode_epws(inputs$epws, base)
-    store <- job_json_decode_model_store(inputs$model_store, base)
+    store <- job_json_decode_model_store(inputs$model_store, base, model_status = model_status)
 
     first_epw <- if (length(epws)) epws[[1L]] else NULL
     job <- group_job(store$first_prepared_path(), first_epw)
@@ -1559,9 +1830,10 @@ job_json_restore_group_job <- function(manifest, base) {
     job
 }
 
-job_json_restore_parametric_job <- function(manifest, base) {
+job_json_restore_parametric_job <- function(manifest, base, model_status = NULL) {
     inputs <- manifest$inputs
-    store <- job_json_decode_model_store(inputs$model_store, base)
+    store <- job_json_decode_model_store(inputs$model_store, base, model_status = model_status)
+    cases_before <- store$cases_table()
     job <- param_job(
         store$model_prepared_path(store$seed_model_id()),
         NULL
@@ -1573,7 +1845,9 @@ job_json_restore_parametric_job <- function(manifest, base) {
         inputs$weather, base)
 
     model_cases <- job_json_decode_model_cases(manifest$parametric$model_cases)
-    if (!nrow(model_cases) && store$has_cases()) {
+    # Reconstruct legacy model_cases only when the field is absent; preserve an
+    # explicitly empty array (e.g., seed-only multi-weather parametric jobs).
+    if (is.null(manifest$parametric$model_cases) && store$has_cases()) {
         model_cases <- data.table(
             model_index = seq_len(store$case_count()),
             model_id = store$case_model_ids(),
@@ -1591,6 +1865,14 @@ job_json_restore_parametric_job <- function(manifest, base) {
         model_cases = model_cases,
         run_cases = run_cases
     )
+    # ParametricCaseState$new() refreshes the store via set_cases(), which
+    # resets cases$run_path to NA; restore matching persisted run paths so
+    # subsequent save_job(..., snapshot = FALSE) calls retain them.
+    if (nrow(cases_before) && store$case_count() == nrow(cases_before) &&
+        identical(as.integer(store$case_model_ids()), as.integer(cases_before$model_id)) &&
+        identical(store$cases_table()$name, cases_before$name)) {
+        store$set_case_run_paths(cases_before$run_path)
+    }
     private$m_epws_path <- private$m_case_state$epws_path()
     job_json_restore_parametric_log(private, manifest$log, manifest$parametric)
     private$m_job <- job_json_decode_group_run(manifest$run, base)
@@ -1599,9 +1881,12 @@ job_json_restore_parametric_job <- function(manifest, base) {
 }
 
 job_json_restore_eplus_log <- function(private, log) {
-    private$log_seed_uuid()
     job_json_restore_common_log(private$m_log, log)
-    if (!is.null(log$seed_uuid)) private$m_log$seed_uuid <- job_json_scalar_character(log$seed_uuid)
+    if (!is.null(log$seed_uuid)) {
+        private$m_log$seed_uuid <- job_json_scalar_character(log$seed_uuid)
+    } else {
+        private$log_seed_uuid()
+    }
     if (!is.null(log$unsaved)) private$m_log$unsaved <- job_json_decode_value(log$unsaved)
 }
 

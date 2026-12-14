@@ -6,7 +6,9 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
     public = list(
         initialize = function(root = NULL, models = NULL, cases = NULL,
                               seed_model_id = NULL, cases_valid = TRUE,
-                              invalid_reason = NULL) {
+                              invalid_reason = NULL, from_manifest = FALSE,
+                              model_status = NULL, ext_deps = NULL,
+                              untrusted_ids = NULL) {
             private$m_root <- normalizePath(root %||% tempfile("eplusr-job-model-store-"),
                 mustWork = FALSE)
             private$m_model_dir <- file.path(private$m_root, "models")
@@ -19,9 +21,69 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
             private$m_seed_model_id <- seed_model_id
             private$m_cases_valid <- isTRUE(cases_valid)
             private$m_invalid_reason <- invalid_reason
+            private$m_ext_deps <- ext_deps
 
-            if (nrow(private$m_models)) {
+            n_mod <- nrow(private$m_models)
+            private$m_ext_resolved <- rep.int(FALSE, n_mod)
+            private$m_snap_ext_resolved <- rep.int(FALSE, n_mod)
+            private$m_has_rel_ext <- rep.int(FALSE, n_mod)
+            if (n_mod) {
                 private$m_next_model_id <- max(private$m_models$model_id) + 1L
+                # Snapshot immutable manifest-origin identity before
+                # prepare_source_models() or ensure_signatures() can mutate
+                # prepared_path or populate lazy MD5 hashes.
+                if (isTRUE(from_manifest)) {
+                    m_ids <- as.integer(private$m_models$model_id)
+                    m_paths <- as.character(private$m_models$prepared_path)
+                    m_sigs <- as.character(private$m_models$signature)
+                    m_sizes <- as.numeric(private$m_models$size)
+                    m_mtimes <- private$m_models$mtime
+                    if (!is.null(model_status)) {
+                        # Reuse per-model verification evidence already computed
+                        # during read_job() to avoid hashing models twice.
+                        st <- unname(model_status[as.character(m_ids)])
+                        st[is.na(st)] <- "tampered"
+                    } else {
+                        has_sig <- !is.na(m_sigs) & nzchar(m_sigs)
+                        exists_f <- !is.na(m_paths) & nzchar(m_paths) & utils::file_test("-f", m_paths)
+                        st <- rep.int("tampered", n_mod)
+                        chk_sig <- which(exists_f & has_sig)
+                        if (length(chk_sig)) {
+                            actual <- unname(tools::md5sum(m_paths[chk_sig]))
+                            st[chk_sig] <- data.table::fifelse(
+                                !is.na(actual) & actual == m_sigs[chk_sig],
+                                "trusted", "tampered"
+                            )
+                            if (length(untrusted_ids)) {
+                                demote <- chk_sig[st[chk_sig] == "trusted" &
+                                    (m_ids[chk_sig] %in% untrusted_ids)]
+                                if (length(demote)) st[demote] <- "unsigned"
+                            }
+                        }
+                        chk_meta <- which(exists_f & !has_sig)
+                        if (length(chk_meta)) {
+                            info <- file.info(m_paths[chk_meta])
+                            exp_sz <- m_sizes[chk_meta]
+                            act_sz <- as.numeric(info$size)
+                            sz_chg <- !is.na(exp_sz) & (is.na(act_sz) | exp_sz != act_sz)
+                            exp_mt <- m_mtimes[chk_meta]
+                            act_mt <- info$mtime
+                            mt_chg <- !is.na(exp_mt) & (is.na(act_mt) |
+                                abs(as.numeric(difftime(act_mt, exp_mt, units = "secs"))) > 1)
+                            st[chk_meta] <- data.table::fifelse(
+                                sz_chg | mt_chg, "tampered", "unsigned"
+                            )
+                        }
+                    }
+                    private$m_manifest_origin <- data.table(
+                        model_id = m_ids,
+                        path = m_paths,
+                        sig = m_sigs,
+                        size = m_sizes,
+                        mtime = m_mtimes,
+                        status = st
+                    )
+                }
             }
         },
 
@@ -50,15 +112,20 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
             }
             on.exit(if (!committed && dir_created) unlink(slots$model_dir[[1L]], recursive = TRUE), add = TRUE)
 
+            ext_det <- job_model_store_detect_ext(
+                idf, if (!is.null(idf$path())) dirname(idf$path()) else NULL
+            )
+            has_ext <- ext_det$has_external
+            has_rel_ext <- ext_det$has_rel_external
+
             prepared_path <- idf$save(slots$prepared_path[[1L]], overwrite = TRUE, copy_external = FALSE)
             slots$prepared_path[[1L]] <- prepared_path
-            priv_idf <- get_priv_env(idf)
-            has_ext <- idf_has_external_dep(priv_idf$idd_env(), priv_idf$idf_env())
             id <- self$commit_models(
                 slots,
                 versions = as.character(idf$version()),
                 has_external = has_ext
             )[[1L]]
+            private$m_has_rel_ext[[nrow(private$m_models)]] <- has_rel_ext
             committed <- TRUE
             id
         },
@@ -146,11 +213,16 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                 mtime = na_time
             )
 
-            private$m_models <- if (nrow(private$m_models)) {
+            n_prev <- nrow(private$m_models)
+            private$ensure_ext_resolved()
+            private$m_models <- if (n_prev) {
                 rbindlist(list(private$m_models, rows), fill = TRUE)
             } else {
                 rows
             }
+            private$m_ext_resolved <- c(private$m_ext_resolved, rep.int(TRUE, n))
+            private$m_snap_ext_resolved <- c(private$m_snap_ext_resolved, !is.na(has_ext) & !has_ext)
+            private$m_has_rel_ext <- c(private$m_has_rel_ext, rep.int(FALSE, n))
             private$m_next_model_id <- max(private$m_next_model_id, max(slots$model_id) + 1L)
             slots$model_id
         },
@@ -220,6 +292,202 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
             invisible(self)
         },
 
+        # Restore or update persisted on-disk run paths for active cases.
+        set_case_run_paths = function(paths) {
+            assert_character(paths)
+            assert_same_len(paths, private$m_cases$model_id)
+            set(private$m_cases, NULL, "run_path", as.character(paths))
+            invisible(self)
+        },
+
+        # Return TRUE when this store was restored from a manifest and retains
+        # origin tracking rows (O(1) FALSE for all ordinary non-manifest jobs).
+        has_manifest_origin = function() {
+            origin <- private$m_manifest_origin
+            !is.null(origin) && nrow(origin) > 0L
+        },
+
+        # Return TRUE when any manifest-origin model is still unsigned or
+        # tampered and therefore eligible for a trust transition after a fresh
+        # successful simulation run.
+        has_untrusted_origin = function() {
+            origin <- private$m_manifest_origin
+            !is.null(origin) && nrow(origin) > 0L && any(origin$status != "trusted")
+        },
+
+        # Establish or refresh manifest-origin trust for executed models after a
+        # confirmed successful simulation run. Untrusted rows transition to
+        # "trusted" in place (never deleted, so post-rerun tampering remains
+        # detectable by both snapshot() and reference()). Already-trusted rows
+        # are refreshed only when an in-place run replaced origin$path (e.g.,
+        # output preparation updating a source-backed IDF). Ordinary non-manifest
+        # jobs return immediately with zero filesystem stat or MD5 work.
+        trust_models = function(model_ids) {
+            origin <- private$m_manifest_origin
+            if (is.null(origin) || !nrow(origin)) return(invisible(self))
+
+            ids <- unique(as.integer(model_ids))
+            ids <- ids[!is.na(ids)]
+            if (!length(ids)) return(invisible(self))
+
+            o_pos <- collapse::fmatch(ids, origin$model_id)
+            o_pos <- o_pos[!is.na(o_pos)]
+            if (!length(o_pos)) return(invisible(self))
+
+            cases <- private$m_cases
+            has_cases <- nrow(cases) > 0L
+            n_o <- length(o_pos)
+            m_idx <- collapse::fmatch(origin$model_id[o_pos], private$m_models$model_id)
+            upd_o <- logical(n_o)
+            target_paths <- rep.int(NA_character_, n_o)
+
+            for (k in seq_len(n_o)) {
+                op <- o_pos[[k]]
+                mid <- origin$model_id[[op]]
+                st <- origin$status[[op]]
+                orig_p <- origin$path[[op]]
+                mi <- m_idx[[k]]
+                prep_p <- if (!is.na(mi)) private$m_models$prepared_path[[mi]] else NA_character_
+
+                run_p <- character()
+                if (has_cases) {
+                    c_rows <- collapse::whichv(cases$model_id, mid)
+                    if (length(c_rows)) {
+                        rp <- cases$run_path[c_rows]
+                        run_p <- rp[!is.na(rp) & nzchar(rp)]
+                    }
+                }
+                replaced_origin <- length(run_p) > 0L && any(job_model_store_same_path(run_p, orig_p))
+
+                if (!identical(st, "trusted") || replaced_origin) {
+                    upd_o[[k]] <- TRUE
+                    target_paths[[k]] <- if (replaced_origin) {
+                        orig_p
+                    } else if (!is.na(prep_p) && nzchar(prep_p) &&
+                               !job_model_store_is_temp_store_path(prep_p, private$m_root)) {
+                        prep_p
+                    } else if (length(run_p)) {
+                        run_p[[1L]]
+                    } else {
+                        prep_p
+                    }
+                }
+            }
+
+            if (!any(upd_o)) return(invisible(self))
+
+            hash_cache <- new.env(hash = TRUE, parent = emptyenv())
+            u_k <- which(upd_o)
+            t_paths <- target_paths[u_k]
+            t_ok <- !is.na(t_paths) & nzchar(t_paths) & utils::file_test("-f", t_paths)
+            if (any(t_ok)) {
+                ok_op <- o_pos[u_k[t_ok]]
+                ok_tp <- t_paths[t_ok]
+                info_o <- file.info(ok_tp)
+                md5_o <- job_model_store_batch_md5(ok_tp, hash_cache)
+                set(origin, ok_op, "path", ok_tp)
+                set(origin, ok_op, "sig", md5_o)
+                set(origin, ok_op, "size", as.numeric(info_o$size))
+                set(origin, ok_op, "mtime", as.POSIXct(info_o$mtime, tz = "UTC"))
+                set(origin, ok_op, "status", rep.int("trusted", length(ok_op)))
+            }
+
+            u_mi <- unique(m_idx[u_k][!is.na(m_idx[u_k])])
+            if (length(u_mi)) {
+                p_paths <- private$m_models$prepared_path[u_mi]
+                p_ok <- !is.na(p_paths) & nzchar(p_paths) & utils::file_test("-f", p_paths)
+                if (any(p_ok)) {
+                    rows <- u_mi[p_ok]
+                    ok_pp <- p_paths[p_ok]
+                    info_p <- file.info(ok_pp)
+                    set(private$m_models, rows, "signature", job_model_store_batch_md5(ok_pp, hash_cache))
+                    set(private$m_models, rows, "size", as.numeric(info_p$size))
+                    set(private$m_models, rows, "mtime", as.POSIXct(info_p$mtime, tz = "UTC"))
+                }
+            }
+
+            invisible(self)
+        },
+
+        # Re-apply get_init_idf() output settings and external dependency
+        # resolution to source-backed input/seed models restored from
+        # snapshot = FALSE manifests, storing prepared copies in the temporary
+        # store while keeping immutable manifest identity evidence intact.
+        prepare_source_models = function() {
+            n_mod <- nrow(private$m_models)
+            if (!n_mod) return(invisible(self))
+
+            private$ensure_ext_resolved()
+
+            roles <- private$m_models$role
+            src_paths <- private$m_models$source_path
+            prep_paths <- private$m_models$prepared_path
+
+            for (r in seq_len(n_mod)) {
+                if (!roles[[r]] %chin% c("input", "seed")) next
+
+                sp <- src_paths[[r]]
+                pp <- prep_paths[[r]]
+                if (!job_model_store_same_path(pp, sp)) next
+                if (!utils::file_test("-f", pp)) next
+
+                mid <- as.integer(private$m_models$model_id[[r]])
+                idf_init <- with_silent(get_init_idf(pp, sql = TRUE, dict = TRUE))
+                sql_mod <- isTRUE(attr(idf_init, "sql"))
+                dict_mod <- isTRUE(attr(idf_init, "dict"))
+
+                # Apply relocation mappings before saving prepared copies or
+                # populating m_ext_resolved so fast-path materialization emits
+                # relocated absolute dependencies and plugin search paths.
+                reloc <- private$model_ext_reloc(mid)
+                reloc_applied <- if (!is.null(reloc)) {
+                    job_model_store_apply_ext_reloc(idf_init, reloc)
+                } else {
+                    FALSE
+                }
+
+                ext_det <- job_model_store_detect_ext(idf_init, dirname(pp))
+                has_ext <- ext_det$has_external
+                has_rel_ext <- ext_det$has_rel_external
+
+                set(private$m_models, r, "has_external", has_ext)
+                if (!sql_mod && !dict_mod && !has_ext && !reloc_applied) next
+
+                model_dir <- file.path(private$m_model_dir, sprintf("%04d", mid))
+                if (!dir.exists(model_dir)) {
+                    dir.create(model_dir, recursive = TRUE, showWarnings = FALSE)
+                }
+                dest <- normalizePath(file.path(model_dir, basename(pp)), mustWork = FALSE)
+
+                priv_idf <- get_priv_env(idf_init)
+                saved_fmt <- eplusr_option("save_format")
+                if (identical(saved_fmt, "asis")) saved_fmt <- priv_idf$m_log$save_format
+
+                new_prep <- idf_init$save(dest, overwrite = TRUE, copy_external = FALSE)
+                new_prep <- normalizePath(new_prep, mustWork = TRUE)
+
+                set(private$m_models, r, "prepared_path", new_prep)
+                set(private$m_models, r, "sql", sql_mod)
+                set(private$m_models, r, "dict", dict_mod)
+                set(private$m_models, r, "has_external", has_ext)
+                set(private$m_models, r, "signature", NA_character_)
+                set(private$m_models, r, "size", NA_real_)
+                set(private$m_models, r, "mtime", as.POSIXct(NA_real_, origin = "1970-01-01", tz = "UTC"))
+                private$m_ext_resolved[[r]] <- TRUE
+                private$m_snap_ext_resolved[[r]] <- isFALSE(has_ext) && !reloc_applied
+                private$m_has_rel_ext[[r]] <- has_rel_ext
+
+                if (!is.null(private$m_seed_model_id) &&
+                    identical(mid, as.integer(private$m_seed_model_id))) {
+                    job_model_store_normalize_seed_order(idf_init, saved_fmt)
+                    private$m_seed_cache <- idf_init
+                    private$m_seed_template <- NULL
+                    private$m_seed_template_key <- NULL
+                }
+            }
+            invisible(self)
+        },
+
         invalidate_cases = function(reason) {
             private$m_cases_valid <- FALSE
             private$m_invalid_reason <- reason
@@ -269,7 +537,12 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
 
         load_model = function(model_id) {
             row <- private$model_row(model_id)
-            read_idf(row$prepared_path)
+            idf <- read_idf(row$prepared_path)
+            reloc <- private$model_ext_reloc(model_id)
+            if (!is.null(reloc)) {
+                job_model_store_apply_ext_reloc(idf, reloc)
+            }
+            idf
         },
 
         seed_idf = function() {
@@ -331,8 +604,8 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
             numeric_version(private$model_row(model_id)$version)
         },
 
-        model_signature = function(model_id, ensure = TRUE) {
-            if (isTRUE(ensure)) private$ensure_signatures(model_id)
+        model_signature = function(model_id, ensure = TRUE, hash_cache = NULL) {
+            if (isTRUE(ensure)) private$ensure_signatures(model_id, hash_cache = hash_cache)
             private$model_row(model_id)$signature
         },
 
@@ -360,9 +633,9 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
             private$case_model_field("version")
         },
 
-        case_signatures = function(ensure = TRUE) {
+        case_signatures = function(ensure = TRUE, hash_cache = NULL) {
             if (!nrow(private$m_cases)) return(character())
-            if (isTRUE(ensure)) private$ensure_signatures(private$m_cases$model_id)
+            if (isTRUE(ensure)) private$ensure_signatures(private$m_cases$model_id, hash_cache = hash_cache)
             sig <- private$case_model_field("signature")
             names(sig) <- self$case_names()
             sig
@@ -423,34 +696,83 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                 return(list(paths = paths, resources = resources))
             }
 
+            if (!"has_external" %in% names(private$m_models)) {
+                set(private$m_models, NULL, "has_external", NA)
+            }
+            m_rows <- collapse::fmatch(model_ids[keep], private$m_models$model_id)
+            has_ext_keep <- private$m_models$has_external[m_rows]
+
+            # One-time fast fixed-string backfill for legacy reloaded stores
+            if (anyNA(has_ext_keep)) {
+                miss_rows <- collapse::funique(m_rows[is.na(has_ext_keep)])
+                for (r in miss_rows) {
+                    val_ext <- job_model_store_file_has_ext_class(private$m_models$prepared_path[[r]])
+                    set(private$m_models, r, "has_external", val_ext)
+                }
+                has_ext_keep <- private$m_models$has_external[m_rows]
+            }
+
+            no_ext <- keep[!has_ext_keep]
+            yes_ext <- keep[has_ext_keep]
+            yes_rows <- m_rows[has_ext_keep]
             if (!copy_external) {
                 dirs <- unique(dirname(paths))
                 miss_dirs <- dirs[!dir.exists(dirs)]
                 for (d in miss_dirs) {
                     dir.create(d, recursive = TRUE, showWarnings = FALSE)
                 }
-                file_copy(prepared_paths[keep], paths[keep])
-            } else {
-                if (!"has_external" %in% names(private$m_models)) {
-                    set(private$m_models, NULL, "has_external", NA)
-                }
-                m_rows <- collapse::fmatch(model_ids[keep], private$m_models$model_id)
-                has_ext_keep <- private$m_models$has_external[m_rows]
 
-                # One-time fast fixed-string backfill for legacy reloaded stores
-                if (anyNA(has_ext_keep)) {
-                    miss_rows <- collapse::funique(m_rows[is.na(has_ext_keep)])
-                    for (r in miss_rows) {
-                        val_ext <- job_model_store_file_has_ext_class(private$m_models$prepared_path[[r]])
-                        set(private$m_models, r, "has_external", val_ext)
+                private$ensure_ext_resolved()
+                ext_res_keep <- private$m_ext_resolved[m_rows]
+
+                # Models without external dependencies or already saved with
+                # resolved absolute external paths copy directly without parsing.
+                fast_copy <- keep[!has_ext_keep | ext_res_keep]
+                if (length(fast_copy)) {
+                    file_copy(prepared_paths[fast_copy], paths[fast_copy])
+                }
+
+                need_ext <- keep[has_ext_keep & !ext_res_keep]
+                if (length(need_ext)) {
+                    model_written <- new.env(hash = TRUE, parent = emptyenv())
+                    need_rows <- m_rows[has_ext_keep & !ext_res_keep]
+                    for (idx_y in seq_along(need_ext)) {
+                        i <- need_ext[[idx_y]]
+                        r_mod <- need_rows[[idx_y]]
+                        mid <- model_ids[[i]]
+                        mid_key <- as.character(mid)
+                        prep_path <- prepared_paths[[i]]
+                        dest_path <- paths[[i]]
+                        new_dir <- normalizePath(dirname(dest_path), mustWork = FALSE)
+
+                        has_reloc <- !is.null(private$model_ext_reloc(mid))
+                        if (isFALSE(private$m_models$has_external[[r_mod]]) ||
+                            (!has_reloc &&
+                                (isTRUE(private$m_ext_resolved[[r_mod]]) ||
+                                 job_model_store_same_path(dirname(prep_path), dirname(dest_path))))) {
+                            file_copy(prep_path, dest_path)
+                            next
+                        }
+
+                        # Reuse rewritten IDF across weather cases sharing the same model_id.
+                        mw <- model_written[[mid_key]]
+                        if (!is.null(mw) && !any(mw$dep_dirs == new_dir)) {
+                            file_copy(mw$written_path, dest_path)
+                            next
+                        }
+
+                        res <- private$rewrite_external_idf(
+                            r_mod, prep_path, dest_path, copy_external = FALSE
+                        )
+                        if (isTRUE(res$rewritten) && !is.null(res$dep_dirs) && !any(res$dep_dirs == new_dir)) {
+                            model_written[[mid_key]] <- list(
+                                written_path = dest_path,
+                                dep_dirs = res$dep_dirs
+                            )
+                        }
                     }
-                    has_ext_keep <- private$m_models$has_external[m_rows]
                 }
-
-                no_ext <- keep[!has_ext_keep]
-                yes_ext <- keep[has_ext_keep]
-                yes_rows <- m_rows[has_ext_keep]
-
+            } else {
                 # Validate original resource source -> destination pairs across
                 # cases sharing a directory before writing or copying any case,
                 # collecting only lightweight dependency paths so parsed Idf
@@ -546,7 +868,6 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                 if (length(no_ext)) {
                     file_copy(prepared_paths[no_ext], paths[no_ext])
                 }
-
                 if (length(yes_ext)) {
                     block_cache <- new.env(hash = TRUE, parent = emptyenv())
                     model_written <- new.env(hash = TRUE, parent = emptyenv())
@@ -576,16 +897,21 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                             next
                         }
 
-                        lines <- read_lines(prep_path, trim = FALSE)$string
-                        ext_info <- job_model_store_extract_ext_blocks(lines)
+                        has_reloc <- !is.null(private$model_ext_reloc(mid))
+                        bkey <- NULL
+                        ext_info <- NULL
+                        if (!has_reloc) {
+                            lines <- read_lines(prep_path, trim = FALSE)$string
+                            ext_info <- job_model_store_extract_ext_blocks(lines)
 
-                        if (ext_info$ok && !length(ext_info$starts)) {
-                            set(private$m_models, r_mod, "has_external", FALSE)
-                            file_copy(prep_path, dest_path)
-                            next
+                            if (ext_info$ok && !length(ext_info$starts)) {
+                                set(private$m_models, r_mod, "has_external", FALSE)
+                                file_copy(prep_path, dest_path)
+                                next
+                            }
+
+                            bkey <- if (ext_info$ok) paste(ext_info$blocks, collapse = "\n\n") else NULL
                         }
-
-                        bkey <- if (ext_info$ok) paste(ext_info$blocks, collapse = "\n\n") else NULL
 
                         if (!is.null(bkey)) {
                             entry <- job_model_store_block_cache_get(block_cache, bkey)
@@ -619,8 +945,37 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                         idf <- self$load_model(mid)
                         priv_idf <- get_priv_env(idf)
                         val <- get_idf_external_deps(priv_idf$idd_env(), priv_idf$idf_env(), dirname(prep_path))
-                        idf$save(dest_path, overwrite = TRUE, copy_external = TRUE)
-                        deps <- idf$external_deps()
+                        old_path <- prep_path
+                        if (job_model_store_is_temp_store_path(prep_path, private$m_root)) {
+                            fb_paths <- private$model_fallback_paths(mid)
+                            if (length(fb_paths) &&
+                                (!nrow(val) || !all(val$exist) ||
+                                 (!any(val$class_name == "PythonPlugin:Instance" & val$exist) &&
+                                  idf$is_valid_class("PythonPlugin:Instance")))) {
+                                for (fbp in fb_paths) {
+                                    val_fb <- get_idf_external_deps(priv_idf$idd_env(), priv_idf$idf_env(), dirname(fbp))
+                                    if (nrow(val_fb) > nrow(val) || sum(val_fb$exist) > sum(val$exist)) {
+                                        val <- val_fb
+                                        old_path <- fbp
+                                    }
+                                }
+                            }
+                        }
+                        if (job_model_store_same_path(old_path, prep_path)) {
+                            idf$save(dest_path, overwrite = TRUE, copy_external = TRUE)
+                            deps <- idf$external_deps()
+                        } else {
+                            fmt <- eplusr_option("save_format")
+                            if (identical(fmt, "asis")) fmt <- priv_idf$m_log$save_format
+                            save_idf(
+                                priv_idf$idd_env(), priv_idf$idf_env(), priv_idf$m_log$order,
+                                path = dest_path, in_ip = priv_idf$m_log$view_in_ip,
+                                format = fmt, overwrite = TRUE, copy_external = TRUE,
+                                oldpath = old_path
+                            )
+                            val_after <- get_idf_external_deps(priv_idf$idd_env(), priv_idf$idf_env(), new_dir)
+                            deps <- if (nrow(val_after)) unique(val_after$path[val_after$exist]) else NULL
+                        }
                         # Keep one resource entry per case; assigning NULL with [[ would delete it.
                         resources[i] <- list(if (length(deps)) deps else NULL)
 
@@ -630,7 +985,8 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                                 job_model_store_block_cache_set(block_cache, bkey, list(empty = TRUE))
                             } else if (all(val$exist) &&
                                        !any(tolower(tools::file_ext(val$path)) == "fmu") &&
-                                       all(job_model_store_is_abs_path(val$value_chr))) {
+                                       all(job_model_store_is_abs_path(val$value_chr)) &&
+                                       !anyDuplicated(tolower(basename(unique(val$path))))) {
                                 dep_dirs <- unique(normalizePath(dirname(val$path), mustWork = FALSE))
                                 to_copy <- unique(val$path)
                                 if (!any(dep_dirs == new_dir)) {
@@ -664,8 +1020,12 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
             list(paths = paths, resources = resources)
         },
 
-        snapshot = function(dir, overwrite = FALSE, hash = TRUE) {
+        snapshot = function(dir, overwrite = FALSE, hash = TRUE, model_ids = NULL,
+                            collect_external_deps = FALSE, hash_cache = NULL) {
             assert_flag(hash)
+            if (is.null(hash_cache)) hash_cache <- new.env(hash = TRUE, parent = emptyenv())
+            private$assert_no_tampered_models(model_ids = model_ids, hash_cache = hash_cache)
+
             dir <- normalizePath(dir, mustWork = FALSE)
             if (dir.exists(dir) && length(list.files(dir, all.files = TRUE, no.. = TRUE)) && !overwrite) {
                 abort(sprintf("Job model snapshot directory already exists: %s", surround(dir)),
@@ -678,7 +1038,11 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
 
             models <- data.table::copy(private$m_models)
             n_mod <- nrow(models)
+            dests <- NULL
+            srcs <- NULL
+            rewritten <- logical(n_mod)
             if (n_mod) {
+                private$ensure_ext_resolved()
                 srcs <- models$prepared_path
                 dest_dirs <- file.path(dir, "models", sprintf("%04d", models$model_id))
                 u_dirs <- unique(dest_dirs)
@@ -687,21 +1051,288 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                     dir.create(d, recursive = TRUE, showWarnings = FALSE)
                 }
                 dests <- normalizePath(file.path(dest_dirs, basename(srcs)), mustWork = FALSE)
-                file_copy(srcs, dests)
-                info <- file.info(dests)
-                sigs <- if (isTRUE(hash)) unname(tools::md5sum(dests)) else rep.int(NA_character_, n_mod)
-                set(models, NULL, "prepared_path", dests)
-                set(models, NULL, "signature", sigs)
-                set(models, NULL, "size", as.numeric(info$size))
-                set(models, NULL, "mtime", as.POSIXct(info$mtime, tz = "UTC"))
+
+                same <- job_model_store_same_path(srcs, dests)
+                has_ext <- if ("has_external" %in% names(models)) models$has_external else rep.int(NA, n_mod)
+                has_reloc <- vlapply(models$model_id, function(mid) !is.null(private$model_ext_reloc(mid)))
+                # Self-contained snapshots require a separate cache from no-copy
+                # materialization so local Python plugins, original relative
+                # deps, and relocated absolute paths are never skipped.
+                is_fast <- !has_reloc &
+                    ((!is.na(has_ext) & !has_ext) | private$m_snap_ext_resolved)
+
+                fast_idx <- which(!same & is_fast)
+                if (length(fast_idx)) {
+                    file_copy(srcs[fast_idx], dests[fast_idx])
+                    # Propagate any already-verified source MD5 to verbatim copies
+                    # and clear any stale hash at overwritten destinations.
+                    for (fi in fast_idx) {
+                        src_key <- job_model_store_norm_path(srcs[[fi]])
+                        dest_key <- job_model_store_norm_path(dests[[fi]])
+                        if (exists(src_key, envir = hash_cache, inherits = FALSE)) {
+                            hash_cache[[dest_key]] <- hash_cache[[src_key]]
+                        } else {
+                            job_model_store_invalidate_md5(dests[[fi]], hash_cache)
+                        }
+                    }
+                }
+
+                # For models with relative external dependencies, local Python
+                # plugins, or relocated absolute paths, resolve and copy
+                # dependencies alongside the snapshotted IDF so the snapshot is
+                # self-contained.
+                check_idx <- which((!same & !is_fast) | has_reloc)
+                for (i in check_idx) {
+                    src <- srcs[[i]]
+                    dest <- dests[[i]]
+                    if (!has_reloc[[i]] && is.na(has_ext[[i]]) && !job_model_store_file_has_ext_class(src)) {
+                        set(private$m_models, i, "has_external", FALSE)
+                        set(models, i, "has_external", FALSE)
+                        private$m_ext_resolved[[i]] <- TRUE
+                        private$m_snap_ext_resolved[[i]] <- TRUE
+                        if (!same[[i]]) {
+                            file_copy(src, dest)
+                            src_key <- job_model_store_norm_path(src)
+                            if (exists(src_key, envir = hash_cache, inherits = FALSE)) {
+                                hash_cache[[job_model_store_norm_path(dest)]] <- hash_cache[[src_key]]
+                            } else {
+                                job_model_store_invalidate_md5(dest, hash_cache)
+                            }
+                        }
+                        next
+                    }
+
+                    res <- private$rewrite_external_idf(i, src, dest, copy_external = TRUE)
+                    if (isFALSE(res$has_external)) {
+                        set(models, i, "has_external", FALSE)
+                    }
+                    if (isTRUE(res$rewritten)) {
+                        rewritten[[i]] <- TRUE
+                        # Invalidate cached MD5 whenever a model IDF is rewritten
+                        # (including in-place overwrites where src == dest).
+                        job_model_store_invalidate_md5(dest, hash_cache)
+                    } else if (!same[[i]]) {
+                        src_key <- job_model_store_norm_path(src)
+                        if (exists(src_key, envir = hash_cache, inherits = FALSE)) {
+                            hash_cache[[job_model_store_norm_path(dest)]] <- hash_cache[[src_key]]
+                        } else {
+                            job_model_store_invalidate_md5(dest, hash_cache)
+                        }
+                    }
+                }
             }
 
-            list(
-                seed_model_id = private$m_seed_model_id,
-                cases_valid = private$m_cases_valid,
-                invalid_reason = private$m_invalid_reason,
-                models = models,
-                cases = data.table::copy(private$m_cases)
+            out <- private$finalize_export(
+                models, data.table::copy(private$m_cases), dests,
+                hash = hash, hash_cache = hash_cache,
+                collect_external_deps = collect_external_deps
+            )
+            # Propagate verbatim-copy MD5s back to their prepared_path keys so
+            # subsequent group/parametric log signature collection reuses them.
+            if (isTRUE(hash) && n_mod) {
+                verbatim <- which(!rewritten)
+                if (length(verbatim)) {
+                    sigs <- out$models$signature
+                    for (vi in verbatim) {
+                        sig_v <- sigs[[vi]]
+                        if (!is.na(sig_v) && nzchar(sig_v)) {
+                            hash_cache[[job_model_store_norm_path(srcs[[vi]])]] <- sig_v
+                        }
+                    }
+                }
+            }
+            out
+        },
+
+        # Resolve persistent on-disk file references for active models without
+        # copying prepared models into a snapshot directory.
+        reference = function(hash = TRUE, model_ids = NULL, result_runs = NULL,
+                             collect_external_deps = FALSE, hash_cache = NULL) {
+            assert_flag(hash)
+            cases <- data.table::copy(private$m_cases)
+
+            # Subset active models before copying so superseded models are never duplicated.
+            keep_ids <- unique(c(
+                private$m_seed_model_id,
+                cases$model_id,
+                if (!is.null(model_ids)) as.integer(model_ids)
+            ))
+            keep_ids <- keep_ids[!is.na(keep_ids)]
+            models <- if (length(keep_ids) && nrow(private$m_models)) {
+                keep_rows <- which(private$m_models$model_id %in% keep_ids)
+                setDT(collapse::ss(private$m_models, keep_rows, check = FALSE))
+            } else {
+                data.table::copy(private$m_models)
+            }
+
+            if (is.null(hash_cache)) hash_cache <- new.env(hash = TRUE, parent = emptyenv())
+            n_mod <- nrow(models)
+            dests <- NULL
+            if (n_mod) {
+                dests <- rep.int(NA_character_, n_mod)
+
+                # Vectorized manifest-identity lookup for all exported models.
+                origin <- private$m_manifest_origin
+                manifest_idx <- if (!is.null(origin) && nrow(origin)) {
+                    collapse::fmatch(models$model_id, origin$model_id)
+                } else {
+                    rep.int(NA_integer_, n_mod)
+                }
+
+                # Group result-associated run IDF paths by model row index so every
+                # materialized case paired with saved results is validated.
+                req_by_pos <- vector("list", n_mod)
+                if (!is.null(result_runs) && nrow(result_runs)) {
+                    pos_r <- collapse::fmatch(result_runs$model_id, models$model_id)
+                    ok_r <- !is.na(pos_r)
+                    if (any(ok_r)) {
+                        g_r <- collapse::GRP(pos_r[ok_r], sort = FALSE, return.groups = TRUE)
+                        req_by_pos[g_r$groups[[1L]]] <- collapse::gsplit(result_runs$path[ok_r], g_r)
+                    }
+                }
+
+                # Group materialized run paths by model row index once for O(1) lookup.
+                run_by_pos <- vector("list", n_mod)
+                if (nrow(cases)) {
+                    valid_rp <- !is.na(cases$run_path) & nzchar(cases$run_path)
+                    if (any(valid_rp)) {
+                        pos <- collapse::fmatch(cases$model_id[valid_rp], models$model_id)
+                        ok_pos <- !is.na(pos)
+                        if (any(ok_pos)) {
+                            pos_ok <- pos[ok_pos]
+                            rp_ok <- cases$run_path[valid_rp][ok_pos]
+                            g <- collapse::GRP(pos_ok, sort = FALSE, return.groups = TRUE)
+                            run_by_pos[g$groups[[1L]]] <- collapse::gsplit(rp_ok, g)
+                        }
+                    }
+                }
+
+                # Precedence: validate all result-associated run paths first (never
+                # falling back to source_path on conflict), then unrun run_path, then
+                # source_path for input/seed models. Prefer portable relative
+                # source_path over absolute-dep run_path when both are verified.
+                for (i in seq_len(n_mod)) {
+                    idx_m <- manifest_idx[[i]]
+                    from_manifest <- !is.na(idx_m)
+                    if (from_manifest && !identical(origin$status[[idx_m]], "trusted")) {
+                        next
+                    }
+
+                    mid <- models$model_id[[i]]
+                    role <- models$role[[i]]
+                    prep_path <- models$prepared_path[[i]]
+                    sp_i <- models$source_path[[i]]
+                    has_ext <- if ("has_external" %in% names(models)) models$has_external[[i]] else NA
+                    prep_reloc <- private$model_ext_reloc(mid)
+                    prep_fb_dir <- if (job_model_store_is_temp_store_path(prep_path, private$m_root)) {
+                        fbp <- private$model_fallback_paths(mid)
+                        if (length(fbp)) dirname(fbp) else NULL
+                    } else {
+                        NULL
+                    }
+
+                    orig_manifest_path <- if (from_manifest) origin$path[[idx_m]] else NA_character_
+                    orig_manifest_sig <- if (from_manifest) origin$sig[[idx_m]] else NA_character_
+                    prep_sig <- if (from_manifest) {
+                        if (job_model_store_same_path(prep_path, orig_manifest_path)) {
+                            orig_manifest_sig
+                        } else {
+                            NA_character_
+                        }
+                    } else {
+                        models$signature[[i]]
+                    }
+
+                    check_cand <- function(cand, is_source) {
+                        if (is.na(cand) || !nzchar(cand) || !utils::file_test("-f", cand)) {
+                            return(FALSE)
+                        }
+                        if (job_model_store_is_temp_store_path(cand, private$m_root)) {
+                            return(FALSE)
+                        }
+                        if (from_manifest && job_model_store_same_path(cand, orig_manifest_path)) {
+                            if (!identical(job_model_store_cached_md5(cand, hash_cache), orig_manifest_sig)) {
+                                return(FALSE)
+                            }
+                        }
+                        job_model_store_candidate_matches(
+                            cand, prep_path,
+                            is_source = is_source,
+                            has_external = has_ext,
+                            stored_sig = prep_sig,
+                            hash_cache = hash_cache,
+                            prep_reloc = prep_reloc,
+                            prep_fallback_dir = prep_fb_dir
+                        )
+                    }
+
+                    chosen <- NA_character_
+                    req_rp <- req_by_pos[[i]]
+                    if (length(req_rp)) {
+                        req_rp <- unique(req_rp)
+                        req_ok <- TRUE
+                        for (cand in req_rp) {
+                            if (!check_cand(cand, is_source = FALSE)) {
+                                req_ok <- FALSE
+                                break
+                            }
+                            if (is.na(chosen)) chosen <- cand
+                        }
+                        if (!req_ok) next
+                    }
+
+                    if (is.na(chosen)) {
+                        rp <- run_by_pos[[i]]
+                        if (length(rp)) {
+                            rp <- unique(rp)
+                            for (cand in rp) {
+                                if (check_cand(cand, is_source = FALSE)) {
+                                    chosen <- cand
+                                    break
+                                }
+                            }
+                        }
+                    }
+
+                    if (role %chin% c("input", "seed")) {
+                        if (is.na(chosen)) {
+                            if (check_cand(sp_i, is_source = TRUE)) {
+                                chosen <- sp_i
+                            }
+                        } else if (!isFALSE(has_ext) &&
+                                   !is.na(sp_i) && nzchar(sp_i) &&
+                                   !job_model_store_same_path(chosen, sp_i) &&
+                                   check_cand(sp_i, is_source = TRUE) &&
+                                   job_model_store_prefer_source_for_ext(chosen, sp_i)) {
+                            chosen <- sp_i
+                        }
+                    }
+
+                    dests[[i]] <- chosen
+                }
+
+                missing_idx <- collapse::whichNA(dests)
+                if (length(missing_idx)) {
+                    labels <- models$name[missing_idx]
+                    no_nm <- is.na(labels) | !nzchar(labels)
+                    if (any(no_nm)) {
+                        labels[no_nm] <- sprintf("model #%d (%s)",
+                            models$model_id[missing_idx[no_nm]],
+                            models$role[missing_idx[no_nm]])
+                    }
+                    abort(paste0(
+                        "Cannot save job with `snapshot = FALSE` because ",
+                        length(missing_idx), " model(s) have no trustworthy persistent on-disk ",
+                        "file matching the stored model: ",
+                        collapse_chr(labels), ".\n",
+                        "Run or save the job models to disk first, or use `snapshot = TRUE`."
+                    ), "job_json_snapshot_required")
+                }
+            }
+
+            private$finalize_export(
+                models, cases, dests, hash = hash, hash_cache = hash_cache,
+                collect_external_deps = collect_external_deps
             )
         },
 
@@ -726,9 +1357,13 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
                 if (!"has_external" %in% names(private$m_models)) {
                     set(private$m_models, NULL, "has_external", NA)
                 }
+                private$ensure_ext_resolved()
             }
             if (inherits(private$m_cases, "data.table")) {
                 private$m_cases <- setDT(private$m_cases)
+            }
+            if (inherits(private$m_manifest_origin, "data.table")) {
+                private$m_manifest_origin <- setDT(private$m_manifest_origin)
             }
             if (!is.null(private$m_seed_cache)) {
                 reload(private$m_seed_cache)
@@ -751,8 +1386,320 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
         m_seed_template_key = NULL,
         m_cases_valid = TRUE,
         m_invalid_reason = NULL,
+        m_ext_resolved = logical(),
+        m_snap_ext_resolved = logical(),
+        m_has_rel_ext = logical(),
+        m_ext_deps = NULL,
+        m_manifest_origin = NULL,
 
-        ensure_signatures = function(model_ids = NULL) {
+        # Keep external-dependency cache vectors aligned with m_models after
+        # deserialization or legacy loads.
+        ensure_ext_resolved = function() {
+            n_mod <- nrow(private$m_models)
+            if (length(private$m_ext_resolved) != n_mod) {
+                private$m_ext_resolved <- rep.int(FALSE, n_mod)
+            }
+            if (length(private$m_snap_ext_resolved) != n_mod) {
+                private$m_snap_ext_resolved <- rep.int(FALSE, n_mod)
+            }
+            if (length(private$m_has_rel_ext) != n_mod) {
+                private$m_has_rel_ext <- rep.int(FALSE, n_mod)
+            }
+            invisible(private$m_ext_resolved)
+        },
+
+        # Return relocated external dependency mappings (raw -> existing decoded
+        # file or plugin search directory) for a model when the project moved.
+        model_ext_reloc = function(model_id) {
+            if (is.null(private$m_ext_deps)) return(NULL)
+            dt <- private$m_ext_deps[[as.character(as.integer(model_id))]]
+            if (is.null(dt) || !nrow(dt)) return(NULL)
+            moved <- !job_model_store_same_path(dt$raw, dt$path) &
+                (utils::file_test("-f", dt$path) | dir.exists(dt$path))
+            if (!any(moved)) return(NULL)
+            dt[moved]
+        },
+
+        # Return ordered existing fallback IDF paths (model source_path, then
+        # seed source_path / prepared_path for generated parametric cases) so
+        # implicit local dependencies beside the seed IDF remain discoverable.
+        model_fallback_paths = function(model_id) {
+            r_mod <- collapse::fmatch(as.integer(model_id), private$m_models$model_id)
+            if (is.na(r_mod)) return(character())
+
+            cands <- character(3L)
+            n <- 0L
+            sp <- private$m_models$source_path[[r_mod]]
+            if (!is.na(sp) && nzchar(sp) && dir.exists(dirname(sp))) {
+                n <- n + 1L
+                cands[[n]] <- sp
+            }
+            seed_id <- private$m_seed_model_id
+            if (!is.null(seed_id) && identical(private$m_models$role[[r_mod]], "case")) {
+                s_row <- collapse::fmatch(as.integer(seed_id), private$m_models$model_id)
+                if (!is.na(s_row)) {
+                    seed_sp <- private$m_models$source_path[[s_row]]
+                    if (!is.na(seed_sp) && nzchar(seed_sp) && dir.exists(dirname(seed_sp))) {
+                        n <- n + 1L
+                        cands[[n]] <- seed_sp
+                    }
+                    seed_pp <- private$m_models$prepared_path[[s_row]]
+                    if (!is.na(seed_pp) && nzchar(seed_pp) && dir.exists(dirname(seed_pp))) {
+                        n <- n + 1L
+                        cands[[n]] <- seed_pp
+                    }
+                }
+            }
+            if (!n) return(character())
+            cands <- cands[seq_len(n)]
+            cands[!duplicated(job_model_store_norm_path(dirname(cands)))]
+        },
+
+        # Refuse to re-snapshot and re-sign active models whose manifest
+        # identity was broken at load time (verify = "warn" / "ignore") or
+        # mutated on disk after read_job(), closing snapshot-laundering chains.
+        assert_no_tampered_models = function(model_ids = NULL, hash_cache = NULL) {
+            origin <- private$m_manifest_origin
+            if (is.null(origin) || !nrow(origin) || !nrow(private$m_models)) {
+                return(invisible(NULL))
+            }
+
+            active_ids <- unique(c(
+                private$m_seed_model_id,
+                private$m_cases$model_id,
+                if (!is.null(model_ids)) as.integer(model_ids)
+            ))
+            active_ids <- active_ids[!is.na(active_ids)]
+            mod_rows <- if (length(active_ids)) {
+                which(private$m_models$model_id %in% active_ids)
+            } else {
+                seq_len(nrow(private$m_models))
+            }
+            if (!length(mod_rows)) return(invisible(NULL))
+
+            o_pos <- collapse::fmatch(private$m_models$model_id[mod_rows], origin$model_id)
+            is_bad <- logical(length(mod_rows))
+            for (k in seq_along(mod_rows)) {
+                idx_o <- o_pos[[k]]
+                if (is.na(idx_o)) next
+
+                r <- mod_rows[[k]]
+                st <- origin$status[[idx_o]]
+                if (identical(st, "tampered")) {
+                    is_bad[[k]] <- TRUE
+                    next
+                }
+
+                prep_path <- private$m_models$prepared_path[[r]]
+                orig_path <- origin$path[[idx_o]]
+                if (!job_model_store_same_path(prep_path, orig_path)) next
+
+                if (!utils::file_test("-f", prep_path)) {
+                    is_bad[[k]] <- TRUE
+                    next
+                }
+
+                orig_sig <- origin$sig[[idx_o]]
+                has_sig <- !is.na(orig_sig) && nzchar(orig_sig)
+                if (identical(st, "trusted") || (identical(st, "unsigned") && has_sig)) {
+                    actual <- job_model_store_cached_md5(prep_path, hash_cache)
+                    if (!identical(actual, orig_sig)) {
+                        is_bad[[k]] <- TRUE
+                    }
+                } else if (identical(st, "unsigned")) {
+                    info <- file.info(prep_path)
+                    exp_sz <- origin$size[[idx_o]]
+                    act_sz <- as.numeric(info$size)
+                    sz_chg <- !is.na(exp_sz) & (is.na(act_sz) | exp_sz != act_sz)
+                    exp_mt <- origin$mtime[[idx_o]]
+                    act_mt <- info$mtime
+                    mt_chg <- !is.na(exp_mt) & (is.na(act_mt) |
+                        abs(as.numeric(difftime(act_mt, exp_mt, units = "secs"))) > 1)
+                    if (isTRUE(sz_chg) || isTRUE(mt_chg)) {
+                        is_bad[[k]] <- TRUE
+                    }
+                }
+            }
+            bad_rows <- mod_rows[is_bad]
+
+            if (length(bad_rows)) {
+                labels <- private$m_models$name[bad_rows]
+                no_nm <- is.na(labels) | !nzchar(labels)
+                if (any(no_nm)) {
+                    labels[no_nm] <- sprintf("model #%d (%s)",
+                        private$m_models$model_id[bad_rows[no_nm]],
+                        private$m_models$role[bad_rows[no_nm]])
+                }
+                abort(paste0(
+                    "Cannot save job snapshot because ", length(bad_rows),
+                    " active model(s) no longer match the manifest identity: ",
+                    collapse_chr(labels), ".\n",
+                    "Re-run the simulation or restore the original model files before saving."
+                ), "job_json_file_changed")
+            }
+
+            invisible(NULL)
+        },
+
+        # Inspect external dependencies for a prepared IDF and either copy it
+        # directly when already resolved or rewrite it via save_idf() with
+        # relocation and temp-store source_path fallback.
+        rewrite_external_idf = function(r_mod, src, dest, copy_external) {
+            idf <- with_silent(read_idf(src))
+            mid <- private$m_models$model_id[[r_mod]]
+            reloc <- private$model_ext_reloc(mid)
+            reloc_applied <- if (!is.null(reloc)) {
+                job_model_store_apply_ext_reloc(idf, reloc)
+            } else {
+                FALSE
+            }
+
+            priv_idf <- get_priv_env(idf)
+            val <- get_idf_external_deps(priv_idf$idd_env(), priv_idf$idf_env(), dirname(src))
+            old_path <- src
+            in_temp <- job_model_store_is_temp_store_path(src, private$m_root)
+            if (in_temp) {
+                fb_paths <- private$model_fallback_paths(mid)
+                if (length(fb_paths)) {
+                    std_cur <- which(val$class_name != "PythonPlugin:Instance")
+                    miss_std <- length(std_cur) > 0L && !all(val$exist[std_cur])
+                    need_py <- !any(val$class_name == "PythonPlugin:Instance" & val$exist) &&
+                        idf$is_valid_class("PythonPlugin:Instance")
+                    if (!nrow(val) || miss_std || need_py) {
+                        for (fbp in fb_paths) {
+                            val_fb <- get_idf_external_deps(priv_idf$idd_env(), priv_idf$idf_env(), dirname(fbp))
+                            if (nrow(val_fb) > nrow(val) ||
+                                sum(val_fb$exist) > sum(val$exist)) {
+                                val <- val_fb
+                                old_path <- fbp
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!nrow(val)) {
+                set(private$m_models, r_mod, "has_external", FALSE)
+                private$m_ext_resolved[[r_mod]] <- TRUE
+                private$m_snap_ext_resolved[[r_mod]] <- TRUE
+                if (!job_model_store_same_path(src, dest)) file_copy(src, dest)
+                return(list(rewritten = FALSE, has_external = FALSE, dep_dirs = NULL))
+            }
+
+            std_idx <- which(val$class_name != "PythonPlugin:Instance")
+            has_rel_std <- length(std_idx) > 0L &&
+                !all(job_model_store_is_abs_path(val$value_chr[std_idx]))
+            has_orig_rel <- isTRUE(private$m_has_rel_ext[[r_mod]])
+            has_local_py <- any(val$class_name == "PythonPlugin:Instance" & val$exist)
+            has_reloc_dep <- !is.null(reloc)
+
+            if (!has_rel_std && !reloc_applied) {
+                private$m_ext_resolved[[r_mod]] <- TRUE
+            }
+            if (!has_rel_std && !reloc_applied && !has_reloc_dep && !has_orig_rel && !has_local_py) {
+                private$m_snap_ext_resolved[[r_mod]] <- TRUE
+            }
+
+            if (!reloc_applied && !has_rel_std &&
+                (!isTRUE(copy_external) || (!has_reloc_dep && !has_orig_rel && !has_local_py))) {
+                if (!job_model_store_same_path(src, dest)) file_copy(src, dest)
+                return(list(rewritten = FALSE, has_external = TRUE, dep_dirs = NULL))
+            }
+
+            fmt <- eplusr_option("save_format")
+            if (identical(fmt, "asis")) fmt <- priv_idf$m_log$save_format
+            suppressMessages(save_idf(
+                priv_idf$idd_env(), priv_idf$idf_env(), priv_idf$m_log$order,
+                path = dest, in_ip = priv_idf$m_log$view_in_ip,
+                format = fmt, overwrite = TRUE, copy_external = isTRUE(copy_external),
+                oldpath = old_path
+            ))
+
+            dep_dirs <- if (length(std_idx) && all(val$exist[std_idx])) {
+                unique(normalizePath(dirname(val$path[std_idx]), mustWork = FALSE))
+            } else {
+                NULL
+            }
+            list(rewritten = TRUE, has_external = TRUE, dep_dirs = dep_dirs)
+        },
+
+        # Compute normalized file metadata, strip package-managed temporary store
+        # paths from exported metadata, and assemble the export payload shared by
+        # snapshot() and reference().
+        finalize_export = function(models, cases, dests = NULL, hash = TRUE,
+                                   hash_cache = NULL, collect_external_deps = FALSE) {
+            n_mod <- nrow(models)
+            ext_deps_out <- NULL
+            if (n_mod) {
+                dests <- normalizePath(dests, mustWork = TRUE)
+                info <- file.info(dests)
+                sigs <- if (isTRUE(hash)) {
+                    job_model_store_batch_md5(dests, hash_cache)
+                } else {
+                    rep.int(NA_character_, n_mod)
+                }
+                if (isTRUE(collect_external_deps)) {
+                    has_ext_col <- if ("has_external" %in% names(models)) {
+                        models$has_external
+                    } else {
+                        rep.int(NA, n_mod)
+                    }
+                    ext_rows <- which(!isFALSE(has_ext_col) & (is.na(has_ext_col) | has_ext_col))
+                    if (length(ext_rows)) {
+                        ext_deps_out <- vector("list", n_mod)
+                        any_dep <- FALSE
+                        for (r in ext_rows) {
+                            mid_key <- as.character(models$model_id[[r]])
+                            prev_dep <- if (!is.null(private$m_ext_deps)) private$m_ext_deps[[mid_key]] else NULL
+                            dep_dt <- job_model_store_extract_abs_ext_deps(dests[[r]], prev_dep)
+                            if (!is.null(dep_dt) && nrow(dep_dt)) {
+                                ext_deps_out[[r]] <- dep_dt
+                                any_dep <- TRUE
+                            }
+                        }
+                        if (!any_dep) ext_deps_out <- NULL
+                    }
+                }
+                if ("source_path" %in% names(models)) {
+                    bad_src <- which(job_model_store_is_temp_store_path(models$source_path, private$m_root))
+                    if (length(bad_src)) set(models, bad_src, "source_path", NA_character_)
+                }
+                set(models, NULL, "prepared_path", dests)
+                set(models, NULL, "signature", sigs)
+                set(models, NULL, "size", as.numeric(info$size))
+                set(models, NULL, "mtime", as.POSIXct(info$mtime, tz = "UTC"))
+            }
+
+            if (nrow(cases) && "run_path" %in% names(cases)) {
+                bad_rp <- which(job_model_store_is_temp_store_path(cases$run_path, private$m_root))
+                if (length(bad_rp)) set(cases, bad_rp, "run_path", NA_character_)
+            }
+
+            # Carry forward untrusted provenance so snapshot conversion cannot
+            # silently upgrade an unsigned manifest into a trusted one without
+            # a fresh simulation run.
+            model_trusted <- NULL
+            origin <- private$m_manifest_origin
+            if (n_mod && !is.null(origin) && nrow(origin)) {
+                o_pos <- collapse::fmatch(models$model_id, origin$model_id)
+                untrusted <- !is.na(o_pos) & origin$status[o_pos] != "trusted"
+                if (any(untrusted)) {
+                    model_trusted <- !untrusted
+                }
+            }
+
+            list(
+                seed_model_id = private$m_seed_model_id,
+                cases_valid = private$m_cases_valid,
+                invalid_reason = private$m_invalid_reason,
+                models = models,
+                cases = cases,
+                external_deps = ext_deps_out,
+                model_trusted = model_trusted
+            )
+        },
+
+        ensure_signatures = function(model_ids = NULL, hash_cache = NULL) {
             if (!nrow(private$m_models)) return(invisible(NULL))
             rows <- if (is.null(model_ids)) {
                 which(is.na(private$m_models$signature))
@@ -765,7 +1712,7 @@ JobModelStore <- R6::R6Class(classname = "JobModelStore", cloneable = FALSE,
 
             paths <- private$m_models$prepared_path[rows]
             info <- file.info(paths)
-            hashes <- unname(tools::md5sum(paths))
+            hashes <- job_model_store_batch_md5(paths, hash_cache)
             set(private$m_models, rows, "signature", hashes)
             set(private$m_models, rows, "size", as.numeric(info$size))
             set(private$m_models, rows, "mtime", as.POSIXct(info$mtime, tz = "UTC"))
@@ -819,8 +1766,10 @@ job_model_store_models <- function(x = NULL) {
     x
 }
 
+# Normalize a JobModelStore cases table, returning a typed empty table when
+# absent or zero-row so adding columns never creates a phantom row.
 job_model_store_cases <- function(x = NULL) {
-    if (is.null(x)) {
+    if (is.null(x) || !nrow(x <- setDT(x))) {
         return(data.table(
             case_index = integer(),
             model_id = integer(),
@@ -829,7 +1778,6 @@ job_model_store_cases <- function(x = NULL) {
         ))
     }
 
-    x <- setDT(x)
     if (!"run_path" %in% names(x)) set(x, NULL, "run_path", NA_character_)
     x
 }
@@ -934,6 +1882,519 @@ job_model_store_ext_class_regex <- function() {
 
 job_model_store_is_abs_path <- function(path) {
     grepl("^(/|[A-Za-z]:[/\\\\]|\\\\\\\\)", path)
+}
+
+# Normalize a path for case-aware identity comparisons.
+job_model_store_norm_path <- function(path) {
+    p <- normalizePath(path, winslash = "/", mustWork = FALSE)
+    if (is_windows()) p <- tolower(p)
+    p
+}
+
+# Compare two paths after canonical slash and platform case normalization.
+job_model_store_same_path <- function(a, b) {
+    if (!length(a) || !length(b)) return(logical())
+    pa <- job_model_store_norm_path(a)
+    pb <- job_model_store_norm_path(b)
+    !is.na(a) & !is.na(b) & nzchar(a) & nzchar(b) & pa == pb
+}
+
+# Check whether paths reside inside a given root directory.
+job_model_store_is_under <- function(path, root) {
+    if (is.null(root) || is.na(root) || !nzchar(root)) {
+        return(rep.int(FALSE, length(path)))
+    }
+    r <- sub("/+$", "", job_model_store_norm_path(root))
+    p <- job_model_store_norm_path(path)
+    !is.na(path) & (p == r | startsWith(p, paste0(r, "/")))
+}
+
+# Detect paths inside this store's root or any package-managed temporary model
+# store (eplusr-job-model-store-* directory segment anywhere in the path, across
+# sessions/processes), while allowing independent caller-created fixtures under
+# tempdir().
+job_model_store_is_temp_store_path <- function(path, own_root = NULL) {
+    if (!length(path)) return(logical())
+    in_own <- job_model_store_is_under(path, own_root)
+    p <- job_model_store_norm_path(path)
+    in_any_store <- grepl("(^|/)eplusr-job-model-store-[^/]+(/|$)", p)
+    !is.na(path) & (in_own | in_any_store)
+}
+
+# Compute or retrieve a cached MD5 hash for a single file path within one
+# export operation so candidate verification and finalization never hash the
+# same file more than once.
+job_model_store_cached_md5 <- function(path, hash_cache = NULL) {
+    if (is.null(hash_cache)) return(unname(tools::md5sum(path)))
+    key <- job_model_store_norm_path(path)
+    if (exists(key, envir = hash_cache, inherits = FALSE)) {
+        return(hash_cache[[key]])
+    }
+    h <- unname(tools::md5sum(path))
+    hash_cache[[key]] <- h
+    h
+}
+
+# Compute MD5 hashes for a vector of paths, reusing any entries already in
+# hash_cache and hashing remaining unique paths in a single batch.
+job_model_store_batch_md5 <- function(paths, hash_cache = NULL) {
+    n <- length(paths)
+    if (!n) return(character())
+    if (is.null(hash_cache)) return(unname(tools::md5sum(paths)))
+
+    keys <- job_model_store_norm_path(paths)
+    out <- rep.int(NA_character_, n)
+    miss <- logical(n)
+    for (i in seq_len(n)) {
+        k <- keys[[i]]
+        if (exists(k, envir = hash_cache, inherits = FALSE)) {
+            out[[i]] <- hash_cache[[k]]
+        } else {
+            miss[[i]] <- TRUE
+        }
+    }
+    if (any(miss)) {
+        m_idx <- which(miss)
+        u_pos <- m_idx[!duplicated(keys[m_idx])]
+        u_hashes <- unname(tools::md5sum(paths[u_pos]))
+        u_keys <- keys[u_pos]
+        for (j in seq_along(u_pos)) {
+            hash_cache[[u_keys[[j]]]] <- u_hashes[[j]]
+        }
+        out[m_idx] <- u_hashes[collapse::fmatch(keys[m_idx], u_keys)]
+    }
+    out
+}
+
+# Detect whether an Idf has any external dependencies and whether any standard
+# file-path dependency is written as a relative path.
+job_model_store_detect_ext <- function(idf, orig_dir = NULL) {
+    priv_idf <- get_priv_env(idf)
+    has_ext <- idf_has_external_dep(priv_idf$idd_env(), priv_idf$idf_env())
+    has_rel_ext <- FALSE
+    if (isTRUE(has_ext)) {
+        val_orig <- get_idf_external_deps(priv_idf$idd_env(), priv_idf$idf_env(), orig_dir)
+        if (nrow(val_orig)) {
+            std_o <- val_orig$class_name != "PythonPlugin:Instance"
+            has_rel_ext <- any(std_o & !job_model_store_is_abs_path(val_orig$value_chr))
+        }
+    }
+    list(has_external = has_ext, has_rel_external = has_rel_ext)
+}
+
+# Remove cached MD5 entries for paths that have been overwritten on disk.
+job_model_store_invalidate_md5 <- function(paths, hash_cache = NULL) {
+    if (is.null(hash_cache) || !length(paths)) return(invisible(NULL))
+    keys <- unique(job_model_store_norm_path(paths))
+    for (k in keys) {
+        if (exists(k, envir = hash_cache, inherits = FALSE)) {
+            rm(list = k, envir = hash_cache)
+        }
+    }
+    invisible(NULL)
+}
+
+# Return extensible directory value rows from PythonPlugin:SearchPaths objects.
+job_model_store_py_search_path_values <- function(idd_env, idf_env) {
+    cid_row <- collapse::fmatch("PythonPlugin:SearchPaths", idd_env$class$class_name)
+    if (is.na(cid_row)) return(data.table())
+    cid <- idd_env$class$class_id[[cid_row]]
+    if (!length(collapse::whichv(idf_env$object$class_id, cid))) return(data.table())
+    first_ext <- idd_env$class$first_extensible[[cid_row]]
+    if (is.na(first_ext) || first_ext <= 0L) first_ext <- 5L
+    sp_val <- get_idf_value(idd_env, idf_env, class = "PythonPlugin:SearchPaths", all = FALSE)
+    if (!nrow(sp_val)) return(data.table())
+    p_rows <- collapse::whichv(sp_val$field_index >= first_ext, TRUE)
+    if (!length(p_rows)) return(data.table())
+    sp_p <- collapse::ss(sp_val, p_rows, check = FALSE)
+    keep <- !is.na(sp_p$value_chr) & nzchar(trimws(sp_p$value_chr))
+    if (!any(keep)) return(data.table())
+    collapse::ss(sp_p, which(keep), check = FALSE)
+}
+
+# Rewrite relocated absolute external dependency paths and PythonPlugin
+# search directories inside an in-memory Idf using the decoded (raw -> path)
+# mapping from a moved manifest.
+job_model_store_apply_ext_reloc <- function(idf, reloc) {
+    if (is.null(reloc) || !nrow(reloc)) return(FALSE)
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+
+    reloc_norm <- job_model_store_norm_path(reloc$raw)
+    upd_vid <- integer()
+    upd_oid <- integer()
+    upd_val <- character()
+
+    val <- get_idf_external_deps(idd_env, idf_env, base_dir = NULL)
+    if (nrow(val)) {
+        std_idx <- which(val$class_name != "PythonPlugin:Instance")
+        if (length(std_idx)) {
+            val_std <- collapse::ss(val, std_idx, check = FALSE)
+            m <- collapse::fmatch(job_model_store_norm_path(val_std$value_chr), reloc_norm)
+            hit_m <- which(!is.na(m))
+            if (length(hit_m)) {
+                hit <- hit_m[utils::file_test("-f", reloc$path[m[hit_m]])]
+                if (length(hit)) {
+                    upd_vid <- c(upd_vid, val_std$value_id[hit])
+                    upd_oid <- c(upd_oid, val_std$object_id[hit])
+                    upd_val <- c(upd_val, reloc$path[m[hit]])
+                }
+            }
+        }
+    }
+
+    sp_val <- job_model_store_py_search_path_values(idd_env, idf_env)
+    if (nrow(sp_val)) {
+        m_sp <- collapse::fmatch(job_model_store_norm_path(trimws(sp_val$value_chr)), reloc_norm)
+        hit_m_sp <- which(!is.na(m_sp))
+        if (length(hit_m_sp)) {
+            hit_sp <- hit_m_sp[dir.exists(reloc$path[m_sp[hit_m_sp]])]
+            if (length(hit_sp)) {
+                upd_vid <- c(upd_vid, sp_val$value_id[hit_sp])
+                upd_oid <- c(upd_oid, sp_val$object_id[hit_sp])
+                upd_val <- c(upd_val, reloc$path[m_sp[hit_sp]])
+            }
+        }
+    }
+
+    if (!length(upd_vid)) return(FALSE)
+
+    idf_state_detach(idf_env, "value", preserve_cache = TRUE)
+    m_v <- idf_value_id_rows(idf_env, upd_vid)
+    ok_v <- collapse::whichNA(m_v, invert = TRUE)
+    if (!length(ok_v)) return(FALSE)
+
+    set(idf_env$value, m_v[ok_v], "value_chr", upd_val[ok_v])
+    idf_state_commit(
+        idf_env,
+        structural = FALSE, name_changed = FALSE,
+        dirty_oids = collapse::funique(upd_oid[ok_v])
+    )
+    TRUE
+}
+
+# Collect embedded absolute standard external file paths and absolute
+# PythonPlugin:SearchPaths directories from a saved IDF so relative manifests
+# retain portable relocation mappings across project moves.
+job_model_store_extract_abs_ext_deps <- function(path, prev_deps = NULL) {
+    tryCatch({
+        idf <- with_silent(read_idf(path))
+        priv <- get_priv_env(idf)
+        idd_env <- priv$idd_env()
+        idf_env <- priv$idf_env()
+
+        raw_parts <- vector("list", 2L)
+        path_parts <- vector("list", 2L)
+        n_parts <- 0L
+
+        ext <- get_idf_external_deps(idd_env, idf_env, dirname(path))
+        if (nrow(ext)) {
+            keep <- which(ext$class_name != "PythonPlugin:Instance" &
+                job_model_store_is_abs_path(ext$value_chr))
+            if (length(keep)) {
+                ext_k <- collapse::ss(ext, keep, check = FALSE)
+                u_idx <- which(!duplicated(ext_k$value_chr))
+                raw_v <- ext_k$value_chr[u_idx]
+                path_v <- ext_k$path[u_idx]
+                exist_v <- ext_k$exist[u_idx]
+
+                # When re-exporting an already-relocated reference IDF without
+                # rewriting it, carry forward the resolved target path.
+                if (any(!exist_v) && !is.null(prev_deps) && nrow(prev_deps)) {
+                    miss <- which(!exist_v)
+                    m <- collapse::fmatch(
+                        job_model_store_norm_path(raw_v[miss]),
+                        job_model_store_norm_path(prev_deps$raw)
+                    )
+                    hit <- which(!is.na(m))
+                    if (length(hit)) {
+                        cand_p <- prev_deps$path[m[hit]]
+                        ok_p <- utils::file_test("-f", cand_p)
+                        if (any(ok_p)) {
+                            path_v[miss[hit[ok_p]]] <- cand_p[ok_p]
+                            exist_v[miss[hit[ok_p]]] <- TRUE
+                        }
+                    }
+                }
+
+                ok <- which(exist_v)
+                if (length(ok)) {
+                    n_parts <- n_parts + 1L
+                    raw_parts[[n_parts]] <- raw_v[ok]
+                    path_parts[[n_parts]] <- path_v[ok]
+                }
+            }
+        }
+
+        sp_val <- job_model_store_py_search_path_values(idd_env, idf_env)
+        if (nrow(sp_val)) {
+            sp_chr <- trimws(sp_val$value_chr)
+            keep_sp <- which(job_model_store_is_abs_path(sp_chr))
+            if (length(keep_sp)) {
+                raw_d <- unique(sp_chr[keep_sp])
+                path_d <- normalizePath(path.expand(raw_d), mustWork = FALSE)
+                exist_d <- dir.exists(path_d)
+                if (any(!exist_d) && !is.null(prev_deps) && nrow(prev_deps)) {
+                    miss_d <- which(!exist_d)
+                    m_d <- collapse::fmatch(
+                        job_model_store_norm_path(raw_d[miss_d]),
+                        job_model_store_norm_path(prev_deps$raw)
+                    )
+                    hit_d <- which(!is.na(m_d))
+                    if (length(hit_d)) {
+                        cand_d <- prev_deps$path[m_d[hit_d]]
+                        ok_d <- dir.exists(cand_d)
+                        if (any(ok_d)) {
+                            path_d[miss_d[hit_d[ok_d]]] <- cand_d[ok_d]
+                            exist_d[miss_d[hit_d[ok_d]]] <- TRUE
+                        }
+                    }
+                }
+                ok_d <- which(exist_d)
+                if (length(ok_d)) {
+                    n_parts <- n_parts + 1L
+                    raw_parts[[n_parts]] <- raw_d[ok_d]
+                    path_parts[[n_parts]] <- path_d[ok_d]
+                }
+            }
+        }
+
+        if (!n_parts) return(NULL)
+        all_raw <- unlist(raw_parts[seq_len(n_parts)], use.names = FALSE)
+        all_path <- unlist(path_parts[seq_len(n_parts)], use.names = FALSE)
+        u_all <- which(!duplicated(all_raw))
+        data.table(raw = all_raw[u_all], path = all_path[u_all])
+    }, error = function(e) NULL)
+}
+
+# Verify that an on-disk candidate IDF still represents the stored model,
+# accounting for get_init_idf() output additions on source_path and
+# copy_external path rewrites on materialized run_path.
+job_model_store_candidate_matches <- function(cand, prep_path, is_source = FALSE,
+                                              has_external = NA,
+                                              stored_sig = NA_character_,
+                                              hash_cache = NULL,
+                                              prep_reloc = NULL,
+                                              prep_fallback_dir = NULL) {
+    has_prep <- !is.null(prep_path) && !is.na(prep_path) && nzchar(prep_path)
+    has_sig <- !is.null(stored_sig) && !is.na(stored_sig) && nzchar(stored_sig)
+
+    if (has_prep && job_model_store_same_path(cand, prep_path)) {
+        if (has_sig) return(identical(job_model_store_cached_md5(cand, hash_cache), stored_sig))
+        # Never trust an unhashed file against itself solely by size/mtime.
+        return(FALSE)
+    }
+
+    cand_sig <- job_model_store_cached_md5(cand, hash_cache)
+    if (has_prep && utils::file_test("-f", prep_path)) {
+        prep_actual_sig <- job_model_store_cached_md5(prep_path, hash_cache)
+        if (has_sig && !identical(prep_actual_sig, stored_sig)) return(FALSE)
+        # Byte-identical IDFs in different directories may resolve relative
+        # external dependencies to different files; require canonical validation
+        # whenever external dependencies may exist across differing directories.
+        if (identical(cand_sig, prep_actual_sig) &&
+            (isFALSE(has_external) || job_model_store_same_path(dirname(cand), dirname(prep_path)))) {
+            return(TRUE)
+        }
+
+        if (isTRUE(is_source)) {
+            return(job_model_store_idf_matches(
+                prep_path, cand, prepare_cand = TRUE,
+                hash_cache = hash_cache, prep_reloc = prep_reloc,
+                prep_fallback_dir = prep_fallback_dir
+            ))
+        }
+        if (!isFALSE(has_external)) {
+            return(job_model_store_idf_matches(
+                prep_path, cand, prepare_cand = FALSE,
+                hash_cache = hash_cache, prep_reloc = prep_reloc,
+                prep_fallback_dir = prep_fallback_dir
+            ))
+        }
+        return(FALSE)
+    }
+
+    if (has_sig) return(identical(cand_sig, stored_sig))
+    FALSE
+}
+
+# Decide whether a verified source_path should be preferred over a verified
+# run_path for snapshot = FALSE portability when the run IDF embeds absolute
+# external dependency paths (or unresolved local modules) that break on move
+# while source_path preserves relative links.
+job_model_store_prefer_source_for_ext <- function(run_path, source_path) {
+    tryCatch({
+        run_idf <- with_silent(read_idf(run_path))
+        src_idf <- with_silent(read_idf(source_path))
+        run_priv <- get_priv_env(run_idf)
+        src_priv <- get_priv_env(src_idf)
+
+        run_ext <- get_idf_external_deps(run_priv$idd_env(), run_priv$idf_env(), dirname(run_path))
+        src_ext <- get_idf_external_deps(src_priv$idd_env(), src_priv$idf_env(), dirname(source_path))
+        if (!nrow(run_ext) || !nrow(src_ext)) return(FALSE)
+
+        run_std <- run_ext[run_ext$class_name != "PythonPlugin:Instance"]
+        src_std <- src_ext[src_ext$class_name != "PythonPlugin:Instance"]
+        if (nrow(run_std) && nrow(src_std) &&
+            any(job_model_store_is_abs_path(run_std$value_chr)) &&
+            any(!job_model_store_is_abs_path(src_std$value_chr))) {
+            return(TRUE)
+        }
+
+        any(!run_ext$exist) && all(src_ext$exist)
+    }, error = function(e) FALSE)
+}
+
+# Compare a candidate IDF semantically against the stored prepared IDF.
+job_model_store_idf_matches <- function(prep_path, cand_path,
+                                        prepare_cand = FALSE,
+                                        hash_cache = NULL,
+                                        prep_reloc = NULL,
+                                        prep_fallback_dir = NULL) {
+    tryCatch({
+        prep_idf <- with_silent(read_idf(prep_path))
+        if (!is.null(prep_reloc)) {
+            job_model_store_apply_ext_reloc(prep_idf, prep_reloc)
+        }
+        cand_idf <- if (isTRUE(prepare_cand)) {
+            with_silent(get_init_idf(cand_path, sql = TRUE, dict = TRUE))
+        } else {
+            with_silent(read_idf(cand_path))
+        }
+        if (isTRUE(prepare_cand) && !is.null(prep_reloc)) {
+            job_model_store_apply_ext_reloc(cand_idf, prep_reloc)
+        }
+        if (!identical(prep_idf$version(), cand_idf$version())) return(FALSE)
+
+        prep_dir <- dirname(prep_path)
+        cand_dir <- dirname(cand_path)
+
+        # First require exact resolved external-dependency paths (following symlinks).
+        canon_prep <- job_model_store_canonical_objects(
+            prep_idf, prep_dir, ext_mode = "path",
+            hash_cache = hash_cache, fallback_dir = prep_fallback_dir
+        )
+        canon_cand <- job_model_store_canonical_objects(
+            cand_idf, cand_dir, ext_mode = "path",
+            hash_cache = hash_cache
+        )
+        if (identical(canon_prep, canon_cand)) return(TRUE)
+
+        # For materialized run_path candidates (not source_path), allow files copied
+        # directly into cand_dir by copy_external = TRUE when basename and MD5 match.
+        if (!isTRUE(prepare_cand)) {
+            canon_prep_copy <- job_model_store_canonical_objects(
+                prep_idf, prep_dir, ext_mode = "copy", is_cand = FALSE,
+                hash_cache = hash_cache, fallback_dir = prep_fallback_dir
+            )
+            canon_cand_copy <- job_model_store_canonical_objects(
+                cand_idf, cand_dir, ext_mode = "copy", is_cand = TRUE,
+                hash_cache = hash_cache
+            )
+            if (identical(canon_prep_copy, canon_cand_copy)) return(TRUE)
+        }
+
+        FALSE
+    }, error = function(e) FALSE)
+}
+
+# Build an order- and formatting-independent canonical vector of IDF objects,
+# preserving case on string values and resolving external-dependency identities
+# (including locally resolved PythonPlugin:Instance modules while excluding
+# unresolved stdlib modules) according to ext_mode ("path" or "copy").
+job_model_store_canonical_objects <- function(idf, base_dir,
+                                              ext_mode = c("path", "copy"),
+                                              is_cand = FALSE,
+                                              hash_cache = NULL,
+                                              fallback_dir = NULL) {
+    ext_mode <- match.arg(ext_mode)
+    priv <- get_priv_env(idf)
+    idd_env <- priv$idd_env()
+    idf_env <- priv$idf_env()
+    obj <- idf_env$object
+    val <- idf_env$value
+
+    v <- trimws(val$value_chr)
+    is_num <- !is.na(val$value_num)
+    if (any(is_num)) {
+        v[is_num] <- sprintf("%.15g", val$value_num[is_num])
+    }
+    na_v <- collapse::whichNA(v)
+    if (length(na_v)) v[na_v] <- ""
+
+    ext <- get_idf_external_deps(idd_env, idf_env, base_dir)
+    if (!is.null(fallback_dir) && length(fallback_dir) &&
+        idf$is_valid_class("PythonPlugin:Instance")) {
+        for (fbd in fallback_dir) {
+            if (is.na(fbd) || !nzchar(fbd) || !dir.exists(fbd) ||
+                job_model_store_same_path(base_dir, fbd)) next
+            ext_fb <- get_idf_external_deps(idd_env, idf_env, fbd)
+            if (nrow(ext_fb)) {
+                fb_py <- ext_fb[ext_fb$class_name == "PythonPlugin:Instance" &
+                    !is.na(ext_fb$exist) & ext_fb$exist]
+                if (nrow(fb_py)) {
+                    cur_ids <- if (nrow(ext)) ext$value_id else integer()
+                    add_py <- fb_py[!fb_py$value_id %in% cur_ids]
+                    if (nrow(add_py)) {
+                        ext <- if (nrow(ext)) rbindlist(list(ext, add_py), use.names = TRUE, fill = TRUE) else add_py
+                    }
+                }
+            }
+        }
+    }
+
+    if (nrow(ext)) {
+        resolved <- !is.na(ext$exist) & ext$exist
+        if (any(resolved)) {
+            ext_res <- ext[resolved]
+            idx <- collapse::fmatch(ext_res$value_id, val$value_id)
+            ok <- !is.na(idx)
+            if (any(ok)) {
+                idx <- idx[ok]
+                paths <- ext_res$path[ok]
+                norm_paths <- job_model_store_norm_path(paths)
+
+                if (identical(ext_mode, "path")) {
+                    v[idx] <- paste0("ext:path:", norm_paths)
+                } else {
+                    bnames <- basename(norm_paths)
+                    hashes <- job_model_store_batch_md5(paths, hash_cache)
+                    is_py_ok <- ext_res$class_name[ok] == "PythonPlugin:Instance"
+                    copy_tok <- data.table::fifelse(
+                        is_py_ok,
+                        paste0("ext:copy:", bnames, ":", hashes),
+                        paste0("ext:copy:file:", hashes)
+                    )
+                    if (isTRUE(is_cand)) {
+                        in_cand_dir <- job_model_store_same_path(dirname(paths), base_dir)
+                        v[idx] <- data.table::fifelse(
+                            in_cand_dir,
+                            copy_tok,
+                            paste0("ext:path:", norm_paths)
+                        )
+                    } else {
+                        v[idx] <- copy_tok
+                    }
+                }
+            }
+        }
+    }
+
+    n_obj <- nrow(obj)
+    obj_vals <- character(n_obj)
+    if (nrow(val)) {
+        idx_obj <- collapse::fmatch(val$object_id, obj$object_id)
+        valid_v <- !is.na(idx_obj)
+        if (any(valid_v)) {
+            kv <- paste(val$field_id[valid_v], v[valid_v], sep = "=")
+            g <- collapse::GRP(idx_obj[valid_v], sort = FALSE, return.groups = TRUE)
+            grp <- collapse::gsplit(kv, g)
+            obj_vals[g$groups[[1L]]] <- vcapply(grp, paste, collapse = "\x1f", use.names = FALSE)
+        }
+    }
+    obj_nm <- data.table::fifelse(is.na(obj$object_name), "", trimws(obj$object_name))
+    sort(paste(obj$class_id, obj_nm, obj_vals, sep = "\x1e"))
 }
 
 job_model_store_ext_fixed_pats <- function() {

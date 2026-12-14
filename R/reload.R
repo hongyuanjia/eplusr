@@ -92,10 +92,10 @@ reload.EplusJob <- function (x, ...) {
     priv <- get_priv_env(x)
 
     if (!is.null(priv$m_model_store)) priv$m_model_store$reload()
-    if (!is.null(priv$m_job) && !is.null(priv$m_job$file)) {
+    if (!is.null(priv$m_job) && inherits(priv$m_job$file, "data.table")) {
         priv$m_job$file <- setDT(priv$m_job$file)
     }
-    if (!is.null(priv$m_job) && !is.null(priv$m_job$run)) {
+    if (!is.null(priv$m_job) && inherits(priv$m_job$run, "data.table")) {
         priv$m_job$run <- setDT(priv$m_job$run)
     }
 

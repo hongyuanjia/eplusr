@@ -1106,6 +1106,14 @@ job_run <- function(
     if (!is.null(failure)) {
         stop(failure)
     }
+    # Establish manifest-origin trust only after a synchronous run completes
+    # with exit_status == 0 (background runs defer until collection in
+    # job_status(), and ordinary non-manifest jobs return immediately).
+    if (isTRUE(wait) && !isTRUE(private$m_log$killed) &&
+        !is.null(private$m_job) && !inherits(private$m_job, "process") &&
+        !is.na(private$m_job$exit_status) && private$m_job$exit_status == 0L) {
+        private$m_model_store$trust_models(model_id)
+    }
     self
 }
 # }}}
@@ -1193,6 +1201,11 @@ job_status <- function(self, private) {
                 proc$get_result()
             }
             exit_status <- private$m_job$exit_status
+            # Background runs defer manifest-origin trust establishment until
+            # collection confirms successful completion (exit_status == 0).
+            if (!isTRUE(status$terminated) && !is.na(exit_status) && exit_status == 0L) {
+                private$m_model_store$trust_models(private$m_model_store$case_model_ids())
+            }
         }
 
         if (!is.na(exit_status) && exit_status == 0L) {

@@ -8885,14 +8885,9 @@ resolve_idf_external_link <- function(idd_env, idf_env, old, new, copy = TRUE) {
     # extra external files for obFMU
     extra <- attr(val, "extra")
 
-    # Validate all existing dependency source -> destination pairs before
-    # excluding same_dir files so an external copy cannot overwrite another
-    # referenced dependency already residing in new_dir.
-    if (copy) {
-        all_existing <- c(val$path[val$exist], unlist(extra, FALSE, FALSE))
-        run__assert_safe_dir_copy(all_existing, new_dir, "external resource")
-    }
-
+    # track basenames already residing directly in new_dir so copied files
+    # cannot overwrite an existing in-dir dependency with the same basename
+    in_dir_bnames <- tolower(basename(unique(val$path[val$exist & val$same_dir])))
     # find files to copy
     val <- val[exist == TRUE & same_dir == FALSE]
 
@@ -8907,25 +8902,97 @@ resolve_idf_external_link <- function(idd_env, idf_env, old, new, copy = TRUE) {
             std_idx <- collapse::whichv(is_py, FALSE)
             new_vals[std_idx] <- val$path[std_idx]
         }
-        to_copy <- character()
     # copy external files and change values to relative paths (keep PythonPlugin module names intact)
     } else {
-        if (any(!is_py)) {
-            std_idx <- collapse::whichv(is_py, FALSE)
-            new_vals[std_idx] <- basename(val$path[std_idx])
+        py_paths <- unique(val$path[is_py])
+        py_bnames <- tolower(basename(py_paths))
+
+        # Map each unique standard external file to a collision-free relative
+        # destination under new_dir so distinct files sharing a basename (e.g.
+        # a/sched.csv and b/sched.csv) never overwrite each other.
+        std_idx <- collapse::whichv(is_py, FALSE)
+        std_src <- character()
+        std_dest <- character()
+        if (length(std_idx)) {
+            std_paths_all <- val$path[std_idx]
+            std_norm_all <- normalizePath(std_paths_all, winslash = "/", mustWork = FALSE)
+            if (is_windows()) std_norm_all <- tolower(std_norm_all)
+            u_pos <- which(!duplicated(std_norm_all))
+            std_src <- std_paths_all[u_pos]
+            std_norm_u <- std_norm_all[u_pos]
+
+            bnames <- basename(std_src)
+            bkeys <- tolower(bnames)
+            dup_key <- duplicated(bkeys) | duplicated(bkeys, fromLast = TRUE) |
+                (bkeys %chin% in_dir_bnames) | (bkeys %chin% py_bnames)
+
+            rel_dest <- bnames
+            if (any(dup_key)) {
+                coll_idx <- which(dup_key)
+                base_used <- c(bkeys[!dup_key], in_dir_bnames, py_bnames)
+                used_keys <- character(length(base_used) + length(coll_idx))
+                n_used <- length(base_used)
+                if (n_used) used_keys[seq_len(n_used)] <- base_used
+                for (ci in coll_idx) {
+                    bn <- bnames[[ci]]
+                    stem <- tools::file_path_sans_ext(bn)
+                    ext <- tools::file_ext(bn)
+                    suf <- if (nzchar(ext)) paste0(".", ext) else ""
+                    k_sub <- 1L
+                    cand <- paste0(stem, "_", k_sub, suf)
+                    while (tolower(cand) %chin% used_keys[seq_len(n_used)]) {
+                        k_sub <- k_sub + 1L
+                        cand <- paste0(stem, "_", k_sub, suf)
+                    }
+                    rel_dest[[ci]] <- cand
+                    n_used <- n_used + 1L
+                    used_keys[[n_used]] <- tolower(cand)
+                }
+            }
+            std_dest <- normalizePath(file.path(new_dir, rel_dest), mustWork = FALSE)
+
+            m_std <- collapse::fmatch(std_norm_all, std_norm_u)
+            new_vals[std_idx] <- rel_dest[m_std]
         }
 
-        # get files to copy
-        to_copy <- unique(c(val$path, unlist(extra, FALSE, FALSE)))
+        extra_src <- unique(unlist(extra, FALSE, FALSE))
+        other_src <- unique(c(py_paths, extra_src))
+        other_dest <- if (length(other_src)) {
+            normalizePath(file.path(new_dir, basename(other_src)), mustWork = FALSE)
+        } else {
+            character()
+        }
 
-        flag <- file.copy(to_copy, new_dir, copy.date = TRUE, overwrite = TRUE)
-        if (any(!flag)) {
-            invld <- val[J(to_copy[!flag]), on = "path"]
-            m <- paste0("  ", unlist(format_objects(invld, c("class", "object", "value"), brief = FALSE)$out), collapse = "\n")
+        copy_src <- c(std_src, other_src)
+        copy_dest <- c(std_dest, other_dest)
+        if (length(copy_src)) {
+            # Skip self-copy when a dependency already resides at its destination
+            src_cmp <- normalizePath(copy_src, winslash = "/", mustWork = FALSE)
+            dest_cmp <- normalizePath(copy_dest, winslash = "/", mustWork = FALSE)
+            if (is_windows()) {
+                src_cmp <- tolower(src_cmp)
+                dest_cmp <- tolower(dest_cmp)
+            }
+            need_copy <- which(src_cmp != dest_cmp)
+            if (length(need_copy)) {
+                c_src <- copy_src[need_copy]
+                c_dest <- copy_dest[need_copy]
+                run__assert_safe_copy(c_src, c_dest, "external resource")
+                c_dirs <- unique(dirname(c_dest))
+                miss_d <- c_dirs[!dir.exists(c_dirs)]
+                for (d in miss_d) {
+                    dir.create(d, recursive = TRUE, showWarnings = FALSE)
+                }
+                flag <- file.copy(c_src, c_dest, copy.date = TRUE, overwrite = TRUE)
+                if (any(!flag)) {
+                    invld <- val[J(c_src[!flag]), on = "path"]
+                    m <- paste0("  ", unlist(format_objects(invld, c("class", "object", "value"), brief = FALSE)$out), collapse = "\n")
 
-            abort(paste0("Failed to copy external file into the output directory ",
-                surround(new_dir), ":\n", m, collapse = "\n"
-            ))
+                    abort(paste0("Failed to copy external file into the output directory ",
+                        surround(new_dir), ":\n", m, collapse = "\n"
+                    ))
+                }
+            }
         }
     }
     set(val, NULL, "new_value", new_vals)

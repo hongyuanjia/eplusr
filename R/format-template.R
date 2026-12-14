@@ -311,8 +311,10 @@ idf_format_template <- function(
     if (seed_has_ext_class) {
         base_dir <- if (!is.null(priv$m_path) && dir.exists(dirname(priv$m_path))) dirname(priv$m_path) else NULL
         ext_deps <- get_idf_external_deps(idd_env, idf_env, base_dir)
-        seed_has_external <- nrow(ext_deps) > 0L
-        seed_ext_needs_resolve <- if (seed_has_external) {
+        # Include implicit local PythonPlugin:Instance modules whose .py files
+        # live beside the seed's source_path rather than the temp model store.
+        seed_has_external <- nrow(ext_deps) > 0L || idf_has_external_dep(idd_env, idf_env)
+        seed_ext_needs_resolve <- if (nrow(ext_deps) > 0L) {
             any(!ext_deps$exist) || any(ext_deps$value_chr != ext_deps$path)
         } else {
             FALSE

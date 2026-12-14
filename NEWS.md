@@ -75,6 +75,10 @@
   synchronize `use_idd()` discovery and `IDFVersionUpdater` IDD resolution with
   the active discovery rules (#693).
 
+* Add `snapshot` (default `TRUE`) and `root` (default `NULL`) arguments to
+  `save_job()` so manifests can reference existing on-disk model files without
+  creating a `<stem>_files/model_store/` directory and encode relative paths
+  against a project root directory (#695).
 ## Performance
 
 * Replace per-case `callr` wrapper processes in `run_multi()`, `EplusGroupJob`,
