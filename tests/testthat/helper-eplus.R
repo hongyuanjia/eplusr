@@ -39,6 +39,7 @@ mock_eplus_default_path <- function(root, local_root = root) {
 with_clean_eplus_cache <- function(code) {
     old_eplus <- .globals$eplus
     old_source <- .globals$eplus_source
+    old_updater <- .globals$eplus_updater
     old_scanned <- .globals$eplus_scanned
     old_sig <- .globals$eplus_env_sig
     old_dirs <- getOption("eplusr.eplus_dirs")
@@ -48,6 +49,7 @@ with_clean_eplus_cache <- function(code) {
     on.exit({
         .globals$eplus <- old_eplus
         .globals$eplus_source <- old_source
+        .globals$eplus_updater <- old_updater
         .globals$eplus_scanned <- old_scanned
         .globals$eplus_env_sig <- old_sig
         options(eplusr.eplus_dirs = old_dirs)
@@ -63,6 +65,7 @@ with_clean_eplus_cache <- function(code) {
 
     .globals$eplus <- list()
     .globals$eplus_source <- list()
+    .globals$eplus_updater <- list()
     .globals$eplus_scanned <- FALSE
     .globals$eplus_env_sig <- NULL
     options(eplusr.eplus_dirs = NULL)

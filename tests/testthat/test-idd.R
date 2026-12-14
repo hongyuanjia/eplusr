@@ -192,10 +192,12 @@ test_that("can fall back across installed IDD locations", {
 test_that("cold-cache use_idd() falls back to IDFVersionUpdater with all EPLUSR_* unset while simulation still validates installation", {
     with_clean_eplus_cache({
         old_idd_251 <- .globals$idd[["25.1.0"]]
+        old_idd_242 <- .globals$idd[["24.2.0"]]
         old_r_cache <- Sys.getenv("R_USER_CACHE_DIR", unset = NA_character_)
         base <- tempfile("eplusr-cold-updater-")
         on.exit({
             .globals$idd[["25.1.0"]] <- old_idd_251
+            .globals$idd[["24.2.0"]] <- old_idd_242
             if (is.na(old_r_cache)) {
                 Sys.unsetenv("R_USER_CACHE_DIR")
             } else {
@@ -208,8 +210,10 @@ test_that("cold-cache use_idd() falls back to IDFVersionUpdater with all EPLUSR_
         writeLines(idftext("idd", "25.1.0"), file.path(priv_dir, "Energy+.idd"))
         updater_dir <- file.path(priv_dir, "PreProcess", "IDFVersionUpdater")
         dir.create(updater_dir, recursive = TRUE)
-        updater_idd <- file.path(updater_dir, "V25-1-0-Energy+.idd")
-        writeLines(idftext("idd", "25.1.0"), updater_idd)
+        updater_idd_251 <- file.path(updater_dir, "V25-1-0-Energy+.idd")
+        updater_idd_242 <- file.path(updater_dir, "V24-2-0-Energy+.idd")
+        writeLines(idftext("idd", "25.1.0"), updater_idd_251)
+        writeLines(idftext("idd", "24.2.0"), updater_idd_242)
         idf_path <- file.path(base, "model.idf")
         writeLines(c("Version, 25.1;", "Building, Test;"), idf_path)
 
@@ -223,13 +227,16 @@ test_that("cold-cache use_idd() falls back to IDFVersionUpdater with all EPLUSR_
 
         suppressMessages(use_eplus(priv_dir))
         expect_false(.globals$eplus_scanned)
-        rm_global_cache("idd", "25.1.0")
+        rm_global_cache("idd", c("25.1.0", "24.2.0"))
 
-        # Removing root Energy+.idd on a cold cache must still find updater IDD
+        # Removing root Energy+.idd on a cold cache must still find updater IDDs across repeated lookups
         expect_identical(unlink(file.path(priv_dir, "Energy+.idd")), 0L)
         idd_251 <- with_silent(use_idd("25.1.0"))
         expect_s3_class(idd_251, "Idd")
-        expect_identical(idd_251$path(), normalizePath(updater_idd))
+        expect_identical(idd_251$path(), normalizePath(updater_idd_251))
+        idd_242 <- with_silent(use_idd("24.2.0"))
+        expect_s3_class(idd_242, "Idd")
+        expect_identical(idd_242$path(), normalizePath(updater_idd_242))
 
         # Simulation dispatch must still reject the stripped installation
         expect_error(

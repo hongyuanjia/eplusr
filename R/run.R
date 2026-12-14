@@ -353,41 +353,31 @@ get_eplus_output_name <- function(path, suffix_type = c("C", "L", "D")) {
 }
 
 # Resolve an EnergyPlus executable path from an executable file, installation
-# directory, or version specifier while enforcing EPLUSR_EPLUS_VERSIONS and
-# preserving existing discovery provenance during internal stage forwarding.
+# directory, or version specifier while enforcing EPLUSR_EPLUS_VERSIONS,
+# executable symlink identity, and discovery provenance.
 eplus_exe <- function(eplus, register = TRUE) {
     is_exe <- checkmate::test_file_exists(eplus, "x") || (is_windows() && has_ext(eplus, "exe"))
     if (is_exe || is_eplus_path(eplus)) {
         eplus_dir <- if (is_exe) dirname(eplus) else eplus
         if (is_eplus_path(eplus_dir)) {
             config <- resolve_eplus_dir_config(eplus_dir, register = register)
-            if (is_exe) return(normalizePath(eplus, mustWork = TRUE))
-            return(normalizePath(file.path(config$dir, config$exe), mustWork = TRUE))
+            return(validate_eplus_exe(config$dir, exe = if (is_exe) eplus else NULL))
+        }
+        resolved_exe <- normalizePath(eplus, mustWork = TRUE)
+        if (is_eplus_path(dirname(resolved_exe))) {
+            config <- resolve_eplus_dir_config(dirname(resolved_exe), register = register)
+            return(validate_eplus_exe(config$dir, exe = resolved_exe))
         }
         if (register) suppressMessages(use_eplus(eplus_dir))
-        return(normalizePath(eplus, mustWork = TRUE))
+        return(resolved_exe)
     }
 
     if (!is_avail_eplus(eplus)) use_eplus(eplus)
     config <- tryCatch(eplus_config(eplus),
         eplusr_warning_miss_eplus_config = function(w) abort(conditionMessage(w), "miss_eplus_config")
     )
-    # Revalidate full on-disk installation identity before executing so an
-    # in-place upgraded or stripped directory cannot bypass version allowlists
-    # or silently substitute another installation during scoped dispatch.
-    if (!is_valid_eplus_install_ver(config$dir, config$version)) {
-        is_scoped <- is_eplus_entry_source(as.character(config$version), "scoped")
-        rm_global_cache("eplus", config$version)
-        if (is_scoped) {
-            abort(paste0(
-                "Scoped EnergyPlus v", config$version, " installation directory ",
-                surround(config$dir), " is no longer a valid installation."
-            ), "miss_eplus_config")
-        }
-        config <- suppressMessages(use_eplus(eplus))
-    }
 
-    normalizePath(file.path(config$dir, config$exe), mustWork = TRUE)
+    validate_eplus_exe(config$dir, file.path(config$dir, config$exe))
 }
 
 create_energyplus_ini <- function(eplus, output_dir) {

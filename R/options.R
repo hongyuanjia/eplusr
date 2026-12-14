@@ -8,6 +8,7 @@ NULL
 # for storing internal data
 .globals$eplus <- list()
 .globals$eplus_source <- list()
+.globals$eplus_updater <- list()
 .globals$eplus_scanned <- FALSE
 .globals$eplus_env_sig <- NULL
 .globals$idd <- list()
@@ -21,6 +22,7 @@ rm_global_cache <- function(type = c("idd", "epw", "eplus"), ver = NULL) {
         .globals[[type]] <- list()
         if (type == "eplus") {
             .globals$eplus_source <- list()
+            .globals$eplus_updater <- list()
             .globals$eplus_scanned <- FALSE
         }
     } else {
@@ -33,6 +35,9 @@ rm_global_cache <- function(type = c("idd", "epw", "eplus"), ver = NULL) {
             if (type == "eplus" && v %in% names(.globals$eplus_source)) {
                 .globals$eplus_source[[v]] <- NULL
                 removed <- TRUE
+            }
+            if (type == "eplus" && v %in% names(.globals$eplus_updater)) {
+                .globals$eplus_updater[[v]] <- NULL
             }
         }
         if (type == "eplus" && removed) {

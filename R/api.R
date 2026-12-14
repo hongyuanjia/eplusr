@@ -3134,6 +3134,7 @@ api_replay__freeze <- function(ctx) {
         file.path(
             ctx$config$installation,
             c(
+                eplus_exe_name(ctx$config$installation),
                 "Energy+.idd",
                 "Energy+.schema.epJSON",
                 "ExpandObjects",

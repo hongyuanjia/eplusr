@@ -367,11 +367,21 @@ test_that("install_eplus() and download_eplus() validate allowlist and guard exi
         root_def <- file.path(base, "default")
         def_242 <- fake_eplus_install(root_def, ver = "24.2.0")
 
-        # Direct download_eplus() enforces EPLUSR_EPLUS_VERSIONS before evaluating dir or URL
+        # Direct download_eplus() enforces EPLUSR_EPLUS_VERSIONS before evaluating dir or URL,
+        # and resolves partial versions to the allowed patch.
         Sys.setenv(EPLUSR_EPLUS_VERSIONS = "25.1.0")
         expect_error(
             download_eplus("24.2.0", stop("destination reached")),
             class = "eplusr_error_eplus_version_not_allowed"
+        )
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "9.0.1")
+        dl_url <- NULL
+        with_mocked_bindings(
+            {
+                download_eplus("9.0", base)
+                expect_match(dl_url, "EnergyPlus-9\\.0\\.1-")
+            },
+            download_file = function(url, dest) { dl_url <<- url; 0L }
         )
 
         downloaded <- FALSE
@@ -413,6 +423,43 @@ test_that("install_eplus() and download_eplus() validate allowlist and guard exi
         expect_false(downloaded)
         expect_identical(readLines(marker), "original marker")
         expect_true(dir.exists(def_242))
+
+        # Partial version under EPLUSR_EPLUS_VERSIONS selects the allowed patch consistently
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "9.0.1")
+        dl_ver <- NULL
+        inst_target <- NULL
+        tarball <- file.path(base, "eplus.tar.gz")
+        file.create(tarball)
+        local_mocked_bindings(
+            os_type = function() "linux",
+            download_eplus = function(ver, dir, portable = FALSE) {
+                dl_ver <<- as.character(ver)
+                structure(0L, file = tarball)
+            },
+            install_eplus_portable = function(ver, file, dir) {
+                inst_target <<- dir
+                structure(0L, path = dir)
+            },
+            use_eplus = function(eplus) invisible(list(dir = eplus))
+        )
+        res_90 <- install_eplus("9.0", dir = root, portable = TRUE, force = TRUE, dir_bin = base)
+        expect_identical(dl_ver, "9.0.1")
+        expect_identical(attr(res_90, "path"), file.path(normalizePath(root, mustWork = TRUE), "EnergyPlus-9-0-1"))
+
+        # S1: symlinked destination dir is passed directly to the installer without re-appending versioned folder
+        if (!is_windows()) {
+            Sys.unsetenv("EPLUSR_EPLUS_VERSIONS")
+            store <- file.path(base, "store")
+            custom_dest <- fake_eplus_install(store, ver = "25.1.0", name = "custom")
+            sym_root <- file.path(base, "sym-root")
+            dir.create(sym_root, recursive = TRUE)
+            expect_true(file.symlink(custom_dest, file.path(sym_root, "EnergyPlus-25-1-0")))
+            expect_error(install_eplus("25.1.0", dir = sym_root, portable = TRUE, force = FALSE, dir_bin = base), "already installed")
+            res_sym <- install_eplus("25.1.0", dir = sym_root, portable = TRUE, force = TRUE, dir_bin = base)
+            expect_identical(inst_target, normalizePath(custom_dest, mustWork = TRUE))
+            expect_identical(attr(res_sym, "path"), normalizePath(custom_dest, mustWork = TRUE))
+            expect_false(dir.exists(file.path(store, "EnergyPlus-25-1-0")))
+        }
     })
 })
 
@@ -463,6 +510,20 @@ test_that("locate_eplus() and uninstall_eplus() evict stale or in-place upgraded
         expect_false(is_avail_eplus("24.2.0"))
         expect_false(is_avail_eplus("22.2.0"))
         expect_identical(eplus_config("23.1.0")$dir, normalizePath(dir_explicit))
+
+        # P3: partial version uninstall_eplus("9.0") selects allowed 9.0.1 under EPLUSR_EPLUS_VERSIONS
+        dir_901 <- fake_eplus_install(base, ver = "9.0.1")
+        Sys.setenv(EPLUSR_EPLUS_DIRS = base, EPLUSR_EPLUS_VERSIONS = "9.0.1")
+        uninstalled_ver <- NULL
+        local_mocked_bindings(
+            os_type = function() "macos",
+            uninstall_eplus_macos = function(ver, dir) {
+                uninstalled_ver <<- as.character(ver)
+                0L
+            }
+        )
+        expect_equal(ignore_attr = TRUE, uninstall_eplus("9.0"), 0L)
+        expect_identical(uninstalled_ver, "9.0.1")
     })
 })
 
@@ -491,17 +552,29 @@ test_that("eplus_config() and use_eplus() resolve highest available patch consis
         base <- tempfile("eplus-partial-patch-")
         on.exit(unlink(base, recursive = TRUE), add = TRUE)
 
-        dir_900 <- fake_eplus_install(base, ver = "9.0.0")
-        Sys.setenv(EPLUSR_EPLUS_DIRS = base, EPLUSR_STRICT = "true")
+        root_env <- file.path(base, "env")
+        root_opt <- file.path(base, "opt")
+        dir.create(root_env, recursive = TRUE)
+        opt_900 <- fake_eplus_install(root_opt, ver = "9.0.0")
+        Sys.setenv(EPLUSR_EPLUS_DIRS = root_env, EPLUSR_STRICT = "true")
+        options(eplusr.eplus_dirs = root_opt)
 
-        # Full scan caches 9.0.0; adding 9.0.1 under the same root must still be
-        # resolved consistently by both eplus_config("9.0") and use_eplus("9.0").
+        # Full scan caches option 9.0.0; adding a higher-priority env 9.0.0 under an
+        # unchanged root must agree between eplus_config() and use_eplus().
         expect_identical(avail_eplus(), numeric_version("9.0.0"))
-        dir_901 <- fake_eplus_install(base, ver = "9.0.1")
+        env_900 <- fake_eplus_install(root_env, ver = "9.0.0")
+        expect_identical(eplus_config("9.0.0")$dir, normalizePath(env_900))
+        expect_identical(suppressMessages(use_eplus("9.0.0"))$dir, normalizePath(env_900))
 
+        # Adding higher patch 9.0.1 is picked up by both eplus_config("9.0") and use_eplus("9.0")
+        dir_901 <- fake_eplus_install(root_env, ver = "9.0.1")
         expect_identical(eplus_config("9.0")$dir, normalizePath(dir_901))
         expect_identical(suppressMessages(use_eplus("9.0"))$dir, normalizePath(dir_901))
-        expect_identical(eplus_config("9.0.0")$dir, normalizePath(dir_900))
+
+        # Removing cached 9.0.1's root Energy+.idd causes both to fall back to valid 9.0.0
+        expect_identical(unlink(file.path(dir_901, "Energy+.idd")), 0L)
+        expect_identical(eplus_config("9.0")$dir, normalizePath(env_900))
+        expect_identical(suppressMessages(use_eplus("9.0"))$dir, normalizePath(env_900))
     })
 })
 

@@ -3353,6 +3353,8 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
 
         root_def <- file.path(base, "default")
         def_dir <- fake_eplus_install(root_def, ver = "25.1.0")
+        exe_name <- paste0("energyplus", if (is_windows()) ".exe" else "")
+        def_exe <- normalizePath(file.path(def_dir, exe_name), mustWork = TRUE)
         expand_exe <- file.path(def_dir, paste0("ExpandObjects", if (is_windows()) ".exe" else ""))
         file.create(expand_exe)
         if (!is_windows()) Sys.chmod(expand_exe, "755")
@@ -3362,28 +3364,21 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
         idf_path <- file.path(base, "model.idf")
         writeLines(c("Version, 25.1;", "Building, Test;"), idf_path)
 
+        dispatched <- list()
         local_mocked_bindings(
-            eplus_default_path = mock_eplus_default_path(root_def)
+            eplus_default_path = mock_eplus_default_path(root_def),
+            run_command = function(command, ...) {
+                dispatched <<- c(dispatched, list(command))
+                list(process = "mock_proc")
+            }
         )
 
-        # Stage 1 (ep_pipeline_init) discovers default install; stage 2 receives forwarded executable path
-        cmd_init <- pre_eplus_command(
-            exectuable = NULL, model = idf_path, weather = NULL,
-            output_dir = out_dir, echo = FALSE, eplus = NULL, legacy = FALSE
-        )
-
-        # Forward the resolved executable path to both EnergyPlus and processor stages
-        # (exercising both eplus_exe() and path_eplus_processor()/path_eplus())
-        cmd_expand <- pre_eplus_command(
-            exectuable = "ExpandObjects", model = idf_path, weather = NULL,
-            output_dir = out_dir, echo = FALSE, eplus = cmd_init$energyplus
-        )
-        cmd_stage <- pre_eplus_command(
-            exectuable = NULL, model = idf_path, weather = NULL,
-            output_dir = out_dir, echo = FALSE, eplus = cmd_init$energyplus
-        )
-        expect_identical(cmd_expand$energyplus, cmd_init$energyplus)
-        expect_identical(cmd_stage$energyplus, cmd_init$energyplus)
+        # Stage 1 discovers default install; forwarding the executable path to
+        # ExpandObjects() and EnergyPlus() must preserve automatic provenance.
+        EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = NULL)
+        ExpandObjects(model = idf_path, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = def_exe)
+        EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = def_exe)
+        expect_identical(dispatched, list(def_exe, normalizePath(expand_exe, mustWork = TRUE), def_exe))
 
         # Enabling strict mode must now invalidate the automatic default entry
         Sys.setenv(EPLUSR_STRICT = "true")
@@ -3398,6 +3393,45 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
             energyplus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, eplus = def_dir),
             class = "eplusr_error_eplus_version_not_allowed"
         )
+
+        # Executable symlinks: same-dir symlinks succeed; cross-dir symlinks to
+        # disallowed installations are blocked via both version and external link paths.
+        if (!is_windows()) {
+            dir_242 <- fake_eplus_install(file.path(base, "allowed"), ver = "24.2.0")
+            exe_242 <- file.path(dir_242, "energyplus")
+            real_242 <- file.path(dir_242, "energyplus-24.2.0")
+            expect_true(file.rename(exe_242, real_242))
+            expect_true(file.symlink(real_242, exe_242))
+            Sys.setenv(EPLUSR_EPLUS_DIRS = file.path(base, "allowed"))
+
+            seen_cmd <- NULL
+            local_mocked_bindings(
+                run_command = function(command, ...) {
+                    seen_cmd <<- command
+                    list(process = "mock_proc")
+                }
+            )
+            EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = "24.2.0")
+            expect_identical(seen_cmd, normalizePath(real_242, mustWork = TRUE))
+            ext_ok <- file.path(base, "ext-energyplus-ok")
+            expect_true(file.symlink(real_242, ext_ok))
+            EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = ext_ok)
+            expect_identical(seen_cmd, normalizePath(real_242, mustWork = TRUE))
+
+            expect_identical(unlink(exe_242), 0L)
+            expect_true(file.symlink(def_exe, exe_242))
+            expect_error(
+                EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = "24.2.0"),
+                class = "eplusr_error_eplus_version_not_allowed"
+            )
+            ext_link <- file.path(base, "ext-energyplus")
+            expect_true(file.symlink(def_exe, ext_link))
+            expect_error(
+                EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = ext_link),
+                class = "eplusr_error_eplus_version_not_allowed"
+            )
+            Sys.unsetenv("EPLUSR_EPLUS_DIRS")
+        }
 
         # Genuine user use_eplus(path) still records "explicit" and survives strict mode
         Sys.unsetenv("EPLUSR_EPLUS_VERSIONS")

@@ -2915,7 +2915,9 @@ describe("api", {
             public = list(
                 # Queue complete frames before the caller begins its event loop.
                 run = function(..., backend) {
-                    if (!is.null(on_run)) on_run()
+                    if (!is.null(on_run)) {
+                        on_run()
+                    }
                     settings <- environment(backend)$settings
                     indices <- if (isTRUE(inject_invalid)) seq_len(3L) else 3L
                     state$clients <- vector("list", length(indices))
@@ -2946,7 +2948,11 @@ describe("api", {
                             api_session__send(
                                 connection,
                                 list(
-                                    type = if (index == 2L) "invalid" else "hello",
+                                    type = if (index == 2L) {
+                                        "invalid"
+                                    } else {
+                                        "hello"
+                                    },
                                     identity = list(pid = 1L)
                                 )
                             )
@@ -2996,11 +3002,17 @@ describe("api", {
     }
 
     test_that("session handshakes authenticate before decoding and retain their selected installation", {
+        base <- tempfile("eplusr-handshake-install-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+        dir_selected <- normalizePath(fake_eplus_install(base, ver = "26.1.0"))
         ctx <- testapi__session_context()
-        ctx$config$installation <- "selected-installation"
+        ctx$config$installation <- dir_selected
         selected <- NULL
         # Reconstruct rejected raw and decoded greetings before the legitimate worker handshake.
-        harness <- make_session_peer(inject_invalid = TRUE)
+        harness <- make_session_peer(
+            inject_invalid = TRUE,
+            on_run = function() selected <<- eplus_config("26.1.0")$dir
+        )
         ctx$job <- harness$peer
         session <- api_session__construct(ctx)
         on.exit(
@@ -3012,17 +3024,12 @@ describe("api", {
             },
             add = TRUE
         )
-        # Installation selection is observed without loading an optional engine.
-        local_mocked_bindings(use_eplus = function(directory) {
-            selected <<- directory
-            NULL
-        })
         # Establish the caller RNG explicitly, even when optional native tests are disabled.
         withr::local_seed(654L)
         seed <- .Random.seed
         first <- session$initialize(timeout = 2)
         expect_identical(first$step, 1L)
-        expect_identical(selected, "selected-installation")
+        expect_identical(selected, dir_selected)
         expect_identical(.Random.seed, seed)
         expect_identical(session$status()$identity$pipeline_pid, 2L)
         harness$state$alive <- FALSE
@@ -3084,7 +3091,10 @@ describe("api", {
             base <- tempfile("eplusr-session-frozen-invalid-")
             on.exit(unlink(base, recursive = TRUE), add = TRUE)
 
-            dir_a <- normalizePath(fake_eplus_install(file.path(base, "a"), ver = "26.1.0"))
+            dir_a <- normalizePath(fake_eplus_install(
+                file.path(base, "a"),
+                ver = "26.1.0"
+            ))
             root_b <- file.path(base, "b")
             dir_b <- normalizePath(fake_eplus_install(root_b, ver = "26.1.0"))
             exe_name <- paste0("energyplus", if (is_windows()) ".exe" else "")
@@ -3098,7 +3108,9 @@ describe("api", {
             ctx <- testapi__session_context()
             ctx$config$installation <- dir_a
             ctx$config$version <- "26.1.0"
-            harness <- make_session_peer(on_run = function() dispatched <<- TRUE)
+            harness <- make_session_peer(on_run = function() {
+                dispatched <<- TRUE
+            })
             ctx$job <- harness$peer
             session <- api_session__construct(ctx)
             on.exit(
@@ -3119,12 +3131,16 @@ describe("api", {
 
             # Case 2: installation A is replaced in-place with a different version
             file.create(file.path(dir_a, exe_name))
-            if (!is_windows()) Sys.chmod(file.path(dir_a, exe_name), "755")
+            if (!is_windows()) {
+                Sys.chmod(file.path(dir_a, exe_name), "755")
+            }
             writeLines("!IDD_Version 25.1.0", file.path(dir_a, "Energy+.idd"))
             ctx2 <- testapi__session_context()
             ctx2$config$installation <- dir_a
             ctx2$config$version <- "26.1.0"
-            harness2 <- make_session_peer(on_run = function() dispatched <<- TRUE)
+            harness2 <- make_session_peer(on_run = function() {
+                dispatched <<- TRUE
+            })
             ctx2$job <- harness2$peer
             session2 <- api_session__construct(ctx2)
             on.exit(
@@ -3143,6 +3159,58 @@ describe("api", {
             )
             expect_false(dispatched)
             expect_identical(eplus_config("26.1.0")$dir, dir_b)
+
+            # Case 3: missing frozen directory is rejected directly
+            ctx3 <- testapi__session_context()
+            ctx3$config$installation <- file.path(base, "missing-install")
+            ctx3$config$version <- "26.1.0"
+            session3 <- api_session__construct(ctx3)
+            on.exit(
+                {
+                    try(session3$close(), silent = TRUE)
+                    api_session__finalize(ctx3, session3)
+                },
+                add = TRUE
+            )
+            expect_error(
+                session3$initialize(timeout = 2),
+                class = "eplusr_error_miss_eplus_config"
+            )
+
+            # Case 4: executable symlink pointing to same-version installation B is rejected
+            if (!is_windows()) {
+                writeLines(
+                    "!IDD_Version 26.1.0",
+                    file.path(dir_a, "Energy+.idd")
+                )
+                expect_identical(unlink(file.path(dir_a, exe_name)), 0L)
+                expect_true(file.symlink(
+                    file.path(dir_b, exe_name),
+                    file.path(dir_a, exe_name)
+                ))
+                ctx4 <- testapi__session_context()
+                ctx4$config$installation <- dir_a
+                ctx4$config$version <- "26.1.0"
+                harness4 <- make_session_peer(on_run = function() {
+                    dispatched <<- TRUE
+                })
+                ctx4$job <- harness4$peer
+                session4 <- api_session__construct(ctx4)
+                on.exit(
+                    {
+                        harness4$state$alive <- FALSE
+                        try(session4$close(), silent = TRUE)
+                        api_session__finalize(ctx4, session4)
+                        harness4$close()
+                    },
+                    add = TRUE
+                )
+                expect_error(
+                    session4$initialize(timeout = 2),
+                    class = "eplusr_error_miss_eplus_config"
+                )
+                expect_false(dispatched)
+            }
         })
     })
 
@@ -3152,8 +3220,15 @@ describe("api", {
             on.exit(unlink(base, recursive = TRUE), add = TRUE)
 
             root_def <- file.path(base, "default")
-            dir_def <- normalizePath(fake_eplus_install(root_def, ver = "26.1.0"))
-            dir_exp <- normalizePath(fake_eplus_install(base, ver = "26.1.0", name = "explicit-26-1"))
+            dir_def <- normalizePath(fake_eplus_install(
+                root_def,
+                ver = "26.1.0"
+            ))
+            dir_exp <- normalizePath(fake_eplus_install(
+                base,
+                ver = "26.1.0",
+                name = "explicit-26-1"
+            ))
             model_path <- file.path(base, "model.idf")
             weather_path <- file.path(base, "weather.epw")
             writeLines("Version, 26.1;", model_path)
@@ -3192,8 +3267,13 @@ describe("api", {
             # Intercept branch initialization right after eplus_session() construction
             branch_install <- NULL
             local_mocked_bindings(
-                eplus_job = function(...) list(version = function() numeric_version("26.1.0")),
-                api_session__initialize = function(ctx, timeout = ctx$config$timeout) {
+                eplus_job = function(...) {
+                    list(version = function() numeric_version("26.1.0"))
+                },
+                api_session__initialize = function(
+                    ctx,
+                    timeout = ctx$config$timeout
+                ) {
                     branch_install <<- ctx$config$installation
                     api_session__error("stop after branch construction")
                 }
@@ -3201,7 +3281,15 @@ describe("api", {
 
             # Strict-hidden default installation must remain unregistered after replay branch construction
             expect_error(
-                api_replay__branch(ctx, history, list(), 1L, 0, 5, file.path(base, "b1")),
+                api_replay__branch(
+                    ctx,
+                    history,
+                    list(),
+                    1L,
+                    0,
+                    5,
+                    file.path(base, "b1")
+                ),
                 "stop after branch construction"
             )
             expect_identical(branch_install, dir_def)
@@ -3211,7 +3299,15 @@ describe("api", {
             suppressMessages(use_eplus(dir_exp))
             branch_install <- NULL
             expect_error(
-                api_replay__branch(ctx, history, list(), 1L, 0, 5, file.path(base, "b2")),
+                api_replay__branch(
+                    ctx,
+                    history,
+                    list(),
+                    1L,
+                    0,
+                    5,
+                    file.path(base, "b2")
+                ),
                 "stop after branch construction"
             )
             expect_identical(branch_install, dir_def)
@@ -4267,10 +4363,12 @@ describe("session-errors", {
     })
 
     test_that("worker death and startup expiry close the listener and preserve diagnostics", {
-        local_mocked_bindings(use_eplus = function(directory) NULL)
+        base <- tempfile("eplusr-startup-fail-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+        dir_selected <- normalizePath(fake_eplus_install(base, ver = "26.1.0"))
         for (mode in c("dead", "timeout")) {
             ctx <- testapi__session_context()
-            ctx$config$installation <- "selected-installation"
+            ctx$config$installation <- dir_selected
             alive <- mode == "timeout"
             # Model failure before the native worker can authenticate, without loading an engine.
             ctx$job <- R6::R6Class(
@@ -4969,7 +5067,10 @@ describe("replay", {
         with_clean_eplus_cache({
             inst_root <- tempfile("eplusr-replay-unit-")
             on.exit(unlink(inst_root, recursive = TRUE), add = TRUE)
-            inst_dir <- normalizePath(fake_eplus_install(inst_root, ver = "26.1.0"))
+            inst_dir <- normalizePath(fake_eplus_install(
+                inst_root,
+                ver = "26.1.0"
+            ))
             ctx <- list(
                 replay = list(model = "model.idf", weather = "weather.epw"),
                 config = list(
@@ -4979,7 +5080,11 @@ describe("replay", {
                     actuators = list()
                 )
             )
-            first <- list(step = 1L, values = numeric(), controller_state = NULL)
+            first <- list(
+                step = 1L,
+                values = numeric(),
+                controller_state = NULL
+            )
             terminal <- first
             terminal$step <- 2L
             phase <- "paused"
@@ -5005,7 +5110,9 @@ describe("replay", {
             )
             local_mocked_bindings(
                 eplus_session = function(...) branch,
-                api_replay__check_inputs = function(...) checked <<- checked + 1L
+                api_replay__check_inputs = function(...) {
+                    checked <<- checked + 1L
+                }
             )
             result <- api_replay__branch(
                 ctx,
