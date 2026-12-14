@@ -1132,14 +1132,14 @@ epgroup_run_models <- function(
 }
 # }}}
 # epgroup_trust_completed_models {{{
-# Unlock manifest-origin trust only for executed case models whose simulation
-# runs completed with exit_status == 0 (never the unexecuted ParametricJob seed,
-# never failed or killed runs, and zero overhead for already-trusted or
+# Unlock or refresh manifest-origin trust only for executed case models whose
+# simulation runs completed with exit_status == 0 (never the unexecuted
+# ParametricJob seed, never failed or killed runs, and zero overhead for
 # non-manifest jobs).
 epgroup_trust_completed_models <- function(private) {
     if (isTRUE(private$m_log$killed)) return(invisible(NULL))
     store <- private$m_model_store
-    if (is.null(store) || !store$has_untrusted_origin()) return(invisible(NULL))
+    if (is.null(store) || !store$has_manifest_origin()) return(invisible(NULL))
 
     res <- private$m_job
     if (!is.list(res) || is.data.frame(res) ||

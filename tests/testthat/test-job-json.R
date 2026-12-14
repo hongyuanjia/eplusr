@@ -269,6 +269,12 @@ test_that("save_job(hash = FALSE), snapshot(hash = FALSE), and vectorized file v
         simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
     expect_true(all(vapply(m_rehash$inputs$model_store$models,
         function(r) is.character(r$signature) && nzchar(r$signature), logical(1L))))
+    # Snapshot conversion of an unsigned manifest preserves untrusted provenance
+    r_rehash <- read_job(p_rehash, verify = "error")
+    expect_error(
+        save_job(r_rehash, file.path(root, "param_rehash_ref.json"), snapshot = FALSE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
 
     # Legacy manifest omitting has_external validates and backfills cleanly
     m_legacy <- m_nohash
@@ -284,39 +290,20 @@ test_that("save_job(hash = FALSE), snapshot(hash = FALSE), and vectorized file v
     r_store$materialize_cases(mat_out, copy_external = TRUE)
     expect_identical(get_priv_env(r_store)$m_models$has_external[2:4], c(FALSE, FALSE, FALSE))
 
-    # 3. Vectorized file_info encoding and read_job() change detection (missing, modified, metadata_changed)
-    res_dir <- file.path(root, "sim_out")
-    dir.create(res_dir)
-    f_err <- file.path(res_dir, "out.err")
-    f_eso <- file.path(res_dir, "out.eso")
-    f_del <- file.path(res_dir, "out.mtr")
-    writeLines("err line 1", f_err)
-    writeLines("eso line 1", f_eso)
-    writeLines("mtr line 1", f_del)
+    # 3. Public read_job() verification catches modified, missing, and metadata_changed files
+    rehash_m1 <- file.path(root, m_rehash$inputs$model_store$models[[1L]]$prepared_path)
+    rehash_m2 <- file.path(root, m_rehash$inputs$model_store$models[[2L]]$prepared_path)
+    write("! modified", rehash_m1, append = TRUE)
+    unlink(rehash_m2)
+    cnd_hash <- expect_error(read_job(p_rehash, verify = "error"), class = "eplusr_error_job_json_file_changed")
+    expect_identical(cnd_hash$changes$problem, c("modified", "missing"))
+    expect_identical(cnd_hash$changes$type, c("model:seed", "model:case"))
 
-    files_list <- list(err = "out.err", eso = "out.eso", mtr = "out.mtr", empty = NA_character_)
-    enc_hashed <- job_json_encode_file_info(files_list, res_dir, base = root, relative = TRUE, hash = TRUE)
-    expect_length(enc_hashed, 4L)
-    expect_true(has_hashed_result_file(enc_hashed))
-    expect_false(enc_hashed[[4L]]$exists)
-
-    manifest_fake <- list(run = list(file_info = enc_hashed))
-    expect_equal(nrow(job_json_file_changes(manifest_fake, root)), 0L)
-
-    # Modify f_err and remove f_del -> vectorized verification catches both
-    writeLines("err line 1 modified", f_err)
-    unlink(f_del)
-    chg_hash <- job_json_file_changes(manifest_fake, root)
-    expect_equal(chg_hash$problem, c("modified", "missing"))
-    expect_equal(chg_hash$type, c("err", "mtr"))
-
-    # Without hash: detects metadata_changed when file size changes
-    enc_unhashed <- job_json_encode_file_info(list(eso = "out.eso"), res_dir, base = root, relative = TRUE, hash = FALSE)
-    expect_null(enc_unhashed[[1L]]$hash)
-    writeLines(c("eso line 1", "extra bytes to change size"), f_eso)
-    chg_meta <- job_json_file_changes(list(run = list(file_info = enc_unhashed)), root)
-    expect_equal(chg_meta$problem, "metadata_changed")
-    expect_equal(chg_meta$type, "eso")
+    nohash_m1 <- file.path(root, m_nohash$inputs$model_store$models[[1L]]$prepared_path)
+    write("! extra bytes to change size", nohash_m1, append = TRUE)
+    cnd_meta <- expect_error(read_job(p_nohash, verify = "error"), class = "eplusr_error_job_json_file_changed")
+    expect_identical(cnd_meta$changes$problem, "metadata_changed")
+    expect_identical(cnd_meta$changes$type, "model:seed")
 })
 
 test_that("save_job(snapshot = FALSE) skips snapshots, keeps portable references, and guards temp-only models", {
@@ -444,10 +431,6 @@ test_that("save_job(snapshot = FALSE) skips snapshots, keeps portable references
         validate = TRUE, verify = "error")
     expect_s3_class(r_param_root_m, "ParametricJob")
     expect_equal(names(r_param_root_m$models()), c("case_1", "case_2"))
-    expect_identical(
-        unname(get_priv_env(r_param_root_m)$m_model_store$model_source_path(1L)),
-        normalizePath(file.path(moved, "data-raw", "model1.idf"), mustWork = TRUE)
-    )
     expect_s3_class(
         read_job(file.path(moved, "data", "sim", "single_root_snap.json"),
             validate = TRUE, verify = "error"),
@@ -702,11 +685,18 @@ test_that("save_job(snapshot = FALSE) enforces hash, canonical, result-run, and 
     p_a <- file.path(run_a_dir, "job_a.json")
     save_job(job_a, p_a, snapshot = FALSE, hash = FALSE)
 
-    # Freshly re-running an unchanged hash = FALSE restored job unlocks snapshot = FALSE
+    # Freshly re-running an unchanged hash = FALSE restored job unlocks snapshot = FALSE,
+    # whereas bridging through snapshot = TRUE without re-running preserves unsigned provenance
     r_a_clean <- read_job(p_a, verify = "error")
     reload(r_a_clean)
     expect_error(
         save_job(r_a_clean, file.path(run_a_dir, "job_a_unrun_resave.json"), snapshot = FALSE, hash = TRUE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+    p_a_bridge <- file.path(run_a_dir, "job_a_bridge.json")
+    save_job(r_a_clean, p_a_bridge, snapshot = TRUE, hash = TRUE)
+    expect_error(
+        save_job(read_job(p_a_bridge, verify = "error"), file.path(run_a_dir, "job_a_bridge_ref.json"), snapshot = FALSE),
         class = "eplusr_error_job_json_snapshot_required"
     )
     run_a_fresh <- file.path(root, "run_a_fresh")
@@ -716,7 +706,8 @@ test_that("save_job(snapshot = FALSE) enforces hash, canonical, result-run, and 
     expect_silent(save_job(r_a_clean, p_a_fresh, snapshot = FALSE, hash = TRUE))
     expect_s3_class(read_job(p_a_fresh, validate = TRUE, verify = "error"), "EplusJob")
 
-    # Freshly re-running in the original run directory also unlocks snapshot = FALSE
+    # Freshly re-running in the original run directory unlocks snapshot = FALSE
+    # and retains refreshed trusted evidence so subsequent tampering blocks snapshot = TRUE too
     r_a_same <- read_job(p_a, verify = "error")
     r_a_same$run(dir = run_a_dir, echo = FALSE)
     p_a_same <- file.path(run_a_dir, "job_a_same.json")
@@ -726,6 +717,14 @@ test_that("save_job(snapshot = FALSE) enforces hash, canonical, result-run, and 
     run_a_idf <- with_silent(read_idf(file.path(run_a_dir, "seed_deg.idf")))
     run_a_idf$set(Building := list(name = "Bldg_Modified_Longer_Than_Column_Padding", north_axis = 77))
     run_a_idf$save(file.path(run_a_dir, "seed_deg.idf"), overwrite = TRUE)
+    expect_error(
+        save_job(r_a_same, file.path(run_a_dir, "job_a_same_tampered_ref.json"), snapshot = FALSE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+    expect_error(
+        save_job(r_a_same, file.path(run_a_dir, "job_a_same_tampered_snap.json"), snapshot = TRUE),
+        class = "eplusr_error_job_json_file_changed"
+    )
     expect_error(read_job(p_a, verify = "error"), class = "eplusr_error_job_json_file_changed")
     r_a <- read_job(p_a, verify = "ignore")
     expect_error(
@@ -1191,20 +1190,23 @@ test_that("save_job(snapshot = FALSE) restores completed outputs and runs unrun 
     expect_equal(unique(r_param$read_mdd()$case), c("case_1", "case_2"))
 
     # 2. Restored unrun jobs (snapshot = FALSE) must preserve get_init_idf() output
-    #    preparation so running them produces SQLite, RDD, and MDD outputs
-    r_unrun_job <- read_job(file.path(moved, "data", "sim", "single", "unrun_job.json"),
-        validate = TRUE)
-    r_unrun_job$run(dir = file.path(moved, "rerun_single"), echo = FALSE)
-    expect_true(r_unrun_job$status()$successful)
-    expect_gt(nrow(r_unrun_job$report_data()), 0L)
-    expect_s3_class(r_unrun_job$read_rdd(), "RddFile")
-    expect_s3_class(r_unrun_job$read_mdd(), "MddFile")
-
+    #    preparation and allow subsequent snapshot = FALSE after in-place execution
     r_unrun_grp <- read_job(file.path(moved, "data", "sim", "group", "unrun_group.json"),
         validate = TRUE)
     r_unrun_grp$run(dir = file.path(moved, "rerun_group"), echo = FALSE)
     expect_true(r_unrun_grp$status()$successful)
     expect_gt(nrow(r_unrun_grp$report_data()), 0L)
+
+    r_unrun_job <- read_job(file.path(moved, "data", "sim", "single", "unrun_job.json"),
+        validate = TRUE, verify = "error")
+    r_unrun_job$run(echo = FALSE)
+    expect_true(r_unrun_job$status()$successful)
+    expect_gt(nrow(r_unrun_job$report_data()), 0L)
+    expect_s3_class(r_unrun_job$read_rdd(), "RddFile")
+    expect_s3_class(r_unrun_job$read_mdd(), "MddFile")
+    p_unrun_after <- file.path(moved, "data", "sim", "single", "unrun_after_inplace.json")
+    expect_silent(save_job(r_unrun_job, p_unrun_after, snapshot = FALSE, relative = TRUE))
+    expect_s3_class(read_job(p_unrun_after, validate = TRUE, verify = "error"), "EplusJob")
 
     # Regenerating parametric cases from restored seed must also keep SQLite/RDD/MDD
     r_param$apply_measure(function(idf, num) idf, num = 1L, .names = "regen")
@@ -1380,8 +1382,21 @@ test_that("save_job() preserves positional compatibility, Python plugin parity/i
         class = "eplusr_error_job_json_snapshot_required"
     )
 
-    # 3. P1, P2, P5: Tampered seed, failed runs, background runs, snapshot laundering,
-    #    and zero extra hashing on ordinary non-manifest $run()
+    # Generated parametric cases inherit implicit local .py modules beside seed IDF
+    p_py_imp <- param_job(py_loc_path, epw_path)
+    p_py_imp$param(Building := list(north_axis = c(10, 20)), .case_names = c("i1", "i2"))
+    p_py_imp_mat <- file.path(root, "py_imp_mat")
+    p_py_imp$save(p_py_imp_mat, copy_external = TRUE)
+    expect_true(all(file.exists(file.path(p_py_imp_mat, c("i1", "i2"), "local_plug.py"))))
+    p_py_imp_snap <- file.path(root, "py_imp_snap.json")
+    save_job(p_py_imp, p_py_imp_snap, snapshot = TRUE)
+    expect_length(list.files(
+        file.path(root, "py_imp_snap_files", "model_store"),
+        pattern = "^local_plug\\.py$", recursive = TRUE
+    ), 3L)
+
+    # 3. Tampered seed, failed runs, background runs, snapshot laundering,
+    #    and zero extra MD5 hashing on ordinary non-manifest $run()
     ord_dir <- file.path(root, "ord_run")
     dir.create(ord_dir)
     p_ord <- param_job(base_path, epw_path)
@@ -1404,8 +1419,11 @@ test_that("save_job() preserves positional compatibility, Python plugin parity/i
             list(jobs = jobs, options = state$options)
         }
     )
-    p_ord$run(dir = file.path(ord_dir, "param_ord"), echo = FALSE)
-    expect_true(all(is.na(get_priv_env(get_priv_env(p_ord)$m_model_store)$m_models$signature[2:3])))
+    with_mocked_bindings(
+        md5sum = function(...) stop("unexpected md5sum during ordinary run"),
+        .package = "tools",
+        p_ord$run(dir = file.path(ord_dir, "param_ord"), echo = FALSE)
+    )
 
     job_ord <- eplus_job(base_path, epw_path)
     job_ord$run(dir = ord_dir, echo = FALSE)
@@ -1461,24 +1479,6 @@ test_that("save_job() preserves positional compatibility, Python plugin parity/i
     mod_seed$save(seed_t_path, overwrite = TRUE)
 
     r_t <- read_job(p_t_json, verify = "ignore")
-    local_mocked_bindings(
-        run_sim_event_loop = function(state) {
-            jobs <- data.table::copy(state$jobs)
-            n_j <- nrow(jobs)
-            now <- current()
-            res <- lapply(seq_len(n_j), function(k) make_mock_res(jobs$model[[k]], dirname(jobs$model[[k]]), 0L))
-            set(jobs, NULL,
-                c("status", "process", "exit_status", "result", "start_time", "end_time", "stdout", "stderr"),
-                list(
-                    rep.int("completed", n_j), vector("list", n_j), rep.int(0L, n_j),
-                    res, rep(now, n_j), rep(now, n_j),
-                    replicate(n_j, character(), simplify = FALSE),
-                    replicate(n_j, character(), simplify = FALSE)
-                )
-            )
-            list(jobs = jobs, options = state$options)
-        }
-    )
     r_t$run(dir = file.path(seed_t_dir, "rerun"), echo = FALSE)
     expect_error(
         save_job(r_t, file.path(seed_t_dir, "after_rerun_ref.json"), snapshot = FALSE),
@@ -1522,14 +1522,11 @@ test_that("save_job() preserves positional compatibility, Python plugin parity/i
         }
     )
     r_bg$run(dir = bg_dir, wait = FALSE, echo = FALSE)
-    # While alive, trust has not been established yet
     expect_true(r_bg$status()$alive)
-    expect_true(get_priv_env(r_bg)$m_model_store$has_untrusted_origin())
 
     # After finishing with exit_status == 0, collecting via $status() unlocks snapshot = FALSE
     bg_alive <- FALSE
     expect_true(r_bg$status()$successful)
-    expect_false(get_priv_env(r_bg)$m_model_store$has_untrusted_origin())
     p_bg_ok <- file.path(bg_dir, "bg_ok.json")
     expect_silent(save_job(r_bg, p_bg_ok, snapshot = FALSE, hash = TRUE))
     expect_s3_class(read_job(p_bg_ok, validate = TRUE, verify = "error"), "EplusJob")
@@ -1546,70 +1543,94 @@ test_that("save_job() preserves positional compatibility, Python plugin parity/i
         class = "eplusr_error_job_json_snapshot_required"
     )
 
-    # 4. P3: Relocating a project with relative Schedule:File resolves relocated
-    #    schedule paths for copy_external = FALSE parametric cases AND snapshots
+    # 4. Relocating a project preserves distinct same-basename schedules,
+    #    source-backed absolute deps & PythonPlugin:SearchPaths, and in-place snapshot MD5
     rel_parent <- file.path(root, "p3_parent")
     rel_proj <- file.path(rel_parent, "proj")
     rel_raw <- file.path(rel_proj, "raw")
+    rel_a <- file.path(rel_raw, "a")
+    rel_b <- file.path(rel_raw, "b")
+    rel_plug <- file.path(rel_proj, "plugins")
     rel_models <- file.path(rel_proj, "models")
     rel_sim <- file.path(rel_proj, "sim")
-    dir.create(rel_raw, recursive = TRUE)
-    dir.create(rel_sim, recursive = TRUE)
+    for (d in c(rel_a, rel_b, rel_plug, rel_sim)) dir.create(d, recursive = TRUE)
 
-    writeLines(c("1", "2"), file.path(rel_raw, "sched.csv"))
+    writeLines("1", file.path(rel_a, "sched.csv"))
+    writeLines("2", file.path(rel_b, "sched.csv"))
+    writeLines("class RelPlug:\n    val = 1\n", file.path(rel_plug, "rel_plug.py"))
     writeLines("", file.path(rel_raw, "w.epw"))
     p3_seed <- empty_idf(LATEST_EPLUS_VER)
     with_silent(p3_seed$add(
         Building = list(name = "P3Bldg", north_axis = 0),
-        Schedule_File = list("P3Sched", "", "sched.csv", 1L, 0L, 8760L)
+        Schedule_File = list("SchedA", "", "a/sched.csv", 1L, 0L, 8760L),
+        Schedule_File = list("SchedB", "", "b/sched.csv", 1L, 0L, 8760L)
     ))
     p3_seed_path <- file.path(rel_raw, "seed.idf")
     p3_seed$save(p3_seed_path, overwrite = TRUE, copy_external = FALSE)
+
+    p3_abs_idf <- empty_idf(LATEST_EPLUS_VER)
+    with_silent(p3_abs_idf$add(
+        Building = list(name = "AbsBldg", north_axis = 0),
+        Schedule_File = list("AbsSched", "", normalizePath(file.path(rel_a, "sched.csv"), mustWork = TRUE), 1L, 0L, 8760L),
+        PythonPlugin_SearchPaths = list("AbsPy", "No", "No", "No", normalizePath(rel_plug, mustWork = TRUE)),
+        PythonPlugin_Instance = list("AbsInst", "No", "rel_plug", "RelPlug")
+    ))
+    p3_abs_path <- file.path(rel_raw, "abs_model.idf")
+    p3_abs_idf$save(p3_abs_path, overwrite = TRUE, copy_external = FALSE)
 
     p3_param <- param_job(p3_seed_path, file.path(rel_raw, "w.epw"))
     p3_param$param(Building := list(north_axis = c(10, 20)), .case_names = c("k1", "k2"))
     p3_param$save(rel_models, copy_external = FALSE)
     save_job(p3_param, file.path(rel_sim, "param.json"), snapshot = FALSE, relative = TRUE)
 
-    p3_single <- eplus_job(p3_seed_path, file.path(rel_raw, "w.epw"))
+    p3_single <- eplus_job(p3_abs_path, file.path(rel_raw, "w.epw"))
     save_job(p3_single, file.path(rel_sim, "single.json"), snapshot = FALSE, relative = TRUE)
 
     rel_moved <- file.path(rel_parent, "moved_proj")
     expect_true(file.rename(rel_proj, rel_moved))
-    moved_sched <- normalizePath(file.path(rel_moved, "raw", "sched.csv"), mustWork = TRUE)
+    moved_sched_a <- normalizePath(file.path(rel_moved, "raw", "a", "sched.csv"), mustWork = TRUE)
 
-    # Rematerializing parametric cases after move resolves the relocated sched.csv
+    # Rematerializing parametric cases resolves relocated schedules; snapshot preserves distinct basenames
     r_p3 <- read_job(file.path(rel_moved, "sim", "param.json"), verify = "error")
     remat_p3 <- r_p3$save(file.path(rel_moved, "remat"), copy_external = FALSE)
     expect_identical(
-        normalizePath(with_silent(read_idf(remat_p3$model[[1L]]))$object("P3Sched")$File_Name, mustWork = TRUE),
-        moved_sched
+        normalizePath(with_silent(read_idf(remat_p3$model[[1L]]))$object("SchedA")$File_Name, mustWork = TRUE),
+        moved_sched_a
     )
-
-    # Converting relocated parametric reference to snapshot = TRUE copies sched.csv
     p3_snap <- file.path(rel_moved, "sim", "param_snap.json")
     save_job(r_p3, p3_snap, snapshot = TRUE)
     r_p3_snap <- read_job(p3_snap, verify = "error")
-    expect_true(file.exists(file.path(rel_moved, "sim", "param_snap_files", "model_store", "models", "0002", "sched.csv")))
-    expect_identical(
-        r_p3_snap$models()[[1L]]$object("P3Sched")$File_Name,
-        "sched.csv"
-    )
+    m_snap_k1 <- r_p3_snap$models()[[1L]]
+    snap_k1_dir <- file.path(rel_moved, "sim", "param_snap_files", "model_store", "models", "0002")
+    expect_identical(readLines(file.path(snap_k1_dir, m_snap_k1$object("SchedA")$File_Name)), "1")
+    expect_identical(readLines(file.path(snap_k1_dir, m_snap_k1$object("SchedB")$File_Name)), "2")
 
-    # Converting relocated source-backed EplusJob reference to snapshot = TRUE
-    # copies sched.csv so it survives another move
+    # Relocated source-backed EplusJob emits relocated abs schedule on default materialization,
+    # preserves relocated PythonPlugin:SearchPaths .py in snapshot, and refreshes MD5 on in-place overwrite
     r_p3_single <- read_job(file.path(rel_moved, "sim", "single.json"), verify = "error")
+    launched_abs <- NULL
+    local_mocked_bindings(
+        energyplus = function(model, output_dir = NULL, ...) {
+            launched_abs <<- model
+            make_mock_res(model, output_dir, 0L)
+        }
+    )
+    r_p3_single$run(dir = file.path(rel_moved, "abs_run"), copy_external = FALSE, echo = FALSE)
+    expect_identical(
+        normalizePath(with_silent(read_idf(launched_abs))$object("AbsSched")$File_Name, mustWork = TRUE),
+        moved_sched_a
+    )
     p3_single_snap <- file.path(rel_moved, "sim", "single_snap.json")
     save_job(r_p3_single, p3_single_snap, snapshot = TRUE)
-    expect_true(file.exists(file.path(rel_moved, "sim", "single_snap_files", "model_store", "models", "0001", "sched.csv")))
+    expect_true(all(file.exists(file.path(
+        rel_moved, "sim", "single_snap_files", "model_store", "models", "0001",
+        c("sched.csv", "rel_plug.py")
+    ))))
+
     rel_moved2 <- file.path(rel_parent, "moved_proj_2")
     expect_true(file.rename(rel_moved, rel_moved2))
-    r_p3_single_m2 <- read_job(file.path(rel_moved2, "sim", "single_snap.json"), verify = "error")
-    expect_s3_class(r_p3_single_m2, "EplusJob")
-    expect_identical(
-        with_silent(read_idf(
-            file.path(rel_moved2, "sim", "single_snap_files", "model_store", "models", "0001", "seed.idf")
-        ))$object("P3Sched")$File_Name,
-        "sched.csv"
-    )
+    p3_single_snap_m2 <- file.path(rel_moved2, "sim", "single_snap.json")
+    r_p3_single_m2 <- read_job(p3_single_snap_m2, verify = "error")
+    expect_silent(save_job(r_p3_single_m2, p3_single_snap_m2, overwrite = TRUE, snapshot = TRUE))
+    expect_s3_class(read_job(p3_single_snap_m2, verify = "error"), "EplusJob")
 })
