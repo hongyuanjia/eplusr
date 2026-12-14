@@ -1628,14 +1628,28 @@ is_eplus_exe_in_dir <- function(dir, exe = NULL) {
     }
 }
 # }}}
-# Validate that an EnergyPlus executable resolves inside `dir`; when a symlink
-# escapes `dir` into another EnergyPlus installation, enforce EPLUSR_EPLUS_VERSIONS
-# before rejecting the mismatched executable.
+# Validate that an EnergyPlus executable belongs to a valid, allowed
+# installation: same-directory executables always pass; cross-directory
+# symlinks always enforce EPLUSR_EPLUS_VERSIONS and version equality, and
+# are rejected when `strict_dir = TRUE` or when `expected_exe` does not match
+# (e.g. a frozen session whose executable was swapped to another install).
 # validate_eplus_exe {{{
-validate_eplus_exe <- function(dir, exe = NULL) {
+validate_eplus_exe <- function(dir, exe = NULL, strict_dir = FALSE, expected_exe = NULL) {
     norm_dir <- normalizePath(dir, mustWork = TRUE)
     exe_path <- if (is.null(exe)) file.path(norm_dir, eplus_exe_name(norm_dir)) else exe
     resolved_exe <- normalizePath(exe_path, mustWork = TRUE)
+    same_path <- function(a, b) {
+        if (is_windows()) identical(tolower(a), tolower(b)) else identical(a, b)
+    }
+
+    if (!is.null(expected_exe) && !same_path(resolved_exe, expected_exe)) {
+        abort(paste0(
+            "EnergyPlus executable ", surround(exe_path),
+            " no longer resolves to frozen executable ", surround(expected_exe),
+            " (target: ", surround(resolved_exe), ")."
+        ), "miss_eplus_config")
+    }
+
     if (is_eplus_exe_in_dir(norm_dir, resolved_exe)) {
         return(resolved_exe)
     }
@@ -1645,6 +1659,12 @@ validate_eplus_exe <- function(dir, exe = NULL) {
         target_ver <- tryCatch(get_ver_from_eplus_path(resolved_dir), error = function(e) NULL)
         if (!is.null(target_ver)) {
             filter_eplus_allowed_ver(target_ver, requested = target_ver)
+            if (!isTRUE(strict_dir)) {
+                dir_ver <- tryCatch(get_ver_from_eplus_path(norm_dir), error = function(e) NULL)
+                if (!is.null(dir_ver) && identical(as.character(target_ver), as.character(dir_ver))) {
+                    return(resolved_exe)
+                }
+            }
         }
     }
     abort(paste0(
@@ -1670,7 +1690,8 @@ resolve_eplus_config <- function(eplus, fallback = eplus_config) {
 # optional expected version match, and allowlist rules, preserving existing
 # discovery provenance when the directory is already registered for its version.
 # resolve_eplus_dir_config {{{
-resolve_eplus_dir_config <- function(dir, register = TRUE, ver = NULL) {
+resolve_eplus_dir_config <- function(dir, register = TRUE, ver = NULL,
+                                     strict_exe = FALSE, expected_exe = NULL) {
     sync_eplus_discovery_state()
     if (!is_existing_dir(dir)) {
         if (isTRUE(register)) {
@@ -1700,7 +1721,7 @@ resolve_eplus_dir_config <- function(dir, register = TRUE, ver = NULL) {
         }
     }
     filter_eplus_allowed_ver(actual_ver, requested = actual_ver)
-    validate_eplus_exe(norm_dir)
+    validate_eplus_exe(norm_dir, strict_dir = strict_exe, expected_exe = expected_exe)
 
     if (is_registered_eplus_dir(actual_ver, norm_dir)) {
         return(.globals$eplus[[as.character(actual_ver)]])
@@ -1716,9 +1737,12 @@ resolve_eplus_dir_config <- function(dir, register = TRUE, ver = NULL) {
 # installations are never permanently promoted to "explicit" and invalid frozen
 # installations fail explicitly instead of silently switching installations.
 # with_eplus_dir_config {{{
-with_eplus_dir_config <- function(dir, expr, ver = NULL) {
+with_eplus_dir_config <- function(dir, expr, ver = NULL, expected_exe = NULL) {
     sync_eplus_discovery_state()
-    cfg <- resolve_eplus_dir_config(dir, register = FALSE, ver = ver)
+    cfg <- resolve_eplus_dir_config(
+        dir, register = FALSE, ver = ver,
+        strict_exe = is.null(expected_exe), expected_exe = expected_exe
+    )
     ver_chr <- as.character(cfg$version)
     prev_entry <- .globals$eplus[[ver_chr]]
     prev_source <- .globals$eplus_source[[ver_chr]]

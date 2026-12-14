@@ -3430,6 +3430,14 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
                 EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = ext_link),
                 class = "eplusr_error_eplus_version_not_allowed"
             )
+
+            # Same-version symlinked staging directory (e.g. wrapper/SDK tests) is accepted
+            stage_242 <- file.path(base, "stage-242")
+            dir.create(stage_242)
+            expect_true(file.symlink(real_242, file.path(stage_242, "energyplus")))
+            expect_true(file.symlink(file.path(dir_242, "Energy+.idd"), file.path(stage_242, "Energy+.idd")))
+            EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = stage_242)
+            expect_identical(seen_cmd, normalizePath(real_242, mustWork = TRUE))
             Sys.unsetenv("EPLUSR_EPLUS_DIRS")
         }
 

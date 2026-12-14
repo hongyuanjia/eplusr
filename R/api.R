@@ -1988,6 +1988,7 @@ eplus_session <- function(
     ctx <- new.env(parent = emptyenv())
     ctx$config <- list(
         installation = normalizePath(config$dir),
+        executable = validate_eplus_exe(config$dir),
         version = as.character(standardize_ver(config$version)),
         setup = backend$setup,
         variables = variables,
@@ -2249,16 +2250,21 @@ api_session__initialize <- function(ctx, timeout = ctx$config$timeout) {
         # Scope the constructor's frozen installation to job dispatch so
         # automatic or strict-hidden installations are never promoted to explicit
         # and invalid frozen installations fail explicitly.
-        with_eplus_dir_config(ctx$config$installation, ver = ctx$config$version, {
-            ctx$job$run(
-                dir = ctx$config$directory,
-                wait = FALSE,
-                echo = FALSE,
-                copy_external = TRUE,
-                readvars = FALSE,
-                backend = setup
-            )
-        })
+        with_eplus_dir_config(
+            ctx$config$installation,
+            ver = ctx$config$version,
+            expected_exe = ctx$config$executable,
+            {
+                ctx$job$run(
+                    dir = ctx$config$directory,
+                    wait = FALSE,
+                    echo = FALSE,
+                    copy_external = TRUE,
+                    readvars = FALSE,
+                    backend = setup
+                )
+            }
+        )
         ctx$process <- get_priv_env(ctx$job)$m_job
         deadline <- Sys.time() + timeout
         while (
@@ -3522,6 +3528,7 @@ api_replay__branch <- function(
     branch <- with_eplus_dir_config(
         ctx$config$installation,
         ver = ctx$config$version,
+        expected_exe = ctx$config$executable,
         eplus_session(
             ctx$replay$model,
             ctx$replay$weather,
