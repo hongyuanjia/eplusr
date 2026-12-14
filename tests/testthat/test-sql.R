@@ -818,22 +818,30 @@ test_that("Batch SQL helpers match single-case outputs identically on real Energ
     rd_single_1 <- get_sql_report_data(sql_path, index = 2L, case = "case_b", tz = "UTC")
     rd_single_2 <- get_sql_report_data(sql_path, index = 5L, case = "case_e", tz = "UTC")
     rd_batch <- sql_batch_report_data(sqls, index = idx, case = cases, tz = "UTC")
-    expect_equal(rd_batch, rbindlist(list(rd_single_1, rd_single_2)))
-    expect_equal(sql_batch_report_data(sqls[1L], index = idx[1L], case = cases[1L], tz = "UTC"), rd_single_1)
+    expect_identical(rd_batch, rbindlist(list(rd_single_1, rd_single_2)))
+    expect_identical(
+        sql_batch_report_data(
+            sqls[1L],
+            index = idx[1L],
+            case = cases[1L],
+            tz = "UTC"
+        ),
+        rd_single_1
+    )
 
     rd_all_single <- rbindlist(list(
         get_sql_report_data(sql_path, index = 2L, case = "case_b", all = TRUE, tz = "UTC"),
         get_sql_report_data(sql_path, index = 5L, case = "case_e", all = TRUE, tz = "UTC")
     ))
     rd_all_batch <- sql_batch_report_data(sqls, index = idx, case = cases, all = TRUE, tz = "UTC")
-    expect_equal(rd_all_batch, rd_all_single)
+    expect_identical(rd_all_batch, rd_all_single)
 
     rd_wide_single <- rbindlist(list(
         get_sql_report_data(sql_path, index = 2L, case = "case_b", wide = TRUE, tz = "UTC"),
         get_sql_report_data(sql_path, index = 5L, case = "case_e", wide = TRUE, tz = "UTC")
     ))
     rd_wide_batch <- sql_batch_report_data(sqls, index = idx, case = cases, wide = TRUE, tz = "UTC")
-    expect_equal(rd_wide_batch, rd_wide_single)
+    expect_identical(rd_wide_batch, rd_wide_single)
 
     # tabular_data parity: long and wide (including n_sql == 1L fast path)
     tab_long_1 <- get_sql_tabular_data(sql_path, index = 2L, case = "case_b", table_name = "Site and Source Energy")
