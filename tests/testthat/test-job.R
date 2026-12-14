@@ -115,10 +115,10 @@ test_that("Job methods", {
     )
 
     # can list all output files
-    expect_equal(length(job$list_files()), 57L)
-    expect_equal(length(job$list_files(full = TRUE)), 57L)
-    expect_equal(length(job$list_files(simplify = TRUE)), 23L)
-    expect_equal(length(job$list_files(simplify = TRUE, full = TRUE)), 23L)
+    expect_equal(length(job$list_files()), 59L)
+    expect_equal(length(job$list_files(full = TRUE)), 59L)
+    expect_equal(length(job$list_files(simplify = TRUE)), 24L)
+    expect_equal(length(job$list_files(simplify = TRUE, full = TRUE)), 24L)
     expect_equal(normalizePath(unique(dirname(job$list_files(simplify = TRUE, full = TRUE)))), job$output_dir())
 
     clean_wd(path_idf)
@@ -405,4 +405,235 @@ test_that("CLI job cancellation failures do not claim successful termination", {
     private$m_log <- list(backend = "cli")
     expect_false(job_kill(NULL, private))
     expect_false(isTRUE(private$m_log$killed))
+})
+
+test_that("Idf$run() and EplusJob$run() support output profiles, InitializationSummary, named presets, and CSV manifests", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) skip("Latest EnergyPlus is not installed.")
+
+    root <- tempfile("eplusr-job-output-profile-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
+    file.copy(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"), idf_path)
+    idf <- read_idf(idf_path)
+    had_ocf <- idf$is_valid_class("OutputControl:Files")
+
+    # Baseline "default" via named preset vector
+    profiles <- c(full = "default", light = "minimal")
+    dir_def <- file.path(root, "default")
+    job_def <- idf$run(NULL, dir = dir_def, echo = FALSE, output = profiles["full"])
+    expect_true(file.exists(file.path(dir_def, "1ZoneUncontrolled.eio")))
+    init_def <- job_def$tabular_data(report_name = "InitializationSummary")
+    expect_gt(nrow(init_def), 0L)
+
+    # "minimal" via named preset keeps InitializationSummary intact while omitting .eio
+    dir_min <- file.path(root, "minimal")
+    job_min <- idf$run(NULL, dir = dir_min, echo = FALSE, output = profiles["light"])
+    expect_identical(idf$is_valid_class("OutputControl:Files"), had_ocf)
+    expect_identical(
+        sort(list.files(dir_min)),
+        sort(c(
+            "1ZoneUncontrolled.idf",
+            "1ZoneUncontrolled.sql",
+            "1ZoneUncontrolled.err",
+            "1ZoneUncontrolled.rdd",
+            "1ZoneUncontrolled.mdd"
+        ))
+    )
+    expect_identical(
+        job_min$tabular_data(report_name = "InitializationSummary"),
+        init_def
+    )
+    expect_s3_class(job_min$errors(), "ErrFile")
+    expect_s3_class(job_min$read_rdd(), "RddFile")
+    expect_s3_class(job_min$report_data(), "data.table")
+
+    # save_job() / read_job(verify = "error") stays consistent with kept inventory
+    manifest <- file.path(dir_min, "job.json")
+    save_job(job_min, manifest)
+    restored <- read_job(manifest, validate = TRUE, verify = "error")
+    expect_identical(
+        sort(restored$list_files(simplify = TRUE)),
+        sort(job_min$list_files(simplify = TRUE))
+    )
+
+    # Re-running with "bare" preserves InitializationSummary without leaving .eio
+    dir_bare <- file.path(root, "bare")
+    job_min$run(NULL, dir = dir_bare, echo = FALSE, output = "bare")
+    expect_identical(
+        sort(list.files(dir_bare)),
+        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.sql", "1ZoneUncontrolled.err"))
+    )
+    expect_identical(
+        job_min$tabular_data(report_name = "InitializationSummary"),
+        init_def
+    )
+
+    # Native CSVs with readvars = FALSE are tracked in list_files() and verified by read_job()
+    dir_csv <- file.path(root, "csv_norv")
+    job_csv <- eplus_job(idf_path, NULL)
+    job_csv$run(dir = dir_csv, echo = FALSE, output = "csv", readvars = FALSE)
+    expect_identical(
+        sort(job_csv$list_files(simplify = TRUE)),
+        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.csv", "1ZoneUncontrolledMeter.csv"))
+    )
+    m_csv <- file.path(dir_csv, "job_csv.json")
+    save_job(job_csv, m_csv)
+    expect_no_error(read_job(m_csv, validate = TRUE, verify = "error"))
+    unlink(file.path(dir_csv, "1ZoneUncontrolled.csv"), expand = FALSE)
+    expect_error(read_job(m_csv, validate = TRUE, verify = "error"))
+
+    # Re-running minimal -> csv in the same dir must reject stale .sql/.rdd/.err (sync & bg)
+    dir_stale <- file.path(root, "same_dir_stale")
+    job_stale <- eplus_job(idf_path, NULL)
+    job_stale$run(dir = dir_stale, echo = FALSE, output = "minimal")
+    expect_gt(nrow(job_stale$report_data()), 0L)
+    job_stale$run(dir = dir_stale, echo = FALSE, output = "csv")
+    expect_true(file.exists(file.path(dir_stale, "1ZoneUncontrolled.sql")))
+    expect_error(job_stale$report_data(), class = "eplusr_error_missing_output_file")
+    expect_error(job_stale$read_rdd(), class = "eplusr_error_missing_output_file")
+    expect_error(job_stale$errors(), class = "eplusr_error_missing_output_file")
+    expect_error(job_stale$locate_output(".sql", strict = TRUE), class = "eplusr_error_missing_output_file")
+    expect_true(file.exists(job_stale$locate_output(".csv", strict = TRUE)))
+
+    if (eplus_bg_has_output()) {
+        job_stale$run(dir = dir_stale, wait = FALSE, echo = FALSE, output = "csv")
+        while (job_stale$status()$alive) Sys.sleep(0.1)
+        expect_true(job_stale$status()$successful)
+        expect_error(job_stale$report_data(), class = "eplusr_error_missing_output_file")
+    }
+
+    # Cross-version parity when a pre-9.4 EnergyPlus (e.g. 9.3.0) is also installed
+    if (is_avail_eplus("9.3.0")) {
+        idf93_path <- file.path(root, "1ZoneUncontrolled93.idf")
+        file.copy(path_eplus_example("9.3.0", "1ZoneUncontrolled.idf"), idf93_path)
+        dir_93 <- file.path(root, "minimal_93")
+        job93 <- eplus_job(idf93_path, NULL)
+        job93$run(dir = dir_93, echo = FALSE, output = "minimal")
+        expect_identical(
+            sort(list.files(dir_93)),
+            sort(c(
+                "1ZoneUncontrolled93.idf",
+                "1ZoneUncontrolled93.sql",
+                "1ZoneUncontrolled93.err",
+                "1ZoneUncontrolled93.rdd",
+                "1ZoneUncontrolled93.mdd"
+            ))
+        )
+        m93 <- file.path(dir_93, "job93.json")
+        save_job(job93, m93)
+        expect_no_error(read_job(m93, validate = TRUE, verify = "error"))
+    }
+
+    # Failed synchronous CLI rerun invalidates previous successful result & report_data()
+    dir_fail <- file.path(root, "sync_cli_fail")
+    dir.create(dir_fail)
+    dep_csv <- file.path(dir_fail, "model.csv")
+    writeLines(c("Val", rep("1", 8760L)), dep_csv)
+    idf_fail <- read_idf(idf_path)
+    idf_fail$add(
+        Schedule_File = list(
+            Name = "FailSched",
+            File_Name = dep_csv,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    model_fail <- file.path(root, "model.idf")
+    idf_fail$save(model_fail, overwrite = TRUE, copy_external = FALSE)
+    job_fail <- eplus_job(model_fail, NULL)
+    job_fail$run(dir = dir_fail, echo = FALSE, output = "minimal")
+    expect_true(job_fail$status()$successful)
+    expect_gt(nrow(job_fail$report_data()), 0L)
+    expect_error(
+        job_fail$run(dir = dir_fail, echo = FALSE, output = "variable"),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_false(job_fail$status()$successful)
+    expect_warning(
+        expect_error(job_fail$report_data(), class = "eplusr_error_missing_output_file"),
+        "Simulation ended with errors"
+    )
+    m_fail <- file.path(dir_fail, "job_fail.json")
+    save_job(job_fail, m_fail)
+    expect_false(read_job(m_fail, validate = TRUE)$status()$successful)
+
+    # Single-job copy_external = TRUE preserves distinct same-basename external schedules
+    dir_dup_out <- file.path(root, "dup_sched_out")
+    dir_dup_oth <- file.path(root, "dup_sched_oth")
+    dir.create(dir_dup_out)
+    dir.create(dir_dup_oth)
+    sched_out <- file.path(dir_dup_out, "sched.csv")
+    sched_oth <- file.path(dir_dup_oth, "sched.csv")
+    writeLines(c("Val", rep("0.1", 8760L)), sched_out)
+    writeLines(c("Val", rep("0.2", 8760L)), sched_oth)
+    idf_dup <- read_idf(idf_path)
+    idf_dup$add(
+        Schedule_File = list(Name = "SOut", File_Name = sched_out, Column_Number = 1L, Rows_to_Skip_at_Top = 1L),
+        Schedule_File = list(Name = "SOth", File_Name = sched_oth, Column_Number = 1L, Rows_to_Skip_at_Top = 1L)
+    )
+    model_dup <- file.path(root, "dup_sched.idf")
+    idf_dup$save(model_dup, overwrite = TRUE, copy_external = FALSE)
+    job_dup <- eplus_job(model_dup, NULL)
+    job_dup$run(dir = dir_dup_out, copy_external = TRUE, echo = FALSE, output = "bare")
+    expect_true(job_dup$status()$successful)
+    expect_identical(readLines(sched_out, n = 2L), c("Val", "0.1"))
+    dup_saved <- read_idf(file.path(dir_dup_out, "dup_sched.idf"))
+    expect_identical(
+        normalizePath(dup_saved$object("SOut")$File_Name, mustWork = TRUE),
+        normalizePath(sched_out, mustWork = TRUE)
+    )
+    expect_identical(
+        readLines(file.path(dir_dup_out, dup_saved$object("SOth")$File_Name), n = 2L),
+        c("Val", "0.2")
+    )
+
+    # Strict locate_output() excludes copied resource inputs (e.g. model.txt)
+    dir_txt_src <- file.path(root, "txt_src")
+    dir_txt_run <- file.path(root, "txt_run")
+    dir.create(dir_txt_src)
+    dir.create(dir_txt_run)
+    sched_txt <- file.path(dir_txt_src, "model.txt")
+    writeLines(c("Val", rep("1", 8760L)), sched_txt)
+    idf_txt <- read_idf(idf_path)
+    idf_txt$add(
+        Schedule_File = list(
+            Name = "TxtSched",
+            File_Name = sched_txt,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    model_txt <- file.path(dir_txt_src, "model.idf")
+    idf_txt$save(model_txt, overwrite = TRUE, copy_external = FALSE)
+    job_txt <- eplus_job(model_txt, NULL)
+    job_txt$run(dir = dir_txt_run, copy_external = TRUE, echo = FALSE, output = "bare")
+    expect_true(job_txt$status()$successful)
+    expect_true(file.exists(file.path(dir_txt_run, "model.txt")))
+    expect_error(
+        job_txt$locate_output(".txt", strict = TRUE),
+        class = "eplusr_error_missing_output_file"
+    )
+
+    # Pre-existing destination IDF symlink pointing outside dir is rejected before materialization
+    if (!is_windows()) {
+        dir_sym_out <- file.path(root, "sym_dest_out")
+        dir.create(dir_sym_out)
+        outside_idf <- file.path(root, "outside_target.idf")
+        writeLines("! outside target must remain untouched", outside_idf)
+        sym_dst <- file.path(dir_sym_out, basename(idf_path))
+        if (isTRUE(suppressWarnings(file.symlink(outside_idf, sym_dst)))) {
+            job_sym <- eplus_job(idf_path, NULL)
+            expect_error(
+                job_sym$run(dir = dir_sym_out, echo = FALSE, output = "bare"),
+                class = "eplusr_error_output_file_collision"
+            )
+            expect_identical(
+                readLines(outside_idf),
+                "! outside target must remain untouched"
+            )
+        }
+    }
 })

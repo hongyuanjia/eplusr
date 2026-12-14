@@ -8888,7 +8888,6 @@ resolve_idf_external_link <- function(idd_env, idf_env, old, new, copy = TRUE) {
     # track basenames already residing directly in new_dir so copied files
     # cannot overwrite an existing in-dir dependency with the same basename
     in_dir_bnames <- tolower(basename(unique(val$path[val$exist & val$same_dir])))
-
     # find files to copy
     val <- val[exist == TRUE & same_dir == FALSE]
 
@@ -8978,6 +8977,7 @@ resolve_idf_external_link <- function(idd_env, idf_env, old, new, copy = TRUE) {
             if (length(need_copy)) {
                 c_src <- copy_src[need_copy]
                 c_dest <- copy_dest[need_copy]
+                run__assert_safe_copy(c_src, c_dest, "external resource")
                 c_dirs <- unique(dirname(c_dest))
                 miss_d <- c_dirs[!dir.exists(c_dirs)]
                 for (d in miss_d) {

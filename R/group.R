@@ -101,11 +101,17 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
         #'        with each model's name under `dir` when simulation. If `FALSE`,
         #'        all models are saved in `dir` when simulation. Default:
         #'        `TRUE`.
-        #' @param readvars If `TRUE`, the `ReadVarESO` post-processor will run
+        #' @param readvars If `TRUE`, the `ReadVarsESO` post-processor will run
         #'        to generate CSV files from the ESO output. Since those CSV
         #'        files are never used when extracting simulation data in eplusr,
         #'        setting it to `FALSE` can speed up the simulation if there are
-        #'        hundreds of output variables or meters. Default: `TRUE`.
+        #'        hundreds of output variables or meters. When omitted, the
+        #'        effective default follows `output`: `TRUE` for `"default"` and
+        #'        custom profiles requesting `"csv"`, `"variable"`, `"meter"`,
+        #'        or `"rvaudit"`, and `FALSE` for `"minimal"`, `"bare"`, and
+        #'        other custom profiles. Passing `TRUE` or `FALSE` explicitly
+        #'        overrides whether `ReadVarsESO` runs without changing which
+        #'        output file types `output` retains.
         #'
         #' @return The `EplusGroupJob` object itself, invisibly.
         #'
@@ -145,6 +151,23 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
         #'   Inspect API identity and stop metadata with `$status()` (the `job_status`
         #'   table for group jobs). Job orchestration may use additional R processes.
         #'   Foreground caller conditions update the job status before being rethrown.
+        #' @param output Simulation output profile controlling which EnergyPlus
+        #'   output files are moved from the temporary simulation directory into
+        #'   `dir` and which post-processors run: `"default"` (all native
+        #'   outputs, backward-compatible default), `"minimal"` (`c("sql", "err",
+        #'   "rdd", "mdd")`, defaulting `readvars` to `FALSE` unless explicitly
+        #'   supplied and skipping `HVAC_Diagram`), `"bare"` (`c("sql", "err")`,
+        #'   defaulting `readvars` to `FALSE` unless explicitly supplied and
+        #'   skipping `HVAC_Diagram`), or a non-empty character vector of output
+        #'   types (e.g. `c("sql", "err", "eio")`; see [energyplus()] for all
+        #'   supported types and aliases). On EnergyPlus v9.4+,
+        #'   `OutputControl:Files` is configured in the temporary simulation
+        #'   copy of each IDF; for non-default profiles, pre-existing files in
+        #'   `dir` are not speculatively cleaned before running, only requested
+        #'   outputs produced in the temporary simulation directory are moved
+        #'   into `dir` (overwriting matching non-protected outputs), and
+        #'   execution aborts before overwriting protected input models,
+        #'   weather files, or external dependencies. Default: `"default"`.
         #'
         run = function(
             dir = NULL,
@@ -154,8 +177,10 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
             echo = wait,
             separate = TRUE,
             readvars = TRUE,
-            backend = "cli"
+            backend = "cli",
+            output = "default"
         ) {
+            if (!missing(readvars)) assert_flag(readvars)
             epgroup_run(
                 self,
                 private,
@@ -165,8 +190,9 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
                 copy_external,
                 echo,
                 separate,
-                readvars,
-                backend
+                if (missing(readvars)) NULL else readvars,
+                backend,
+                output
             )
         },
         # }}}
@@ -338,25 +364,27 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
         #' | 36  | `mtd`        | EnergyPlus meter details                                              |
         #' | 37  | `mtr`        | EnergyPlus meter output                                               |
         #' | 38  | `perflog`    | EnergyPlus log for `PerformancePrecisionTradeoffs                     |
-        #' | 39  | `rdd`        | EnergyPlus report variable names                                      |
-        #' | 40  | `rvaudit`    | ReadVarsESO input echo                                                |
-        #' | 41  | `sci`        | EnergyPlus cost benefit calculation information                       |
-        #' | 42  | `screen`     | EnergyPlus window screen transmittance map output                     |
-        #' | 43  | `shading`    | EnergyPlus surface shading CSV output                                 |
-        #' | 44  | `shd`        | EnergyPlus surface shading combination report                         |
-        #' | 45  | `slab_ger`   | Slab error summary                                                    |
-        #' | 46  | `slab_gtp`   | Slab ground temperature output                                        |
-        #' | 47  | `slab_out`   | Slab IDF output                                                       |
-        #' | 48  | `sln`        | EnergyPlus `Output:Surfaces:List, Lines` output                       |
-        #' | 49  | `sqlite`     | EnergyPlus SQLite output                                              |
-        #' | 50  | `sqlite_err` | EnergyPlus SQLite error summary                                       |
-        #' | 51  | `ssz`        | EnergyPlus system sizing outputs in CSV, TAB or TXT format            |
-        #' | 52  | `svg`        | HVAC-Diagram HVAC diagram output                                      |
-        #' | 53  | `table`      | EnergyPlus tabular outputs in CSV, TAB, TXT, HTM, or XML format       |
-        #' | 54  | `variable`   | EnergyPlus report variable CSV output                                 |
-        #' | 55  | `wrl`        | EnergyPlus `Output:Surfaces:List, VRML` output                        |
-        #' | 56  | `zsz`        | EnergyPlus system sizing outputs in CSV, TAB or TXT format            |
-        #' | 57  | `resource`   | External file resources used for the simulation, e.g. `Schedule:File` |
+        #' | 39  | `psz`        | EnergyPlus plant component sizing outputs in CSV, TAB or TXT format   |
+        #' | 40  | `rdd`        | EnergyPlus report variable names                                      |
+        #' | 41  | `rvaudit`    | ReadVarsESO input echo                                                |
+        #' | 42  | `sci`        | EnergyPlus cost benefit calculation information                       |
+        #' | 43  | `screen`     | EnergyPlus window screen transmittance map output                     |
+        #' | 44  | `shading`    | EnergyPlus surface shading CSV output                                 |
+        #' | 45  | `shd`        | EnergyPlus surface shading combination report                         |
+        #' | 46  | `slab_ger`   | Slab error summary                                                    |
+        #' | 47  | `slab_gtp`   | Slab ground temperature output                                        |
+        #' | 48  | `slab_out`   | Slab IDF output                                                       |
+        #' | 49  | `sln`        | EnergyPlus `Output:Surfaces:List, Lines` output                       |
+        #' | 50  | `spsz`       | EnergyPlus space sizing outputs in CSV, TAB or TXT format             |
+        #' | 51  | `sqlite`     | EnergyPlus SQLite output                                              |
+        #' | 52  | `sqlite_err` | EnergyPlus SQLite error summary                                       |
+        #' | 53  | `ssz`        | EnergyPlus system sizing outputs in CSV, TAB or TXT format            |
+        #' | 54  | `svg`        | HVAC-Diagram HVAC diagram output                                      |
+        #' | 55  | `table`      | EnergyPlus tabular outputs in CSV, TAB, TXT, HTM, or XML format       |
+        #' | 56  | `variable`   | EnergyPlus report variable CSV output                                 |
+        #' | 57  | `wrl`        | EnergyPlus `Output:Surfaces:List, VRML` output                        |
+        #' | 58  | `zsz`        | EnergyPlus zone sizing outputs in CSV, TAB or TXT format              |
+        #' | 59  | `resource`   | External file resources used for the simulation, e.g. `Schedule:File` |
         #'
         #' @param which An integer vector of the indexes or a character vector
         #' or names of parametric simulations. If `NULL`, results of all
@@ -953,13 +981,14 @@ epgroup_run <- function(
     copy_external = FALSE,
     echo = wait,
     separate = TRUE,
-    readvars = TRUE,
-    backend = "cli"
+    readvars = NULL,
+    backend = "cli",
+    output = "default"
 ) {
     private$m_model_store$assert_cases_valid()
     private$log_new_uuid()
 
-    epgroup_run_models(self, private, output_dir, wait, force, copy_external, echo, separate, readvars, backend)
+    epgroup_run_models(self, private, output_dir, wait, force, copy_external, echo, separate, readvars, backend, output)
 }
 # }}}
 # epgroup_run_models {{{
@@ -973,8 +1002,9 @@ epgroup_run_models <- function(
     copy_external = FALSE,
     echo = wait,
     separate = TRUE,
-    readvars = TRUE,
-    backend = "cli"
+    readvars = NULL,
+    backend = "cli",
+    output = "default"
 ) {
     configuration <- run__backend(backend)
     backend <- configuration$engine
@@ -982,7 +1012,8 @@ epgroup_run_models <- function(
     assert_flag(wait)
     assert_flag(echo)
     assert_flag(separate)
-    assert_flag(readvars)
+    assert_flag(readvars, null.ok = TRUE)
+    profile <- run__output_profile(output, readvars = readvars)
 
     store <- private$m_model_store
     store$assert_cases_valid()
@@ -1045,10 +1076,21 @@ epgroup_run_models <- function(
         }
     }
 
+    # Preserve unresolved destination basenames so pre-existing symlinks and
+    # duplicate model destinations are rejected before materializing any file.
     if (separate) {
-        path_group <- normalizePath(file.path(output_dir, tools::file_path_sans_ext(nms), nms), mustWork = FALSE)
+        path_group <- file.path(output_dir, tools::file_path_sans_ext(nms), nms)
     } else {
-        path_group <- normalizePath(file.path(output_dir, nms), mustWork = FALSE)
+        path_group <- file.path(output_dir, nms)
+    }
+
+    if (anyDuplicated(run__path_key(path_group))) {
+        run__assert_safe_copy(store$case_model_paths(), path_group, "input model")
+        abort(
+            paste0("Duplication found in the combination of 'model' and 'output_dir'. ",
+                "One model could not be run in the same output directory multiple times simultaneously."),
+            "duplicated_sim"
+        )
     }
 
     materialized <- store$materialize_cases(path_group, copy_external = copy_external)
@@ -1071,7 +1113,7 @@ epgroup_run_models <- function(
     }
 
     options <- list(num_parallel = eplusr_option("num_parallel"), echo = echo,
-        expand_obj = TRUE, readvars = readvars,
+        expand_obj = TRUE, readvars = profile$readvars, output = profile,
         backend = backend, api_setup = api_setup)
     state <- list(jobs = jobs, options = options)
     # Keep input metadata for a background orchestration process that exits without a result.
@@ -1079,32 +1121,29 @@ epgroup_run_models <- function(
 
     failure <- NULL
     if (wait) {
-        # Keep case inputs and failure metadata even when the foreground event loop cannot return.
+        # Keep case inputs and failure metadata with empty output inventories
+        # whenever the foreground event loop aborts before returning.
         capture <- function(condition) {
             failure <<- condition
             interrupted <- inherits(condition, "interrupt")
             private$m_log$killed <- interrupted
-            result <- run__api_failed_state(state, condition, interrupted)
-            result$jobs$result <- lapply(result$jobs$result, function(entry) {
-                entry$api$stop_reason <- if (interrupted) {
-                    "interrupt"
-                } else {
-                    "pipeline_error"
-                }
-                entry
-            })
-            result
-        }
-        private$m_job <- if (backend == "api") {
-            tryCatch(
-                run_sim_event_loop(state),
-                error = capture,
-                interrupt = capture
+            run__failed_state(
+                state,
+                condition,
+                function(cond, dir, weather, term, ep_exe = NULL) {
+                    run__capture_failure(backend, cond, dir, weather, term, eplus = ep_exe)
+                },
+                terminated = interrupted,
+                exit_code = if (interrupted) 130L else 1L
             )
-        } else {
-            run_sim_event_loop(state)
         }
+        private$m_job <- tryCatch(
+            run_sim_event_loop(state),
+            error = capture,
+            interrupt = capture
+        )
     } else {
+        state <- run__prepare_multi_protection(state)
         # always echo in order to catch standard output and error
         state$options$echo <- TRUE
         private$m_job <- callr::r_bg(
@@ -1725,7 +1764,14 @@ epgroup_resolve_outputs <- function(self, private, which = NULL, suffix = NULL,
         }
 
         if (strict && length(paths)) {
-            miss <- collapse::whichv(file.exists(paths), FALSE)
+            # Verify both disk existence and the latest run's per-case file
+            # inventory so stale files from an earlier run in the same dir are rejected.
+            res_list <- jobs$result
+            in_inv <- vlapply(seq_along(paths), function(i) {
+                res_i <- if (is.null(res_list)) NULL else res_list[[i]]
+                run__inventory_has_output(res_i, paths[[i]])
+            })
+            miss <- collapse::whichv(in_inv & file.exists(paths), FALSE)
             if (length(miss)) {
                 msg <- collapse::ss(jobs, miss, check = FALSE)[,
                     get_sim_status_string("MISSING", index, model, weather)

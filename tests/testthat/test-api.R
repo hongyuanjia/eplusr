@@ -2903,21 +2903,26 @@ describe("api", {
         expect_error(session$resume(), "paused")
         session$close()
     })
-    test_that("session handshakes authenticate before decoding and retain their selected installation", {
-        ctx <- testapi__session_context()
-        ctx$config$installation <- "selected-installation"
-        clients <- list()
-        alive <- TRUE
-        selected <- NULL
-        # Reconstruct rejected raw and decoded greetings before the legitimate worker handshake.
+    # Construct a lightweight in-process R6 peer that completes the session
+    # handshake over localhost without launching an EnergyPlus engine.
+    make_session_peer <- function(on_run = NULL, inject_invalid = FALSE) {
+        state <- new.env(parent = emptyenv())
+        state$clients <- list()
+        state$alive <- TRUE
         peer <- R6::R6Class(
             "SessionProtocolPeer",
             cloneable = FALSE,
             public = list(
                 # Queue complete frames before the caller begins its event loop.
                 run = function(..., backend) {
+                    if (!is.null(on_run)) {
+                        on_run()
+                    }
                     settings <- environment(backend)$settings
-                    for (index in seq_len(3L)) {
+                    indices <- if (isTRUE(inject_invalid)) seq_len(3L) else 3L
+                    state$clients <- vector("list", length(indices))
+                    for (slot in seq_along(indices)) {
+                        index <- indices[[slot]]
                         valid <- index > 1L
                         connection <- socketConnection(
                             "127.0.0.1",
@@ -2926,7 +2931,7 @@ describe("api", {
                             open = "a+b",
                             timeout = 2
                         )
-                        clients[[length(clients) + 1L]] <<- connection
+                        state$clients[[slot]] <- connection
                         writeBin(
                             if (valid) {
                                 charToRaw(settings$token)
@@ -2966,7 +2971,7 @@ describe("api", {
                     }
                     private$m_job <- list(
                         # Model a live pipeline while the deterministic handshake is consumed.
-                        is_alive = function() alive,
+                        is_alive = function() state$alive,
                         # Expose a plain pipeline identity without any native process ownership.
                         get_pid = function() 2L
                     )
@@ -2982,36 +2987,332 @@ describe("api", {
             ),
             private = list(m_job = NULL)
         )$new()
-        ctx$job <- peer
+        list(
+            peer = peer,
+            state = state,
+            close = function() {
+                state$alive <- FALSE
+                for (connection in state$clients) {
+                    if (!is.null(connection)) {
+                        try(close(connection), silent = TRUE)
+                    }
+                }
+            }
+        )
+    }
+
+    test_that("session handshakes authenticate before decoding and retain their selected installation", {
+        base <- tempfile("eplusr-handshake-install-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+        dir_selected <- normalizePath(fake_eplus_install(base, ver = "26.1.0"))
+        ctx <- testapi__session_context()
+        ctx$config$installation <- dir_selected
+        selected <- NULL
+        # Reconstruct rejected raw and decoded greetings before the legitimate worker handshake.
+        harness <- make_session_peer(
+            inject_invalid = TRUE,
+            on_run = function() selected <<- eplus_config("26.1.0")$dir
+        )
+        ctx$job <- harness$peer
         session <- api_session__construct(ctx)
         on.exit(
             {
-                alive <- FALSE
+                harness$state$alive <- FALSE
                 try(session$close(), silent = TRUE)
                 api_session__finalize(ctx, session)
-                for (connection in clients) {
-                    try(close(connection), silent = TRUE)
-                }
+                harness$close()
             },
             add = TRUE
         )
-        # Installation selection is observed without loading an optional engine.
-        local_mocked_bindings(use_eplus = function(directory) {
-            selected <<- directory
-            NULL
-        })
         # Establish the caller RNG explicitly, even when optional native tests are disabled.
         withr::local_seed(654L)
         seed <- .Random.seed
         first <- session$initialize(timeout = 2)
         expect_identical(first$step, 1L)
-        expect_identical(selected, "selected-installation")
+        expect_identical(selected, dir_selected)
         expect_identical(.Random.seed, seed)
         expect_identical(session$status()$identity$pipeline_pid, 2L)
-        alive <- FALSE
+        harness$state$alive <- FALSE
         session$close()
         api_session__finalize(ctx, session)
         expect_false(exists(ctx$id, api_session__registry, inherits = FALSE))
+    })
+
+    test_that("session initialization scopes frozen installation to dispatch under strict mode", {
+        with_clean_eplus_cache({
+            base <- tempfile("eplusr-session-strict-")
+            on.exit(unlink(base, recursive = TRUE), add = TRUE)
+            dir_def <- normalizePath(fake_eplus_install(base, ver = "26.1.0"))
+
+            local_mocked_bindings(
+                eplus_default_path = mock_eplus_default_path(base)
+            )
+
+            # Discover default installation before strict mode is enabled
+            cfg <- eplus_config("26.1")
+            expect_identical(cfg$dir, dir_def)
+
+            # Enabling strict mode before $initialize() must not promote the
+            # frozen default installation to "explicit" after dispatch or close.
+            Sys.setenv(EPLUSR_STRICT = "true")
+            ctx <- testapi__session_context()
+            ctx$config$installation <- dir_def
+            dispatched_dir <- NULL
+            harness <- make_session_peer(on_run = function() {
+                dispatched_dir <<- eplus_config("26.1.0")$dir
+            })
+            ctx$job <- harness$peer
+            session <- api_session__construct(ctx)
+            on.exit(
+                {
+                    harness$state$alive <- FALSE
+                    try(session$close(), silent = TRUE)
+                    api_session__finalize(ctx, session)
+                    harness$close()
+                },
+                add = TRUE
+            )
+
+            first <- session$initialize(timeout = 2)
+            expect_identical(first$step, 1L)
+            expect_identical(dispatched_dir, dir_def)
+            expect_false(is_avail_eplus("26.1"))
+
+            harness$state$alive <- FALSE
+            session$close()
+            api_session__finalize(ctx, session)
+            expect_null(locate_eplus())
+            expect_false(is_avail_eplus("26.1"))
+        })
+    })
+
+    test_that("frozen session fails explicitly when its installation loses its executable or changes version instead of switching to another install", {
+        with_clean_eplus_cache({
+            base <- tempfile("eplusr-session-frozen-invalid-")
+            on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+            dir_a <- normalizePath(fake_eplus_install(
+                file.path(base, "a"),
+                ver = "26.1.0"
+            ))
+            root_b <- file.path(base, "b")
+            dir_b <- normalizePath(fake_eplus_install(root_b, ver = "26.1.0"))
+            exe_name <- paste0("energyplus", if (is_windows()) ".exe" else "")
+
+            Sys.setenv(EPLUSR_EPLUS_DIRS = root_b, EPLUSR_STRICT = "true")
+            expect_identical(eplus_config("26.1.0")$dir, dir_b)
+
+            # Case 1: installation A loses its executable while Energy+.idd remains
+            expect_identical(unlink(file.path(dir_a, exe_name)), 0L)
+            dispatched <- FALSE
+            ctx <- testapi__session_context()
+            ctx$config$installation <- dir_a
+            ctx$config$version <- "26.1.0"
+            harness <- make_session_peer(on_run = function() {
+                dispatched <<- TRUE
+            })
+            ctx$job <- harness$peer
+            session <- api_session__construct(ctx)
+            on.exit(
+                {
+                    harness$state$alive <- FALSE
+                    try(session$close(), silent = TRUE)
+                    api_session__finalize(ctx, session)
+                    harness$close()
+                },
+                add = TRUE
+            )
+
+            expect_error(
+                session$initialize(timeout = 2),
+                class = "eplusr_error_miss_eplus_config"
+            )
+            expect_false(dispatched)
+
+            # Case 2: installation A is replaced in-place with a different version
+            file.create(file.path(dir_a, exe_name))
+            if (!is_windows()) {
+                Sys.chmod(file.path(dir_a, exe_name), "755")
+            }
+            writeLines("!IDD_Version 25.1.0", file.path(dir_a, "Energy+.idd"))
+            ctx2 <- testapi__session_context()
+            ctx2$config$installation <- dir_a
+            ctx2$config$version <- "26.1.0"
+            harness2 <- make_session_peer(on_run = function() {
+                dispatched <<- TRUE
+            })
+            ctx2$job <- harness2$peer
+            session2 <- api_session__construct(ctx2)
+            on.exit(
+                {
+                    harness2$state$alive <- FALSE
+                    try(session2$close(), silent = TRUE)
+                    api_session__finalize(ctx2, session2)
+                    harness2$close()
+                },
+                add = TRUE
+            )
+
+            expect_error(
+                session2$initialize(timeout = 2),
+                class = "eplusr_error_eplus_ver_mismatch"
+            )
+            expect_false(dispatched)
+            expect_identical(eplus_config("26.1.0")$dir, dir_b)
+
+            # Case 3: missing frozen directory is rejected directly
+            ctx3 <- testapi__session_context()
+            ctx3$config$installation <- file.path(base, "missing-install")
+            ctx3$config$version <- "26.1.0"
+            session3 <- api_session__construct(ctx3)
+            on.exit(
+                {
+                    try(session3$close(), silent = TRUE)
+                    api_session__finalize(ctx3, session3)
+                },
+                add = TRUE
+            )
+            expect_error(
+                session3$initialize(timeout = 2),
+                class = "eplusr_error_miss_eplus_config"
+            )
+
+            # Case 4: executable symlink pointing to same-version installation B is rejected
+            if (!is_windows()) {
+                writeLines(
+                    "!IDD_Version 26.1.0",
+                    file.path(dir_a, "Energy+.idd")
+                )
+                expect_identical(unlink(file.path(dir_a, exe_name)), 0L)
+                expect_true(file.symlink(
+                    file.path(dir_b, exe_name),
+                    file.path(dir_a, exe_name)
+                ))
+                ctx4 <- testapi__session_context()
+                ctx4$config$installation <- dir_a
+                ctx4$config$version <- "26.1.0"
+                harness4 <- make_session_peer(on_run = function() {
+                    dispatched <<- TRUE
+                })
+                ctx4$job <- harness4$peer
+                session4 <- api_session__construct(ctx4)
+                on.exit(
+                    {
+                        harness4$state$alive <- FALSE
+                        try(session4$close(), silent = TRUE)
+                        api_session__finalize(ctx4, session4)
+                        harness4$close()
+                    },
+                    add = TRUE
+                )
+                expect_error(
+                    session4$initialize(timeout = 2),
+                    class = "eplusr_error_miss_eplus_config"
+                )
+                expect_false(dispatched)
+            }
+        })
+    })
+
+    test_that("replay branch construction does not promote strict-hidden or overwrite explicit installations", {
+        with_clean_eplus_cache({
+            base <- tempfile("eplusr-replay-strict-")
+            on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+            root_def <- file.path(base, "default")
+            dir_def <- normalizePath(fake_eplus_install(
+                root_def,
+                ver = "26.1.0"
+            ))
+            dir_exp <- normalizePath(fake_eplus_install(
+                base,
+                ver = "26.1.0",
+                name = "explicit-26-1"
+            ))
+            model_path <- file.path(base, "model.idf")
+            weather_path <- file.path(base, "weather.epw")
+            writeLines("Version, 26.1;", model_path)
+            writeLines("LOCATION,Test;", weather_path)
+
+            local_mocked_bindings(
+                eplus_default_path = mock_eplus_default_path(root_def)
+            )
+
+            # Discover default installation before strict mode is enabled
+            expect_identical(eplus_config("26.1")$dir, dir_def)
+            Sys.setenv(EPLUSR_STRICT = "true")
+            expect_false(is_avail_eplus("26.1"))
+
+            ctx <- testapi__session_context()
+            ctx$config$installation <- dir_def
+            ctx$config$variables <- list()
+            ctx$config$actuators <- list()
+            ctx$config$setup <- NULL
+            replay_files <- c(model_path, weather_path)
+            ctx$replay <- list(
+                model = model_path,
+                weather = weather_path,
+                files = replay_files,
+                input_files = replay_files,
+                engine_files = character(),
+                engine_size = numeric(),
+                engine_mtime = as.POSIXct(numeric()),
+                fingerprint = tools::md5sum(replay_files)
+            )
+            history <- list(list(
+                action = NULL,
+                observation = list(step = 1L, controller_state = NULL)
+            ))
+
+            # Intercept branch initialization right after eplus_session() construction
+            branch_install <- NULL
+            local_mocked_bindings(
+                eplus_job = function(...) {
+                    list(version = function() numeric_version("26.1.0"))
+                },
+                api_session__initialize = function(
+                    ctx,
+                    timeout = ctx$config$timeout
+                ) {
+                    branch_install <<- ctx$config$installation
+                    api_session__error("stop after branch construction")
+                }
+            )
+
+            # Strict-hidden default installation must remain unregistered after replay branch construction
+            expect_error(
+                api_replay__branch(
+                    ctx,
+                    history,
+                    list(),
+                    1L,
+                    0,
+                    5,
+                    file.path(base, "b1")
+                ),
+                "stop after branch construction"
+            )
+            expect_identical(branch_install, dir_def)
+            expect_false(is_avail_eplus("26.1"))
+
+            # A different explicit installation of the same version must not be overwritten
+            suppressMessages(use_eplus(dir_exp))
+            branch_install <- NULL
+            expect_error(
+                api_replay__branch(
+                    ctx,
+                    history,
+                    list(),
+                    1L,
+                    0,
+                    5,
+                    file.path(base, "b2")
+                ),
+                "stop after branch construction"
+            )
+            expect_identical(branch_install, dir_def)
+            expect_identical(eplus_config("26.1")$dir, dir_exp)
+        })
     })
 
     test_that("collecting a paused stock session reaps the native worker and pipeline", {
@@ -4062,10 +4363,12 @@ describe("session-errors", {
     })
 
     test_that("worker death and startup expiry close the listener and preserve diagnostics", {
-        local_mocked_bindings(use_eplus = function(directory) NULL)
+        base <- tempfile("eplusr-startup-fail-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+        dir_selected <- normalizePath(fake_eplus_install(base, ver = "26.1.0"))
         for (mode in c("dead", "timeout")) {
             ctx <- testapi__session_context()
-            ctx$config$installation <- "selected-installation"
+            ctx$config$installation <- dir_selected
             alive <- mode == "timeout"
             # Model failure before the native worker can authenticate, without loading an engine.
             ctx$job <- R6::R6Class(
@@ -4761,59 +5064,74 @@ describe("replay", {
 
     # A terminal future boundary keeps its observation and stops requesting subsequent steps.
     test_that("replay branches stop at a completed future boundary and close", {
-        ctx <- list(
-            replay = list(model = "model.idf", weather = "weather.epw"),
-            config = list(
-                installation = "26.1",
-                variables = list(),
-                actuators = list()
-            )
-        )
-        first <- list(step = 1L, values = numeric(), controller_state = NULL)
-        terminal <- first
-        terminal$step <- 2L
-        phase <- "paused"
-        steps <- 0L
-        closed <- FALSE
-        checked <- 0L
-        # Represent a worker that advances once and reports native completion at that boundary.
-        branch <- list(
-            initialize = function(...) first,
-            status = function() {
-                list(
-                    phase = phase,
-                    identity = list(pid = 1L),
-                    outcome = "completed"
+        with_clean_eplus_cache({
+            inst_root <- tempfile("eplusr-replay-unit-")
+            on.exit(unlink(inst_root, recursive = TRUE), add = TRUE)
+            inst_dir <- normalizePath(fake_eplus_install(
+                inst_root,
+                ver = "26.1.0"
+            ))
+            ctx <- list(
+                replay = list(model = "model.idf", weather = "weather.epw"),
+                config = list(
+                    installation = inst_dir,
+                    version = "26.1.0",
+                    variables = list(),
+                    actuators = list()
                 )
-            },
-            step = function(...) {
-                steps <<- steps + 1L
-                phase <<- "completed"
-                terminal
-            },
-            close = function() closed <<- TRUE
-        )
-        local_mocked_bindings(
-            eplus_session = function(...) branch,
-            api_replay__check_inputs = function(...) checked <<- checked + 1L
-        )
-        result <- api_replay__branch(
-            ctx,
-            list(list(observation = first, action = NULL)),
-            list(NULL, NULL),
-            2L,
-            1e-8,
-            120,
-            tempfile()
-        )
-        expect_identical(result$observations, list(terminal))
-        expect_identical(result$boundary, first)
-        expect_identical(result$future_steps, 1L)
-        expect_false(result$complete)
-        expect_identical(result$outcome, "completed")
-        expect_identical(steps, 1L)
-        expect_true(closed)
-        expect_identical(checked, 2L)
+            )
+            first <- list(
+                step = 1L,
+                values = numeric(),
+                controller_state = NULL
+            )
+            terminal <- first
+            terminal$step <- 2L
+            phase <- "paused"
+            steps <- 0L
+            closed <- FALSE
+            checked <- 0L
+            # Represent a worker that advances once and reports native completion at that boundary.
+            branch <- list(
+                initialize = function(...) first,
+                status = function() {
+                    list(
+                        phase = phase,
+                        identity = list(pid = 1L),
+                        outcome = "completed"
+                    )
+                },
+                step = function(...) {
+                    steps <<- steps + 1L
+                    phase <<- "completed"
+                    terminal
+                },
+                close = function() closed <<- TRUE
+            )
+            local_mocked_bindings(
+                eplus_session = function(...) branch,
+                api_replay__check_inputs = function(...) {
+                    checked <<- checked + 1L
+                }
+            )
+            result <- api_replay__branch(
+                ctx,
+                list(list(observation = first, action = NULL)),
+                list(NULL, NULL),
+                2L,
+                1e-8,
+                120,
+                tempfile()
+            )
+            expect_identical(result$observations, list(terminal))
+            expect_identical(result$boundary, first)
+            expect_identical(result$future_steps, 1L)
+            expect_false(result$complete)
+            expect_identical(result$outcome, "completed")
+            expect_identical(steps, 1L)
+            expect_true(closed)
+            expect_identical(checked, 2L)
+        })
     })
 
     # Plugin definitions must remain ordinary reusable backend functions, with frozen dependencies.

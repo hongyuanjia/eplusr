@@ -15,7 +15,7 @@
   `runtime`, and `exchange` interfaces with capability checking, version-aware
   metadata normalization, and callback error/interrupt safety. Ordinary IDF and
   CLI workflows keep `rdyncall` optional; EnergyPlus `9.4` runs inside isolated
-  workers (#651, #656).
+  workers (#651, #656, #693).
 
 * Add a `backend` argument (`"cli"`, `"api"`, or a worker `function(api, state)`
   initializer) to `Idf$run()`, `EplusJob$run()`, `EplusGroupJob$run()`,
@@ -26,18 +26,32 @@
   advancement, pause/resume, nonblocking snapshots (`sample_every`), and
   worker-isolated replay predictions (`$predict()`) for comparing candidate
   control strategies without advancing the paused session (#654, #665, #666,
-  #686).
+  #686, #693).
 
 * Add host R plugins (`eplus_plugin()`) with independent per-binding state,
   ordered lifecycle hooks, and bounded R-managed trend histories (indexed reads,
   average/min/max/sum, and time-based slope direction) without requiring
   `PythonPlugin` declarations, plus `export_eplus_plugin()` for stock
-  EnergyPlus `26.1`/`26.2` executables (#663, #664, #684).
+  EnergyPlus `26.1`/`26.2` executables (#663, #664, #684, #693).
 
 * Add a lazy `IdfObjects` collection for methods that return multiple
   `IdfObject`s, with S3 indexing (`[`, `[[`, `$`, `length()`, `names()`,
   `as.list()`) and collection-level printing, validation, and extraction
   helpers (#627, #670).
+
+* Add an `output` profile argument (`"default"`, `"minimal"`, `"bare"`, or a
+  custom character vector of output types) to `Idf$run()`, `EplusJob$run()`,
+  `EplusGroupJob$run()`, `ParametricJob$run()`, `run_idf()`, `run_multi()`, and
+  `energyplus()`. Non-default profiles configure `OutputControl:Files` on
+  EnergyPlus v9.4+ (keeping SQLite `InitializationSummary` tables intact), skip
+  pre-run output-directory cleanup, gate output transfers at the temporary
+  simulation directory boundary for cross-version parity while guarding
+  protected inputs, `resources`, and IDF external dependencies against
+  collisions, verify strict job result readers against the latest run's file
+  inventory, skip `ReadVarsESO` and `HVAC_Diagram` unless requested, track
+  `spsz`/`psz` sizing outputs, and fix missing `file$eso`, `file$mtr`, and
+  native `file$variable`/`file$meter` inventory entries when `readvars = FALSE`
+  (#694).
 
 * Add `.case_names` to `ParametricJob$param()` to name generated model cases
   directly alongside parameter `.names`, support in-place weather renaming via
@@ -49,11 +63,22 @@
   `PythonPlugin:SearchPaths` while ignoring standard-library/site-packages
   modules (#691).
 
+* Add cross-process EnergyPlus discovery environment variables
+  (`EPLUSR_EPLUS_DIRS`, `EPLUSR_CACHE_DIR`, `EPLUSR_STRICT`, and
+  `EPLUSR_EPLUS_VERSIONS`) and unify 4-tier discovery precedence across
+  `use_eplus()`, `eplus_config()`, `locate_eplus()`, `avail_eplus()`, and
+  `is_avail_eplus()` (explicit path, `EPLUSR_EPLUS_DIRS` /
+  `options(eplusr.eplus_dirs)`, global cache, then user/system defaults skipped
+  in strict mode). Also enforce `EPLUSR_EPLUS_VERSIONS`, target-directory
+  overwrite protection under `force = FALSE`, and strict logical flag validation
+  across `install_eplus()`, `download_eplus()`, and `uninstall_eplus()`, and
+  synchronize `use_idd()` discovery and `IDFVersionUpdater` IDD resolution with
+  the active discovery rules (#693).
+
 * Add `snapshot` (default `TRUE`) and `root` (default `NULL`) arguments to
   `save_job()` so manifests can reference existing on-disk model files without
   creating a `<stem>_files/model_store/` directory and encode relative paths
   against a project root directory (#695).
-
 ## Performance
 
 * Replace per-case `callr` wrapper processes in `run_multi()`, `EplusGroupJob`,

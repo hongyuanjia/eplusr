@@ -15,7 +15,8 @@ run_idf(
   wait = TRUE,
   echo = TRUE,
   eplus = NULL,
-  backend = "cli"
+  backend = "cli",
+  output = "default"
 )
 
 run_multi(
@@ -28,7 +29,8 @@ run_multi(
   wait = TRUE,
   echo = TRUE,
   eplus = NULL,
-  backend = "cli"
+  backend = "cli",
+  output = "default"
 )
 }
 \arguments{
@@ -91,6 +93,21 @@ results with condition metadata; an explicit stop yields a stopped result.
 Results record the resolved \code{"cli"} or \code{"api"} backend; API results also carry
 \verb{$api} metadata. Existing CLI result fields
 remain available. Job orchestration may use additional R processes.}
+
+\item{output}{Simulation output profile controlling which EnergyPlus output
+files are moved from the temporary simulation directory into \code{output_dir}
+and which post-processors run: \code{"default"} (all native outputs,
+backward-compatible default), \code{"minimal"} (\code{c("sql", "err", "rdd", "mdd")},
+skipping \code{ReadVarsESO} and \code{HVAC_Diagram}), \code{"bare"} (\code{c("sql", "err")},
+skipping \code{ReadVarsESO} and \code{HVAC_Diagram}), or a non-empty character vector
+of output types (e.g. \code{c("sql", "err", "eio")}; see \code{\link[=energyplus]{energyplus()}} for all
+supported types and aliases). On EnergyPlus v9.4+, \code{OutputControl:Files} is
+configured in the temporary simulation copy of the IDF; for non-default
+profiles, pre-existing files in \code{output_dir} are not speculatively cleaned
+before running, only requested outputs produced in the temporary
+simulation directory are moved into \code{output_dir} (overwriting matching
+non-protected outputs), and execution aborts before overwriting protected
+input models, weather files, or external dependencies. Default: \code{"default"}.}
 }
 \value{
 \itemize{

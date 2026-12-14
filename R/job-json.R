@@ -1380,7 +1380,7 @@ job_json_encode_group_run <- function(x, base, relative, hash) {
     }
 
     list(
-        options = x$options %||% list(),
+        options = job_json_encode_value(x$options %||% list()),
         jobs = job_json_encode_group_jobs(x$jobs, base, relative, hash)
     )
 }
@@ -1435,7 +1435,7 @@ job_json_encode_energyplus_result <- function(x, base, relative, hash, file_info
     }
 
     list(
-        version = as.character(x$version),
+        version = job_json_scalar_or_null(if (is.null(x$version) || !length(x$version)) NULL else as.character(x$version)[[1L]]),
         energyplus = if (relative) NULL else job_json_encode_path(x$energyplus, base, FALSE),
         start_time = job_json_format_time(x$start_time),
         end_time = job_json_format_time(x$end_time),
@@ -1963,8 +1963,9 @@ job_json_decode_group_jobs <- function(rows, base) {
 
 job_json_decode_energyplus_result <- function(x, base) {
     if (is.null(x)) return(NULL)
+    ver_chr <- job_json_scalar_character(x$version)
     list(
-        version = numeric_version(job_json_scalar_character(x$version)),
+        version = if (is.null(ver_chr)) NULL else numeric_version(ver_chr),
         energyplus = job_json_decode_path(x$energyplus, base),
         start_time = job_json_parse_time(x$start_time),
         end_time = job_json_parse_time(x$end_time),

@@ -556,7 +556,7 @@ describe("run", {
         )
         expect_equal(names(res), c("file", "run", "backend"))
         expect_identical(res$backend, "cli")
-        expect_equal(length(res$file), 51L)
+        expect_equal(length(res$file), 53L)
         expect_equal(
             sort(names(which(vapply(
                 res$file,
@@ -914,7 +914,7 @@ describe("run", {
         expect_s3_class(res_imf$start_time, "POSIXct")
         expect_s3_class(res_imf$end_time, "POSIXct")
         expect_equal(res_imf$output_dir, normalizePath(out_dir))
-        expect_equal(length(res_imf$file), 57L)
+        expect_equal(length(res_imf$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -974,7 +974,7 @@ describe("run", {
             "HVACTemplate-5ZoneFanCoil.idf"
         )
         res_exp <- energyplus(path_exp, weather, out_dir, echo = FALSE)
-        expect_equal(length(res_exp$file), 57L)
+        expect_equal(length(res_exp$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -983,7 +983,7 @@ describe("run", {
                 files <- files[!is.na(files)]
                 length(files)
             },
-            22L
+            23L
         )
         expect_equal(sum(!file.exists(file.path(out_dir, files))), 0L)
         expect_equal(
@@ -1033,7 +1033,7 @@ describe("run", {
                 design_day = TRUE,
                 echo = FALSE
             )
-            expect_equal(length(res_base$file), 57L)
+            expect_equal(length(res_base$file), 59L)
             # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
             # a SQLite output
             expect_equal(
@@ -1042,7 +1042,7 @@ describe("run", {
                     files <- files[!is.na(files)]
                     length(files)
                 },
-                26L
+                27L
             )
             expect_equal(sum(!file.exists(file.path(out_dir, files))), 0L)
             expect_equal(
@@ -1073,7 +1073,7 @@ describe("run", {
         l[grepl("ConvTol: Convergence Tolerance", string), string := "1;"]
         write_lines(l, path_slab)
         res_slab <- energyplus(path_slab, weather, out_dir, echo = FALSE)
-        expect_equal(length(res_slab$file), 57L)
+        expect_equal(length(res_slab$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -1082,7 +1082,7 @@ describe("run", {
                 files <- files[!is.na(files)]
                 length(files)
             },
-            25L
+            26L
         )
         expect_equal(sum(!file.exists(file.path(out_dir, files))), 0L)
         expect_equal(
@@ -1104,7 +1104,7 @@ describe("run", {
             eso_to_ip = TRUE,
             echo = FALSE
         )
-        expect_equal(length(res_ip$file), 57L)
+        expect_equal(length(res_ip$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -1136,7 +1136,7 @@ describe("run", {
             readvars = FALSE,
             echo = FALSE
         )
-        expect_equal(length(res_ip2$file), 57L)
+        expect_equal(length(res_ip2$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -1167,7 +1167,7 @@ describe("run", {
             echo = FALSE
         ))
         res_legacy <- energyplus(path_legacy, weather, out_dir, echo = FALSE)
-        expect_equal(length(res_legacy$file), 57L)
+        expect_equal(length(res_legacy$file), 59L)
         # NOTE: From EnergyPlus v22.1.0, Sqlite.err is only generated if there is
         # a SQLite output
         expect_equal(
@@ -1660,7 +1660,7 @@ describe("run", {
                     launch("EnergyPlus", wait = wait, exit_status = es, stdout = paste("eplus", output_prefix),
                         post_fn = function() {
                             out_names <- get_eplus_output_name(output_prefix, output_suffix)
-                            out_names <- out_names[!names(out_names) %in% c("epmidf", "epmdet", "epxidf", "experr")]
+                            out_names <- out_names[!names(out_names) %in% c("epmidf", "epmdet", "expidf", "experr")]
                             files <- lapply(out_names, function(x) NA_character_)
                             f_err <- normalizePath(file.path(output_dir, paste0(output_prefix, ".err")), mustWork = FALSE)
                             writeLines("Program Version,EnergyPlus, Version 25.1.0-abcdef, YMD=2025.01.01 00:00", f_err)
@@ -1815,7 +1815,7 @@ describe("run", {
         # Result structure matches energyplus() / post_process_sim_state() contract
         r1 <- res_state$jobs$result[[1L]]
         expect_equal(names(r1), c("version", "energyplus", "start_time", "end_time", "exit_status", "output_dir", "file", "run", "backend"))
-        expect_equal(length(r1$file), 57L)
+        expect_equal(length(r1$file), 59L)
         expect_equal(r1$run$program, c(
             "EPMacro", "ExpandObjects", "Basement", "Slab", "EnergyPlus",
             "convertESOMTR", "ReadVarsESO_MTR", "ReadVarsESO_ESO", "HVAC_Diagram"
@@ -2123,7 +2123,7 @@ describe("run", {
                 fail_this <- identical(output_prefix, "case_04")
                 launch_stage(fail = fail_this, post_fn = function() {
                     out_names <- get_eplus_output_name(output_prefix, output_suffix)
-                    out_names <- out_names[!names(out_names) %in% c("epmidf", "epmdet", "epxidf", "experr")]
+                    out_names <- out_names[!names(out_names) %in% c("epmidf", "epmdet", "expidf", "experr")]
                     files <- lapply(out_names, function(x) NA_character_)
                     if (!fail_this) {
                         f_bnd <- normalizePath(file.path(output_dir, paste0(output_prefix, ".bnd")), mustWork = FALSE)
@@ -2436,6 +2436,20 @@ describe("run-api", {
             low$run$process$get_result()$run$api$phase,
             "completed"
         )
+
+        # Background API output profile gating and stale-SQL rejection
+        bg_dir <- file.path(fixture$directory, "bg-profile")
+        bg_job <- eplus_job(fixture$model, fixture$weather)
+        bg_job$run(dir = bg_dir, backend = "api", wait = FALSE, echo = FALSE, output = "minimal")
+        while (bg_job$status()$alive) Sys.sleep(0.1)
+        expect_true(bg_job$status()$successful)
+        expect_gt(nrow(bg_job$report_data()), 0L)
+
+        bg_job$run(dir = bg_dir, backend = "api", wait = FALSE, echo = FALSE, output = "csv")
+        while (bg_job$status()$alive) Sys.sleep(0.1)
+        expect_true(bg_job$status()$successful)
+        expect_true(file.exists(file.path(bg_dir, "model.sql")))
+        expect_error(bg_job$report_data(), class = "eplusr_error_missing_output_file")
     })
 
     test_that("stock API controls stop safely and independent parallel jobs retain identity", {
@@ -3306,15 +3320,990 @@ describe("run-api", {
     })
 })
 
+test_that("output profiles protect pre-existing files, symlinks, resources, sizing outputs, and parse errors", {
+    expect_error(
+        run_idf("unused.idf", NULL, tempdir(), output = "bogus"),
+        class = "eplusr_error_invalid_output_profile"
+    )
+    expect_error(
+        run_multi("unused.idf", NULL, tempdir(), output = "bogus"),
+        class = "eplusr_error_invalid_output_profile"
+    )
+    expect_error(
+        energyplus("unused.idf", NULL, tempdir(), output = "bogus"),
+        class = "eplusr_error_invalid_output_profile"
+    )
+    expect_error(
+        energyplus("unused.idf", NULL, tempdir(), output = character()),
+        class = "eplusr_error_invalid_output_profile"
+    )
+    expect_error(
+        energyplus("unused.idf", NULL, tempdir(), output = ""),
+        class = "eplusr_error_invalid_output_profile"
+    )
+    expect_error(
+        energyplus("unused.idf", NULL, tempdir(), output = c("minimal", "eio")),
+        class = "eplusr_error_invalid_output_profile"
+    )
+
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-out-profile-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    src_1z <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+
+    # 1. Pre-existing user files (including symlinks) are never deleted or modified
+    dir_pre <- file.path(root, "preexisting")
+    dir.create(dir_pre)
+    model_pre <- file.path(dir_pre, "model.idf")
+    file.copy(src_1z, model_pre)
+    writeLines("keep bsmt", file.path(dir_pre, "model_bsmt.idf"))
+    writeLines("keep csv", file.path(dir_pre, "model.csv"))
+    outside_target <- file.path(root, "outside.txt")
+    writeLines("keep outside", outside_target)
+    has_symlink <- !is_windows() &&
+        isTRUE(suppressWarnings(file.symlink(
+            outside_target,
+            file.path(dir_pre, "model.json")
+        )))
+
+    res_pre <- energyplus(
+        model_pre,
+        NULL,
+        output_dir = dir_pre,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "bare"
+    )
+    expect_identical(res_pre$exit_status, 0L)
+    expect_identical(readLines(file.path(dir_pre, "model_bsmt.idf")), "keep bsmt")
+    expect_identical(readLines(file.path(dir_pre, "model.csv")), "keep csv")
+    if (has_symlink) {
+        expect_true(file.exists(file.path(dir_pre, "model.json")))
+        expect_identical(readLines(outside_target), "keep outside")
+    }
+    expect_true(all(c("model.sql", "model.err") %in% list.files(dir_pre)))
+    expect_false(file.exists(file.path(dir_pre, "model.eio")))
+    expect_false(file.exists(file.path(dir_pre, "model.rdd")))
+
+    # 1b. Legacy suffix "bare" run must not wipe pre-existing legacy/preprocessor files
+    dir_leg <- file.path(root, "preexisting_legacy")
+    dir.create(dir_leg)
+    model_leg <- file.path(dir_leg, "model.idf")
+    file.copy(src_1z, model_leg)
+    keep_leg <- c("epluspsz.csv", "eplusspsz.csv", "in.idf", "MonthlyResults.csv")
+    for (f in keep_leg) writeLines(paste("keep", f), file.path(dir_leg, f))
+
+    res_leg <- energyplus(
+        model_leg,
+        NULL,
+        output_dir = dir_leg,
+        output_suffix = "L",
+        design_day = TRUE,
+        echo = FALSE,
+        output = "bare"
+    )
+    expect_identical(res_leg$exit_status, 0L)
+    for (f in keep_leg) {
+        expect_identical(readLines(file.path(dir_leg, f)), paste("keep", f))
+    }
+    expect_true(all(c("eplusout.sql", "eplusout.err") %in% list.files(dir_leg)))
+
+    # 2. Glob-like filename case[1].idf must not delete pre-existing case1.dxf
+    check_glob_case <- function(ver, tag) {
+        d <- file.path(root, tag)
+        dir.create(d)
+        m <- file.path(d, "case[1].idf")
+        file.copy(path_eplus_example(ver, "1ZoneUncontrolled.idf"), m)
+        writeLines("keep dxf", file.path(d, "case1.dxf"))
+        r <- energyplus(
+            m,
+            NULL,
+            output_dir = d,
+            design_day = TRUE,
+            echo = FALSE,
+            eplus = ver,
+            output = "bare"
+        )
+        expect_identical(r$exit_status, 0L)
+        expect_identical(readLines(file.path(d, "case1.dxf")), "keep dxf")
+        expect_false(file.exists(file.path(d, "case[1].dxf")))
+        expect_true(all(c("case[1].sql", "case[1].err") %in% list.files(d)))
+    }
+    check_glob_case(LATEST_EPLUS_VER, "glob_latest")
+    if (is_avail_eplus("9.3.0")) {
+        check_glob_case("9.3.0", "glob_93")
+    }
+
+    # 3. External resource protection: non-requested CSV is not moved, conflicting requested CSV aborts
+    res_src_dir <- file.path(root, "res_src")
+    dir.create(res_src_dir)
+    res_csv <- file.path(res_src_dir, "model.csv")
+    writeLines("99,99,99", res_csv)
+
+    dir_meter <- file.path(root, "res_meter")
+    dir.create(dir_meter)
+    model_meter <- file.path(dir_meter, "model.idf")
+    file.copy(src_1z, model_meter)
+    res_meter <- energyplus(
+        model_meter,
+        NULL,
+        output_dir = dir_meter,
+        design_day = TRUE,
+        echo = FALSE,
+        resources = res_csv,
+        output = "meter"
+    )
+    expect_identical(res_meter$exit_status, 0L)
+    expect_identical(readLines(file.path(dir_meter, "model.csv")), "99,99,99")
+    expect_true(file.exists(file.path(dir_meter, "modelMeter.csv")))
+    expect_identical(res_meter$file$meter, "modelMeter.csv")
+    expect_identical(res_meter$file$variable, NA_character_)
+
+    dir_collide <- file.path(root, "res_collide")
+    dir.create(dir_collide)
+    model_collide <- file.path(dir_collide, "model.idf")
+    file.copy(src_1z, model_collide)
+    expect_error(
+        energyplus(
+            model_collide,
+            NULL,
+            output_dir = dir_collide,
+            design_day = TRUE,
+            echo = FALSE,
+            resources = res_csv,
+            output = "variable"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(file.path(dir_collide, "model.csv")), "99,99,99")
+
+    # 3b. Mixed local (already in output_dir) + external resources keep local paths protected
+    ext_extra <- file.path(res_src_dir, "extra.csv")
+    writeLines("1,2,3", ext_extra)
+
+    dir_mix <- file.path(root, "res_mixed")
+    dir.create(dir_mix)
+    model_mix <- file.path(dir_mix, "model.idf")
+    file.copy(src_1z, model_mix)
+    local_csv <- file.path(dir_mix, "model.csv")
+    writeLines("keep local", local_csv)
+
+    expect_error(
+        energyplus(
+            model_mix,
+            NULL,
+            output_dir = dir_mix,
+            design_day = TRUE,
+            echo = FALSE,
+            resources = c(local_csv, ext_extra),
+            output = "variable"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(local_csv), "keep local")
+
+    res_mix_ok <- energyplus(
+        model_mix,
+        NULL,
+        output_dir = dir_mix,
+        design_day = TRUE,
+        echo = FALSE,
+        resources = c(local_csv, ext_extra),
+        output = "meter"
+    )
+    expect_identical(res_mix_ok$exit_status, 0L)
+    expect_identical(readLines(local_csv), "keep local")
+    expect_identical(sort(res_mix_ok$file$resource), c("extra.csv", "model.csv"))
+
+    # 3c. Schedule:File absolute dependency inside output_dir is protected with copy_external = FALSE
+    dir_extdep <- file.path(root, "extdep_nocopy")
+    dir.create(dir_extdep)
+    sched_csv <- file.path(dir_extdep, "model.csv")
+    writeLines(c("Hour,Val", rep("1", 8760L)), sched_csv)
+    idf_dep <- read_idf(src_1z)
+    idf_dep$add(
+        Schedule_File = list(
+            Name = "ExtSched",
+            File_Name = sched_csv,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    model_dep <- file.path(root, "model.idf")
+    idf_dep$save(model_dep, overwrite = TRUE, copy_external = FALSE)
+    job_dep <- eplus_job(model_dep, NULL)
+    expect_error(
+        job_dep$run(
+            dir = dir_extdep,
+            copy_external = FALSE,
+            echo = FALSE,
+            output = "variable"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(sched_csv, n = 1L), "Hour,Val")
+
+    # 4. mtr stays separate from meter, and default + readvars = FALSE tracks eso/mtr
+    dir_mtr <- file.path(root, "cust_mtr")
+    dir.create(dir_mtr)
+    model_mtr <- file.path(dir_mtr, "model.idf")
+    file.copy(src_1z, model_mtr)
+    res_mtr <- energyplus(
+        model_mtr,
+        NULL,
+        output_dir = dir_mtr,
+        design_day = TRUE,
+        echo = FALSE,
+        output = c("mtr", "err")
+    )
+    expect_identical(
+        sort(list.files(dir_mtr)),
+        sort(c("model.idf", "model.mtr", "model.err"))
+    )
+    expect_identical(res_mtr$file$mtr, "model.mtr")
+    expect_identical(res_mtr$file$meter, NA_character_)
+
+    dir_norv <- file.path(root, "def_norv")
+    dir.create(dir_norv)
+    model_norv <- file.path(dir_norv, "model.idf")
+    file.copy(src_1z, model_norv)
+    res_norv <- energyplus(
+        model_norv,
+        NULL,
+        output_dir = dir_norv,
+        design_day = TRUE,
+        readvars = FALSE,
+        eso_to_ip = FALSE,
+        echo = FALSE,
+        output = "default"
+    )
+    expect_identical(res_norv$file$eso, "model.eso")
+    expect_identical(res_norv$file$mtr, "model.mtr")
+
+    # 4b. eso_to_ip = TRUE with single-stream ReadVarsESO skip retains requested ipmtr/ipeso
+    dir_ip_var <- file.path(root, "ip_var_only")
+    dir.create(dir_ip_var)
+    model_ip_var <- file.path(dir_ip_var, "model.idf")
+    file.copy(src_1z, model_ip_var)
+    res_ip_var <- energyplus(
+        model_ip_var,
+        NULL,
+        output_dir = dir_ip_var,
+        design_day = TRUE,
+        eso_to_ip = TRUE,
+        echo = FALSE,
+        output = c("variable", "ipmtr", "mtr")
+    )
+    expect_identical(res_ip_var$exit_status, 0L)
+    expect_identical(res_ip_var$file$variable, "model.csv")
+    expect_identical(res_ip_var$file$ipmtr, "model.ipmtr")
+    expect_identical(res_ip_var$file$mtr, "model.mtr")
+    expect_identical(res_ip_var$file$meter, NA_character_)
+
+    dir_ip_mtr <- file.path(root, "ip_mtr_only")
+    dir.create(dir_ip_mtr)
+    model_ip_mtr <- file.path(dir_ip_mtr, "model.idf")
+    file.copy(src_1z, model_ip_mtr)
+    res_ip_mtr <- energyplus(
+        model_ip_mtr,
+        NULL,
+        output_dir = dir_ip_mtr,
+        design_day = TRUE,
+        eso_to_ip = TRUE,
+        echo = FALSE,
+        output = c("meter", "ipeso", "eso")
+    )
+    expect_identical(res_ip_mtr$exit_status, 0L)
+    expect_identical(res_ip_mtr$file$meter, "modelMeter.csv")
+    expect_identical(res_ip_mtr$file$ipeso, "model.ipeso")
+    expect_identical(res_ip_mtr$file$eso, "model.eso")
+    expect_identical(res_ip_mtr$file$variable, NA_character_)
+
+    # 5. Real space_sizing and plant_sizing outputs are retained and inventoried
+    sz_example <- path_eplus_example(
+        LATEST_EPLUS_VER,
+        "5ZoneAirCooledWithSpaceHeatBalance.idf"
+    )
+    if (file.exists(sz_example)) {
+        dir_sz <- file.path(root, "sizing")
+        dir.create(dir_sz)
+        model_sz <- file.path(dir_sz, "size.idf")
+        file.copy(sz_example, model_sz)
+        res_sz <- energyplus(
+            model_sz,
+            NULL,
+            output_dir = dir_sz,
+            design_day = TRUE,
+            echo = FALSE,
+            output = c("space_sizing", "plant_sizing", "err")
+        )
+        expect_identical(res_sz$exit_status, 0L)
+        expect_identical(
+            sort(list.files(dir_sz)),
+            sort(c("size.idf", "size.err", "sizeSpsz.csv", "sizePsz.csv"))
+        )
+        expect_identical(res_sz$file$spsz, "sizeSpsz.csv")
+        expect_identical(res_sz$file$psz, "sizePsz.csv")
+    }
+
+    # 6. Non-default profile aborts clearly when simulation IDF fails to parse
+    dir_bad <- file.path(root, "parse_fail")
+    dir.create(dir_bad)
+    model_bad <- file.path(dir_bad, "two_per_line.idf")
+    file.copy(src_1z, model_bad)
+    write(
+        "Output:Variable,*,Zone Air Temperature,Hourly; Output:Variable,*,Zone Air Humidity Ratio,Hourly;",
+        file = model_bad,
+        append = TRUE
+    )
+    expect_error(
+        energyplus(
+            model_bad,
+            NULL,
+            output_dir = dir_bad,
+            design_day = TRUE,
+            echo = FALSE,
+            output = "minimal"
+        ),
+        class = "eplusr_error_output_profile_apply"
+    )
+
+    # 6b. run_multi(expand_obj = FALSE) cleans up EPTEMP on parse failure (sync and bg)
+    dir_bad_sync <- file.path(root, "parse_fail_multi_sync")
+    dir.create(dir_bad_sync)
+    expect_error(
+        run_multi(
+            model_bad,
+            NA_character_,
+            output_dir = dir_bad_sync,
+            design_day = TRUE,
+            expand_obj = FALSE,
+            wait = TRUE,
+            echo = FALSE,
+            output = "minimal"
+        ),
+        class = "eplusr_error_output_profile_apply"
+    )
+    expect_identical(
+        list.dirs(dir_bad_sync, full.names = FALSE, recursive = FALSE),
+        character()
+    )
+
+    if (eplus_bg_has_output()) {
+        dir_bad_bg <- file.path(root, "parse_fail_multi_bg")
+        dir.create(dir_bad_bg)
+        proc_bad <- run_multi(
+            model_bad,
+            NA_character_,
+            output_dir = dir_bad_bg,
+            design_day = TRUE,
+            expand_obj = FALSE,
+            wait = FALSE,
+            echo = FALSE,
+            output = "minimal"
+        )
+        proc_bad$wait(30000)
+        expect_false(proc_bad$is_alive())
+        err_bg <- expect_error(proc_bad$get_result())
+        bg_msg <- paste(
+            conditionMessage(err_bg),
+            tryCatch(conditionMessage(err_bg$parent), error = function(e) "")
+        )
+        expect_match(bg_msg, "Failed to apply output profile")
+        expect_identical(
+            list.dirs(dir_bad_bg, full.names = FALSE, recursive = FALSE),
+            character()
+        )
+    }
+})
+
+test_that("output profiles harden prefix, resource copy, EPTEMP isolation, expanded deps, and shared-dir collisions", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-out-harden-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    src_1z <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+
+    # 0. clean_wd() cleans spsz and psz consistently alongside zsz and ssz
+    dir_cln <- file.path(root, "clean_sizing")
+    dir.create(dir_cln)
+    for (f in c("mZsz.csv", "mSsz.csv", "mSpsz.csv", "mPsz.csv", "keep.csv")) {
+        writeLines("x", file.path(dir_cln, f))
+    }
+    clean_wd(file.path(dir_cln, "m"))
+    expect_identical(list.files(dir_cln), "keep.csv")
+
+    # 1. Path-containing output_prefix is rejected before any file writes
+    dir_pfx <- file.path(root, "bad_prefix")
+    dir.create(dir_pfx)
+    model_pfx <- file.path(dir_pfx, "model.idf")
+    file.copy(src_1z, model_pfx)
+    guard_err <- file.path(root, "test.err")
+    writeLines("keep parent err", guard_err)
+    expect_error(
+        energyplus(
+            model_pfx,
+            NULL,
+            output_dir = dir_pfx,
+            output_prefix = "../test",
+            design_day = TRUE,
+            echo = FALSE,
+            output = "bare"
+        ),
+        class = "eplusr_error_invalid_output_prefix"
+    )
+    expect_identical(readLines(guard_err), "keep parent err")
+    expect_false(file.exists(file.path(root, "test.eio")))
+
+    # 2. Resource copying rejects conflicting basenames and destination symlinks
+    dir_rc <- file.path(root, "res_conflict")
+    dir_other <- file.path(root, "res_other")
+    dir.create(dir_rc)
+    dir.create(dir_other)
+    model_rc <- file.path(dir_rc, "model.idf")
+    file.copy(src_1z, model_rc)
+    sched_a <- file.path(dir_rc, "sched.csv")
+    sched_b <- file.path(dir_other, "sched.csv")
+    writeLines("orig a", sched_a)
+    writeLines("from b", sched_b)
+    expect_error(
+        energyplus(
+            model_rc,
+            NULL,
+            output_dir = dir_rc,
+            design_day = TRUE,
+            echo = FALSE,
+            resources = c(sched_a, sched_b),
+            output = "bare"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(sched_a), "orig a")
+
+    outside_csv <- file.path(root, "outside_sched.csv")
+    outside_idf <- file.path(root, "outside_model.idf")
+    writeLines("keep outside csv", outside_csv)
+    writeLines("keep outside idf", outside_idf)
+    dir_sym <- file.path(root, "res_symlink")
+    dir.create(dir_sym)
+    if (!is_windows() && isTRUE(suppressWarnings(file.symlink(outside_csv, file.path(dir_sym, "sched.csv"))))) {
+        file.copy(src_1z, file.path(dir_sym, "model.idf"))
+        expect_error(
+            energyplus(
+                file.path(dir_sym, "model.idf"),
+                NULL,
+                output_dir = dir_sym,
+                design_day = TRUE,
+                echo = FALSE,
+                resources = sched_b,
+                output = "bare"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_identical(readLines(outside_csv), "keep outside csv")
+    }
+    dir_sym_m <- file.path(root, "model_symlink")
+    dir.create(dir_sym_m)
+    if (!is_windows() && isTRUE(suppressWarnings(file.symlink(outside_idf, file.path(dir_sym_m, "model.idf"))))) {
+        expect_error(
+            energyplus(
+                model_rc,
+                NULL,
+                output_dir = dir_sym_m,
+                design_day = TRUE,
+                echo = FALSE,
+                output = "bare"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_identical(readLines(outside_idf), "keep outside idf")
+    }
+
+    # 3. Relative ../model.csv Schedule:File (resolved from EPTEMP) is protected
+    dir_rel <- file.path(root, "rel_extdep")
+    dir.create(dir_rel)
+    rel_csv <- file.path(dir_rel, "model.csv")
+    writeLines(c("Val", rep("1", 8760L)), rel_csv)
+    idf_rel <- read_idf(src_1z)
+    idf_rel$add(
+        Schedule_File = list(
+            Name = "RelSched",
+            File_Name = "../model.csv",
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    model_rel <- file.path(dir_rel, "model.idf")
+    suppressWarnings(idf_rel$save(model_rel, overwrite = TRUE, copy_external = FALSE))
+    expect_error(
+        energyplus(
+            model_rel,
+            NULL,
+            output_dir = dir_rel,
+            design_day = TRUE,
+            echo = FALSE,
+            output = "variable"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(rel_csv, n = 1L), "Val")
+
+    # 4. EPMacro ##include introducing model.csv dependency is protected under "default"
+    dir_imf <- file.path(root, "imf_extdep")
+    dir.create(dir_imf)
+    imf_csv <- file.path(dir_imf, "model.csv")
+    writeLines(c("Val", rep("1", 8760L)), imf_csv)
+    inc_file <- file.path(root, "inc_sched.imf")
+    writeLines(
+        c(
+            "Schedule:File,",
+            "  IncSched,",
+            "  ,",
+            paste0("  ", imf_csv, ","),
+            "  1,",
+            "  1,",
+            "  8760;"
+        ),
+        inc_file
+    )
+    model_imf <- file.path(dir_imf, "model.imf")
+    writeLines(
+        c(readLines(src_1z, warn = FALSE), paste("##include", inc_file)),
+        model_imf
+    )
+    expect_error(
+        energyplus(
+            model_imf,
+            NULL,
+            output_dir = dir_imf,
+            design_day = TRUE,
+            echo = FALSE,
+            output = "default"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(imf_csv, n = 1L), "Val")
+
+    # 5. Unparseable IDF (two objects on one line) with Schedule:File under "default":
+    # protects pre-existing colliding model.csv, while succeeding with no collision
+    dir_unp <- file.path(root, "unparseable_default")
+    dir.create(dir_unp)
+    unp_csv <- file.path(dir_unp, "model.csv")
+    writeLines(c("Val", rep("1", 8760L)), unp_csv)
+    model_unp <- file.path(dir_unp, "model.idf")
+    writeLines(
+        c(
+            readLines(src_1z, warn = FALSE),
+            "Output:Variable,*,Zone Air Temperature,Hourly; Output:Variable,*,Zone Air Humidity Ratio,Hourly;",
+            sprintf("Schedule:File, UnpSched, , %s, 1, 1, 8760;", unp_csv)
+        ),
+        model_unp
+    )
+    expect_error(
+        energyplus(
+            model_unp,
+            NULL,
+            output_dir = dir_unp,
+            design_day = TRUE,
+            echo = FALSE,
+            output = "default"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(unp_csv, n = 1L), "Val")
+
+    dir_unp_ok <- file.path(root, "unparseable_ok")
+    dir.create(dir_unp_ok)
+    ok_csv <- file.path(dir_unp_ok, "other_sched.csv")
+    writeLines(c("Val", rep("1", 8760L)), ok_csv)
+    user_json <- file.path(dir_unp_ok, "user_config.json")
+    writeLines('{"user_setting": true}', user_json)
+    model_unp_ok <- file.path(dir_unp_ok, "model.idf")
+    writeLines(
+        c(
+            readLines(src_1z, warn = FALSE),
+            "Output:Variable,*,Zone Air Temperature,Hourly; Output:Variable,*,Zone Air Humidity Ratio,Hourly;",
+            "Output:JSON,TimeSeriesAndTabular,Yes,No,No;",
+            sprintf("Schedule:File, UnpSched, , %s, 1, 1, 8760;", ok_csv)
+        ),
+        model_unp_ok
+    )
+    res_unp_ok <- energyplus(
+        model_unp_ok,
+        NULL,
+        output_dir = dir_unp_ok,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "default"
+    )
+    expect_identical(res_unp_ok$exit_status, 0L)
+    expect_true(file.exists(file.path(dir_unp_ok, "model.json")))
+    expect_identical(readLines(ok_csv, n = 1L), "Val")
+    expect_identical(readLines(user_json, n = 1L), '{"user_setting": true}')
+
+    # Re-running the same unparseable IDF with Output:JSON a second time in the
+    # same dir under output = "default" succeeds while protecting user JSON/CSV
+    res_unp_ok2 <- energyplus(
+        model_unp_ok,
+        NULL,
+        output_dir = dir_unp_ok,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "default"
+    )
+    expect_identical(res_unp_ok2$exit_status, 0L)
+    expect_true(file.exists(file.path(dir_unp_ok, "model.json")))
+    expect_identical(readLines(ok_csv, n = 1L), "Val")
+    expect_identical(readLines(user_json, n = 1L), '{"user_setting": true}')
+
+    # Sizing CSVs (e.g. sizeSsz.csv) also rerun cleanly under uncertain dep scan
+    src_sz <- path_eplus_example(LATEST_EPLUS_VER, "5ZoneAirCooledWithSpaceHeatBalance.idf")
+    if (file.exists(src_sz)) {
+        dir_sz <- file.path(root, "unp_sizing")
+        dir.create(dir_sz)
+        sz_csv <- file.path(dir_sz, "user_sched.csv")
+        writeLines(c("Val", rep("0.5", 8760L)), sz_csv)
+        idf_sz <- read_idf(src_sz)
+        idf_sz$add(Schedule_File = list(Name = "SzSched", File_Name = sz_csv, Column_Number = 1L, Rows_to_Skip_at_Top = 1L))
+        m_sz <- file.path(dir_sz, "size.idf")
+        idf_sz$save(m_sz, overwrite = TRUE, copy_external = FALSE)
+        writeLines(
+            c(readLines(m_sz, warn = FALSE), "Output:Variable,*,Zone Air Temperature,Hourly; Output:Variable,*,Zone Air Humidity Ratio,Hourly;"),
+            m_sz
+        )
+        epw_sz <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CO_Golden-NREL.724666_TMY3.epw")
+        res_sz1 <- energyplus(m_sz, epw_sz, output_dir = dir_sz, design_day = TRUE, echo = FALSE, output = "default")
+        res_sz2 <- energyplus(m_sz, epw_sz, output_dir = dir_sz, design_day = TRUE, echo = FALSE, output = "default")
+        expect_identical(c(res_sz1$exit_status, res_sz2$exit_status), c(0L, 0L))
+        expect_true(file.exists(file.path(dir_sz, "sizeSsz.csv")))
+        expect_identical(readLines(sz_csv, n = 1L), "Val")
+    }
+
+    # 6. Model actively consuming Schedule:File named model.csv with copy_external = TRUE
+    # succeeds under output = "bare" without inner EnergyPlus deleting staged EPTEMP input
+    dir_consume_src <- file.path(root, "consume_src")
+    dir_consume_run <- file.path(root, "consume_run")
+    dir.create(dir_consume_src)
+    dir.create(dir_consume_run)
+    consume_csv <- file.path(dir_consume_src, "model.csv")
+    writeLines(c("Val", rep("0.5", 8760L)), consume_csv)
+    idf_consume <- read_idf(src_1z)
+    idf_consume$add(
+        Schedule_File = list(
+            Name = "ActiveSched",
+            File_Name = consume_csv,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        ),
+        OtherEquipment = list(
+            Name = "TestLoad",
+            Fuel_Type = "Electricity",
+            Zone_or_ZoneList_or_Space_or_SpaceList_Name = "ZONE ONE",
+            Schedule_Name = "ActiveSched",
+            Design_Level_Calculation_Method = "EquipmentLevel",
+            Design_Level = 100
+        )
+    )
+    model_consume <- file.path(dir_consume_src, "model.idf")
+    idf_consume$save(model_consume, overwrite = TRUE, copy_external = FALSE)
+    job_consume <- eplus_job(model_consume, NULL)
+    job_consume$run(
+        dir = dir_consume_run,
+        copy_external = TRUE,
+        echo = FALSE,
+        output = "bare"
+    )
+    expect_true(job_consume$status()$successful)
+    expect_identical(readLines(file.path(dir_consume_run, "model.csv"), n = 1L), "Val")
+    expect_true(all(c("model.sql", "model.err") %in% list.files(dir_consume_run)))
+
+    # 7. Shared-directory multi-case collisions in run_multi()
+    dir_shared_dep <- file.path(root, "shared_dep")
+    dir.create(dir_shared_dep)
+    a_csv <- file.path(dir_shared_dep, "A.csv")
+    writeLines(c("Val", rep("1", 8760L)), a_csv)
+    model_a <- file.path(dir_shared_dep, "A.idf")
+    file.copy(src_1z, model_a)
+    idf_b <- read_idf(src_1z)
+    idf_b$add(
+        Schedule_File = list(
+            Name = "SharedDep",
+            File_Name = a_csv,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    model_b <- file.path(dir_shared_dep, "B.idf")
+    idf_b$save(model_b, overwrite = TRUE, copy_external = FALSE)
+    expect_error(
+        run_multi(
+            c(model_a, model_b),
+            NA_character_,
+            output_dir = c(dir_shared_dep, dir_shared_dep),
+            design_day = TRUE,
+            echo = FALSE,
+            output = "variable"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(a_csv, n = 1L), "Val")
+
+    dir_shared_out <- file.path(root, "shared_out")
+    dir.create(dir_shared_out)
+    m_a <- file.path(dir_shared_out, "A.idf")
+    m_ameter <- file.path(dir_shared_out, "AMeter.idf")
+    file.copy(src_1z, m_a)
+    file.copy(src_1z, m_ameter)
+    expect_error(
+        run_multi(
+            c(m_a, m_ameter),
+            NA_character_,
+            output_dir = c(dir_shared_out, dir_shared_out),
+            design_day = TRUE,
+            echo = FALSE,
+            output = "csv"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    # Runtime move-time collision under output = "default" when both models
+    # actually produce AMeter.csv
+    expect_error(
+        run_multi(
+            c(m_a, m_ameter),
+            NA_character_,
+            output_dir = c(dir_shared_out, dir_shared_out),
+            design_day = TRUE,
+            echo = FALSE,
+            output = "default"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+
+    # Upfront shared-directory default collisions: legacy suffix "L" and
+    # duplicate explicit output_prefix both abort before launching simulations
+    epw_src <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CO_Golden-NREL.724666_TMY3.epw"
+    )
+    jobs_shared <- pre_job_inputs(
+        c(m_a, m_ameter),
+        if (file.exists(epw_src)) epw_src else NULL,
+        c(dir_shared_out, dir_shared_out),
+        TRUE,
+        FALSE,
+        LATEST_EPLUS_VER
+    )
+    expect_error(
+        run__prepare_multi_protection(list(
+            jobs = jobs_shared,
+            options = list(output = "default", output_suffix = "L")
+        )),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_error(
+        run__prepare_multi_protection(list(
+            jobs = jobs_shared,
+            options = list(output = "default", output_prefix = "same")
+        )),
+        class = "eplusr_error_output_file_collision"
+    )
+
+    # Shared-directory multi-case run with an unparseable IDF triggers
+    # directory-wide potential dependency protection across sibling cases
+    dir_shared_unp <- file.path(root, "shared_unp")
+    dir.create(dir_shared_unp)
+    shared_unp_csv <- file.path(dir_shared_unp, "sib.csv")
+    writeLines(c("Val", rep("1", 8760L)), shared_unp_csv)
+    m_unp_s <- file.path(dir_shared_unp, "unp.idf")
+    m_sib_s <- file.path(dir_shared_unp, "sib.idf")
+    writeLines(
+        c(
+            readLines(src_1z, warn = FALSE),
+            "Output:Variable,*,Zone Air Temperature,Hourly; Output:Variable,*,Zone Air Humidity Ratio,Hourly;",
+            sprintf("Schedule:File, SibSched, , %s, 1, 1, 8760;", shared_unp_csv)
+        ),
+        m_unp_s
+    )
+    file.copy(src_1z, m_sib_s)
+    expect_error(
+        run_multi(
+            c(m_unp_s, m_sib_s),
+            NA_character_,
+            output_dir = c(dir_shared_unp, dir_shared_unp),
+            design_day = TRUE,
+            echo = FALSE,
+            output = "default"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(shared_unp_csv, n = 1L), "Val")
+
+    # 8. Explicit readvars = TRUE runs ReadVarsESO without expanding the whitelist,
+    # while output = "rvaudit" retains only .rvaudit
+    dir_rv_err <- file.path(root, "rv_err")
+    dir.create(dir_rv_err)
+    res_rv_err <- energyplus(
+        src_1z,
+        NULL,
+        output_dir = dir_rv_err,
+        design_day = TRUE,
+        readvars = TRUE,
+        echo = FALSE,
+        output = "err"
+    )
+    expect_identical(res_rv_err$exit_status, 0L)
+    expect_identical(
+        res_rv_err$run[program == "ReadVarsESO_ESO", exit_status][[1L]],
+        0L
+    )
+    expect_identical(
+        sort(list.files(dir_rv_err)),
+        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.err"))
+    )
+
+    dir_rva <- file.path(root, "rvaudit_only")
+    dir.create(dir_rva)
+    res_rva <- energyplus(
+        src_1z,
+        NULL,
+        output_dir = dir_rva,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "rvaudit"
+    )
+    expect_identical(res_rva$exit_status, 0L)
+    expect_identical(
+        sort(list.files(dir_rva)),
+        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.rvaudit"))
+    )
+
+    # 9. Model named in.idf retains its requested outputs consistently
+    dir_in <- file.path(root, "in_model")
+    dir.create(dir_in)
+    in_idf <- file.path(dir_in, "in.idf")
+    file.copy(src_1z, in_idf)
+    res_in <- energyplus(
+        in_idf,
+        NULL,
+        output_dir = dir_in,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "bare"
+    )
+    expect_identical(res_in$exit_status, 0L)
+    expect_identical(
+        sort(list.files(dir_in)),
+        sort(c("in.idf", "in.sql", "in.err"))
+    )
+
+    # 10. Non-Windows output_prefix with colon (e.g. "A:summer") remains supported
+    if (!is_windows()) {
+        dir_colon <- file.path(root, "colon_prefix")
+        dir.create(dir_colon)
+        res_colon <- energyplus(
+            src_1z,
+            NULL,
+            output_dir = dir_colon,
+            output_prefix = "A:summer",
+            design_day = TRUE,
+            echo = FALSE,
+            output = "bare"
+        )
+        expect_identical(res_colon$exit_status, 0L)
+        expect_identical(
+            sort(list.files(dir_colon)),
+            sort(c("1ZoneUncontrolled.idf", "A:summer.sql", "A:summer.err"))
+        )
+    }
+
+    # 11. .expidf inputs preserve original model and pre-existing sibling in.idf
+    # in same-dir runs and never overwrite sibling .idf in separate-dir runs
+    dir_exp_same <- file.path(root, "expidf_same")
+    dir.create(dir_exp_same)
+    exp_same <- file.path(dir_exp_same, "in.expidf")
+    in_sibling <- file.path(dir_exp_same, "in.idf")
+    file.copy(src_1z, exp_same)
+    writeLines("! preserve sibling in.idf", in_sibling)
+    res_exp_same <- EnergyPlus(
+        model = exp_same,
+        weather = NULL,
+        output_dir = dir_exp_same,
+        design_day = TRUE,
+        echo = FALSE
+    )
+    expect_identical(res_exp_same$run$exit_status, 0L)
+    expect_identical(readLines(in_sibling), "! preserve sibling in.idf")
+    res_exp_pipe <- energyplus(
+        model = exp_same,
+        weather = NULL,
+        output_dir = dir_exp_same,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "default"
+    )
+    expect_identical(res_exp_pipe$exit_status, 0L)
+    expect_true(file.exists(exp_same))
+    expect_identical(readLines(in_sibling), "! preserve sibling in.idf")
+    expect_true(file.exists(file.path(dir_exp_same, "in.err")))
+
+    dir_exp_src <- file.path(root, "expidf_src")
+    dir_exp_out <- file.path(root, "expidf_out")
+    dir.create(dir_exp_src)
+    dir.create(dir_exp_out)
+    exp_sep <- file.path(dir_exp_src, "case.expidf")
+    sibling_idf <- file.path(dir_exp_src, "case.idf")
+    file.copy(src_1z, exp_sep)
+    writeLines("! preserve sibling case.idf", sibling_idf)
+    res_exp_sep <- EnergyPlus(
+        model = exp_sep,
+        weather = NULL,
+        output_dir = dir_exp_out,
+        design_day = TRUE,
+        echo = FALSE
+    )
+    expect_identical(res_exp_sep$run$exit_status, 0L)
+    expect_true(file.exists(exp_sep))
+    expect_true(file.exists(sibling_idf))
+    expect_identical(readLines(sibling_idf), "! preserve sibling case.idf")
+    expect_true(file.exists(file.path(dir_exp_out, "case.err")))
+
+    # 12. Explicit resource colliding with input model aborts before copying
+    dir_res_src <- file.path(root, "explicit_res_src")
+    dir_res_dst <- file.path(root, "explicit_res_dst")
+    dir.create(dir_res_src)
+    dir.create(dir_res_dst)
+    res_src_idf <- file.path(dir_res_src, "test.idf")
+    res_dst_idf <- file.path(dir_res_dst, "test.idf")
+    file.copy(src_1z, res_src_idf)
+    writeLines("! keep dest resource", res_dst_idf)
+    expect_error(
+        energyplus(
+            res_src_idf, NULL, output_dir = dir_res_dst,
+            resources = res_dst_idf, design_day = TRUE, echo = FALSE, output = "bare"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(res_dst_idf), "! keep dest resource")
+})
+
 test_that("background runners resolve custom EnergyPlus paths before spawning workers", {
     skip_on_cran()
     skip_if_not(is_avail_eplus(LATEST_EPLUS_VER))
 
     root <- tempfile("eplus-custom-bg-")
-    custom_dir <- file.path(root, "custom-eplus")
-    other_dir <- file.path(root, "other-eplus")
-    dir.create(custom_dir, recursive = TRUE)
-    dir.create(other_dir, recursive = TRUE)
+    custom_dir <- fake_eplus_install(root, ver = LATEST_EPLUS_VER, name = "custom-eplus")
+    other_dir <- fake_eplus_install(root, ver = LATEST_EPLUS_VER, name = "other-eplus")
     on.exit(unlink(root, recursive = TRUE), add = TRUE)
 
     idf_path <- file.path(root, "model.idf")
@@ -3322,45 +4311,138 @@ test_that("background runners resolve custom EnergyPlus paths before spawning wo
     epw_path <- file.path(root, "weather.epw")
     writeLines("", epw_path)
 
-    old_eplus <- .globals$eplus
-    old_scanned <- .globals$eplus_scanned
-    old_dirs <- getOption("eplusr.eplus_dirs")
-    on.exit({
-        .globals$eplus <- old_eplus
-        .globals$eplus_scanned <- old_scanned
-        options(eplusr.eplus_dirs = old_dirs)
-    }, add = TRUE)
+    with_clean_eplus_cache({
+        exe_name <- paste0("energyplus", if (is_windows()) ".exe" else "")
+        exe_custom <- normalizePath(file.path(custom_dir, exe_name), mustWork = TRUE)
+        exe_other <- normalizePath(file.path(other_dir, exe_name), mustWork = TRUE)
 
-    .globals$eplus <- list()
-    .globals$eplus_scanned <- FALSE
-    options(eplusr.eplus_dirs = NULL)
+        suppressMessages(use_eplus(custom_dir))
 
-    exe_name <- paste0("energyplus", if (is_windows()) ".exe" else "")
-    for (d in c(custom_dir, other_dir)) {
-        writeLines(paste0("!IDD_Version ", LATEST_EPLUS_VER), file.path(d, "Energy+.idd"))
-        p <- file.path(d, exe_name)
-        file.create(p)
-        if (!is_windows()) Sys.chmod(p, "755")
-    }
-    exe_custom <- normalizePath(file.path(custom_dir, exe_name), mustWork = TRUE)
-    exe_other <- normalizePath(file.path(other_dir, exe_name), mustWork = TRUE)
+        captured <- list()
+        local_mocked_bindings(
+            run_command = function(command, args = NULL, ...) {
+                captured <<- c(captured, list(args$eplus))
+                list(process = "mock_proc")
+            }
+        )
 
-    suppressMessages(use_eplus(custom_dir))
+        energyplus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = LATEST_EPLUS_VER)
+        EnergyPlus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = LATEST_EPLUS_VER, backend = "api")
+        eplus_job(idf_path, epw_path)$run(dir = root, wait = FALSE, echo = FALSE)
+        # Explicit directory path for a one-off background run must not mutate parent config
+        energyplus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = other_dir)
 
-    captured <- list()
-    local_mocked_bindings(
-        run_command = function(command, args = NULL, ...) {
-            captured <<- c(captured, list(args$eplus))
-            list(process = "mock_proc")
+        expect_identical(captured, list(exe_custom, exe_custom, exe_custom, exe_other))
+        expect_identical(eplus_config(LATEST_EPLUS_VER)$dir, normalizePath(custom_dir))
+    })
+})
+
+test_that("internal simulation stage forwarding preserves automatic discovery provenance and enforces allowlist", {
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-stage-prov-")
+        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+
+        root_def <- file.path(base, "default")
+        def_dir <- fake_eplus_install(root_def, ver = "25.1.0")
+        exe_name <- paste0("energyplus", if (is_windows()) ".exe" else "")
+        def_exe <- normalizePath(file.path(def_dir, exe_name), mustWork = TRUE)
+        expand_exe <- file.path(def_dir, paste0("ExpandObjects", if (is_windows()) ".exe" else ""))
+        file.create(expand_exe)
+        if (!is_windows()) Sys.chmod(expand_exe, "755")
+        out_dir <- file.path(base, "out")
+        dir.create(out_dir, recursive = TRUE)
+
+        idf_path <- file.path(base, "model.idf")
+        writeLines(c("Version, 25.1;", "Building, Test;"), idf_path)
+
+        dispatched <- list()
+        local_mocked_bindings(
+            eplus_default_path = mock_eplus_default_path(root_def),
+            run_command = function(command, ...) {
+                dispatched <<- c(dispatched, list(command))
+                list(process = "mock_proc")
+            }
+        )
+
+        # Stage 1 discovers default install; forwarding the executable path to
+        # ExpandObjects() and EnergyPlus() must preserve automatic provenance.
+        EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = NULL)
+        ExpandObjects(model = idf_path, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = def_exe)
+        EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = def_exe)
+        expect_identical(dispatched, list(def_exe, normalizePath(expand_exe, mustWork = TRUE), def_exe))
+
+        # Enabling strict mode must now invalidate the automatic default entry
+        Sys.setenv(EPLUSR_STRICT = "true")
+        expect_false(is_avail_eplus("25.1.0"))
+
+        # Non-registering background worker resolution must still enforce EPLUSR_EPLUS_VERSIONS
+        local_mocked_bindings(
+            run_command = function(...) abort("run_command should not be called")
+        )
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "24.2.0")
+        expect_error(
+            energyplus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, eplus = def_dir),
+            class = "eplusr_error_eplus_version_not_allowed"
+        )
+
+        # Executable symlinks: same-dir symlinks succeed; cross-dir symlinks to
+        # disallowed installations are blocked via both version and external link paths.
+        if (!is_windows()) {
+            dir_242 <- fake_eplus_install(file.path(base, "allowed"), ver = "24.2.0")
+            exe_242 <- file.path(dir_242, "energyplus")
+            real_242 <- file.path(dir_242, "energyplus-24.2.0")
+            expect_true(file.rename(exe_242, real_242))
+            expect_true(file.symlink(real_242, exe_242))
+            Sys.setenv(EPLUSR_EPLUS_DIRS = file.path(base, "allowed"))
+
+            seen_cmd <- NULL
+            local_mocked_bindings(
+                run_command = function(command, ...) {
+                    seen_cmd <<- command
+                    list(process = "mock_proc")
+                }
+            )
+            EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = "24.2.0")
+            expect_identical(seen_cmd, normalizePath(real_242, mustWork = TRUE))
+            ext_ok <- file.path(base, "ext-energyplus-ok")
+            expect_true(file.symlink(real_242, ext_ok))
+            EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = ext_ok)
+            expect_identical(seen_cmd, normalizePath(real_242, mustWork = TRUE))
+
+            expect_identical(unlink(exe_242), 0L)
+            expect_true(file.symlink(def_exe, exe_242))
+            expect_error(
+                EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = "24.2.0"),
+                class = "eplusr_error_eplus_version_not_allowed"
+            )
+            ext_link <- file.path(base, "ext-energyplus")
+            expect_true(file.symlink(def_exe, ext_link))
+            expect_error(
+                EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = ext_link),
+                class = "eplusr_error_eplus_version_not_allowed"
+            )
+
+            # Same-version symlinked staging directory (e.g. wrapper/SDK tests) is accepted
+            stage_242 <- file.path(base, "stage-242")
+            dir.create(stage_242)
+            expect_true(file.symlink(real_242, file.path(stage_242, "energyplus")))
+            expect_true(file.symlink(file.path(dir_242, "Energy+.idd"), file.path(stage_242, "Energy+.idd")))
+            EnergyPlus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, echo = FALSE, eplus = stage_242)
+            expect_identical(seen_cmd, normalizePath(real_242, mustWork = TRUE))
+            Sys.unsetenv("EPLUSR_EPLUS_DIRS")
         }
-    )
 
-    energyplus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = LATEST_EPLUS_VER)
-    EnergyPlus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = LATEST_EPLUS_VER, backend = "api")
-    eplus_job(idf_path, epw_path)$run(dir = root, wait = FALSE, echo = FALSE)
-    # Explicit directory path for a one-off background run must not mutate parent config
-    energyplus(model = idf_path, weather = NULL, output_dir = root, wait = FALSE, eplus = other_dir)
+        # Genuine user use_eplus(path) still records "explicit" and survives strict mode
+        Sys.unsetenv("EPLUSR_EPLUS_VERSIONS")
+        suppressMessages(use_eplus(def_dir))
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(def_dir))
 
-    expect_identical(captured, list(exe_custom, exe_custom, exe_custom, exe_other))
-    expect_identical(eplus_config(LATEST_EPLUS_VER)$dir, normalizePath(custom_dir))
+        # Replacing a cached allowlisted installation in-place must block execution
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "25.1.0")
+        writeLines("!IDD_Version 26.1.0", file.path(def_dir, "Energy+.idd"))
+        expect_error(
+            energyplus(model = idf_path, weather = NULL, output_dir = out_dir, wait = FALSE, eplus = "25.1.0"),
+            class = "eplusr_error_locate_eplus"
+        )
+    })
 })
