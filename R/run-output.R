@@ -316,7 +316,9 @@ run__output_profile <- function(output = "default", readvars = NULL) {
 
         mode <- "custom"
         keep <- unique(vals)
-        readvars_default <- any(keep %chin% c("csv", "variable", "meter"))
+        readvars_default <- any(
+            keep %chin% c("csv", "variable", "meter", "rvaudit")
+        )
         hvac_diagram <- "svg" %chin% keep
     }
 
@@ -350,15 +352,21 @@ run__output_profile <- function(output = "default", readvars = NULL) {
             ep_fields <- unique(c(ep_fields, "Output CSV", "Output MTR"))
         }
         if (!any(keep %chin% c("csv", "variable", "meter"))) {
-            # Explicit readvars = TRUE override on minimal/bare/custom without
-            # CSV types: enable ESO/MTR inputs for ReadVarsESO and keep CSVs.
-            ep_fields <- unique(c(
-                ep_fields,
-                "Output CSV",
-                "Output ESO",
-                "Output MTR"
-            ))
-            file_keys <- unique(c(file_keys, "variable", "meter"))
+            if ("rvaudit" %chin% keep) {
+                # Audit-only profile: enable ESO/MTR inputs for ReadVarsESO
+                # without adding variable/meter CSVs to kept output keys.
+                ep_fields <- unique(c(ep_fields, "Output ESO", "Output MTR"))
+            } else {
+                # Explicit readvars = TRUE override on minimal/bare/custom without
+                # CSV/rvaudit types: enable ESO/MTR inputs and keep CSVs.
+                ep_fields <- unique(c(
+                    ep_fields,
+                    "Output CSV",
+                    "Output ESO",
+                    "Output MTR"
+                ))
+                file_keys <- unique(c(file_keys, "variable", "meter"))
+            }
         }
     }
 
@@ -537,13 +545,19 @@ run__assert_safe_copy <- function(from, to, label = "file") {
 
     if (length(to_keys) > 1L && anyDuplicated(to_keys)) {
         dup_keys <- unique(to_keys[duplicated(to_keys)])
-        bad <- character()
-        for (dk in dup_keys) {
-            idx <- which(to_keys == dk)
-            if (length(unique(from_keys[idx])) > 1L) {
-                bad <- c(bad, basename(to[[idx[[1L]]]]))
-            }
-        }
+        bad <- vcapply(
+            dup_keys,
+            function(dk) {
+                idx <- which(to_keys == dk)
+                if (length(unique(from_keys[idx])) > 1L) {
+                    basename(to[[idx[[1L]]]])
+                } else {
+                    NA_character_
+                }
+            },
+            use.names = FALSE
+        )
+        bad <- bad[!is.na(bad)]
         if (length(bad)) {
             abort(
                 sprintf(
@@ -563,21 +577,19 @@ run__assert_safe_copy <- function(from, to, label = "file") {
     links <- Sys.readlink(dst_paths)
     is_link <- !is.na(links) & nzchar(links)
     if (any(is_link)) {
-        bad_links <- character()
-        for (i in which(is_link)) {
-            same_target <- file.exists(dst_paths[[i]]) &&
+        link_idx <- which(is_link)
+        bad_mask <- vlapply(link_idx, function(i) {
+            !(file.exists(dst_paths[[i]]) &&
                 identical(
                     run__path_key(normalizePath(
                         dst_paths[[i]],
                         mustWork = TRUE
                     )),
                     from_keys[[i]]
-                )
-            if (!same_target) {
-                bad_links <- c(bad_links, basename(dst_paths[[i]]))
-            }
-        }
-        if (length(bad_links)) {
+                ))
+        })
+        if (any(bad_mask)) {
+            bad_links <- basename(dst_paths[link_idx[bad_mask]])
             abort(
                 sprintf(
                     "Refusing to overwrite destination symlink %s when copying %s file(s).",
@@ -638,20 +650,24 @@ run__apply_output_profile <- function(pipe) {
     )
 
     if (is.null(profile) || identical(profile$mode, "default")) {
-        ext_info <- run__scan_file_external_deps(
-            pipe$cmd$idf,
-            base_dirs = base_dirs,
-            idd = pipe$idd,
-            eplus_ver = pipe$eplus_ver,
-            energyplus = pipe$cmd$energyplus,
-            output_dir = pipe$cmd$output_dir
-        )
-        if (length(ext_info$paths)) {
-            run__register_protected_paths(pipe, ext_info$paths)
-        }
-        if (isTRUE(ext_info$uncertain)) {
-            pipe$ext_dep_uncertain <- TRUE
-            run__register_protected_paths(pipe, pipe$preexisting_out_files)
+        # Skip re-parsing when preprocessors did not modify the model, since
+        # ep_pipeline_init() already scanned pipe$cmd$model.
+        if (isTRUE(pipe$idf_modified_by_preproc)) {
+            ext_info <- run__scan_file_external_deps(
+                pipe$cmd$idf,
+                base_dirs = base_dirs,
+                idd = pipe$idd,
+                eplus_ver = pipe$eplus_ver,
+                energyplus = pipe$cmd$energyplus,
+                output_dir = pipe$cmd$output_dir
+            )
+            if (length(ext_info$paths)) {
+                run__register_protected_paths(pipe, ext_info$paths)
+            }
+            if (isTRUE(ext_info$uncertain)) {
+                pipe$ext_dep_uncertain <- TRUE
+                run__register_protected_paths(pipe, pipe$preexisting_out_files)
+            }
         }
         if (isTRUE(pipe$defer_default_clean)) {
             .clean_wd(
@@ -795,66 +811,102 @@ run__idf_external_dep_paths <- function(idf, base_dirs, output_dir = NULL) {
         return(list(paths = character(), uncertain = FALSE))
     }
 
-    out <- character()
-    uncertain <- FALSE
     has_out_dir <- !is.null(output_dir) &&
         length(output_dir) == 1L &&
         !is.na(output_dir) &&
         nzchar(output_dir)
 
-    for (bdir in base_dirs) {
-        val <- tryCatch(
-            get_idf_external_deps(idd_env, idf_env, base_dir = bdir),
-            error = function(e) NULL
+    # Query IDF external dependency values once against base_dirs[[1L]], then
+    # vectorize standard path resolution across all remaining base_dirs. Only
+    # re-query get_idf_external_deps() for remaining dirs when PythonPlugin or
+    # FMU classes are present (whose search paths / archives depend on base_dir).
+    val0 <- tryCatch(
+        get_idf_external_deps(idd_env, idf_env, base_dir = base_dirs[[1L]]),
+        error = function(e) NULL
+    )
+    if (is.null(val0)) {
+        return(list(paths = character(), uncertain = TRUE))
+    }
+
+    chunks <- vector("list", length(base_dirs) + 2L)
+    k <- 0L
+    uncertain <- FALSE
+
+    if (nrow(val0)) {
+        k <- k + 1L
+        chunks[[k]] <- c(
+            val0$path,
+            unlist(attr(val0, "extra"), use.names = FALSE)
         )
-        if (is.null(val)) {
-            uncertain <- TRUE
-            next
-        }
-        if (!nrow(val)) {
-            next
-        }
-        paths <- val$path
-        extra <- attr(val, "extra")
-        if (length(extra)) {
-            paths <- c(paths, unlist(extra, use.names = FALSE))
-        }
-        non_py <- if ("class_name" %in% names(val)) {
-            val$class_name != "PythonPlugin:Instance"
+        non_py <- if ("class_name" %in% names(val0)) {
+            val0$class_name != "PythonPlugin:Instance"
         } else {
-            rep.int(TRUE, nrow(val))
+            rep.int(TRUE, nrow(val0))
         }
-        if (any(non_py) && "value_chr" %in% names(val)) {
-            raw <- val$value_chr[non_py]
+        if (any(non_py) && "value_chr" %in% names(val0)) {
+            raw <- unique(val0$value_chr[non_py])
             raw <- raw[!is.na(raw) & nzchar(raw)]
             if (length(raw)) {
                 is_abs <- is_abs_path(raw)
-                raw_resolved <- data.table::fifelse(
-                    is_abs,
-                    raw,
-                    file.path(bdir, raw)
-                )
-                paths <- c(paths, raw_resolved)
+                abs_raw <- raw[is_abs]
+                rel_raw <- raw[!is_abs]
+                rel_resolved <- if (length(rel_raw)) {
+                    unlist(
+                        lapply(base_dirs, function(bd) file.path(bd, rel_raw)),
+                        use.names = FALSE
+                    )
+                } else {
+                    character()
+                }
+                up_resolved <- character()
                 # Predict EPTEMP child-dir relative paths (e.g. "../model.csv")
                 # against output_dir even before EPTEMP is created.
-                if (has_out_dir && any(!is_abs)) {
-                    rel <- sub("^(?:\\.[/\\\\])+", "", raw[!is_abs])
-                    up <- grepl("^\\.\\.[/\\\\]", rel)
+                if (has_out_dir && length(rel_raw)) {
+                    rel_clean <- sub("^(?:\\.[/\\\\])+", "", rel_raw)
+                    up <- grepl("^\\.\\.[/\\\\]", rel_clean)
                     if (any(up)) {
-                        paths <- c(
-                            paths,
-                            file.path(
-                                output_dir,
-                                sub("^\\.\\.[/\\\\]", "", rel[up])
-                            )
+                        up_resolved <- file.path(
+                            output_dir,
+                            sub("^\\.\\.[/\\\\]", "", rel_clean[up])
                         )
                     }
                 }
+                k <- k + 1L
+                chunks[[k]] <- c(abs_raw, rel_resolved, up_resolved)
             }
         }
-        out <- c(out, paths[!is.na(paths) & nzchar(paths)])
     }
-    list(paths = unique(out), uncertain = uncertain)
+
+    needs_per_dir <- length(base_dirs) > 1L &&
+        (idf$is_valid_class("PythonPlugin:Instance") ||
+            (nrow(val0) && any(tools::file_ext(val0$path) == "fmu")))
+    if (needs_per_dir) {
+        for (bdir in base_dirs[-1L]) {
+            val <- tryCatch(
+                get_idf_external_deps(idd_env, idf_env, base_dir = bdir),
+                error = function(e) NULL
+            )
+            if (is.null(val)) {
+                uncertain <- TRUE
+                next
+            }
+            if (nrow(val)) {
+                k <- k + 1L
+                chunks[[k]] <- c(
+                    val$path,
+                    unlist(attr(val, "extra"), use.names = FALSE)
+                )
+            }
+        }
+    }
+
+    out <- if (k > 0L) {
+        unlist(chunks[seq_len(k)], use.names = FALSE)
+    } else {
+        character()
+    }
+    out <- unique(out[!is.na(out) & nzchar(out)])
+    list(paths = out, uncertain = uncertain)
 }
 
 # Scan an IDF file on disk for external file dependencies using a fast
@@ -866,12 +918,15 @@ run__scan_file_external_deps <- function(
     idd = NULL,
     eplus_ver = NULL,
     energyplus = NULL,
-    output_dir = NULL
+    output_dir = NULL,
+    skip_prescan = FALSE
 ) {
     if (is.null(file_path) || !length(file_path) || !file.exists(file_path)) {
         return(list(paths = character(), uncertain = FALSE))
     }
-    if (!job_model_store_file_has_ext_class(file_path)) {
+    if (
+        !isTRUE(skip_prescan) && !job_model_store_file_has_ext_class(file_path)
+    ) {
         return(list(paths = character(), uncertain = FALSE))
     }
     idd_obj <- run__resolve_output_idd(list(
@@ -894,7 +949,7 @@ run__scan_file_external_deps <- function(
 
 # Detect external file dependency paths referenced by pipe$cmd$model so
 # simulation outputs cannot overwrite them even when copy_external = FALSE.
-run__model_external_deps <- function(pipe) {
+run__model_external_deps <- function(pipe, skip_prescan = FALSE) {
     model <- pipe$cmd$model
     run__scan_file_external_deps(
         model,
@@ -906,7 +961,8 @@ run__model_external_deps <- function(pipe) {
         idd = pipe$idd,
         eplus_ver = pipe$eplus_ver,
         energyplus = pipe$cmd$energyplus,
-        output_dir = pipe$cmd$output_dir
+        output_dir = pipe$cmd$output_dir,
+        skip_prescan = skip_prescan
     )
 }
 
@@ -966,11 +1022,13 @@ run__prepare_multi_protection <- function(state) {
     }
 
     extra_protected <- vector("list", n_jobs)
+    pre_scanned_ext <- vector("list", n_jobs)
     groups <- split(seq_len(n_jobs), dir_keys)
     shared_groups <- groups[lengths(groups) >= 2L]
 
     if (!length(shared_groups)) {
         state$extra_protected_paths <- extra_protected
+        state$pre_scanned_ext <- pre_scanned_ext
         state$multi_protected <- TRUE
         return(state)
     }
@@ -987,19 +1045,35 @@ run__prepare_multi_protection <- function(state) {
     opt_prefix <- state$options$output_prefix %||% NULL
     idd_opt <- state$options$idd %||% NULL
 
+    # Cache EnergyPlus version lookup by executable path across shared cases.
+    ep_ver_cache <- new.env(hash = TRUE, parent = emptyenv())
+    get_ep_ver <- function(ep) {
+        if (is.null(ep) || is.na(ep) || !nzchar(ep)) {
+            return(NULL)
+        }
+        if (exists(ep, envir = ep_ver_cache, inherits = FALSE)) {
+            return(get(ep, envir = ep_ver_cache, inherits = FALSE))
+        }
+        ver <- tryCatch(
+            get_ver_from_eplus_path(dirname(ep)),
+            error = function(e) NULL
+        )
+        assign(ep, ver, envir = ep_ver_cache)
+        ver
+    }
+
     for (idx in shared_groups) {
         dir_i <- jobs$output_dir[[idx[[1L]]]]
+        n_grp <- length(idx)
 
         # 1. Reject overlapping kept output destinations across cases in dir_i
-        claimed_owner <- integer()
-        claimed_name <- character()
+        claimed_owner <- new.env(hash = TRUE, parent = emptyenv())
         for (i in idx) {
             prefix_i <- opt_prefix %||%
                 tools::file_path_sans_ext(basename(jobs$model[[i]]))
             out_map <- get_eplus_output_name(prefix_i, output_suffix)
             kept_mask <- vlapply(names(out_map), function(k) {
-                spec_key <- if (identical(k, "epxidf")) "expidf" else k
-                run__should_keep_file(profile, spec_key)
+                run__should_keep_file(profile, k)
             })
             cand_files <- unique(unlist(
                 out_map[kept_mask],
@@ -1009,10 +1083,19 @@ run__prepare_multi_protection <- function(state) {
                 next
             }
             cand_keys <- run__path_key(file.path(dir_i, cand_files))
-            hit <- cand_keys %chin% names(claimed_owner)
+            hit <- vlapply(
+                cand_keys,
+                exists,
+                envir = claimed_owner,
+                inherits = FALSE
+            )
             if (any(hit)) {
                 hit_keys <- cand_keys[hit]
-                first_owner <- claimed_owner[[hit_keys[[1L]]]]
+                first_owner <- get(
+                    hit_keys[[1L]],
+                    envir = claimed_owner,
+                    inherits = FALSE
+                )
                 bad_names <- unique(cand_files[hit])
                 abort(
                     sprintf(
@@ -1025,45 +1108,53 @@ run__prepare_multi_protection <- function(state) {
                     "output_file_collision"
                 )
             }
-            new_owners <- rep.int(i, length(cand_keys))
-            names(new_owners) <- cand_keys
-            claimed_owner <- c(claimed_owner, new_owners)
-            claimed_name <- c(claimed_name, cand_files)
+            for (ck in cand_keys) {
+                assign(ck, i, envir = claimed_owner)
+            }
         }
 
         # 2. Validate cross-case input/weather/resource copies and union
         # protected paths across all cases sharing dir_i
-        copy_src <- character()
-        copy_dst <- character()
-        protected_paths <- character()
+        copy_src_list <- vector("list", n_grp)
+        copy_dst_list <- vector("list", n_grp)
+        prot_list <- vector("list", n_grp)
         any_uncertain <- FALSE
 
-        for (i in idx) {
+        for (pos in seq_len(n_grp)) {
+            i <- idx[[pos]]
+            src_i <- list()
+            dst_i <- list()
+            p_i <- list()
+
             m_i <- jobs$model[[i]]
             if (!is.na(m_i) && nzchar(m_i)) {
-                protected_paths <- c(
-                    protected_paths,
+                p_i[[length(p_i) + 1L]] <- c(
                     m_i,
                     file.path(dir_i, basename(m_i))
                 )
                 if (file.exists(m_i)) {
-                    copy_src <- c(copy_src, m_i)
-                    copy_dst <- c(copy_dst, file.path(dir_i, basename(m_i)))
+                    src_i[[length(src_i) + 1L]] <- m_i
+                    dst_i[[length(dst_i) + 1L]] <- file.path(
+                        dir_i,
+                        basename(m_i)
+                    )
                 }
             }
 
             w_i <- unlist(jobs$weather[[i]])
             w_i <- w_i[!is.na(w_i) & nzchar(w_i)]
             if (length(w_i)) {
-                protected_paths <- c(
-                    protected_paths,
+                p_i[[length(p_i) + 1L]] <- c(
                     w_i,
                     file.path(dir_i, basename(w_i))
                 )
                 exist_w <- w_i[file.exists(w_i)]
                 if (length(exist_w)) {
-                    copy_src <- c(copy_src, exist_w)
-                    copy_dst <- c(copy_dst, file.path(dir_i, basename(exist_w)))
+                    src_i[[length(src_i) + 1L]] <- exist_w
+                    dst_i[[length(dst_i) + 1L]] <- file.path(
+                        dir_i,
+                        basename(exist_w)
+                    )
                 }
             }
 
@@ -1074,15 +1165,17 @@ run__prepare_multi_protection <- function(state) {
             }
             r_i <- r_i[!is.na(r_i) & nzchar(r_i)]
             if (length(r_i)) {
-                protected_paths <- c(
-                    protected_paths,
+                p_i[[length(p_i) + 1L]] <- c(
                     r_i,
                     file.path(dir_i, basename(r_i))
                 )
                 exist_r <- r_i[file.exists(r_i)]
                 if (length(exist_r)) {
-                    copy_src <- c(copy_src, exist_r)
-                    copy_dst <- c(copy_dst, file.path(dir_i, basename(exist_r)))
+                    src_i[[length(src_i) + 1L]] <- exist_r
+                    dst_i[[length(dst_i) + 1L]] <- file.path(
+                        dir_i,
+                        basename(exist_r)
+                    )
                 }
             }
 
@@ -1091,33 +1184,34 @@ run__prepare_multi_protection <- function(state) {
             } else {
                 NULL
             }
-            ver_i <- if (!is.null(ep_i) && !is.na(ep_i) && nzchar(ep_i)) {
-                tryCatch(
-                    get_ver_from_eplus_path(dirname(ep_i)),
-                    error = function(e) NULL
-                )
-            } else {
-                NULL
-            }
             ext_info <- run__scan_file_external_deps(
                 m_i,
                 base_dirs = c(dir_i, dirname(m_i)),
                 idd = idd_opt,
-                eplus_ver = ver_i,
+                eplus_ver = get_ep_ver(ep_i),
                 energyplus = ep_i,
                 output_dir = dir_i
             )
+            pre_scanned_ext[[i]] <- ext_info
             if (length(ext_info$paths)) {
-                protected_paths <- c(protected_paths, ext_info$paths)
+                p_i[[length(p_i) + 1L]] <- ext_info$paths
             }
             if (isTRUE(ext_info$uncertain)) {
                 any_uncertain <- TRUE
             }
+
+            copy_src_list[[pos]] <- unlist(src_i, use.names = FALSE)
+            copy_dst_list[[pos]] <- unlist(dst_i, use.names = FALSE)
+            prot_list[[pos]] <- unlist(p_i, use.names = FALSE)
         }
 
+        copy_src <- unlist(copy_src_list, use.names = FALSE)
+        copy_dst <- unlist(copy_dst_list, use.names = FALSE)
         if (length(copy_src)) {
             run__assert_safe_copy(copy_src, copy_dst, "input or resource")
         }
+
+        protected_paths <- unlist(prot_list, use.names = FALSE)
         if (any_uncertain) {
             protected_paths <- c(
                 protected_paths,
@@ -1141,6 +1235,7 @@ run__prepare_multi_protection <- function(state) {
     }
 
     state$extra_protected_paths <- extra_protected
+    state$pre_scanned_ext <- pre_scanned_ext
     state$multi_protected <- TRUE
     state
 }

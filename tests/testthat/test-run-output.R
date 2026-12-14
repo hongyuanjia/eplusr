@@ -45,6 +45,11 @@ test_that("run__output_profile() resolves presets, named vectors, aliases, and p
     expect_identical(p_svg$ep_fields, "Output BND")
     expect_identical(p_svg$file_keys, "svg")
 
+    p_rva <- run__output_profile("rvaudit")
+    expect_true(p_rva$readvars)
+    expect_identical(p_rva$ep_fields, c("Output ESO", "Output MTR"))
+    expect_identical(p_rva$file_keys, "rvaudit")
+
     # Explicit readvars = TRUE override keeps CSV outputs
     p_min_rv <- run__output_profile("minimal", readvars = TRUE)
     expect_true(p_min_rv$readvars)

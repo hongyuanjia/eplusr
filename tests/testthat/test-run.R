@@ -1660,7 +1660,7 @@ describe("run", {
                     launch("EnergyPlus", wait = wait, exit_status = es, stdout = paste("eplus", output_prefix),
                         post_fn = function() {
                             out_names <- get_eplus_output_name(output_prefix, output_suffix)
-                            out_names <- out_names[!names(out_names) %in% c("epmidf", "epmdet", "epxidf", "experr")]
+                            out_names <- out_names[!names(out_names) %in% c("epmidf", "epmdet", "expidf", "experr")]
                             files <- lapply(out_names, function(x) NA_character_)
                             f_err <- normalizePath(file.path(output_dir, paste0(output_prefix, ".err")), mustWork = FALSE)
                             writeLines("Program Version,EnergyPlus, Version 25.1.0-abcdef, YMD=2025.01.01 00:00", f_err)
@@ -2123,7 +2123,7 @@ describe("run", {
                 fail_this <- identical(output_prefix, "case_04")
                 launch_stage(fail = fail_this, post_fn = function() {
                     out_names <- get_eplus_output_name(output_prefix, output_suffix)
-                    out_names <- out_names[!names(out_names) %in% c("epmidf", "epmdet", "epxidf", "experr")]
+                    out_names <- out_names[!names(out_names) %in% c("epmidf", "epmdet", "expidf", "experr")]
                     files <- lapply(out_names, function(x) NA_character_)
                     if (!fail_this) {
                         f_bnd <- normalizePath(file.path(output_dir, paste0(output_prefix, ".bnd")), mustWork = FALSE)

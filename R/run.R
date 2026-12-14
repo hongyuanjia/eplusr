@@ -213,7 +213,7 @@ get_eplus_output_name <- function(path, suffix_type = c("C", "L", "D")) {
         epmidf = list(pre = pre, ext = ".epmidf"),
         epmdet = list(pre = pre, ext = ".epmdet"),
         # output from ExpandObjects program
-        epxidf = list(pre = pre, ext = ".expidf"),
+        expidf = list(pre = pre, ext = ".expidf"),
         experr = list(pre = pre, ext = ".experr"),
         # output from Basement program
         bsmt_idf = list(pre = pre, ext = "_bsmt.idf"),
@@ -619,17 +619,19 @@ pre_eplus_command <- function(exectuable,
                               model, weather = NULL,
                               output_dir = NULL, output_prefix = NULL,
                               wait = TRUE, echo = TRUE, eplus = NULL,
-                              strict = TRUE, legacy = TRUE) {
+                              strict = TRUE, legacy = TRUE,
+                              copy_inputs = TRUE) {
     assert_flag(wait)
     assert_flag(echo)
     assert_flag(strict)
     assert_flag(legacy)
+    assert_flag(copy_inputs)
     run__assert_output_prefix(output_prefix)
 
     if (!strict) {
         assert_file_exists(model, "r")
     } else {
-        assert_file_exists(model, "r", c("idf", "epmidf", "epxidf", "imf"))
+        assert_file_exists(model, "r", c("idf", "epmidf", "expidf", "imf"))
     }
 
     model <- normalizePath(model)
@@ -665,13 +667,14 @@ pre_eplus_command <- function(exectuable,
     }
     # nocov end
 
-    # always copy input files to the output directory
-    if (output_dir != dir_model) {
+    # copy input files to the output directory unless writing into a private
+    # EPTEMP output subdirectory where inputs remain staged in the parent dir
+    if (copy_inputs && output_dir != dir_model) {
         dst_model <- file.path(output_dir, file_model)
         run__assert_safe_copy(model, dst_model, "input model")
         file_copy(model, dst_model)
     }
-    if (!is.null(weather) && output_dir != dir_weather) {
+    if (copy_inputs && !is.null(weather) && output_dir != dir_weather) {
         dst_weather <- file.path(output_dir, file_weather)
         run__assert_safe_copy(weather, dst_weather, "weather file")
         file_copy(weather, dst_weather)
@@ -1063,11 +1066,18 @@ EnergyPlus <- function(
     assert_flag(design_day)
     output_suffix <- match.arg(output_suffix)
 
+    # Private EPTEMP/_eplus_out subdirectories isolate EnergyPlus outputs from
+    # staged resources in EPTEMP without duplicating in.idf / in.epw on disk.
+    is_private_out <- !is.null(output_dir) &&
+        identical(basename(output_dir), "_eplus_out") &&
+        startsWith(basename(dirname(output_dir)), "EPTEMP-")
+
     cmd <- pre_eplus_command(
         exectuable = NULL,
         model = model, weather = weather,
         output_dir = output_dir, output_prefix = output_prefix,
-        wait = wait, echo = echo, eplus = eplus
+        wait = wait, echo = echo, eplus = eplus,
+        copy_inputs = !is_private_out
     )
 
     eplus_ver <- get_ver_from_eplus_path(dirname(cmd$energyplus))
@@ -1098,8 +1108,8 @@ EnergyPlus <- function(
     # clean up working directory only when legacy or writing directly into it
     # so isolated EPTEMP output subdirectories never delete staged resources
     if (legacy || identical(
-        run__path_key(file.path(dirname(cmd$idf), ".")),
-        run__path_key(file.path(cmd$output_dir, "."))
+        run__path_key(dirname(cmd$idf)),
+        run__path_key(cmd$output_dir)
     )) {
         .clean_wd(cmd$idf, "L")
     }
@@ -1114,7 +1124,7 @@ EnergyPlus <- function(
     unlink(file.path(cmd$output_dir, unlist(out_files, use.names = FALSE)), expand = FALSE)
 
     # exclude EPMacro and ExpandObjects outputs
-    out_files <- out_files[!names(out_files) %in% c("epmidf", "epmdet", "epxidf", "experr")]
+    out_files <- out_files[!names(out_files) %in% c("epmidf", "epmdet", "expidf", "experr")]
     legacy_files <- legacy_files[names(legacy_files) %in% names(out_files)]
 
     # handle EnergyPlus < v8.3 where there is no EnergyPlus command line
@@ -1176,9 +1186,11 @@ EnergyPlus <- function(
         file_callback <- function() {
             if (clean_idf) unlink(model, expand = FALSE)
             file <- list()
-            file$idf <- normalizePath(file.path(cmd$output_dir, basename(cmd$model)))
+            idf_dir <- if (is_private_out) dirname(cmd$model) else cmd$output_dir
+            file$idf <- normalizePath(file.path(idf_dir, basename(cmd$model)))
             if (!is.null(cmd$weather)) {
-                file$epw <- normalizePath(file.path(cmd$output_dir, basename(cmd$weather)))
+                epw_dir <- if (is_private_out) dirname(cmd$weather) else cmd$output_dir
+                file$epw <- normalizePath(file.path(epw_dir, basename(cmd$weather)))
             }
             out <- lapply(out_files, function(files) {
                 files <- file.path(cmd$output_dir, files)
@@ -1774,7 +1786,7 @@ ep_pipeline_init <- function(
     epmacro = TRUE, expand_obj = TRUE, annual = FALSE, design_day = FALSE,
     eso_to_ip = FALSE, readvars = NULL, echo = TRUE, idd = NULL, eplus = NULL,
     resources = NULL, adapter = default_sim_runner_adapter(), backend = "cli",
-    output = "default", extra_protected_paths = NULL
+    output = "default", extra_protected_paths = NULL, ext_info = NULL
 ) {
     configuration <- run__backend(backend)
     backend <- configuration$engine
@@ -1891,9 +1903,20 @@ ep_pipeline_init <- function(
     committed <- FALSE
     on.exit(if (!committed) ep_pipeline_cleanup(pipe), add = TRUE)
 
-    # snapshot pre-existing output_dir files and validate resource destinations
-    # before any directory cleanup or file transfers
-    pipe$preexisting_out_files <- run__list_existing_files(cmd$output_dir)
+    # Snapshot pre-existing output_dir files only when external-dep uncertainty
+    # is possible (model mentions an external-dep class or is an EPMacro .imf).
+    is_imf <- epmacro && has_ext(cmd$model, "imf")
+    has_ext_hint <- if (is.null(ext_info)) {
+        job_model_store_file_has_ext_class(cmd$model)
+    } else {
+        isTRUE(ext_info$uncertain)
+    }
+    pipe$preexisting_out_files <- if (is_imf || has_ext_hint) {
+        run__list_existing_files(cmd$output_dir)
+    } else {
+        character()
+    }
+    pipe$idf_modified_by_preproc <- FALSE
     orig_resources <- resources
     if (!is.null(orig_resources) && length(orig_resources)) {
         res_dst <- pipe$path_out(orig_resources)
@@ -1907,7 +1930,13 @@ ep_pipeline_init <- function(
         )
         orig_resources <- orig_resources[!duplicated(run__path_key(res_dst))]
     }
-    ext_info <- run__model_external_deps(pipe)
+    if (is.null(ext_info)) {
+        ext_info <- if (has_ext_hint) {
+            run__model_external_deps(pipe, skip_prescan = TRUE)
+        } else {
+            list(paths = character(), uncertain = FALSE)
+        }
+    }
     pipe$ext_dep_uncertain <- isTRUE(ext_info$uncertain)
     pipe$protected_paths <- run__protected_output_paths(
         pipe,
@@ -1924,7 +1953,7 @@ ep_pipeline_init <- function(
     # included external dependencies; non-default profiles never speculatively clean
     pipe$defer_default_clean <- FALSE
     if (identical(output_profile$mode, "default")) {
-        if (epmacro && has_ext(cmd$model, "imf")) {
+        if (is_imf) {
             pipe$defer_default_clean <- TRUE
         } else {
             .clean_wd(
@@ -2255,6 +2284,7 @@ ep_pipeline_apply_stage_result <- function(pipe, stage, res) {
             if (!is.null(res$file) && !is.na(res$file$epmidf)) {
                 pipe$file$epmidf <- pipe$file_temp(res$file$epmidf)
                 pipe$cmd$idf <- file_copy(pipe$file$epmidf, pipe$path_sim("in.epmidf"))
+                pipe$idf_modified_by_preproc <- TRUE
             }
 
             pipe$file$epmdet <- NA_character_
@@ -2285,6 +2315,7 @@ ep_pipeline_apply_stage_result <- function(pipe, stage, res) {
                     pipe$file$expidf <- pipe$file_temp(res$file$expidf)
                     unlink(pipe$cmd$idf, expand = FALSE)
                     pipe$cmd$idf <- file_copy(pipe$file$expidf, pipe$path_sim2("_expanded.idf"))
+                    pipe$idf_modified_by_preproc <- TRUE
                 }
                 if (!is.null(res$file$experr) && !is.na(res$file$experr)) {
                     pipe$file$experr <- pipe$file_temp(res$file$experr)
@@ -2302,6 +2333,7 @@ ep_pipeline_apply_stage_result <- function(pipe, stage, res) {
                 bsmt_lines <- read_lines(res$file$bsmt_idf)
                 if (!is.na(pipe$file$expidf)) write_lines(bsmt_lines, pipe$file$expidf, append = TRUE)
                 write_lines(bsmt_lines, pipe$cmd$idf, append = TRUE)
+                pipe$idf_modified_by_preproc <- TRUE
             }
 
             if (!is.null(res$file)) {
@@ -2322,6 +2354,7 @@ ep_pipeline_apply_stage_result <- function(pipe, stage, res) {
                 slab_lines <- read_lines(res$file$slab_gtp)
                 if (!is.na(pipe$file$expidf)) write_lines(slab_lines, pipe$file$expidf, append = TRUE)
                 write_lines(slab_lines, pipe$cmd$idf, append = TRUE)
+                pipe$idf_modified_by_preproc <- TRUE
             }
 
             if (!is.null(res$file)) {
@@ -2901,7 +2934,8 @@ do_sim <- function(state) {
             adapter = adapter,
             backend = state$options$api_setup %||% state$options$backend %||% "cli",
             output = output,
-            extra_protected_paths = if (!is.null(state$extra_protected_paths)) state$extra_protected_paths[[i]] else NULL
+            extra_protected_paths = if (!is.null(state$extra_protected_paths)) state$extra_protected_paths[[i]] else NULL,
+            ext_info = if (!is.null(state$pre_scanned_ext)) state$pre_scanned_ext[[i]] else NULL
         )
         state$pipelines[[i]] <- pipe
 
@@ -3898,14 +3932,8 @@ run__prepare_setup <- function(setup) {
     result
 }
 
-# Record a caller-side CLI pipeline failure with an empty output inventory so
-# failed reruns never report prior run status or stale outputs.
-run__cli_failure <- function(
-    condition,
-    output_dir,
-    weather,
-    terminated = FALSE
-) {
+# Extract a non-empty failure diagnostic message from a condition or interrupt.
+run__failure_message <- function(condition) {
     message <- conditionMessage(condition)
     if (!length(message) || !nzchar(message[[1L]])) {
         message <- if (inherits(condition, "interrupt")) {
@@ -3914,6 +3942,50 @@ run__cli_failure <- function(
             "Simulation pipeline failed."
         }
     }
+    message
+}
+
+# Build a failed group/parametric simulation state with empty per-case output
+# inventories shared by both CLI and API foreground failure paths.
+run__failed_state <- function(
+    state,
+    condition,
+    failure_fn,
+    terminated = FALSE,
+    exit_code = 1L
+) {
+    jobs <- copy(state$jobs)
+    results <- Map(
+        function(directory, weather) {
+            failure_fn(condition, directory, weather, terminated)
+        },
+        jobs$output_dir,
+        jobs$weather
+    )
+    extract_stream <- function(x, field) {
+        val <- x$run[[field]]
+        if (is.data.frame(x$run)) unlist(val) else val
+    }
+    set(jobs, NULL, "result", results)
+    set(jobs, NULL, "status", if (terminated) "terminated" else "failed")
+    set(jobs, NULL, "exit_status", as.integer(exit_code))
+    set(jobs, NULL, "stdout", list(lapply(results, extract_stream, field = "stdout")))
+    set(jobs, NULL, "stderr", list(lapply(results, extract_stream, field = "stderr")))
+    set(jobs, NULL, "start_time", as.POSIXct(NA))
+    set(jobs, NULL, "end_time", current())
+    state$jobs <- jobs
+    state
+}
+
+# Record a caller-side CLI pipeline failure with an empty output inventory so
+# failed reruns never report prior run status or stale outputs.
+run__cli_failure <- function(
+    condition,
+    output_dir,
+    weather,
+    terminated = FALSE
+) {
+    message <- run__failure_message(condition)
     code <- if (terminated) 130L else 1L
     list(
         exit_status = code,
@@ -3940,24 +4012,13 @@ run__cli_failure <- function(
 # Build a failed group/parametric CLI state with empty per-case output
 # inventories when foreground execution aborts before returning.
 run__cli_failed_state <- function(state, condition, terminated = FALSE) {
-    jobs <- copy(state$jobs)
-    results <- Map(
-        function(directory, weather) {
-            run__cli_failure(condition, directory, weather, terminated)
-        },
-        jobs$output_dir,
-        jobs$weather
+    run__failed_state(
+        state,
+        condition,
+        run__cli_failure,
+        terminated = terminated,
+        exit_code = if (terminated) 130L else 1L
     )
-    code <- if (terminated) 130L else 1L
-    set(jobs, NULL, "result", results)
-    set(jobs, NULL, "status", if (terminated) "terminated" else "failed")
-    set(jobs, NULL, "exit_status", code)
-    set(jobs, NULL, "stdout", list(lapply(results, function(x) unlist(x$run$stdout))))
-    set(jobs, NULL, "stderr", list(lapply(results, function(x) unlist(x$run$stderr))))
-    set(jobs, NULL, "start_time", as.POSIXct(NA))
-    set(jobs, NULL, "end_time", current())
-    state$jobs <- jobs
-    state
 }
 
 # Report an unavailable pipeline result without inventing native identity or cleanup outcomes.
@@ -3968,14 +4029,7 @@ run__api_failure <- function(
     terminated = FALSE
 ) {
     # OS interrupt conditions can have no message; retain a usable diagnostic and list-column value.
-    message <- conditionMessage(condition)
-    if (!length(message) || !nzchar(message[[1L]])) {
-        message <- if (inherits(condition, "interrupt")) {
-            "Simulation interrupted."
-        } else {
-            "Simulation pipeline failed."
-        }
-    }
+    message <- run__failure_message(condition)
     list(
         exit_status = 1L,
         output_dir = output_dir,
@@ -4017,23 +4071,13 @@ run__api_collect <- function(process, output_dir, weather, terminated = FALSE) {
 
 # A killed group cannot recover completed case results; retain inputs and mark completion unknown.
 run__api_failed_state <- function(state, condition, terminated = FALSE) {
-    jobs <- copy(state$jobs)
-    results <- Map(
-        function(directory, weather) {
-            run__api_failure(condition, directory, weather, terminated)
-        },
-        jobs$output_dir,
-        jobs$weather
+    run__failed_state(
+        state,
+        condition,
+        run__api_failure,
+        terminated = terminated,
+        exit_code = 1L
     )
-    set(jobs, NULL, "result", results)
-    set(jobs, NULL, "status", if (terminated) "terminated" else "failed")
-    set(jobs, NULL, "exit_status", 1L)
-    set(jobs, NULL, "stdout", list(lapply(results, function(x) x$run$stdout)))
-    set(jobs, NULL, "stderr", list(lapply(results, function(x) x$run$stderr)))
-    set(jobs, NULL, "start_time", as.POSIXct(NA))
-    set(jobs, NULL, "end_time", current())
-    state$jobs <- jobs
-    state
 }
 
 # Share the bounded tree shutdown across jobs, groups and foreground command cleanup.
