@@ -12,6 +12,7 @@ install_eplus(
   dir = NULL,
   force = FALSE,
   portable = FALSE,
+  cache = FALSE,
   ...
 )
 
@@ -54,6 +55,15 @@ eplusr will only use the first EnergyPlus installation. Default: \code{FALSE}.}
 
 \item{portable}{Whether to download the portable version of EnergyPlus. Only
 works for EnergyPlus v8.8 and above. Default: \code{FALSE}.}
+
+\item{cache}{Whether to install an intact official portable EnergyPlus
+archive into the global eplusr cache directory
+(\code{file.path(eplus_cache("dir"), "EnergyPlus-X-Y-Z")}, controlled by
+\code{EPLUSR_CACHE_DIR}). Implies \code{portable = TRUE} and \code{local = TRUE},
+and cannot be combined with a non-\code{NULL} \code{dir}. When \code{cache = TRUE}
+and \code{force = FALSE}, installation is skipped only if that exact
+version is already present in the cache directory (or the target
+cache directory is non-empty). Default: \code{FALSE}.}
 
 \item{...}{Other arguments to be passed to the installer. Current only one
 additional argument exists and is only for Linux:

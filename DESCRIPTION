@@ -63,6 +63,7 @@ Collate:
     'constants.R'
     'assert.R'
     'diagram.R'
+    'eplus-cache.R'
     'eplusr.R'
     'utils.R'
     'impl.R'
