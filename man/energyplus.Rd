@@ -115,7 +115,8 @@ energyplus(
   idd = NULL,
   eplus = NULL,
   resources = NULL,
-  backend = "cli"
+  backend = "cli",
+  output = "default"
 )
 }
 \arguments{
@@ -206,12 +207,55 @@ If \code{TRUE}, convertESOMTR post-processor is called after simulation to conve
 the units of data in \code{eso} file from SI units to IP units. Default: \code{FALSE}.}
 
 \item{readvars}{[\code{logical(1)}]\cr
-If \code{TRUE}, ReadVarsESO post-processor is called after to simulation. Default:
-\code{TRUE}.}
+If \code{TRUE}, ReadVarsESO post-processor is called after simulation. When
+omitted, the effective default follows \code{output}: \code{TRUE} for \code{"default"} and
+custom profiles requesting \code{"csv"}, \code{"variable"}, \code{"meter"}, or \code{"rvaudit"},
+and \code{FALSE} for \code{"minimal"}, \code{"bare"}, and other custom profiles. Passing
+\code{TRUE} or \code{FALSE} explicitly overrides whether \code{ReadVarsESO} runs without
+changing which output file types \code{output} retains.}
 
 \item{resources}{[\code{character()} or \code{NULL}]\cr
 Any external file dependencies that EnergyPlus will use for simulation. If
 not \code{NULL}, files will be copied to the output directory. Default: \code{NULL}.}
+
+\item{output}{[\code{character()}]\cr
+Simulation output profile controlling which EnergyPlus output files are
+moved from the temporary simulation directory into \code{output_dir} and which
+post-processors run. Should be one of:
+\itemize{
+\item \code{"default"}: Keep all native EnergyPlus outputs and preserve existing
+defaults (\code{readvars = TRUE} and \code{HVAC_Diagram} when \code{.bnd} exists).
+\item \code{"minimal"}: Keep \code{c("sql", "err", "rdd", "mdd")}, default \code{readvars} to
+\code{FALSE} (unless explicitly supplied), and skip \code{HVAC_Diagram}.
+\item \code{"bare"}: Keep \code{c("sql", "err")}, default \code{readvars} to \code{FALSE} (unless
+explicitly supplied), and skip \code{HVAC_Diagram}.
+\item A non-empty character vector of specific output types (e.g.
+\code{c("sql", "err", "eio")}), keeping only the requested types, running
+\code{ReadVarsESO} by default only when \code{"csv"}, \code{"variable"}, \code{"meter"}, or
+\code{"rvaudit"} is requested, and running \code{HVAC_Diagram} only when \code{"svg"} is
+requested.
+Supported types include \code{"sql"}, \code{"sqlite_err"}, \code{"err"}, \code{"rdd"},
+\code{"mdd"}, \code{"csv"}, \code{"variable"}, \code{"meter"}, \code{"mtr"}, \code{"eso"}, \code{"eio"},
+\code{"table"}, \code{"json"}, \code{"audit"}, \code{"zsz"}, \code{"ssz"}, \code{"spsz"}, \code{"psz"},
+\code{"dxf"}, \code{"bnd"}, \code{"svg"}, \code{"mtd"}, \code{"end"}, \code{"shd"}, \code{"shading"},
+\code{"dfs"}, \code{"glhe"}, \code{"delight"}, \code{"edd"}, \code{"dbg"}, \code{"perflog"}, \code{"sln"},
+\code{"sci"}, \code{"wrl"}, \code{"screen"}, \code{"map"}, \code{"ads"}, \code{"rvaudit"}, \code{"log"},
+\code{"ipeso"}, \code{"ipmtr"}, \code{"iperr"}, \code{"epmidf"}, \code{"epmdet"}, \code{"expidf"},
+\code{"experr"}, \code{"bsmt"}, and \code{"slab"}; aliases \code{"sqlite"} (\code{"sql"}),
+\code{"tabular"} (\code{"table"}), \code{"extshd"} (\code{"shading"}), \code{"zone_sizing"}
+(\code{"zsz"}), \code{"system_sizing"} (\code{"ssz"}), \code{"space_sizing"} (\code{"spsz"}),
+and \code{"plant_sizing"} / \code{"plant_component_sizing"} (\code{"psz"}) are also
+accepted.
+On EnergyPlus v9.4+, \code{OutputControl:Files} is configured in the temporary
+simulation copy of the IDF (with \verb{Output EIO} kept enabled internally when
+\code{"sql"} is requested so SQLite \code{InitializationSummary} tables remain
+complete). For non-default profiles, pre-existing files in \code{output_dir}
+are not speculatively cleaned before running; only requested outputs
+produced in the temporary simulation directory are moved into \code{output_dir}
+(overwriting matching non-protected outputs). Across all profiles,
+execution aborts before overwriting protected input models, weather files,
+\code{resources}, or IDF external file dependencies. Default: \code{"default"}.
+}}
 }
 \value{
 Functions except for \code{energyplus()} return a list containing:

@@ -3964,7 +3964,8 @@ idf$save(path = file.path(tempdir(), "test1.idf"), copy_external = TRUE)
   copy_external = FALSE,
   echo = wait,
   readvars = TRUE,
-  backend = "cli"
+  backend = "cli",
+  output = "default"
 )}
     \if{html}{\out{</div>}}
   }
@@ -3993,11 +3994,17 @@ will have all files needed for the model to run. Default is
       \item{\code{echo}}{Only applicable when \code{wait} is \code{TRUE}. Whether to show
 standard output and error from EnergyPlus. Default: same as
 \code{wait}.}
-      \item{\code{readvars}}{If \code{TRUE}, the \code{ReadVarESO} post-processor will run
+      \item{\code{readvars}}{If \code{TRUE}, the \code{ReadVarsESO} post-processor will run
 to generate CSV files from the ESO output. Since those CSV
 files are never used when extracting simulation data in eplusr,
 setting it to \code{FALSE} can speed up the simulation if there are
-hundreds of output variables or meters. Default: \code{TRUE}.}
+hundreds of output variables or meters. When omitted, the
+effective default follows \code{output}: \code{TRUE} for \code{"default"} and
+custom profiles requesting \code{"csv"}, \code{"variable"}, \code{"meter"},
+or \code{"rvaudit"}, and \code{FALSE} for \code{"minimal"}, \code{"bare"}, and
+other custom profiles. Passing \code{TRUE} or \code{FALSE} explicitly
+overrides whether \code{ReadVarsESO} runs without changing which
+output file types \code{output} retains.}
       \item{\code{backend}}{Simulation engine: \code{"cli"} (default), experimental \code{"api"},
 or an initialization \verb{function(api, state)} which selects the API engine.
 The API backend supports stock EnergyPlus 9.4 through 26.2 and creates a fresh R process
@@ -4011,6 +4018,23 @@ results with condition metadata; an explicit stop yields a stopped result.
 Inspect API identity and stop metadata with \verb{$status()} (the \code{job_status}
 table for group jobs). Job orchestration may use additional R processes.
 Foreground caller conditions update the job status before being rethrown.}
+      \item{\code{output}}{Simulation output profile controlling which EnergyPlus
+output files are moved from the temporary simulation directory into
+\code{dir} and which post-processors run: \code{"default"} (all native
+outputs, backward-compatible default), \code{"minimal"} (\code{c("sql", "err", "rdd", "mdd")}, defaulting \code{readvars} to \code{FALSE} unless explicitly
+supplied and skipping \code{HVAC_Diagram}), \code{"bare"} (\code{c("sql", "err")},
+defaulting \code{readvars} to \code{FALSE} unless explicitly supplied and
+skipping \code{HVAC_Diagram}), or a non-empty character vector of output
+types (e.g. \code{c("sql", "err", "eio")}; see \code{\link[=energyplus]{energyplus()}} for all
+supported types and aliases). On EnergyPlus v9.4+,
+\code{OutputControl:Files} is configured in the temporary simulation
+copy of the IDF without modifying this \code{Idf} object; for
+non-default profiles, pre-existing files in \code{dir} are not
+speculatively cleaned before running, only requested outputs
+produced in the temporary simulation directory are moved into \code{dir}
+(overwriting matching non-protected outputs), and execution aborts
+before overwriting protected input models, weather files, or
+external dependencies. Default: \code{"default"}.}
     }
     \if{html}{\out{</div>}}
   }

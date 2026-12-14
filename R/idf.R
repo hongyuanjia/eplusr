@@ -2611,11 +2611,17 @@ Idf <- R6::R6Class(classname = "Idf",
         #'        standard output and error from EnergyPlus. Default: same as
         #'        `wait`.
         #'
-        #' @param readvars If `TRUE`, the `ReadVarESO` post-processor will run
+        #' @param readvars If `TRUE`, the `ReadVarsESO` post-processor will run
         #'        to generate CSV files from the ESO output. Since those CSV
         #'        files are never used when extracting simulation data in eplusr,
         #'        setting it to `FALSE` can speed up the simulation if there are
-        #'        hundreds of output variables or meters. Default: `TRUE`.
+        #'        hundreds of output variables or meters. When omitted, the
+        #'        effective default follows `output`: `TRUE` for `"default"` and
+        #'        custom profiles requesting `"csv"`, `"variable"`, `"meter"`,
+        #'        or `"rvaudit"`, and `FALSE` for `"minimal"`, `"bare"`, and
+        #'        other custom profiles. Passing `TRUE` or `FALSE` explicitly
+        #'        overrides whether `ReadVarsESO` runs without changing which
+        #'        output file types `output` retains.
         #'
         #' @return An [EplusJob] object of current simulation.
         #'
@@ -2672,6 +2678,24 @@ Idf <- R6::R6Class(classname = "Idf",
         #'   Inspect API identity and stop metadata with `$status()` (the `job_status`
         #'   table for group jobs). Job orchestration may use additional R processes.
         #'   Foreground caller conditions update the job status before being rethrown.
+        #' @param output Simulation output profile controlling which EnergyPlus
+        #'   output files are moved from the temporary simulation directory into
+        #'   `dir` and which post-processors run: `"default"` (all native
+        #'   outputs, backward-compatible default), `"minimal"` (`c("sql", "err",
+        #'   "rdd", "mdd")`, defaulting `readvars` to `FALSE` unless explicitly
+        #'   supplied and skipping `HVAC_Diagram`), `"bare"` (`c("sql", "err")`,
+        #'   defaulting `readvars` to `FALSE` unless explicitly supplied and
+        #'   skipping `HVAC_Diagram`), or a non-empty character vector of output
+        #'   types (e.g. `c("sql", "err", "eio")`; see [energyplus()] for all
+        #'   supported types and aliases). On EnergyPlus v9.4+,
+        #'   `OutputControl:Files` is configured in the temporary simulation
+        #'   copy of the IDF without modifying this `Idf` object; for
+        #'   non-default profiles, pre-existing files in `dir` are not
+        #'   speculatively cleaned before running, only requested outputs
+        #'   produced in the temporary simulation directory are moved into `dir`
+        #'   (overwriting matching non-protected outputs), and execution aborts
+        #'   before overwriting protected input models, weather files, or
+        #'   external dependencies. Default: `"default"`.
         #'
         run = function(
             weather,
@@ -2681,8 +2705,10 @@ Idf <- R6::R6Class(classname = "Idf",
             copy_external = FALSE,
             echo = wait,
             readvars = TRUE,
-            backend = "cli"
+            backend = "cli",
+            output = "default"
         ) {
+            if (!missing(readvars)) assert_flag(readvars)
             idf_run(
                 self,
                 private,
@@ -2692,8 +2718,9 @@ Idf <- R6::R6Class(classname = "Idf",
                 force,
                 copy_external = copy_external,
                 echo = echo,
-                readvars = readvars,
-                backend = backend
+                readvars = if (missing(readvars)) NULL else readvars,
+                backend = backend,
+                output = output
             )
         },
         # }}}
@@ -3608,9 +3635,11 @@ idf_run <- function(
     force = FALSE,
     copy_external = FALSE,
     echo = wait,
-    readvars = TRUE,
-    backend = "cli"
+    readvars = NULL,
+    backend = "cli",
+    output = "default"
 ) {
+    profile <- run__output_profile(output, readvars = readvars)
     # check if the model is still running
     old <- private$m_log$job
     if (!inherits(old, "EplusJob")) {
@@ -3621,8 +3650,8 @@ idf_run <- function(
     }
 
     private$m_log$job$run(epw = epw, dir = dir, wait = wait, force = force,
-        echo = echo, copy_external = copy_external, readvars = readvars,
-        backend = backend
+        echo = echo, copy_external = copy_external, readvars = profile$readvars,
+        backend = backend, output = profile
     )
 }
 # }}}
@@ -3765,7 +3794,7 @@ idf_add_output_sqlite <- function(idf) {
     if (idf$is_valid_class("Output:SQLite")) {
         sql <- idf$objects_in_class("Output:SQLite")[[1L]]
         type <- toupper(sql$value()[[1]])
-        if (type != "SIMPLEANDTABULAR") {
+        if (is.na(type) || type != "SIMPLEANDTABULAR") {
             sql$set("SimpleAndTabular")
             verbose_info("Setting 'Option Type' in ",
                 "'Output:SQLite' to from ", surround(type), " to 'SimpleAndTabular'.")

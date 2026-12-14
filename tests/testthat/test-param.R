@@ -779,7 +779,7 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
     param_no_ext$param("Supply Fan 1" = list(fan_total_efficiency = c(0.4, 0.5, 0.6, 0.7)))
     store_no_ext <- get_priv_env(param_no_ext)$m_model_store
 
-    out_no_ext <- file.path(root, "no_ext", c("c1.idf", "c2.idf", "c3.idf", "c2.idf"))
+    out_no_ext <- file.path(root, "no_ext", c("c1.idf", "c2.idf", "c3.idf", "c4.idf"))
     load_count_0 <- 0L
     orig_load_0 <- store_no_ext$load_model
     unlockBinding("load_model", store_no_ext)
@@ -1121,4 +1121,34 @@ test_that("stock API parametric jobs run in the background", {
     expect_false(param$status()$alive)
     expect_true(param$status()$successful)
     expect_true(all(param$status()$job_status$backend == "api"))
+})
+
+test_that("ParametricJob$run() supports output profiles", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) skip("Latest EnergyPlus is not installed.")
+
+    root <- tempfile("eplusr-param-output-profile-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
+    file.copy(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"), idf_path)
+
+    param <- param_job(idf_path, NULL)
+    param$apply_measure(function(idf, axis) {
+        idf$Building$North_Axis <- axis
+        idf
+    }, axis = c(0, 90), .names = c("case_0", "case_90"))
+
+    expect_error(param$run(dir = root, echo = FALSE, output = "bogus"), class = "eplusr_error_invalid_output_profile")
+
+    out_dir <- file.path(root, "run")
+    param$run(dir = out_dir, echo = FALSE, output = "minimal")
+    expect_true(param$status()$successful)
+    for (nm in c("case_0", "case_90")) {
+        expect_identical(
+            sort(list.files(file.path(out_dir, nm))),
+            sort(paste0(nm, c(".idf", ".sql", ".err", ".rdd", ".mdd")))
+        )
+    }
 })

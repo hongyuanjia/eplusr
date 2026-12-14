@@ -7,6 +7,15 @@ skip_if_not_integration <- function() {
     )
 }
 
+# Check whether background callr workers load a version of eplusr whose
+# energyplus() supports the `output` profile argument.
+eplus_bg_has_output <- function() {
+    tryCatch(
+        callr::r(function() "output" %in% names(formals(eplusr::energyplus))),
+        error = function(e) FALSE
+    )
+}
+
 # Create a minimal fake EnergyPlus installation directory with an executable
 # and versioned Energy+.idd for discovery and runner tests.
 fake_eplus_install <- function(parent, ver = LATEST_EPLUS_VER, name = NULL) {
@@ -74,7 +83,6 @@ with_clean_eplus_cache <- function(code) {
 
     force(code)
 }
-
 if (identical(Sys.getenv("NOT_CRAN"), "true") &&
     identical(Sys.getenv("CI"), "true") &&
     !is_avail_eplus(LATEST_EPLUS_VER)) {

@@ -100,6 +100,7 @@ Collate:
     'plugin-cli.R'
     'rdd.R'
     'reload.R'
+    'run-output.R'
     'run.R'
     'sql.R'
     'transition.R'

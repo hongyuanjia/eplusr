@@ -223,11 +223,11 @@ test_that("Group methods", {
 
     expect_s3_class(files <- grp$list_files(1, simplify = FALSE), "data.table")
     expect_equal(names(files), c("index", "type", "file"))
-    expect_equal(nrow(files), 57L)
+    expect_equal(nrow(files), 59L)
 
     expect_s3_class(files <- grp$list_files(1, simplify = FALSE, full = TRUE), "data.table")
     expect_equal(names(files), c("index", "type", "file"))
-    expect_equal(nrow(files), 57L)
+    expect_equal(nrow(files), 59L)
     # }}}
 })
 
@@ -963,4 +963,174 @@ test_that("stopped API group jobs print STOPPED and allow partial output reads w
         class = "eplusr_warning_job_stopped"
     )
     expect_length(errs, 1L)
+})
+
+test_that("EplusGroupJob$run() supports output profiles", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) skip("Latest EnergyPlus is not installed.")
+
+    root <- tempfile("eplusr-group-output-profile-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
+
+    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
+    file.copy(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"), idf_path)
+
+    grp <- group_job(idf_path, NULL)
+    expect_error(grp$run(dir = root, echo = FALSE, output = "bogus"), class = "eplusr_error_invalid_output_profile")
+
+    out_dir <- file.path(root, "run")
+    grp$run(dir = out_dir, echo = FALSE, output = "bare")
+    expect_true(grp$status()$successful)
+    expect_identical(
+        sort(list.files(file.path(out_dir, "1ZoneUncontrolled"))),
+        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.sql", "1ZoneUncontrolled.err"))
+    )
+
+    # Re-running minimal -> csv in the same dir rejects stale .sql (sync and background)
+    dir_stale <- file.path(root, "same_dir_stale")
+    grp$run(dir = dir_stale, echo = FALSE, output = "minimal")
+    expect_gt(nrow(grp$report_data()), 0L)
+    grp$run(dir = dir_stale, echo = FALSE, output = "csv")
+    expect_true(file.exists(file.path(dir_stale, "1ZoneUncontrolled", "1ZoneUncontrolled.sql")))
+    expect_error(grp$report_data(), "Path does not exist")
+    expect_error(grp$read_rdd(), "Path does not exist")
+    expect_error(grp$errors(), "Path does not exist")
+
+    if (eplus_bg_has_output()) {
+        grp$run(dir = dir_stale, wait = FALSE, echo = FALSE, output = "csv")
+        while (grp$status()$alive) Sys.sleep(0.1)
+        expect_true(grp$status()$successful)
+        expect_error(grp$report_data(), "Path does not exist")
+    }
+
+    # Shared-directory base.idf + base_hourly.idf succeeds under "default"
+    # (no false-positive collision on unused base_hourly.json), while explicit
+    # output = "json" rejects the overlap upfront and invalidates prior state
+    dir_shared <- file.path(root, "shared_default_and_json")
+    dir.create(dir_shared)
+    m_base <- file.path(root, "base.idf")
+    m_hourly <- file.path(root, "base_hourly.idf")
+    file.copy(idf_path, m_base)
+    file.copy(idf_path, m_hourly)
+    grp_shared <- group_job(c(m_base, m_hourly), NULL)
+    old_par <- eplusr_option("num_parallel")
+    on.exit(eplusr_option(num_parallel = old_par), add = TRUE)
+    eplusr_option(num_parallel = 1L)
+    grp_shared$run(dir = dir_shared, separate = FALSE, echo = FALSE, output = "default")
+    eplusr_option(num_parallel = old_par)
+    expect_true(grp_shared$status()$successful)
+    expect_gt(nrow(grp_shared$report_data()), 0L)
+    expect_true(all(c("base.err", "base_hourly.err") %in% list.files(dir_shared)))
+    expect_error(
+        grp_shared$run(dir = dir_shared, separate = FALSE, echo = FALSE, output = "json"),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_false(grp_shared$status()$successful)
+    expect_error(grp_shared$report_data(), class = "eplusr_error_job_error")
+
+    # Shared-directory copy_external = TRUE rejects distinct resources sharing a basename
+    dir_res1 <- file.path(root, "res_src1")
+    dir_res2 <- file.path(root, "res_src2")
+    dir_res_out <- file.path(root, "res_shared_out")
+    dir.create(dir_res1)
+    dir.create(dir_res2)
+    dir.create(dir_res_out)
+    sched1 <- file.path(dir_res1, "sched.csv")
+    sched2 <- file.path(dir_res2, "sched.csv")
+    writeLines(c("Val", rep("0.1", 8760L)), sched1)
+    writeLines(c("Val", rep("0.2", 8760L)), sched2)
+    idf_r1 <- read_idf(idf_path)
+    idf_r1$add(
+        Schedule_File = list(
+            Name = "SchedOne",
+            File_Name = sched1,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    idf_r2 <- read_idf(idf_path)
+    idf_r2$add(
+        Schedule_File = list(
+            Name = "SchedTwo",
+            File_Name = sched2,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    m_r1 <- file.path(dir_res1, "m1.idf")
+    m_r2 <- file.path(dir_res2, "m2.idf")
+    idf_r1$save(m_r1, overwrite = TRUE, copy_external = FALSE)
+    idf_r2$save(m_r2, overwrite = TRUE, copy_external = FALSE)
+    grp_res <- group_job(c(m_r1, m_r2), NULL)
+    expect_error(
+        grp_res$run(
+            dir = dir_res_out,
+            separate = FALSE,
+            copy_external = TRUE,
+            echo = FALSE,
+            output = "bare"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(list.files(dir_res_out), character())
+
+    # Duplicate model destinations in shared dir abort before writing models or resources
+    dir_dup_out <- file.path(root, "dup_model_out")
+    dir.create(dir_dup_out)
+    writeLines("! preserve preexisting case.idf", file.path(dir_dup_out, "case.idf"))
+    m_dup1 <- file.path(dir_res1, "case.idf")
+    m_dup2 <- file.path(dir_res2, "case.idf")
+    idf_r1$save(m_dup1, overwrite = TRUE, copy_external = FALSE)
+    idf_r2$save(m_dup2, overwrite = TRUE, copy_external = FALSE)
+    expect_error(
+        group_job(c(m_dup1, m_dup2), NULL)$run(
+            dir = dir_dup_out, separate = FALSE, copy_external = TRUE, echo = FALSE, output = "bare"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(file.path(dir_dup_out, "case.idf")), "! preserve preexisting case.idf")
+    expect_false(file.exists(file.path(dir_dup_out, "sched.csv")))
+
+    # Shared-directory copy_external = TRUE succeeds when cases reference the same schedule
+    idf_r2$Schedule_File$SchedTwo$File_Name <- sched1
+    idf_r2$save(m_r2, overwrite = TRUE, copy_external = FALSE)
+    grp_res_ok <- group_job(c(m_r1, m_r2), NULL)
+    grp_res_ok$run(dir = dir_res_out, separate = FALSE, copy_external = TRUE, echo = FALSE, output = "bare")
+    expect_true(grp_res_ok$status()$successful)
+    expect_true(all(c("m1.sql", "m2.sql", "sched.csv") %in% list.files(dir_res_out)))
+    m_res_ok <- file.path(dir_res_out, "grp_ok.json")
+    save_job(grp_res_ok, m_res_ok)
+    expect_true(read_job(m_res_ok, validate = TRUE, verify = "error")$status()$successful)
+
+    # Later case collision preserves earlier finalized case inventories and saves cleanly
+    dir_part <- file.path(root, "partial_fail")
+    dir.create(file.path(dir_part, "second"), recursive = TRUE)
+    m_p1 <- file.path(root, "first.idf")
+    file.copy(idf_path, m_p1)
+    prot_p2 <- file.path(dir_part, "second", "second.csv")
+    writeLines(c("Val", rep("1", 8760L)), prot_p2)
+    idf_p2 <- read_idf(idf_path)
+    idf_p2$add(Schedule_File = list(Name = "Prot2", File_Name = prot_p2, Column_Number = 1L, Rows_to_Skip_at_Top = 1L))
+    m_p2 <- file.path(root, "second.idf")
+    idf_p2$save(m_p2, overwrite = TRUE, copy_external = FALSE)
+    grp_part <- group_job(c(m_p1, m_p2), NULL)
+    eplusr_option(num_parallel = 1L)
+    expect_error(
+        grp_part$run(dir = dir_part, separate = TRUE, echo = FALSE, output = c("sql", "csv")),
+        class = "eplusr_error_output_file_collision"
+    )
+    eplusr_option(num_parallel = old_par)
+    expect_identical(grp_part$status()$job_status$status, c("completed", "failed"))
+    expect_true(all(c("first.sql", "first.csv") %in% grp_part$list_files(1L, simplify = TRUE)[[1L]]))
+    expect_warning(
+        expect_length(grp_part$list_files(2L, simplify = TRUE)[[1L]], 0L),
+        "Some of jobs failed to complete"
+    )
+    m_part <- file.path(dir_part, "grp_part.json")
+    save_job(grp_part, m_part)
+    expect_identical(
+        read_job(m_part, validate = TRUE, verify = "error")$status()$job_status$status,
+        c("completed", "failed")
+    )
 })

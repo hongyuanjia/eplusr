@@ -39,6 +39,20 @@
   `as.list()`) and collection-level printing, validation, and extraction
   helpers (#627, #670).
 
+* Add an `output` profile argument (`"default"`, `"minimal"`, `"bare"`, or a
+  custom character vector of output types) to `Idf$run()`, `EplusJob$run()`,
+  `EplusGroupJob$run()`, `ParametricJob$run()`, `run_idf()`, `run_multi()`, and
+  `energyplus()`. Non-default profiles configure `OutputControl:Files` on
+  EnergyPlus v9.4+ (keeping SQLite `InitializationSummary` tables intact), skip
+  pre-run output-directory cleanup, gate output transfers at the temporary
+  simulation directory boundary for cross-version parity while guarding
+  protected inputs, `resources`, and IDF external dependencies against
+  collisions, verify strict job result readers against the latest run's file
+  inventory, skip `ReadVarsESO` and `HVAC_Diagram` unless requested, track
+  `spsz`/`psz` sizing outputs, and fix missing `file$eso`, `file$mtr`, and
+  native `file$variable`/`file$meter` inventory entries when `readvars = FALSE`
+  (#694).
+
 * Add `.case_names` to `ParametricJob$param()` to name generated model cases
   directly alongside parameter `.names`, support in-place weather renaming via
   `ParametricJob$weathers(names = ...)` without re-supplying `epws`, and guard

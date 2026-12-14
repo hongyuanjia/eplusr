@@ -547,20 +547,21 @@ file_copy <- function(from, to, copy.date = TRUE, copy.mode = TRUE, err_title = 
     from <- normalizePath(from, mustWork = TRUE)
     to <- normalizePath(to, mustWork = FALSE)
 
-    # remove duplications
+    # skip copying files already at the destination while returning all targets
+    # so callers retain mixed local/external resource lists intact
     same <- from == to
-    from <- from[!same]
+    copy_from <- from[!same]
 
-    if (!length(from)) return(to)
+    if (!length(copy_from)) return(to)
 
-    to <- to[!same]
+    copy_to <- to[!same]
 
-    flag <- file.copy(from, to, copy.date = copy.date, copy.mode = copy.mode, overwrite = TRUE)
+    flag <- file.copy(copy_from, copy_to, copy.date = copy.date, copy.mode = copy.mode, overwrite = TRUE)
 
     # nocov start
     if (any(!flag)) {
-        failed_from <- normalizePath(from[!flag], mustWork = FALSE)
-        failed_to <- normalizePath(to[!flag], mustWork = FALSE)
+        failed_from <- normalizePath(copy_from[!flag], mustWork = FALSE)
+        failed_to <- normalizePath(copy_to[!flag], mustWork = FALSE)
         if (is.null(err_title)) {
             err_title <- "Failed to copy file"
         } else {
@@ -584,7 +585,9 @@ file_copy <- function(from, to, copy.date = TRUE, copy.mode = TRUE, err_title = 
 # file_rename {{{
 file_rename <- function(from, to, err_title = NULL) {
     from <- normalizePath(from, mustWork = TRUE)
-    to <- normalizePath(to, mustWork = FALSE)
+    sep <- if (is_windows()) "\\" else "/"
+    to_dir <- normalizePath(dirname(to), mustWork = FALSE)
+    to <- paste0(sub("[/\\\\]+$", "", to_dir), sep, basename(to))
 
     # remove duplications
     same <- from == to
