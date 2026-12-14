@@ -120,6 +120,14 @@ will be created, since this process requires administrative privileges.
 \code{uninstall_eplus()} tries to uninstall specified version of EnergyPlus
 located by eplusr. Similar as \code{install_eplus()}, administrative privileges
 may be required.
+
+Both \code{install_eplus()} and \code{uninstall_eplus()} honor the
+\code{EPLUSR_EPLUS_VERSIONS} allowlist (see \code{\link[=use_eplus]{use_eplus()}}) and raise a typed error
+(\code{eplusr_error_eplus_version_not_allowed}) when given a disallowed version.
+When \code{force = FALSE}, \code{install_eplus()} checks both discovered installations
+and the destination installation directory before downloading, so existing
+installations at the target directory are guarded even when \code{EPLUSR_STRICT}
+hides default installation paths.
 }
 \examples{
 \dontrun{

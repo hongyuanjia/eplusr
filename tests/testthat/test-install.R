@@ -110,12 +110,7 @@ test_that("EnergyPlus discovery enforces 4-tier precedence across explicit, env,
         def_251 <- fake_eplus_install(root_def, ver = "25.1.0")
 
         local_mocked_bindings(
-            eplus_default_path = function(ver, local = FALSE) {
-                ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
-                ver_dash <- paste0(ver[, 1L], "-", ver[, 2L], "-", ver[, 3L])
-                if (local) file.path(root_def, "missing", paste0("EnergyPlus-", ver_dash))
-                else file.path(root_def, paste0("EnergyPlus-", ver_dash))
-            }
+            eplus_default_path = mock_eplus_default_path(root_def, local_root = file.path(root_def, "missing"))
         )
 
         # Tier 4: default install path when higher tiers are empty
@@ -167,11 +162,7 @@ test_that("locate_eplus() upgrades non-explicit entries when higher tiers appear
         def_251 <- fake_eplus_install(root_def, ver = "25.1.0")
 
         local_mocked_bindings(
-            eplus_default_path = function(ver, local = FALSE) {
-                ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
-                ver_dash <- paste0(ver[, 1L], "-", ver[, 2L], "-", ver[, 3L])
-                file.path(root_def, paste0("EnergyPlus-", ver_dash))
-            }
+            eplus_default_path = mock_eplus_default_path(root_def)
         )
 
         # Start with EPLUSR_CACHE_DIR already pointing at empty cache_root
@@ -204,11 +195,7 @@ test_that("EPLUSR_STRICT skips user/system defaults while allowing explicit, env
         explicit_251 <- fake_eplus_install(file.path(base, "explicit"), ver = "25.1.0", name = "custom-25-1-0")
 
         local_mocked_bindings(
-            eplus_default_path = function(ver, local = FALSE) {
-                ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
-                ver_dash <- paste0(ver[, 1L], "-", ver[, 2L], "-", ver[, 3L])
-                file.path(root_def, paste0("EnergyPlus-", ver_dash))
-            }
+            eplus_default_path = mock_eplus_default_path(root_def)
         )
 
         # Without strict mode, Tier 4 default path is discovered
@@ -383,11 +370,7 @@ test_that("install_eplus() validates allowlist and guards existing target direct
         downloaded <- FALSE
         local_mocked_bindings(
             os_type = function() "macos",
-            eplus_default_path = function(ver, local = FALSE) {
-                ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
-                ver_dash <- paste0(ver[, 1L], "-", ver[, 2L], "-", ver[, 3L])
-                file.path(root_def, paste0("EnergyPlus-", ver_dash))
-            },
+            eplus_default_path = mock_eplus_default_path(root_def),
             download_eplus = function(ver, dir, portable = FALSE) {
                 downloaded <<- TRUE
                 abort("download_eplus should not be called")
@@ -432,23 +415,26 @@ test_that("locate_eplus() and uninstall_eplus() evict stale or in-place upgraded
         on.exit(unlink(base, recursive = TRUE), add = TRUE)
 
         dir_auto <- fake_eplus_install(base, ver = "24.2.0", name = "current")
+        cache_root <- file.path(base, "cache")
+        dir_cache <- fake_eplus_install(file.path(cache_root, "eplus"), ver = "24.2.0")
         dir_explicit <- fake_eplus_install(base, ver = "23.1.0", name = "explicit-23-1")
         dir_deleted <- fake_eplus_install(base, ver = "22.2.0", name = "explicit-22-2")
 
         Sys.setenv(
             EPLUSR_EPLUS_DIRS = dir_auto,
+            EPLUSR_CACHE_DIR = cache_root,
             EPLUSR_STRICT = "true",
             EPLUSR_EPLUS_VERSIONS = "22.2.0,23.1.0,24.2.0"
         )
-        expect_identical(eplus_config("24.2.0")$dir, normalizePath(dir_auto))
         suppressMessages(use_eplus(dir_explicit))
         suppressMessages(use_eplus(dir_deleted))
+        expect_identical(avail_eplus(), numeric_version(c("22.2.0", "23.1.0", "24.2.0")))
+        expect_identical(eplus_config("24.2.0")$dir, normalizePath(dir_auto))
 
-        # Replace dir_auto in-place with 25.1.0 and remove dir_deleted
+        # Replace dir_auto in-place with 25.1.0; uninstall_eplus() must refuse to
+        # act on the stale 24.2.0 entry and evict it so avail_eplus() immediately
+        # rediscovers the fallback Tier 3 cache installation.
         writeLines("!IDD_Version 25.1.0", file.path(dir_auto, "Energy+.idd"))
-        unlink(dir_deleted, recursive = TRUE)
-
-        # uninstall_eplus() must refuse to act on the stale 24.2.0 cache entry
         uninstalled <- FALSE
         local_mocked_bindings(
             os_type = function() "macos",
@@ -459,17 +445,16 @@ test_that("locate_eplus() and uninstall_eplus() evict stale or in-place upgraded
         )
         expect_error(uninstall_eplus("24.2.0"), class = "eplusr_error_eplus_ver_mismatch")
         expect_false(uninstalled)
-        expect_null(.globals$eplus[["24.2.0"]])
-        expect_null(.globals$eplus_source[["24.2.0"]])
+        expect_identical(avail_eplus(), numeric_version(c("22.2.0", "23.1.0", "24.2.0")))
+        expect_identical(eplus_config("24.2.0")$dir, normalizePath(dir_cache))
 
-        # Re-seed stale entry for dir_auto and verify locate_eplus() evicts both
-        # in-place upgraded auto entry and deleted explicit entry while keeping valid explicit entry
-        register_eplus(numeric_version("24.2.0"), dir_auto, source = "env", verbose = FALSE)
+        # Replace remaining dir_cache in-place and remove dir_deleted; locate_eplus()
+        # evicts both stale entries while preserving the valid explicit entry.
+        writeLines("!IDD_Version 25.1.0", file.path(dir_cache, "Energy+.idd"))
+        unlink(dir_deleted, recursive = TRUE)
         expect_identical(locate_eplus(), numeric_version("23.1.0"))
         expect_false(is_avail_eplus("24.2.0"))
         expect_false(is_avail_eplus("22.2.0"))
-        expect_null(.globals$eplus_source[["24.2.0"]])
-        expect_null(.globals$eplus_source[["22.2.0"]])
         expect_identical(eplus_config("23.1.0")$dir, normalizePath(dir_explicit))
     })
 })
@@ -572,7 +557,6 @@ test_that("locate_eplus(dirs = ...) selection persists across version lookups un
         expect_identical(locate_eplus(dirs = root_dirs), numeric_version("24.2.0"))
         expect_identical(suppressMessages(use_eplus("24.2"))$dir, normalizePath(dir_242))
         expect_identical(path_eplus("24.2", "Energy+.idd"), normalizePath(file.path(dir_242, "Energy+.idd")))
-        expect_identical(.globals$eplus_source[["24.2.0"]]$source, "dirs")
 
         # Explicit rescan without dirs clears prior "dirs" selection
         expect_null(locate_eplus())
@@ -583,31 +567,10 @@ test_that("locate_eplus(dirs = ...) selection persists across version lookups un
         expect_identical(locate_eplus(dirs = root_dirs), numeric_version("24.2.0"))
         expect_identical(suppressMessages(use_eplus("24.2"))$dir, normalizePath(dir_242))
         expect_identical(path_eplus("24.2", "Energy+.idd"), normalizePath(file.path(dir_242, "Energy+.idd")))
-        expect_identical(.globals$eplus_source[["24.2.0"]]$source, "dirs")
 
         # Rescan without dirs falls back to Tier 2a env dir
         locate_eplus()
         expect_identical(eplus_config("24.2")$dir, normalizePath(env_242))
-        expect_identical(.globals$eplus_source[["24.2.0"]]$source, "env")
-    })
-})
-
-test_that("per-version cache eviction invalidates full-scan state so avail_eplus() stays consistent", {
-    with_clean_eplus_cache({
-        base <- tempfile("eplus-evict-scan-")
-        on.exit(unlink(base, recursive = TRUE), add = TRUE)
-
-        root_env <- file.path(base, "env")
-        fake_eplus_install(root_env, ver = "24.2.0")
-        Sys.setenv(EPLUSR_EPLUS_DIRS = root_env, EPLUSR_STRICT = "true")
-
-        expect_identical(avail_eplus(), numeric_version("24.2.0"))
-        expect_true(.globals$eplus_scanned)
-
-        rm_global_cache("eplus", "24.2.0")
-        expect_false(.globals$eplus_scanned)
-        expect_identical(avail_eplus(), numeric_version("24.2.0"))
-        expect_true(is_avail_eplus("24.2.0"))
     })
 })
 

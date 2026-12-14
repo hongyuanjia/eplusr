@@ -56,11 +56,7 @@ export_eplus_plugin <- function(
             "Managed trends require an eplusr host plugin; executable export is unavailable."
         )
     }
-    config <- if (is_eplus_path(eplus)) {
-        resolve_eplus_dir_config(eplus)
-    } else {
-        eplus_config(eplus)
-    }
+    config <- resolve_eplus_config(eplus)
     # Standalone PythonPlugin hosting has its own reviewed executable capability boundary.
     if (!as.character(config$version) %in% c("26.1.0", "26.2.0")) {
         api__error(

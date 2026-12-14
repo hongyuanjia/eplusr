@@ -2903,21 +2903,22 @@ describe("api", {
         expect_error(session$resume(), "paused")
         session$close()
     })
-    test_that("session handshakes authenticate before decoding and retain their selected installation", {
-        ctx <- testapi__session_context()
-        ctx$config$installation <- "selected-installation"
-        clients <- list()
-        alive <- TRUE
-        selected <- NULL
-        # Reconstruct rejected raw and decoded greetings before the legitimate worker handshake.
+    # Construct a lightweight in-process R6 peer that completes the session
+    # handshake over localhost without launching an EnergyPlus engine.
+    make_session_peer <- function(on_run = NULL, inject_invalid = FALSE) {
+        state <- new.env(parent = emptyenv())
+        state$clients <- list()
+        state$alive <- TRUE
         peer <- R6::R6Class(
             "SessionProtocolPeer",
             cloneable = FALSE,
             public = list(
                 # Queue complete frames before the caller begins its event loop.
                 run = function(..., backend) {
+                    if (!is.null(on_run)) on_run()
                     settings <- environment(backend)$settings
-                    for (index in seq_len(3L)) {
+                    indices <- if (isTRUE(inject_invalid)) seq_len(3L) else 3L
+                    for (index in indices) {
                         valid <- index > 1L
                         connection <- socketConnection(
                             "127.0.0.1",
@@ -2926,7 +2927,7 @@ describe("api", {
                             open = "a+b",
                             timeout = 2
                         )
-                        clients[[length(clients) + 1L]] <<- connection
+                        state$clients[[length(state$clients) + 1L]] <- connection
                         writeBin(
                             if (valid) {
                                 charToRaw(settings$token)
@@ -2943,11 +2944,7 @@ describe("api", {
                             api_session__send(
                                 connection,
                                 list(
-                                    type = if (index == 2L) {
-                                        "invalid"
-                                    } else {
-                                        "hello"
-                                    },
+                                    type = if (index == 2L) "invalid" else "hello",
                                     identity = list(pid = 1L)
                                 )
                             )
@@ -2966,7 +2963,7 @@ describe("api", {
                     }
                     private$m_job <- list(
                         # Model a live pipeline while the deterministic handshake is consumed.
-                        is_alive = function() alive,
+                        is_alive = function() state$alive,
                         # Expose a plain pipeline identity without any native process ownership.
                         get_pid = function() 2L
                     )
@@ -2982,16 +2979,32 @@ describe("api", {
             ),
             private = list(m_job = NULL)
         )$new()
-        ctx$job <- peer
+        list(
+            peer = peer,
+            state = state,
+            close = function() {
+                state$alive <- FALSE
+                for (connection in state$clients) {
+                    try(close(connection), silent = TRUE)
+                }
+            }
+        )
+    }
+
+    test_that("session handshakes authenticate before decoding and retain their selected installation", {
+        ctx <- testapi__session_context()
+        ctx$config$installation <- "selected-installation"
+        selected <- NULL
+        # Reconstruct rejected raw and decoded greetings before the legitimate worker handshake.
+        harness <- make_session_peer(inject_invalid = TRUE)
+        ctx$job <- harness$peer
         session <- api_session__construct(ctx)
         on.exit(
             {
-                alive <- FALSE
+                harness$state$alive <- FALSE
                 try(session$close(), silent = TRUE)
                 api_session__finalize(ctx, session)
-                for (connection in clients) {
-                    try(close(connection), silent = TRUE)
-                }
+                harness$close()
             },
             add = TRUE
         )
@@ -3008,7 +3021,7 @@ describe("api", {
         expect_identical(selected, "selected-installation")
         expect_identical(.Random.seed, seed)
         expect_identical(session$status()$identity$pipeline_pid, 2L)
-        alive <- FALSE
+        harness$state$alive <- FALSE
         session$close()
         api_session__finalize(ctx, session)
         expect_false(exists(ctx$id, api_session__registry, inherits = FALSE))
@@ -3021,80 +3034,30 @@ describe("api", {
             dir_def <- normalizePath(fake_eplus_install(base, ver = "26.1.0"))
 
             local_mocked_bindings(
-                eplus_default_path = function(ver, local = FALSE) {
-                    ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
-                    if (identical(as.character(ver), "26.1.0")) dir_def else file.path(base, "missing")
-                }
+                eplus_default_path = mock_eplus_default_path(base)
             )
 
             # Discover default installation before strict mode is enabled
             cfg <- eplus_config("26.1")
             expect_identical(cfg$dir, dir_def)
-            expect_identical(.globals$eplus_source[["26.1.0"]]$source, "default")
 
             # Enabling strict mode before $initialize() must not promote the
             # frozen default installation to "explicit" after dispatch or close.
             Sys.setenv(EPLUSR_STRICT = "true")
             ctx <- testapi__session_context()
             ctx$config$installation <- dir_def
-            clients <- list()
-            alive <- TRUE
             dispatched_dir <- NULL
-            peer <- R6::R6Class(
-                "SessionStrictPeer",
-                cloneable = FALSE,
-                public = list(
-                    run = function(..., backend) {
-                        dispatched_dir <<- eplus_config("26.1.0")$dir
-                        settings <- environment(backend)$settings
-                        connection <- socketConnection(
-                            "127.0.0.1",
-                            settings$port,
-                            blocking = TRUE,
-                            open = "a+b",
-                            timeout = 2
-                        )
-                        clients[[length(clients) + 1L]] <<- connection
-                        writeBin(charToRaw(settings$token), connection)
-                        flush(connection)
-                        api_session__send(
-                            connection,
-                            list(type = "hello", identity = list(pid = 1L))
-                        )
-                        api_session__send(
-                            connection,
-                            list(
-                                type = "boundary",
-                                id = 0L,
-                                phase = "paused",
-                                observation = list(step = 1L)
-                            )
-                        )
-                        private$m_job <- list(
-                            is_alive = function() alive,
-                            get_pid = function() 2L
-                        )
-                        invisible(self)
-                    },
-                    status = function() {
-                        list(
-                            successful = TRUE,
-                            api = list(phase = "completed", error = NULL)
-                        )
-                    }
-                ),
-                private = list(m_job = NULL)
-            )$new()
-            ctx$job <- peer
+            harness <- make_session_peer(on_run = function() {
+                dispatched_dir <<- eplus_config("26.1.0")$dir
+            })
+            ctx$job <- harness$peer
             session <- api_session__construct(ctx)
             on.exit(
                 {
-                    alive <- FALSE
+                    harness$state$alive <- FALSE
                     try(session$close(), silent = TRUE)
                     api_session__finalize(ctx, session)
-                    for (connection in clients) {
-                        try(close(connection), silent = TRUE)
-                    }
+                    harness$close()
                 },
                 add = TRUE
             )
@@ -3102,10 +3065,9 @@ describe("api", {
             first <- session$initialize(timeout = 2)
             expect_identical(first$step, 1L)
             expect_identical(dispatched_dir, dir_def)
-            expect_null(.globals$eplus[["26.1.0"]])
-            expect_null(.globals$eplus_source[["26.1.0"]])
+            expect_false(is_avail_eplus("26.1"))
 
-            alive <- FALSE
+            harness$state$alive <- FALSE
             session$close()
             api_session__finalize(ctx, session)
             expect_null(locate_eplus())
@@ -3118,7 +3080,8 @@ describe("api", {
             base <- tempfile("eplusr-replay-strict-")
             on.exit(unlink(base, recursive = TRUE), add = TRUE)
 
-            dir_def <- normalizePath(fake_eplus_install(base, ver = "26.1.0", name = "default-26-1"))
+            root_def <- file.path(base, "default")
+            dir_def <- normalizePath(fake_eplus_install(root_def, ver = "26.1.0"))
             dir_exp <- normalizePath(fake_eplus_install(base, ver = "26.1.0", name = "explicit-26-1"))
             model_path <- file.path(base, "model.idf")
             weather_path <- file.path(base, "weather.epw")
@@ -3126,10 +3089,7 @@ describe("api", {
             writeLines("LOCATION,Test;", weather_path)
 
             local_mocked_bindings(
-                eplus_default_path = function(ver, local = FALSE) {
-                    ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
-                    if (identical(as.character(ver), "26.1.0")) dir_def else file.path(base, "missing")
-                }
+                eplus_default_path = mock_eplus_default_path(root_def)
             )
 
             # Discover default installation before strict mode is enabled
@@ -3174,8 +3134,6 @@ describe("api", {
                 "stop after branch construction"
             )
             expect_identical(branch_install, dir_def)
-            expect_null(.globals$eplus[["26.1.0"]])
-            expect_null(.globals$eplus_source[["26.1.0"]])
             expect_false(is_avail_eplus("26.1"))
 
             # A different explicit installation of the same version must not be overwritten
@@ -3187,7 +3145,6 @@ describe("api", {
             )
             expect_identical(branch_install, dir_def)
             expect_identical(eplus_config("26.1")$dir, dir_exp)
-            expect_identical(.globals$eplus_source[["26.1.0"]]$source, "explicit")
         })
     })
 

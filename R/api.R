@@ -236,13 +236,7 @@
 #' @useDynLib eplusr, .registration = TRUE
 #' @export
 eplus_api <- function(eplus = "26.1") {
-    config <- if (
-        is.character(eplus) && length(eplus) == 1L && is_eplus_path(eplus)
-    ) {
-        resolve_eplus_dir_config(eplus)
-    } else {
-        suppressMessages(eplus_config(eplus))
-    }
+    config <- resolve_eplus_config(eplus)
     api94__check_constructor(as.character(config$version))
     api_profile__select(config$version)
     api__check_bridge()
@@ -1961,13 +1955,7 @@ eplus_session <- function(
     }
     checkmate::assert_flag(record)
     checkmate::assert_int(sample_every, lower = 1L)
-    config <- if (
-        is.character(eplus) && length(eplus) == 1L && is_eplus_path(eplus)
-    ) {
-        resolve_eplus_dir_config(eplus)
-    } else {
-        suppressMessages(eplus_config(eplus))
-    }
+    config <- resolve_eplus_config(eplus)
     run__api_version(config$version)
     api_session__timeout(timeout)
     variables <- api_session__definitions(variables, 2L, "variables")
@@ -3545,9 +3533,7 @@ api_replay__branch <- function(
         )
     }
     inst <- ctx$config$installation
-    branch <- if (
-        is.character(inst) && length(inst) == 1L && !is.na(inst) && dir.exists(inst)
-    ) {
+    branch <- if (is_existing_dir(inst)) {
         with_eplus_dir_config(inst, build_branch())
     } else {
         build_branch()

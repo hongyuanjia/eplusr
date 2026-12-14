@@ -22,6 +22,17 @@ fake_eplus_install <- function(parent, ver = LATEST_EPLUS_VER, name = NULL) {
     dir
 }
 
+# Build a test double for eplus_default_path() rooted under `root` (with an
+# optional separate `local_root` for user-level default paths).
+mock_eplus_default_path <- function(root, local_root = root) {
+    function(ver, local = FALSE) {
+        ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
+        ver_dash <- paste0(ver[, 1L], "-", ver[, 2L], "-", ver[, 3L])
+        parent <- if (isTRUE(local)) local_root else root
+        file.path(parent, paste0("EnergyPlus-", ver_dash))
+    }
+}
+
 # Run `code` with an isolated EnergyPlus discovery cache (all 4 .globals fields,
 # options(eplusr.eplus_dirs), and all EPLUSR_* discovery env vars) and restore
 # the prior state on exit.

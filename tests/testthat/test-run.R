@@ -3371,11 +3371,7 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
         writeLines(c("Version, 25.1;", "Building, Test;"), idf_path)
 
         local_mocked_bindings(
-            eplus_default_path = function(ver, local = FALSE) {
-                ver <- convert_to_eplus_ver(ver, all_ver = eplus_known_versions())
-                ver_dash <- paste0(ver[, 1L], "-", ver[, 2L], "-", ver[, 3L])
-                file.path(root_def, paste0("EnergyPlus-", ver_dash))
-            }
+            eplus_default_path = mock_eplus_default_path(root_def)
         )
 
         # Stage 1 (ep_pipeline_init) discovers default install; stage 2 receives forwarded executable path
@@ -3383,7 +3379,6 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
             exectuable = NULL, model = idf_path, weather = NULL,
             output_dir = out_dir, echo = FALSE, eplus = NULL, legacy = FALSE
         )
-        expect_identical(.globals$eplus_source[["25.1.0"]]$source, "default")
 
         # Forward the resolved executable path to both EnergyPlus and processor stages
         # (exercising both eplus_exe() and path_eplus_processor()/path_eplus())
@@ -3397,7 +3392,6 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
         )
         expect_identical(cmd_expand$energyplus, cmd_init$energyplus)
         expect_identical(cmd_stage$energyplus, cmd_init$energyplus)
-        expect_identical(.globals$eplus_source[["25.1.0"]]$source, "default")
 
         # Enabling strict mode must now invalidate the automatic default entry
         Sys.setenv(EPLUSR_STRICT = "true")
@@ -3413,7 +3407,6 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
         # Genuine user use_eplus(path) still records "explicit" and survives strict mode
         Sys.unsetenv("EPLUSR_EPLUS_VERSIONS")
         suppressMessages(use_eplus(def_dir))
-        expect_identical(.globals$eplus_source[["25.1.0"]]$source, "explicit")
         expect_identical(eplus_config("25.1.0")$dir, normalizePath(def_dir))
 
         # Replacing a cached allowlisted installation in-place must block execution

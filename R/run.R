@@ -58,11 +58,7 @@ current <- function() {
 #' @author Hongyuan Jia
 path_eplus <- function(ver, ..., strict = FALSE) {
     inputs <- list(...)
-    dir <- if (is_eplus_path(ver)) {
-        resolve_eplus_dir_config(ver)$dir
-    } else {
-        suppressMessages(use_eplus(ver))$dir
-    }
+    dir <- resolve_eplus_config(ver, fallback = use_eplus)$dir
 
     path <- normalizePath(do.call(file.path, c(dir, inputs)), mustWork = FALSE)
     if (strict && any(miss <- !file.exists(path))) {

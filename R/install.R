@@ -88,6 +88,14 @@ NULL
 #' located by eplusr. Similar as `install_eplus()`, administrative privileges
 #' may be required.
 #'
+#' Both `install_eplus()` and `uninstall_eplus()` honor the
+#' `EPLUSR_EPLUS_VERSIONS` allowlist (see [use_eplus()]) and raise a typed error
+#' (`eplusr_error_eplus_version_not_allowed`) when given a disallowed version.
+#' When `force = FALSE`, `install_eplus()` checks both discovered installations
+#' and the destination installation directory before downloading, so existing
+#' installations at the target directory are guarded even when `EPLUSR_STRICT`
+#' hides default installation paths.
+#'
 #' @name install_eplus
 #' @return An invisible integer `0` if succeed. Moreover, some attributes will
 #' also be returned:
@@ -1105,7 +1113,7 @@ use_eplus <- function(eplus) {
                     collapse_chr(paste0("v", ver)), ".\n")
             }
 
-            cands <- eplus_install_candidates(ver)
+            cands <- eplus_candidate_entries(ver)$paths
             if (eplus_is_strict()) {
                 fail <- if (length(cands)) {
                     paste0(
@@ -1177,7 +1185,7 @@ eplus_config <- function(ver) {
     # in-place upgraded directories are evicted before returning or dispatching.
     while (!is.na(ver_m)) {
         ver_m_chr <- as.character(ver_m)
-        if (is_cached_eplus_consistent(.globals$eplus[[ver_m_chr]]$dir, ver_m_chr)) {
+        if (is_valid_eplus_install_ver(.globals$eplus[[ver_m_chr]]$dir, ver_m_chr, require_idd = FALSE)) {
             break
         }
         rm_global_cache("eplus", ver_m_chr)
@@ -1267,9 +1275,8 @@ locate_eplus <- function(dirs = NULL) {
     # "dirs" selections so an explicit rescan reflects current dirs/tiers.
     existing_vers <- names(.globals$eplus)
     for (ver in existing_vers) {
-        if (is_dirs_eplus_entry(ver) || !is_valid_eplus_install_ver(.globals$eplus[[ver]]$dir, ver)) {
-            .globals$eplus[[ver]] <- NULL
-            .globals$eplus_source[[ver]] <- NULL
+        if (is_eplus_entry_source(ver, "dirs") || !is_valid_eplus_install_ver(.globals$eplus[[ver]]$dir, ver)) {
+            rm_global_cache("eplus", ver)
         }
     }
 
@@ -1281,7 +1288,7 @@ locate_eplus <- function(dirs = NULL) {
     }
 
     for (ver in vers_scan) {
-        if (is_explicit_eplus_entry(ver) || identical(.globals$eplus_source[[ver]]$source, "scoped")) {
+        if (is_eplus_entry_source(ver, c("explicit", "scoped"))) {
             next
         }
 
@@ -1444,29 +1451,24 @@ eplus_discovery_signature <- function() {
     )
 }
 # }}}
-# Check whether a cached version entry originated from an explicit user
-# use_eplus(path) call. Provenance is stored separately in .globals$eplus_source
-# so public eplus_config() lists stay plain 3-element lists without extra fields.
-# is_explicit_eplus_entry {{{
-is_explicit_eplus_entry <- function(ver_chr) {
-    entry <- .globals$eplus[[ver_chr]]
-    meta <- .globals$eplus_source[[ver_chr]]
-    !is.null(entry) &&
-        is.list(meta) &&
-        identical(meta$source, "explicit") &&
-        identical(meta$dir, entry$dir)
+# Check whether `x` is a single non-NA path to an existing directory.
+# is_existing_dir {{{
+is_existing_dir <- function(x) {
+    is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x) && dir.exists(x)
 }
 # }}}
-# Check whether a cached version entry originated from a locate_eplus(dirs = ...)
-# scan so subsequent version lookups preserve that selection until the next
-# explicit rescan or discovery configuration change.
-# is_dirs_eplus_entry {{{
-is_dirs_eplus_entry <- function(ver_chr) {
+# Check whether a cached version entry originated from one of `source` (e.g.,
+# "explicit", "dirs", or "scoped"). Provenance is stored separately in
+# .globals$eplus_source so public eplus_config() lists stay plain 3-element lists.
+# is_eplus_entry_source {{{
+is_eplus_entry_source <- function(ver_chr, source) {
     entry <- .globals$eplus[[ver_chr]]
     meta <- .globals$eplus_source[[ver_chr]]
     !is.null(entry) &&
         is.list(meta) &&
-        identical(meta$source, "dirs") &&
+        is.character(meta$source) &&
+        length(meta$source) == 1L &&
+        meta$source %chin% source &&
         identical(meta$dir, entry$dir)
 }
 # }}}
@@ -1478,16 +1480,19 @@ is_registered_eplus_dir <- function(ver, dir) {
     !is.null(entry) && identical(entry$dir, normalizePath(dir, mustWork = FALSE))
 }
 # }}}
-# Validate that a cached installation directory still exists and, whenever
-# Energy+.idd is present, still reports `ver`. Keeping an existing directory
-# whose root Energy+.idd was removed (when require_idd = FALSE) preserves
-# use_idd()'s fallback to PreProcess/IDFVersionUpdater.
-# is_cached_eplus_consistent {{{
-is_cached_eplus_consistent <- function(dir, ver, require_idd = FALSE) {
-    if (is.null(dir) || !length(dir) || is.na(dir) || !nzchar(dir)) return(FALSE)
-    if (!dir.exists(dir)) return(FALSE)
-    idd_file <- file.path(dir, "Energy+.idd")
-    if (!file.exists(idd_file)) return(!isTRUE(require_idd))
+# Validate that `dir` still exists and matches `ver`. When `require_idd` is
+# TRUE (default), require a full installation (`is_eplus_path(dir)`) whose
+# Energy+.idd reports `ver`; when FALSE, allow an existing directory whose
+# root Energy+.idd was removed so use_idd() can still fall back to
+# PreProcess/IDFVersionUpdater.
+# is_valid_eplus_install_ver {{{
+is_valid_eplus_install_ver <- function(dir, ver, require_idd = TRUE) {
+    if (!is_existing_dir(dir)) return(FALSE)
+    if (isTRUE(require_idd)) {
+        if (!is_eplus_path(dir)) return(FALSE)
+    } else if (!file.exists(file.path(dir, "Energy+.idd"))) {
+        return(TRUE)
+    }
     actual_ver <- tryCatch(
         as.character(get_ver_from_eplus_path(dir)),
         error = function(e) NA_character_
@@ -1495,17 +1500,16 @@ is_cached_eplus_consistent <- function(dir, ver, require_idd = FALSE) {
     !is.na(actual_ver) && identical(actual_ver, as.character(ver))
 }
 # }}}
-# Validate that `dir` still exists as an EnergyPlus installation whose
-# Energy+.idd matches `ver` (guards against deleted dirs and in-place upgrades).
-# is_valid_eplus_install_ver {{{
-is_valid_eplus_install_ver <- function(dir, ver) {
-    if (is.null(dir) || !length(dir) || is.na(dir) || !nzchar(dir)) return(FALSE)
-    if (!is_eplus_path(dir)) return(FALSE)
-    actual_ver <- tryCatch(
-        as.character(get_ver_from_eplus_path(dir)),
-        error = function(e) NA_character_
-    )
-    !is.na(actual_ver) && identical(actual_ver, as.character(ver))
+# Resolve an EnergyPlus version specifier or installation directory to a
+# configuration list, preserving existing discovery provenance when an
+# installation directory is passed directly.
+# resolve_eplus_config {{{
+resolve_eplus_config <- function(eplus, fallback = eplus_config) {
+    if (is.character(eplus) && length(eplus) == 1L && !is.na(eplus) && is_eplus_path(eplus)) {
+        resolve_eplus_dir_config(eplus)
+    } else {
+        suppressMessages(fallback(eplus))
+    }
 }
 # }}}
 # Resolve an EnergyPlus installation directory while enforcing allowlist rules
@@ -1514,7 +1518,7 @@ is_valid_eplus_install_ver <- function(dir, ver) {
 # resolve_eplus_dir_config {{{
 resolve_eplus_dir_config <- function(dir, register = TRUE) {
     sync_eplus_discovery_state()
-    if (!is.character(dir) || length(dir) != 1L || is.na(dir) || !dir.exists(dir)) {
+    if (!is_existing_dir(dir)) {
         if (isTRUE(register)) {
             return(suppressMessages(use_eplus(dir)))
         }
@@ -1538,7 +1542,7 @@ resolve_eplus_dir_config <- function(dir, register = TRUE) {
 # with_eplus_dir_config {{{
 with_eplus_dir_config <- function(dir, expr) {
     sync_eplus_discovery_state()
-    if (!is.character(dir) || length(dir) != 1L || is.na(dir) || !dir.exists(dir)) {
+    if (!is_existing_dir(dir)) {
         suppressMessages(use_eplus(dir))
         return(force(expr))
     }
@@ -1567,16 +1571,10 @@ sync_eplus_discovery_state <- function() {
     if (identical(prev, sig)) return(invisible(FALSE))
 
     if (!is.null(prev)) {
-        nms <- names(.globals$eplus)
+        nms <- union(names(.globals$eplus), names(.globals$eplus_source))
         if (length(nms)) {
-            keep <- vlapply(nms, is_explicit_eplus_entry)
-            if (!all(keep)) {
-                .globals$eplus <- .globals$eplus[nms[keep]]
-            }
-            src_nms <- names(.globals$eplus_source)
-            if (length(src_nms)) {
-                .globals$eplus_source <- .globals$eplus_source[intersect(src_nms, names(.globals$eplus))]
-            }
+            evict <- nms[!vlapply(nms, is_eplus_entry_source, source = "explicit")]
+            if (length(evict)) rm_global_cache("eplus", evict)
         }
         .globals$eplus_scanned <- FALSE
     }
@@ -1623,26 +1621,14 @@ register_eplus <- function(ver, eplus_dir, source = "explicit", verbose = TRUE) 
     res
 }
 # }}}
-# Collect already-registered explicit installation directories matching `ver`
-# for Tier 1a candidate precedence.
-# eplus_explicit_candidates {{{
-eplus_explicit_candidates <- function(ver) {
+# Collect cached installation directories matching `ver` whose provenance tag
+# belongs to `source` (used for Tier 1a "explicit" and Tier 1b "dirs" lookup).
+# eplus_source_candidates {{{
+eplus_source_candidates <- function(ver, source) {
     if (!length(.globals$eplus) || !length(.globals$eplus_source)) return(character())
     ver_chr <- as.character(ver)
     nms <- names(.globals$eplus)
-    keep <- (nms %chin% ver_chr) & vlapply(nms, is_explicit_eplus_entry)
-    if (!any(keep)) return(character())
-    vcapply(.globals$eplus[nms[keep]], `[[`, "dir", use.names = FALSE)
-}
-# }}}
-# Collect active locate_eplus(dirs = ...) installation directories matching `ver`
-# for Tier 1b candidate precedence on subsequent version lookups.
-# eplus_dirs_candidates {{{
-eplus_dirs_candidates <- function(ver) {
-    if (!length(.globals$eplus) || !length(.globals$eplus_source)) return(character())
-    ver_chr <- as.character(ver)
-    nms <- names(.globals$eplus)
-    keep <- (nms %chin% ver_chr) & vlapply(nms, is_dirs_eplus_entry)
+    keep <- (nms %chin% ver_chr) & vlapply(nms, is_eplus_entry_source, source = source)
     if (!any(keep)) return(character())
     vcapply(.globals$eplus[nms[keep]], `[[`, "dir", use.names = FALSE)
 }
@@ -1699,7 +1685,7 @@ eplus_candidate_entries <- function(ver, dirs = NULL, default = TRUE) {
     }
 
     # Tier 1a: already-registered explicit use_eplus(path) entries
-    add_entries(eplus_explicit_candidates(ver), "explicit")
+    add_entries(eplus_source_candidates(ver, "explicit"), "explicit")
 
     # Tier 1b: explicit dirs argument (e.g., locate_eplus(dirs = ...)) and
     # active "dirs" selections retained since the last locate_eplus(dirs = ...)
@@ -1707,7 +1693,7 @@ eplus_candidate_entries <- function(ver, dirs = NULL, default = TRUE) {
     if (length(dir_arg)) {
         add_entries(eplus_extra_candidates(ver, dir_arg), "dirs")
     }
-    add_entries(eplus_dirs_candidates(ver), "dirs")
+    add_entries(eplus_source_candidates(ver, "dirs"), "dirs")
 
     # Tier 2a: EPLUSR_EPLUS_DIRS environment variable
     env_dirs <- eplus_env_dirs()
@@ -1762,11 +1748,6 @@ find_eplus_install <- function(ver, dirs = NULL, default = TRUE) {
     i <- which(vers == max(vers))[[1L]]
 
     list(version = vers[i], dir = paths[i], source = sources[i])
-}
-# }}}
-# eplus_install_candidates {{{
-eplus_install_candidates <- function(ver, dirs = NULL, default = TRUE) {
-    eplus_candidate_entries(ver, dirs = dirs, default = default)$paths
 }
 # }}}
 # eplus_extra_candidates {{{

@@ -509,10 +509,7 @@ test_that("use_idd() resolves partial EnergyPlus patches through synchronized di
 
         # Allowlisted partial patch resolves without prior eplus_config()
         rm_global_cache("idd", c("9.0.0", "9.0.1"))
-        .globals$eplus <- list()
-        .globals$eplus_source <- list()
-        .globals$eplus_scanned <- FALSE
-        .globals$eplus_env_sig <- NULL
+        rm_global_cache("eplus")
         Sys.setenv(
             EPLUSR_EPLUS_DIRS = root_900,
             EPLUSR_STRICT = "true",
