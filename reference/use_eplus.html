@@ -143,31 +143,66 @@ standard EnergyPlus directory names. Default: <code>NULL</code>.</p></dd>
 
 <ul><li><p>For <code>use_eplus()</code> and <code>eplus_config()</code>, an (invisible for
 <code>use_eplus()</code>) list of three contains EnergyPlus version, directory and
-EnergyPlus executable.  version of EnergyPlus;</p></li>
+EnergyPlus executable.</p></li>
 <li><p>For <code>avail_eplus()</code>, a <a href="https://rdrr.io/r/base/numeric_version.html" class="external-link">numeric_version</a> vector or <code>NULL</code> if no
 available EnergyPlus is found;</p></li>
-<li><p>For <code>is_avis_avail_eplus()</code>, a scalar logical vector.</p></li>
+<li><p>For <code>is_avail_eplus()</code>, a scalar logical vector.</p></li>
 </ul></div>
     <div id="details">
     <h2>Details</h2>
     <p><code>use_eplus()</code> adds an EnergyPlus version into the EnergyPlus version cache in
 eplusr. That cache will be used to get corresponding <a href="Idd.html">Idd</a> object when
 parsing IDF files and call corresponding EnergyPlus to run models.</p>
-<p><code>eplus_config()</code> returns the a list of configure data of specified version of
-EnergyPlus. If no data found, eplusr will try to locate that version in the
-default installation locations and extra locations set via the base R option
-<code>eplusr.eplus_dirs</code>. If still no data is found, an empty list will be
-returned.</p>
+<p><code>eplus_config()</code> returns a list of configure data of specified version of
+EnergyPlus. If no data is cached yet, eplusr will try to locate that version
+using the 4-tier discovery precedence below. If still no data is found, an
+empty list will be returned with a warning.</p>
 <p><code>avail_eplus()</code> returns all versions of available EnergyPlus. The first call
-will locate EnergyPlus installations in default installation locations and
-extra locations set via <code>options(eplusr.eplus_dirs = ...)</code>.</p>
-<p><code>locate_eplus()</code> searches EnergyPlus installations in priority order:
-explicit <code>dirs</code>, <code>options(eplusr.eplus_dirs = ...)</code>, user-level default
-locations, and system-level default locations. Existing manual registrations
-from <code>use_eplus(path)</code> are preserved, while previously auto-discovered
-entries can be updated when explicit <code>dirs</code> are provided.</p>
+(or after discovery environment variables / options change) locates
+EnergyPlus installations using the same 4-tier precedence.</p>
+<p><code>locate_eplus()</code> searches EnergyPlus installations across the configured
+locations and any extra <code>dirs</code>, preserving already-registered explicit paths,
+and returns versions of EnergyPlus it finds.</p>
 <p><code>is_avail_eplus()</code> checks if the specified version of EnergyPlus is
-available or not.</p>
+available or not.</p><div class="section">
+<h3 id="discovery-precedence-and-environment-variables">Discovery Precedence and Environment Variables<a class="anchor" aria-label="anchor" href="#discovery-precedence-and-environment-variables"></a></h3>
+
+
+<p>EnergyPlus discovery follows a strict 4-tier precedence (highest to lowest)
+to break ties between installations of the same version, while partial
+version requests (e.g., <code>"9.0"</code>) always select the highest available patch:</p><ol><li><p><strong>Explicit path</strong>: an installation path passed directly to <code>use_eplus()</code>
+(or already registered via <code>use_eplus(path)</code>), and explicit <code>dirs</code> passed
+to <code>locate_eplus(dirs = ...)</code>.</p></li>
+<li><p><strong>Environment variable and R option</strong>: directories in environment variable
+<code>EPLUSR_EPLUS_DIRS</code> (searched first) followed by
+<code>options(eplusr.eplus_dirs = ...)</code>. Multiple paths in a single string are
+split by <code>.Platform$path.sep</code> (<code>:</code> on Unix, <code>;</code> on Windows).</p></li>
+<li><p><strong>Global portable cache</strong>: <code>file.path(cache_root, "eplus")</code>, where
+<code>cache_root</code> is <code>EPLUSR_CACHE_DIR</code> when set or
+<code>tools::R_user_dir("eplusr", "cache")</code> otherwise.</p></li>
+<li><p><strong>User and system default install paths</strong>: standard user-level and
+system-level EnergyPlus locations. This tier is skipped when strict mode
+is enabled.</p></li>
+</ol><p>The following environment variables control discovery and are inherited
+automatically by child R processes (such as <code>callr</code> / <code>crew</code> workers);
+prefer absolute paths for cross-process configuration:</p><ul><li><p><code>EPLUSR_EPLUS_DIRS</code>: Extra EnergyPlus search directories separated by
+<code>.Platform$path.sep</code>, searched ahead of <code>options(eplusr.eplus_dirs)</code>.</p></li>
+<li><p><code>EPLUSR_CACHE_DIR</code>: Overrides the default cache root directory
+<code>tools::R_user_dir("eplusr", "cache")</code>. EnergyPlus cache installations are
+searched under <code>file.path(cache_root, "eplus")</code>.</p></li>
+<li><p><code>EPLUSR_STRICT</code>: Set to a truthy value (<code>"true"</code>, <code>"1"</code>, or <code>"yes"</code>,
+case-insensitive) to enable strict mode, forbidding fallback to user and
+system default EnergyPlus installation paths. Only explicit paths,
+<code>EPLUSR_EPLUS_DIRS</code>, <code>options(eplusr.eplus_dirs)</code>, and the global cache
+are searched.</p></li>
+<li><p><code>EPLUSR_EPLUS_VERSIONS</code>: Comma-separated exact EnergyPlus version
+allowlist (e.g., <code>"24.2.0,25.1.0"</code>). When set, requesting a version
+outside the allowlist via <code>use_eplus()</code> or <code>eplus_config()</code> raises a typed
+error (<code>eplusr_error_eplus_version_not_allowed</code>) even if installed on the
+system; <code>avail_eplus()</code> and <code>locate_eplus()</code> only report allowed versions,
+and <code>is_avail_eplus()</code> returns <code>FALSE</code> for disallowed versions.</p></li>
+</ul></div>
+
     </div>
     <div id="see-also">
     <h2>See also</h2>

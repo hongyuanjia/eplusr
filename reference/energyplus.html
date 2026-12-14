@@ -210,7 +210,8 @@
 <span>  idd <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  eplus <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  resources <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  backend <span class="op">=</span> <span class="st">"cli"</span></span>
+<span>  backend <span class="op">=</span> <span class="st">"cli"</span>,</span>
+<span>  output <span class="op">=</span> <span class="st">"default"</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -338,14 +339,57 @@ the units of data in <code>eso</code> file from SI units to IP units. Default: <
 
 <dt id="arg-readvars">readvars<a class="anchor" aria-label="anchor" href="#arg-readvars"></a></dt>
 <dd><p>[<code>logical(1)</code>]<br>
-If <code>TRUE</code>, ReadVarsESO post-processor is called after to simulation. Default:
-<code>TRUE</code>.</p></dd>
+If <code>TRUE</code>, ReadVarsESO post-processor is called after simulation. When
+omitted, the effective default follows <code>output</code>: <code>TRUE</code> for <code>"default"</code> and
+custom profiles requesting <code>"csv"</code>, <code>"variable"</code>, <code>"meter"</code>, or <code>"rvaudit"</code>,
+and <code>FALSE</code> for <code>"minimal"</code>, <code>"bare"</code>, and other custom profiles. Passing
+<code>TRUE</code> or <code>FALSE</code> explicitly overrides whether <code>ReadVarsESO</code> runs without
+changing which output file types <code>output</code> retains.</p></dd>
 
 
 <dt id="arg-resources">resources<a class="anchor" aria-label="anchor" href="#arg-resources"></a></dt>
 <dd><p>[<code><a href="https://rdrr.io/r/base/character.html" class="external-link">character()</a></code> or <code>NULL</code>]<br>
 Any external file dependencies that EnergyPlus will use for simulation. If
 not <code>NULL</code>, files will be copied to the output directory. Default: <code>NULL</code>.</p></dd>
+
+
+<dt id="arg-output">output<a class="anchor" aria-label="anchor" href="#arg-output"></a></dt>
+<dd><p>[<code><a href="https://rdrr.io/r/base/character.html" class="external-link">character()</a></code>]<br>
+Simulation output profile controlling which EnergyPlus output files are
+moved from the temporary simulation directory into <code>output_dir</code> and which
+post-processors run. Should be one of:</p><ul><li><p><code>"default"</code>: Keep all native EnergyPlus outputs and preserve existing
+defaults (<code>readvars = TRUE</code> and <code>HVAC_Diagram</code> when <code>.bnd</code> exists).</p></li>
+<li><p><code>"minimal"</code>: Keep <code>c("sql", "err", "rdd", "mdd")</code>, default <code>readvars</code> to
+<code>FALSE</code> (unless explicitly supplied), and skip <code>HVAC_Diagram</code>.</p></li>
+<li><p><code>"bare"</code>: Keep <code>c("sql", "err")</code>, default <code>readvars</code> to <code>FALSE</code> (unless
+explicitly supplied), and skip <code>HVAC_Diagram</code>.</p></li>
+<li><p>A non-empty character vector of specific output types (e.g.
+<code>c("sql", "err", "eio")</code>), keeping only the requested types, running
+<code>ReadVarsESO</code> by default only when <code>"csv"</code>, <code>"variable"</code>, <code>"meter"</code>, or
+<code>"rvaudit"</code> is requested, and running <code>HVAC_Diagram</code> only when <code>"svg"</code> is
+requested.
+Supported types include <code>"sql"</code>, <code>"sqlite_err"</code>, <code>"err"</code>, <code>"rdd"</code>,
+<code>"mdd"</code>, <code>"csv"</code>, <code>"variable"</code>, <code>"meter"</code>, <code>"mtr"</code>, <code>"eso"</code>, <code>"eio"</code>,
+<code>"table"</code>, <code>"json"</code>, <code>"audit"</code>, <code>"zsz"</code>, <code>"ssz"</code>, <code>"spsz"</code>, <code>"psz"</code>,
+<code>"dxf"</code>, <code>"bnd"</code>, <code>"svg"</code>, <code>"mtd"</code>, <code>"end"</code>, <code>"shd"</code>, <code>"shading"</code>,
+<code>"dfs"</code>, <code>"glhe"</code>, <code>"delight"</code>, <code>"edd"</code>, <code>"dbg"</code>, <code>"perflog"</code>, <code>"sln"</code>,
+<code>"sci"</code>, <code>"wrl"</code>, <code>"screen"</code>, <code>"map"</code>, <code>"ads"</code>, <code>"rvaudit"</code>, <code>"log"</code>,
+<code>"ipeso"</code>, <code>"ipmtr"</code>, <code>"iperr"</code>, <code>"epmidf"</code>, <code>"epmdet"</code>, <code>"expidf"</code>,
+<code>"experr"</code>, <code>"bsmt"</code>, and <code>"slab"</code>; aliases <code>"sqlite"</code> (<code>"sql"</code>),
+<code>"tabular"</code> (<code>"table"</code>), <code>"extshd"</code> (<code>"shading"</code>), <code>"zone_sizing"</code>
+(<code>"zsz"</code>), <code>"system_sizing"</code> (<code>"ssz"</code>), <code>"space_sizing"</code> (<code>"spsz"</code>),
+and <code>"plant_sizing"</code> / <code>"plant_component_sizing"</code> (<code>"psz"</code>) are also
+accepted.
+On EnergyPlus v9.4+, <code>OutputControl:Files</code> is configured in the temporary
+simulation copy of the IDF (with <code>Output EIO</code> kept enabled internally when
+<code>"sql"</code> is requested so SQLite <code>InitializationSummary</code> tables remain
+complete). For non-default profiles, pre-existing files in <code>output_dir</code>
+are not speculatively cleaned before running; only requested outputs
+produced in the temporary simulation directory are moved into <code>output_dir</code>
+(overwriting matching non-protected outputs). Across all profiles,
+execution aborts before overwriting protected input models, weather files,
+<code>resources</code>, or IDF external file dependencies. Default: <code>"default"</code>.</p></li>
+</ul></dd>
 
 </dl></div>
     <div id="value">

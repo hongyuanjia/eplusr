@@ -150,9 +150,9 @@ will be set according to the header of IDF file. If no header found,
 <code><a href="https://rdrr.io/r/parallel/detectCores.html" class="external-link">parallel::detectCores()</a></code>.</p></li>
 <li><p><code>verbose_info</code>: Whether to show information messages. Default: <code>TRUE</code>.</p></li>
 <li><p><code>cache_idd</code>: Whether <code><a href="use_idd.html">use_idd()</a></code> should cache parsed EnergyPlus IDD data as
-compressed RDS files under <code>tools::R_user_dir("eplusr", "cache")</code> to speed
-up subsequent R sessions. When <code>FALSE</code>, no cache files are read or written.
-Default: <code>FALSE</code>.</p></li>
+compressed RDS files under <code>EPLUSR_CACHE_DIR</code> (defaulting to
+<code>tools::R_user_dir("eplusr", "cache")</code>) to speed up subsequent R sessions.
+When <code>FALSE</code>, no cache files are read or written. Default: <code>FALSE</code>.</p></li>
 <li><p><code>autocomplete</code>: <strong>Deprecated</strong>. Whether to turn on autocompletion on class
 and field names. Now autocompletion is enabled all the time.</p></li>
 </ul></div>

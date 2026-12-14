@@ -214,6 +214,13 @@ will be created, since this process requires administrative privileges.</p>
 <p><code>uninstall_eplus()</code> tries to uninstall specified version of EnergyPlus
 located by eplusr. Similar as <code>install_eplus()</code>, administrative privileges
 may be required.</p>
+<p><code>install_eplus()</code>, <code>download_eplus()</code>, and <code>uninstall_eplus()</code> honor the
+<code>EPLUSR_EPLUS_VERSIONS</code> allowlist (see <code><a href="use_eplus.html">use_eplus()</a></code>) and raise a typed error
+(<code>eplusr_error_eplus_version_not_allowed</code>) when given a disallowed version.
+When <code>force = FALSE</code>, <code>install_eplus()</code> checks both discovered installations
+and the destination installation directory before downloading, so existing
+installations at the target directory are guarded even when <code>EPLUSR_STRICT</code>
+hides default installation paths.</p>
     </div>
     <div id="author">
     <h2>Author</h2>
