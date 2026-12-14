@@ -1122,6 +1122,7 @@ epgroup_run_models <- function(
     if (!is.null(failure)) {
         stop(failure)
     }
+    store$trust_models(c(store$seed_model_id(), store$case_model_ids()))
     self
 }
 # }}}

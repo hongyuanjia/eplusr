@@ -44,14 +44,22 @@ NULL
 #' @param overwrite Whether an existing manifest, and any generated
 #'   [ParametricJob] model snapshots, may be overwritten.
 #' @param relative Whether paths sharing a filesystem root with the manifest
-#'   directory should be written as relative paths using `/` separators (and
-#'   host-local EnergyPlus executable paths omitted for portability).
+#'   directory (or `root`, when supplied) should be written as relative paths
+#'   using `/` separators (and host-local EnergyPlus executable paths omitted
+#'   for portability).
+#' @param root Optional directory path used as the base directory for relative
+#'   paths when `relative = TRUE`. When `NULL` (default), paths are encoded
+#'   relative to the manifest directory (`dirname(path)`). When supplied, `root`
+#'   must exist and paths in the manifest are encoded relative to `root`, while
+#'   `paths_relative_to` stores the relative offset from `dirname(path)` to
+#'   `root` so relocating the project tree still resolves every path cleanly.
+#'   Ignored when `relative = FALSE`.
 #' @param hash Whether to compute checksums for saved model files (model
 #'   signatures) and existing EnergyPlus result files. When `FALSE`, file size
 #'   and modification time are still recorded so `read_job()` falls back to
 #'   metadata-only verification, and restored jobs cannot subsequently be
-#'   re-saved with `snapshot = FALSE` because cryptographic model identity
-#'   signatures are unavailable.
+#'   re-saved with `snapshot = FALSE` until freshly re-run because
+#'   cryptographic model identity signatures are unavailable.
 #' @param snapshot Whether to copy prepared models into a
 #'   `<stem>_files/model_store/` directory beside the manifest. When `FALSE`,
 #'   the manifest references verified persistent on-disk model paths (`run_path`
@@ -83,9 +91,13 @@ NULL
 #'
 #' @export
 save_job <- function(x, path = NULL, overwrite = FALSE, relative = TRUE,
-                     hash = TRUE, snapshot = TRUE) {
+                     root = NULL, hash = TRUE, snapshot = TRUE) {
     checkmate::assert_flag(overwrite)
     checkmate::assert_flag(relative)
+    checkmate::assert_string(root, min.chars = 1L, null.ok = TRUE)
+    if (!is.null(root) && isTRUE(relative)) {
+        checkmate::assert_directory_exists(root, "r")
+    }
     checkmate::assert_flag(hash)
     checkmate::assert_flag(snapshot)
 
@@ -124,7 +136,7 @@ save_job <- function(x, path = NULL, overwrite = FALSE, relative = TRUE,
     }
 
     manifest <- job_json_manifest(x, path, overwrite = overwrite,
-        relative = relative, hash = hash, snapshot = snapshot)
+        relative = relative, root = root, hash = hash, snapshot = snapshot)
     job_json_validate_manifest(manifest)
 
     jsonlite::write_json(
@@ -153,7 +165,7 @@ read_job <- function(path, validate = TRUE, verify = c("warn", "error", "ignore"
     base <- dirname(path)
     rel <- job_json_get(manifest, "paths_relative_to")
     if (!is.null(rel)) {
-        base <- normalizePath(file.path(base, rel), mustWork = FALSE)
+        base <- job_json_decode_path(rel, base)
     }
 
     job_json_verify_files(manifest, base, verify)
@@ -1033,9 +1045,19 @@ job_json_default_path <- function(x) {
     normalizePath(file.path(dir, file), mustWork = FALSE)
 }
 
-job_json_manifest <- function(x, path, overwrite, relative, hash, snapshot = TRUE) {
+job_json_manifest <- function(x, path, overwrite, relative, root = NULL,
+                              hash = TRUE, snapshot = TRUE) {
     priv <- get_priv_env(x)
-    base <- dirname(path)
+    manifest_dir <- normalizePath(dirname(path), mustWork = TRUE)
+    if (isTRUE(relative) && !is.null(root)) {
+        base <- normalizePath(root, winslash = "/", mustWork = TRUE)
+        paths_relative_to <- job_json_relative_path(
+            base, job_json_split_path(manifest_dir)
+        )
+    } else {
+        base <- manifest_dir
+        paths_relative_to <- if (relative) "." else NULL
+    }
     kind <- job_json_kind(x)
 
     out <- list(
@@ -1044,13 +1066,13 @@ job_json_manifest <- function(x, path, overwrite, relative, hash, snapshot = TRU
         kind = kind,
         package_version = as.character(utils::packageVersion("eplusr")),
         created_at = job_json_format_time(current()),
-        paths_relative_to = if (relative) "." else NULL,
+        paths_relative_to = paths_relative_to,
         inputs = switch(kind,
-            EplusJob = job_json_eplus_inputs(priv, path, overwrite, relative,
+            EplusJob = job_json_eplus_inputs(priv, path, base, overwrite, relative,
                 hash = hash, snapshot = snapshot),
-            EplusGroupJob = job_json_group_inputs(priv, path, overwrite, relative,
+            EplusGroupJob = job_json_group_inputs(priv, path, base, overwrite, relative,
                 hash = hash, snapshot = snapshot),
-            ParametricJob = job_json_parametric_inputs(priv, path, overwrite, relative,
+            ParametricJob = job_json_parametric_inputs(priv, path, base, overwrite, relative,
                 hash = hash, snapshot = snapshot)
         ),
         log = switch(kind,
@@ -1072,9 +1094,8 @@ job_json_manifest <- function(x, path, overwrite, relative, hash, snapshot = TRU
     out
 }
 
-job_json_eplus_inputs <- function(private, path, overwrite, relative,
+job_json_eplus_inputs <- function(private, path, base, overwrite, relative,
                                   hash = TRUE, snapshot = TRUE) {
-    base <- dirname(path)
     result_runs <- if (!isTRUE(snapshot)) job_json_result_run_paths(private, "EplusJob") else NULL
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
@@ -1084,9 +1105,8 @@ job_json_eplus_inputs <- function(private, path, overwrite, relative,
     )
 }
 
-job_json_group_inputs <- function(private, path, overwrite, relative,
+job_json_group_inputs <- function(private, path, base, overwrite, relative,
                                   hash = TRUE, snapshot = TRUE) {
-    base <- dirname(path)
     result_runs <- if (!isTRUE(snapshot)) job_json_result_run_paths(private, "EplusGroupJob") else NULL
     list(
         model_store = job_json_encode_model_store(private$m_model_store, base, relative,
@@ -1096,9 +1116,8 @@ job_json_group_inputs <- function(private, path, overwrite, relative,
     )
 }
 
-job_json_parametric_inputs <- function(private, path, overwrite, relative,
+job_json_parametric_inputs <- function(private, path, base, overwrite, relative,
                                        hash = TRUE, snapshot = TRUE) {
-    base <- dirname(path)
     weather_tbl <- private$m_case_state$weather_cases_table()
     weather_cases <- job_json_encode_weather_cases(weather_tbl, base, relative)
     legacy_weather <- NULL
@@ -1186,7 +1205,7 @@ job_json_encode_model_store <- function(store, base, relative, path, overwrite,
                                         result_runs = NULL) {
     if (isTRUE(snapshot)) {
         stem <- tools::file_path_sans_ext(basename(path))
-        dir <- normalizePath(file.path(base, paste0(stem, "_files"), "model_store"),
+        dir <- normalizePath(file.path(dirname(path), paste0(stem, "_files"), "model_store"),
             mustWork = FALSE)
         snap <- store$snapshot(dir, overwrite = overwrite, hash = hash)
     } else {

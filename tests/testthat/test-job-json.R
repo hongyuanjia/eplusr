@@ -401,10 +401,58 @@ test_that("save_job(snapshot = FALSE) skips snapshots, keeps portable references
         c("../../data-raw/model1.idf", "../models/case_1/case_1.idf", "../models/case_2/case_2.idf")
     )
 
-    # Move the whole project and verify all three manifests restore cleanly
+    # Custom root encodes paths relative to project root while recording paths_relative_to
+    p_param_root <- file.path(sim_dir, "param_root.json")
+    expect_error(save_job(param, p_param_root, relative = TRUE, root = file.path(proj, "missing_dir")))
+    expect_silent(save_job(param, p_param_root, relative = TRUE, root = proj, snapshot = FALSE))
+    expect_false(dir.exists(file.path(sim_dir, "param_root_files")))
+    m_param_root <- jsonlite::fromJSON(p_param_root,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    expect_identical(m_param_root$paths_relative_to, "../..")
+    expect_identical(
+        vapply(m_param_root$inputs$model_store$models, `[[`, character(1L), "prepared_path"),
+        c("data-raw/model1.idf", "data/models/case_1/case_1.idf", "data/models/case_2/case_2.idf")
+    )
+    expect_identical(m_param_root$inputs$weather, "data-raw/weather.epw")
+
+    # snapshot = TRUE with custom root keeps <stem>_files beside manifest and encodes relative to root
+    p_job_root_snap <- file.path(sim_dir, "single_root_snap.json")
+    expect_silent(save_job(job, p_job_root_snap, relative = TRUE, root = proj, snapshot = TRUE))
+    expect_true(dir.exists(file.path(sim_dir, "single_root_snap_files", "model_store")))
+    m_job_root_snap <- jsonlite::fromJSON(p_job_root_snap,
+        simplifyVector = FALSE, simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+    expect_identical(m_job_root_snap$paths_relative_to, "../..")
+    expect_identical(
+        m_job_root_snap$inputs$model_store$models[[1L]]$prepared_path,
+        "data/sim/single_root_snap_files/model_store/models/0001/model1.idf"
+    )
+
+    # root == dirname(path) matches default paths_relative_to == "."
+    p_job_same_root <- file.path(sim_dir, "single_same_root.json")
+    expect_silent(save_job(job, p_job_same_root, relative = TRUE, root = sim_dir, snapshot = FALSE))
+    expect_identical(
+        jsonlite::fromJSON(p_job_same_root, simplifyVector = FALSE)$paths_relative_to,
+        "."
+    )
+
+    # Move the whole project and verify all manifests restore cleanly
     # with get_init_idf() output preparation restored on source-backed models
     moved <- file.path(parent, "moved_proj")
     expect_true(file.rename(proj, moved))
+
+    r_param_root_m <- read_job(file.path(moved, "data", "sim", "param_root.json"),
+        validate = TRUE, verify = "error")
+    expect_s3_class(r_param_root_m, "ParametricJob")
+    expect_equal(names(r_param_root_m$models()), c("case_1", "case_2"))
+    expect_identical(
+        unname(get_priv_env(r_param_root_m)$m_model_store$model_source_path(1L)),
+        normalizePath(file.path(moved, "data-raw", "model1.idf"), mustWork = TRUE)
+    )
+    expect_s3_class(
+        read_job(file.path(moved, "data", "sim", "single_root_snap.json"),
+            validate = TRUE, verify = "error"),
+        "EplusJob"
+    )
 
     r_job_m <- read_job(file.path(moved, "data", "sim", "single.json"), validate = TRUE)
     expect_s3_class(r_job_m, "EplusJob")
@@ -530,7 +578,7 @@ test_that("save_job(snapshot = FALSE) validates candidate identity, copy_externa
     )
 
     # (b) Converting a copy_external = TRUE reference to snapshot = TRUE preserves
-    #     adjacent relative schedules inside the snapshot directory (P2-4)
+    #     adjacent relative schedules inside the snapshot directory
     p1_conv_snap <- file.path(root, "p1_conv_snap.json")
     save_job(r_p1_ref, p1_conv_snap, snapshot = TRUE)
     r_p1_conv <- read_job(p1_conv_snap, validate = TRUE, verify = "error")
@@ -546,7 +594,7 @@ test_that("save_job(snapshot = FALSE) validates candidate identity, copy_externa
     ))
 
     # (c) Byte-identical IDF in another directory with modified relative sched.csv
-    #     must be rejected instead of taking the byte-MD5 shortcut (P1-3)
+    #     must be rejected instead of taking the byte-MD5 shortcut
     mat_dir2 <- file.path(root, "models_copy2")
     r_p1_ref$save(mat_dir2, copy_external = TRUE)
     writeLines(c("9", "9"), file.path(mat_dir2, "low", "sched.csv"))
@@ -650,8 +698,8 @@ test_that("save_job(snapshot = FALSE) enforces hash, canonical, result-run, and 
         class = "eplusr_error_job_json_snapshot_required"
     )
 
-    # 2. P1-2 Variant A: completed EplusJob saved with hash = FALSE in a separate run
-    #    dir must not establish a trusted baseline after restoring a modified run IDF
+    # 2. Completed EplusJob saved with hash = FALSE in a separate run directory
+    #    must not establish a trusted baseline after restoring a modified run IDF
     run_a_dir <- file.path(root, "run_a")
     dir.create(run_a_dir)
     job_a <- eplus_job(seed_deg_path, epw_path)
@@ -659,6 +707,27 @@ test_that("save_job(snapshot = FALSE) enforces hash, canonical, result-run, and 
     job_a$run(dir = run_a_dir, echo = FALSE)
     p_a <- file.path(run_a_dir, "job_a.json")
     save_job(job_a, p_a, snapshot = FALSE, hash = FALSE)
+
+    # Freshly re-running an unchanged hash = FALSE restored job unlocks snapshot = FALSE
+    r_a_clean <- read_job(p_a, verify = "error")
+    get_priv_env(r_a_clean)$m_model_store$reload()
+    expect_error(
+        save_job(r_a_clean, file.path(run_a_dir, "job_a_unrun_resave.json"), snapshot = FALSE, hash = TRUE),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+    run_a_fresh <- file.path(root, "run_a_fresh")
+    dir.create(run_a_fresh)
+    r_a_clean$run(dir = run_a_fresh, echo = FALSE)
+    p_a_fresh <- file.path(run_a_fresh, "job_a_fresh.json")
+    expect_silent(save_job(r_a_clean, p_a_fresh, snapshot = FALSE, hash = TRUE))
+    expect_s3_class(read_job(p_a_fresh, validate = TRUE, verify = "error"), "EplusJob")
+
+    # Freshly re-running in the original run directory also unlocks snapshot = FALSE
+    r_a_same <- read_job(p_a, verify = "error")
+    r_a_same$run(dir = run_a_dir, echo = FALSE)
+    p_a_same <- file.path(run_a_dir, "job_a_same.json")
+    expect_silent(save_job(r_a_same, p_a_same, snapshot = FALSE, hash = TRUE))
+    expect_s3_class(read_job(p_a_same, validate = TRUE, verify = "error"), "EplusJob")
 
     run_a_idf <- with_silent(read_idf(file.path(run_a_dir, "seed_deg.idf")))
     run_a_idf$set(Building := list(name = "Bldg_Modified_Longer_Than_Column_Padding", north_axis = 77))
@@ -670,9 +739,9 @@ test_that("save_job(snapshot = FALSE) enforces hash, canonical, result-run, and 
         class = "eplusr_error_job_json_snapshot_required"
     )
 
-    # 3. P1-2 Variant B: completed EplusJob saved with hash = TRUE when run_path ==
-    #    source_path with an external schedule must not establish a trusted baseline
-    #    after modifying the IDF and restoring with verify = "warn" / "ignore"
+    # 3. Completed EplusJob saved with hash = TRUE when run_path == source_path
+    #    with an external schedule must not establish a trusted baseline after
+    #    modifying the IDF and restoring with verify = "warn" / "ignore"
     same_dir <- file.path(root, "same_dir")
     dir.create(same_dir)
     writeLines(c("1", "2"), file.path(same_dir, "sched.csv"))
@@ -698,8 +767,9 @@ test_that("save_job(snapshot = FALSE) enforces hash, canonical, result-run, and 
         class = "eplusr_error_job_json_snapshot_required"
     )
 
-    # 4. P1-1: Overwritten simulation directory must reject snapshot = FALSE instead
-    #    of falling back to Job 1's source_path, for both EplusJob and shared-model cases
+    # 4. Overwritten simulation directory must reject snapshot = FALSE instead
+    #    of falling back to the first job's source_path, for both EplusJob and
+    #    shared-model cases
     ov_src1 <- file.path(root, "ov1", "model.idf")
     ov_src2 <- file.path(root, "ov2", "model.idf")
     ov_sim <- file.path(root, "ov_sim")
@@ -755,7 +825,15 @@ test_that("save_job(snapshot = FALSE) enforces hash, canonical, result-run, and 
         class = "eplusr_error_job_json_snapshot_required"
     )
 
-    # 5. P2-4: Completed EplusJob with copy_external = FALSE prefers portable relative
+    # Freshly re-running a hash = FALSE restored ParametricJob unlocks snapshot = FALSE
+    # for both active cases and the seed model
+    deg_fresh_dir <- file.path(root, "deg_fresh")
+    r_deg_nohash$run(dir = deg_fresh_dir, echo = FALSE)
+    p_deg_fresh <- file.path(deg_fresh_dir, "deg_fresh.json")
+    expect_silent(save_job(r_deg_nohash, p_deg_fresh, snapshot = FALSE, hash = TRUE))
+    expect_s3_class(read_job(p_deg_fresh, validate = TRUE, verify = "error"), "ParametricJob")
+
+    # 5. Completed EplusJob with copy_external = FALSE prefers portable relative
     #    source_path so relocating the project keeps external schedules valid on rerun
     rel_proj <- file.path(root, "ext_proj")
     rel_raw <- file.path(rel_proj, "raw")
@@ -794,7 +872,7 @@ test_that("save_job(snapshot = FALSE) enforces hash, canonical, result-run, and 
         normalizePath(file.path(rel_moved, "raw", "sched.csv"), mustWork = TRUE)
     )
 
-    # 6. P2-5: Running an EplusJob created from another job's temp store into a
+    # 6. Running an EplusJob created from another job's temp store into a
     #    persistent dir strips the temp source_path from manifest and restored paths
     persist_dir <- file.path(root, "persist_run")
     dir.create(persist_dir)

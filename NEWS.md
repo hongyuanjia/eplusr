@@ -49,9 +49,10 @@
   `PythonPlugin:SearchPaths` while ignoring standard-library/site-packages
   modules (#691).
 
-* Add a `snapshot` argument (default `TRUE`) to `save_job()` so manifests can
-  reference existing on-disk model files instead of copying prepared models into
-  a `<stem>_files/model_store/` directory (#695).
+* Add `snapshot` (default `TRUE`) and `root` (default `NULL`) arguments to
+  `save_job()` so manifests can reference existing on-disk model files without
+  creating a `<stem>_files/model_store/` directory and encode relative paths
+  against a project root directory (#695).
 
 ## Performance
 

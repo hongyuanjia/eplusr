@@ -1078,6 +1078,7 @@ job_run <- function(
     if (!is.null(failure)) {
         stop(failure)
     }
+    private$m_model_store$trust_models(model_id)
     self
 }
 # }}}

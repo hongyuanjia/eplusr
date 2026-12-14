@@ -10,6 +10,7 @@ save_job(
   path = NULL,
   overwrite = FALSE,
   relative = TRUE,
+  root = NULL,
   hash = TRUE,
   snapshot = TRUE
 )
@@ -26,15 +27,24 @@ input model directory.}
 \link{ParametricJob} model snapshots, may be overwritten.}
 
 \item{relative}{Whether paths sharing a filesystem root with the manifest
-directory should be written as relative paths using \code{/} separators (and
-host-local EnergyPlus executable paths omitted for portability).}
+directory (or \code{root}, when supplied) should be written as relative paths
+using \code{/} separators (and host-local EnergyPlus executable paths omitted
+for portability).}
+
+\item{root}{Optional directory path used as the base directory for relative
+paths when \code{relative = TRUE}. When \code{NULL} (default), paths are encoded
+relative to the manifest directory (\code{dirname(path)}). When supplied, \code{root}
+must exist and paths in the manifest are encoded relative to \code{root}, while
+\code{paths_relative_to} stores the relative offset from \code{dirname(path)} to
+\code{root} so relocating the project tree still resolves every path cleanly.
+Ignored when \code{relative = FALSE}.}
 
 \item{hash}{Whether to compute checksums for saved model files (model
 signatures) and existing EnergyPlus result files. When \code{FALSE}, file size
 and modification time are still recorded so \code{read_job()} falls back to
 metadata-only verification, and restored jobs cannot subsequently be
-re-saved with \code{snapshot = FALSE} because cryptographic model identity
-signatures are unavailable.}
+re-saved with \code{snapshot = FALSE} until freshly re-run because
+cryptographic model identity signatures are unavailable.}
 
 \item{snapshot}{Whether to copy prepared models into a
 \verb{<stem>_files/model_store/} directory beside the manifest. When \code{FALSE},
