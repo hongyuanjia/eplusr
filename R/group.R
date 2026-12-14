@@ -1076,15 +1076,21 @@ epgroup_run_models <- function(
         }
     }
 
-    # Preserve unresolved destination basenames so pre-existing symlinks are
-    # rejected before materialization instead of dereferencing outside output_dir.
+    # Preserve unresolved destination basenames so pre-existing symlinks and
+    # duplicate model destinations are rejected before materializing any file.
     if (separate) {
-        path_group <- file.path(
-            normalizePath(file.path(output_dir, tools::file_path_sans_ext(nms)), mustWork = FALSE),
-            nms
-        )
+        path_group <- file.path(output_dir, tools::file_path_sans_ext(nms), nms)
     } else {
         path_group <- file.path(output_dir, nms)
+    }
+
+    if (anyDuplicated(run__path_key(path_group))) {
+        run__assert_safe_copy(store$case_model_paths(), path_group, "input model")
+        abort(
+            paste0("Duplication found in the combination of 'model' and 'output_dir'. ",
+                "One model could not be run in the same output directory multiple times simultaneously."),
+            "duplicated_sim"
+        )
     }
 
     materialized <- store$materialize_cases(path_group, copy_external = copy_external)
@@ -1124,8 +1130,8 @@ epgroup_run_models <- function(
             run__failed_state(
                 state,
                 condition,
-                function(cond, dir, weather, term) {
-                    run__capture_failure(backend, cond, dir, weather, term)
+                function(cond, dir, weather, term, ep_exe = NULL) {
+                    run__capture_failure(backend, cond, dir, weather, term, eplus = ep_exe)
                 },
                 terminated = interrupted,
                 exit_code = if (interrupted) 130L else 1L

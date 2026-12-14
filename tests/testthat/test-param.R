@@ -779,7 +779,7 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
     param_no_ext$param("Supply Fan 1" = list(fan_total_efficiency = c(0.4, 0.5, 0.6, 0.7)))
     store_no_ext <- get_priv_env(param_no_ext)$m_model_store
 
-    out_no_ext <- file.path(root, "no_ext", c("c1.idf", "c2.idf", "c3.idf", "c2.idf"))
+    out_no_ext <- file.path(root, "no_ext", c("c1.idf", "c2.idf", "c3.idf", "c4.idf"))
     load_count_0 <- 0L
     orig_load_0 <- store_no_ext$load_model
     unlockBinding("load_model", store_no_ext)

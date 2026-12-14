@@ -553,28 +553,21 @@ run__assert_safe_copy <- function(from, to, label = "file") {
     to_keys <- run__path_key(to)
 
     if (length(to_keys) > 1L && anyDuplicated(to_keys)) {
-        dup_groups <- split(seq_along(to_keys), to_keys)
-        dup_groups <- dup_groups[lengths(dup_groups) > 1L]
-        bad_mask <- vlapply(dup_groups, function(idx) {
-            collapse::fnunique(from_keys[idx]) > 1L
-        })
-        if (any(bad_mask)) {
-            first_idx <- viapply(dup_groups[bad_mask], `[[`, 1L)
+        first_idx <- collapse::fmatch(to_keys, to_keys)
+        bad <- which(from_keys != from_keys[first_idx])
+        if (length(bad)) {
             abort(
                 sprintf(
                     "Conflicting %s file(s) map to the same destination %s.",
                     label,
-                    collapse_chr(unique(basename(to[first_idx])))
+                    collapse_chr(unique(basename(to[bad])))
                 ),
                 "output_file_collision"
             )
         }
     }
 
-    dst_paths <- file.path(
-        normalizePath(dirname(to), mustWork = FALSE),
-        basename(to)
-    )
+    dst_paths <- run__unresolved_path(to)
     links <- Sys.readlink(dst_paths)
     is_link <- !is.na(links) & nzchar(links)
     if (any(is_link)) {
@@ -605,6 +598,24 @@ run__assert_safe_copy <- function(from, to, label = "file") {
     invisible(NULL)
 }
 
+# Validate existing source files against destination paths in `dest_dir` before
+# copying so conflicting basenames or mismatched symlinks abort upfront.
+run__assert_safe_dir_copy <- function(
+    from,
+    dest_dir,
+    label = "external resource"
+) {
+    from_ok <- unique(from[!is.na(from) & nzchar(from) & file.exists(from)])
+    if (length(from_ok)) {
+        run__assert_safe_copy(
+            from_ok,
+            file.path(dest_dir, basename(from_ok)),
+            label
+        )
+    }
+    invisible(NULL)
+}
+
 # Snapshot existing non-directory files (including symlinks) in a directory so
 # they remain protected if external dependency discovery cannot parse the IDF.
 run__list_existing_files <- function(dir) {
@@ -617,9 +628,6 @@ run__list_existing_files <- function(dir) {
         full.names = TRUE,
         no.. = TRUE
     )
-    if (!length(entries)) {
-        return(character())
-    }
     entries[!dir.exists(entries)]
 }
 
@@ -639,13 +647,24 @@ run__is_eplus_generated_text_output <- function(path, ext) {
     if (identical(ext, "csv")) {
         grepl(
             "^(?:Date/Time,|Program Version:?[, ]+EnergyPlus,|Program,Environment,)",
-            hdr[[1L]]
-        )
+            hdr[[1L]],
+            perl = TRUE
+        ) ||
+            (grepl("^Time,[^,]+:[^,]+\\[[^\\]]+\\]", hdr[[1L]], perl = TRUE) &&
+                (length(hdr) == 1L ||
+                    grepl("^\\d{2}:\\d{2}:\\d{2},", hdr[[2L]], perl = TRUE)))
     } else if (identical(ext, "txt")) {
-        grepl("^Program Version:?[, ]+EnergyPlus,", hdr[[1L]])
+        grepl("^Program Version:?[, ]+EnergyPlus,", hdr[[1L]], perl = TRUE) ||
+            (grepl("^Time[ \\t]+.+:.+\\[[^\\]]+\\]", hdr[[1L]], perl = TRUE) &&
+                (length(hdr) == 1L ||
+                    grepl(
+                        "^\\d{2}:\\d{2}:\\d{2}[ \\t]",
+                        hdr[[2L]],
+                        perl = TRUE
+                    )))
     } else if (identical(ext, "xml")) {
         any(grepl("<EnergyPlusTabularReports", hdr, fixed = TRUE))
-    } else if (identical(ext, "json")) {
+    } else {
         txt <- paste(hdr, collapse = "\n")
         grepl(
             '^\\s*\\{\\s*"(?:MeterData|MeterVariables|OutputVariables|SimulationResults|TabularReports)"\\s*:',
@@ -654,8 +673,6 @@ run__is_eplus_generated_text_output <- function(path, ext) {
         ) ||
             (grepl('^\\s*\\{\\s*"Cols"\\s*:\\s*\\[', txt, perl = TRUE) &&
                 grepl('"(?:Variable|ReportFrequency)"\\s*:', txt, perl = TRUE))
-    } else {
-        FALSE
     }
 }
 
@@ -907,16 +924,25 @@ run__want_readvars_eso <- function(pipe) {
     "variable" %chin% keys || !("meter" %chin% keys)
 }
 
+# Normalize only parent directories using the platform's native separator so
+# pre-existing destination symlinks are not dereferenced before validation
+# while Windows paths preserve native backslashes.
+run__unresolved_path <- function(path) {
+    if (!length(path)) {
+        return(character())
+    }
+    sep <- if (is_windows()) "\\" else "/"
+    parent <- normalizePath(dirname(path), mustWork = FALSE)
+    paste0(sub("[/\\\\]+$", "", parent), sep, basename(path))
+}
+
 # Build a comparable path key by normalizing only the parent directory so
 # symlink basenames in output_dir are never dereferenced to external targets.
 run__path_key <- function(path) {
     if (!length(path)) {
         return(character())
     }
-    norm <- file.path(
-        normalizePath(dirname(path), mustWork = FALSE),
-        basename(path)
-    )
+    norm <- run__unresolved_path(path)
     if (run__is_case_insensitive_fs()) tolower(norm) else norm
 }
 
@@ -925,9 +951,6 @@ run__path_key <- function(path) {
 # symlinked files inside output_dir remain protected from output overwrites.
 # Returns list(paths = character(), uncertain = logical(1L)).
 run__idf_external_dep_paths <- function(idf, base_dirs, output_dir = NULL) {
-    if (!is_idf(idf)) {
-        return(list(paths = character(), uncertain = FALSE))
-    }
     base_dirs <- unique(base_dirs[!is.na(base_dirs) & nzchar(base_dirs)])
     base_dirs <- base_dirs[dir.exists(base_dirs)]
     if (!length(base_dirs)) {
@@ -968,12 +991,8 @@ run__idf_external_dep_paths <- function(idf, base_dirs, output_dir = NULL) {
             val0$path,
             unlist(attr(val0, "extra"), use.names = FALSE)
         )
-        non_py <- if ("class_name" %in% names(val0)) {
-            val0$class_name != "PythonPlugin:Instance"
-        } else {
-            rep.int(TRUE, nrow(val0))
-        }
-        if (any(non_py) && "value_chr" %in% names(val0)) {
+        non_py <- val0$class_name != "PythonPlugin:Instance"
+        if (any(non_py)) {
             raw <- unique(val0$value_chr[non_py])
             raw <- raw[!is.na(raw) & nzchar(raw)]
             if (length(raw)) {

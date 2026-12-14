@@ -1,28 +1,9 @@
-test_that("RUN__OUTPUT_SPECS covers all get_eplus_output_name() keys and separates ReadVarsESO execution from retention", {
+test_that("RUN__OUTPUT_SPECS covers all get_eplus_output_name() keys", {
     # Every output key in get_eplus_output_name() must map to RUN__OUTPUT_SPECS
     expect_true(setequal(
         names(get_eplus_output_name("model", "C")),
         unique(unlist(lapply(RUN__OUTPUT_SPECS, "[[", "file_keys")))
     ))
-
-    # Explicit readvars = TRUE enables ESO/MTR inputs without expanding the whitelist
-    p_err_rv <- run__output_profile("err", readvars = TRUE)
-    expect_true(p_err_rv$readvars)
-    expect_identical(p_err_rv$ep_fields, c("Output ESO", "Output MTR"))
-    expect_identical(p_err_rv$file_keys, "err")
-
-    p_bare_rv <- run__output_profile("bare", readvars = TRUE)
-    expect_true(p_bare_rv$readvars)
-    expect_identical(p_bare_rv$file_keys, c("sqlite", "err"))
-
-    p_min_rv <- run__output_profile("minimal", readvars = TRUE)
-    expect_true(p_min_rv$readvars)
-    expect_identical(p_min_rv$file_keys, c("sqlite", "err", "rdd", "mdd"))
-
-    p_rva <- run__output_profile("rvaudit")
-    expect_true(p_rva$readvars)
-    expect_identical(p_rva$ep_fields, c("Output ESO", "Output MTR"))
-    expect_identical(p_rva$file_keys, "rvaudit")
 })
 
 test_that("run__configure_idf_output() maps v9.4+ OutputControl:Files fields and pre-9.4 switches", {

@@ -3967,6 +3967,29 @@ test_that("output profiles harden prefix, resource copy, EPTEMP isolation, expan
     expect_identical(readLines(ok_csv, n = 1L), "Val")
     expect_identical(readLines(user_json, n = 1L), '{"user_setting": true}')
 
+    # Sizing CSVs (e.g. sizeSsz.csv) also rerun cleanly under uncertain dep scan
+    src_sz <- path_eplus_example(LATEST_EPLUS_VER, "5ZoneAirCooledWithSpaceHeatBalance.idf")
+    if (file.exists(src_sz)) {
+        dir_sz <- file.path(root, "unp_sizing")
+        dir.create(dir_sz)
+        sz_csv <- file.path(dir_sz, "user_sched.csv")
+        writeLines(c("Val", rep("0.5", 8760L)), sz_csv)
+        idf_sz <- read_idf(src_sz)
+        idf_sz$add(Schedule_File = list(Name = "SzSched", File_Name = sz_csv, Column_Number = 1L, Rows_to_Skip_at_Top = 1L))
+        m_sz <- file.path(dir_sz, "size.idf")
+        idf_sz$save(m_sz, overwrite = TRUE, copy_external = FALSE)
+        writeLines(
+            c(readLines(m_sz, warn = FALSE), "Output:Variable,*,Zone Air Temperature,Hourly; Output:Variable,*,Zone Air Humidity Ratio,Hourly;"),
+            m_sz
+        )
+        epw_sz <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CO_Golden-NREL.724666_TMY3.epw")
+        res_sz1 <- energyplus(m_sz, epw_sz, output_dir = dir_sz, design_day = TRUE, echo = FALSE, output = "default")
+        res_sz2 <- energyplus(m_sz, epw_sz, output_dir = dir_sz, design_day = TRUE, echo = FALSE, output = "default")
+        expect_identical(c(res_sz1$exit_status, res_sz2$exit_status), c(0L, 0L))
+        expect_true(file.exists(file.path(dir_sz, "sizeSsz.csv")))
+        expect_identical(readLines(sz_csv, n = 1L), "Val")
+    }
+
     # 6. Model actively consuming Schedule:File named model.csv with copy_external = TRUE
     # succeeds under output = "bare" without inner EnergyPlus deleting staged EPTEMP input
     dir_consume_src <- file.path(root, "consume_src")
@@ -4204,12 +4227,14 @@ test_that("output profiles harden prefix, resource copy, EPTEMP isolation, expan
         )
     }
 
-    # 11. .expidf inputs preserve original model in same-dir runs and never
-    # overwrite or delete an existing sibling .idf in separate-dir runs
+    # 11. .expidf inputs preserve original model and pre-existing sibling in.idf
+    # in same-dir runs and never overwrite sibling .idf in separate-dir runs
     dir_exp_same <- file.path(root, "expidf_same")
     dir.create(dir_exp_same)
-    exp_same <- file.path(dir_exp_same, "case.expidf")
+    exp_same <- file.path(dir_exp_same, "in.expidf")
+    in_sibling <- file.path(dir_exp_same, "in.idf")
     file.copy(src_1z, exp_same)
+    writeLines("! preserve sibling in.idf", in_sibling)
     res_exp_same <- EnergyPlus(
         model = exp_same,
         weather = NULL,
@@ -4218,8 +4243,19 @@ test_that("output profiles harden prefix, resource copy, EPTEMP isolation, expan
         echo = FALSE
     )
     expect_identical(res_exp_same$run$exit_status, 0L)
+    expect_identical(readLines(in_sibling), "! preserve sibling in.idf")
+    res_exp_pipe <- energyplus(
+        model = exp_same,
+        weather = NULL,
+        output_dir = dir_exp_same,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "default"
+    )
+    expect_identical(res_exp_pipe$exit_status, 0L)
     expect_true(file.exists(exp_same))
-    expect_true(file.exists(file.path(dir_exp_same, "case.err")))
+    expect_identical(readLines(in_sibling), "! preserve sibling in.idf")
+    expect_true(file.exists(file.path(dir_exp_same, "in.err")))
 
     dir_exp_src <- file.path(root, "expidf_src")
     dir_exp_out <- file.path(root, "expidf_out")
@@ -4241,6 +4277,24 @@ test_that("output profiles harden prefix, resource copy, EPTEMP isolation, expan
     expect_true(file.exists(sibling_idf))
     expect_identical(readLines(sibling_idf), "! preserve sibling case.idf")
     expect_true(file.exists(file.path(dir_exp_out, "case.err")))
+
+    # 12. Explicit resource colliding with input model aborts before copying
+    dir_res_src <- file.path(root, "explicit_res_src")
+    dir_res_dst <- file.path(root, "explicit_res_dst")
+    dir.create(dir_res_src)
+    dir.create(dir_res_dst)
+    res_src_idf <- file.path(dir_res_src, "test.idf")
+    res_dst_idf <- file.path(dir_res_dst, "test.idf")
+    file.copy(src_1z, res_src_idf)
+    writeLines("! keep dest resource", res_dst_idf)
+    expect_error(
+        energyplus(
+            res_src_idf, NULL, output_dir = dir_res_dst,
+            resources = res_dst_idf, design_day = TRUE, echo = FALSE, output = "bare"
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(res_dst_idf), "! keep dest resource")
 })
 
 test_that("background runners resolve custom EnergyPlus paths before spawning workers", {

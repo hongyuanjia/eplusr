@@ -8885,6 +8885,14 @@ resolve_idf_external_link <- function(idd_env, idf_env, old, new, copy = TRUE) {
     # extra external files for obFMU
     extra <- attr(val, "extra")
 
+    # Validate all existing dependency source -> destination pairs before
+    # excluding same_dir files so an external copy cannot overwrite another
+    # referenced dependency already residing in new_dir.
+    if (copy) {
+        all_existing <- c(val$path[val$exist], unlist(extra, FALSE, FALSE))
+        run__assert_safe_dir_copy(all_existing, new_dir, "external resource")
+    }
+
     # find files to copy
     val <- val[exist == TRUE & same_dir == FALSE]
 
@@ -8909,15 +8917,6 @@ resolve_idf_external_link <- function(idd_env, idf_env, old, new, copy = TRUE) {
 
         # get files to copy
         to_copy <- unique(c(val$path, unlist(extra, FALSE, FALSE)))
-
-        to_copy_ok <- to_copy[file.exists(to_copy)]
-        if (length(to_copy_ok)) {
-            run__assert_safe_copy(
-                to_copy_ok,
-                file.path(new_dir, basename(to_copy_ok)),
-                "external resource"
-            )
-        }
 
         flag <- file.copy(to_copy, new_dir, copy.date = TRUE, overwrite = TRUE)
         if (any(!flag)) {

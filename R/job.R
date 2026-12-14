@@ -1017,9 +1017,9 @@ job_run <- function(
     } else {
         run_dir <- dir
     }
-    # Preserve unresolved destination basename so pre-existing symlinks are
-    # rejected before materialization instead of dereferencing outside run_dir.
-    path_idf <- file.path(normalizePath(run_dir, mustWork = FALSE), basename(path_idf))
+    # Preserve unresolved destination basename with native separators so
+    # pre-existing symlinks are rejected before materialization.
+    path_idf <- run__unresolved_path(file.path(run_dir, basename(path_idf)))
 
     materialized <- private$m_model_store$materialize_cases(path_idf,
         copy_external = copy_external)
@@ -1088,7 +1088,14 @@ job_run <- function(
         failure <<- condition
         interrupted <- inherits(condition, "interrupt")
         private$m_log$killed <- interrupted
-        run__capture_failure(backend, condition, run_dir, path_epw, interrupted)
+        run__capture_failure(
+            backend,
+            condition,
+            run_dir,
+            path_epw,
+            interrupted,
+            eplus = private$m_model_store$model_version(model_id)
+        )
     }
     private$m_job <- tryCatch(launch(), error = capture, interrupt = capture)
 

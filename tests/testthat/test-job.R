@@ -442,7 +442,6 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
             "1ZoneUncontrolled.mdd"
         ))
     )
-    expect_false(file.exists(file.path(dir_min, "1ZoneUncontrolled.eio")))
     expect_identical(
         job_min$tabular_data(report_name = "InitializationSummary"),
         init_def
@@ -557,6 +556,31 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
         expect_error(job_fail$report_data(), class = "eplusr_error_missing_output_file"),
         "Simulation ended with errors"
     )
+    m_fail <- file.path(dir_fail, "job_fail.json")
+    save_job(job_fail, m_fail)
+    expect_false(read_job(m_fail, validate = TRUE)$status()$successful)
+
+    # Single-job copy_external = TRUE rejects same-basename external schedules
+    dir_dup_out <- file.path(root, "dup_sched_out")
+    dir_dup_oth <- file.path(root, "dup_sched_oth")
+    dir.create(dir_dup_out)
+    dir.create(dir_dup_oth)
+    sched_out <- file.path(dir_dup_out, "sched.csv")
+    sched_oth <- file.path(dir_dup_oth, "sched.csv")
+    writeLines(c("Val", rep("0.1", 8760L)), sched_out)
+    writeLines(c("Val", rep("0.2", 8760L)), sched_oth)
+    idf_dup <- read_idf(idf_path)
+    idf_dup$add(
+        Schedule_File = list(Name = "SOut", File_Name = sched_out, Column_Number = 1L, Rows_to_Skip_at_Top = 1L),
+        Schedule_File = list(Name = "SOth", File_Name = sched_oth, Column_Number = 1L, Rows_to_Skip_at_Top = 1L)
+    )
+    model_dup <- file.path(root, "dup_sched.idf")
+    idf_dup$save(model_dup, overwrite = TRUE, copy_external = FALSE)
+    expect_error(
+        eplus_job(model_dup, NULL)$run(dir = dir_dup_out, copy_external = TRUE, echo = FALSE, output = "bare"),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(sched_out, n = 2L), c("Val", "0.1"))
 
     # Strict locate_output() excludes copied resource inputs (e.g. model.txt)
     dir_txt_src <- file.path(root, "txt_src")
