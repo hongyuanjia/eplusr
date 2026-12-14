@@ -113,7 +113,15 @@ simulation outputs can be collected.</p>
     </div>
 
     <div id="ref-usage">
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">save_job</span><span class="op">(</span><span class="va">x</span>, path <span class="op">=</span> <span class="cn">NULL</span>, overwrite <span class="op">=</span> <span class="cn">FALSE</span>, relative <span class="op">=</span> <span class="cn">TRUE</span>, hash <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">save_job</span><span class="op">(</span></span>
+<span>  <span class="va">x</span>,</span>
+<span>  path <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  overwrite <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  relative <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  hash <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  snapshot <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  root <span class="op">=</span> <span class="cn">NULL</span></span>
+<span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">read_job</span><span class="op">(</span><span class="va">path</span>, validate <span class="op">=</span> <span class="cn">TRUE</span>, verify <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"warn"</span>, <span class="st">"error"</span>, <span class="st">"ignore"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -138,13 +146,40 @@ input model directory.</p></dd>
 
 <dt id="arg-relative">relative<a class="anchor" aria-label="anchor" href="#arg-relative"></a></dt>
 <dd><p>Whether paths sharing a filesystem root with the manifest
-directory should be written as relative paths using <code>/</code> separators (and
-host-local EnergyPlus executable paths omitted for portability).</p></dd>
+directory (or <code>root</code>, when supplied) should be written as relative paths
+using <code>/</code> separators (and host-local EnergyPlus executable paths omitted
+for portability).</p></dd>
 
 
 <dt id="arg-hash">hash<a class="anchor" aria-label="anchor" href="#arg-hash"></a></dt>
-<dd><p>Whether to hash existing EnergyPlus result files. File size and
-modification time are still recorded when <code>FALSE</code>.</p></dd>
+<dd><p>Whether to compute checksums for saved model files (model
+signatures) and existing EnergyPlus result files. When <code>FALSE</code>, file size
+and modification time are still recorded so <code>read_job()</code> falls back to
+metadata-only verification, and restored jobs cannot subsequently be
+re-saved with <code>snapshot = FALSE</code> until freshly re-run because
+cryptographic model identity signatures are unavailable.</p></dd>
+
+
+<dt id="arg-snapshot">snapshot<a class="anchor" aria-label="anchor" href="#arg-snapshot"></a></dt>
+<dd><p>Whether to copy prepared models into a
+<code>&lt;stem&gt;_files/model_store/</code> directory beside the manifest. When <code>FALSE</code>,
+the manifest references verified persistent on-disk model paths (<code>run_path</code>
+or <code>source_path</code>) instead of creating a snapshot directory, and errors if
+any active model lacks a trustworthy persistent on-disk file (for example,
+unmaterialized parametric models, models from temporary stores, or
+overwritten output directories). Overwriting an earlier snapshot manifest
+with <code>snapshot = FALSE</code> does not delete existing <code>&lt;stem&gt;_files/</code>
+directories.</p></dd>
+
+
+<dt id="arg-root">root<a class="anchor" aria-label="anchor" href="#arg-root"></a></dt>
+<dd><p>Optional directory path used as the base directory for relative
+paths when <code>relative = TRUE</code>. When <code>NULL</code> (default), paths are encoded
+relative to the manifest directory (<code>dirname(path)</code>). When supplied, <code>root</code>
+must exist and paths in the manifest are encoded relative to <code>root</code>, while
+<code>paths_relative_to</code> stores the relative offset from <code>dirname(path)</code> to
+<code>root</code> so relocating the project tree still resolves every path cleanly.
+Ignored when <code>relative = FALSE</code>.</p></dd>
 
 
 <dt id="arg-validate">validate<a class="anchor" aria-label="anchor" href="#arg-validate"></a></dt>
@@ -153,9 +188,10 @@ manifest schema before restoring the object.</p></dd>
 
 
 <dt id="arg-verify">verify<a class="anchor" aria-label="anchor" href="#arg-verify"></a></dt>
-<dd><p>How to handle saved EnergyPlus result files whose current
-checksum or metadata no longer match the manifest. <code>"warn"</code> restores the
-job and emits a warning, <code>"error"</code> stops, and <code>"ignore"</code> skips the check.</p></dd>
+<dd><p>How to handle saved model or EnergyPlus result files whose
+current checksum or metadata no longer match the manifest. <code>"warn"</code>
+restores the job and emits a warning, <code>"error"</code> stops, and <code>"ignore"</code> skips
+the check.</p></dd>
 
 </dl></div>
     <div id="value">
@@ -179,10 +215,24 @@ removed.</p>
     <h2>Model snapshots</h2>
 
 
-<p>The manifest stores a prepared model snapshot store for <a href="EplusJob.html">EplusJob</a>,
-<a href="EplusGroupJob.html">EplusGroupJob</a>, and <a href="ParametricJob.html">ParametricJob</a>. For <a href="ParametricJob.html">ParametricJob</a>, arbitrary R
-measure functions passed to <code>$apply_measure()</code> are not serialized; the
-restored job uses the generated model snapshots and stored case data.</p>
+<p>By default (<code>snapshot = TRUE</code>), the manifest copies prepared models from the
+internal model store into a <code>&lt;stem&gt;_files/model_store/</code> directory beside the
+manifest for <a href="EplusJob.html">EplusJob</a>, <a href="EplusGroupJob.html">EplusGroupJob</a>, and <a href="ParametricJob.html">ParametricJob</a>. When
+<code>snapshot = FALSE</code>, no snapshot directory is created and the manifest instead
+references only persistent on-disk model paths (<code>run_path</code> or <code>source_path</code>),
+avoiding redundant IDF copies when external workflows already track the input
+or materialized models. Candidate files are validated against the stored
+model before being referenced; package-managed temporary model stores
+(including those of other jobs or processes) are never referenced, and
+unmaterialized parametric cases restored from a prior <code>snapshot = TRUE</code>
+manifest cannot be re-saved with <code>snapshot = FALSE</code> until materialized on
+disk (whereas an existing on-disk IDF explicitly supplied as an input or seed
+<code>source_path</code> may be referenced). Overwriting a prior <code>snapshot = TRUE</code>
+manifest with <code>snapshot = FALSE</code> leaves any existing <code>&lt;stem&gt;_files/</code>
+directory untouched.
+For <a href="ParametricJob.html">ParametricJob</a>, arbitrary R measure functions passed to
+<code>$apply_measure()</code> are not serialized; the restored job uses the stored or
+referenced model files and case data.</p>
     </div>
 
     <div id="ref-examples">
