@@ -498,10 +498,10 @@ files are never used when extracting simulation data in eplusr,
 setting it to \code{FALSE} can speed up the simulation if there are
 hundreds of output variables or meters. When omitted, the
 effective default follows \code{output}: \code{TRUE} for \code{"default"} and
-custom profiles requesting \code{"csv"}, \code{"variable"}, or \code{"meter"},
-and \code{FALSE} for \code{"minimal"}, \code{"bare"}, and other custom
-profiles. Passing \code{TRUE} or \code{FALSE} explicitly overrides the
-profile default.}
+custom profiles requesting \code{"csv"}, \code{"variable"}, \code{"meter"},
+or \code{"rvaudit"}, and \code{FALSE} for \code{"minimal"}, \code{"bare"}, and
+other custom profiles. Passing \code{TRUE} or \code{FALSE} explicitly
+overrides the profile default.}
       \item{\code{backend}}{Simulation engine: \code{"cli"} (default), experimental \code{"api"},
 or an initialization \verb{function(api, state)} which selects the API engine.
 The API backend supports stock EnergyPlus 9.4 through 26.2 and creates a fresh R process

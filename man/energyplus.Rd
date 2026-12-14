@@ -209,9 +209,9 @@ the units of data in \code{eso} file from SI units to IP units. Default: \code{F
 \item{readvars}{[\code{logical(1)}]\cr
 If \code{TRUE}, ReadVarsESO post-processor is called after simulation. When
 omitted, the effective default follows \code{output}: \code{TRUE} for \code{"default"} and
-custom profiles requesting \code{"csv"}, \code{"variable"}, or \code{"meter"}, and \code{FALSE}
-for \code{"minimal"}, \code{"bare"}, and other custom profiles. Passing \code{TRUE} or
-\code{FALSE} explicitly overrides the profile default.}
+custom profiles requesting \code{"csv"}, \code{"variable"}, \code{"meter"}, or \code{"rvaudit"},
+and \code{FALSE} for \code{"minimal"}, \code{"bare"}, and other custom profiles. Passing
+\code{TRUE} or \code{FALSE} explicitly overrides the profile default.}
 
 \item{resources}{[\code{character()} or \code{NULL}]\cr
 Any external file dependencies that EnergyPlus will use for simulation. If
@@ -230,8 +230,9 @@ defaults (\code{readvars = TRUE} and \code{HVAC_Diagram} when \code{.bnd} exists
 explicitly supplied), and skip \code{HVAC_Diagram}.
 \item A non-empty character vector of specific output types (e.g.
 \code{c("sql", "err", "eio")}), keeping only the requested types, running
-\code{ReadVarsESO} by default only when \code{"csv"}, \code{"variable"}, or \code{"meter"} is
-requested, and running \code{HVAC_Diagram} only when \code{"svg"} is requested.
+\code{ReadVarsESO} by default only when \code{"csv"}, \code{"variable"}, \code{"meter"}, or
+\code{"rvaudit"} is requested, and running \code{HVAC_Diagram} only when \code{"svg"} is
+requested.
 Supported types include \code{"sql"}, \code{"sqlite_err"}, \code{"err"}, \code{"rdd"},
 \code{"mdd"}, \code{"csv"}, \code{"variable"}, \code{"meter"}, \code{"mtr"}, \code{"eso"}, \code{"eio"},
 \code{"table"}, \code{"json"}, \code{"audit"}, \code{"zsz"}, \code{"ssz"}, \code{"spsz"}, \code{"psz"},

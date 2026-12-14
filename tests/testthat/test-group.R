@@ -997,32 +997,31 @@ test_that("EplusGroupJob$run() supports output profiles", {
     expect_error(grp$read_rdd(), "Path does not exist")
     expect_error(grp$errors(), "Path does not exist")
 
-    bg_has_output <- tryCatch(
-        callr::r(function() "output" %in% names(formals(eplusr::energyplus))),
-        error = function(e) FALSE
-    )
-    if (bg_has_output) {
+    if (eplus_bg_has_output()) {
         grp$run(dir = dir_stale, wait = FALSE, echo = FALSE, output = "csv")
         while (grp$status()$alive) Sys.sleep(0.1)
         expect_true(grp$status()$successful)
         expect_error(grp$report_data(), "Path does not exist")
     }
 
-    # Shared-directory overlapping outputs (A.idf vs AMeter.idf) abort and invalidate prior run
-    dir_shared <- file.path(root, "shared_collision")
+    # Shared-directory base.idf + base_hourly.idf succeeds under "default"
+    # (no false-positive collision on unused base_hourly.json), while explicit
+    # output = "json" rejects the overlap upfront and invalidates prior state
+    dir_shared <- file.path(root, "shared_default_and_json")
     dir.create(dir_shared)
-    m_a <- file.path(root, "A.idf")
-    m_ameter <- file.path(root, "AMeter.idf")
-    file.copy(idf_path, m_a)
-    file.copy(idf_path, m_ameter)
-    grp_col <- group_job(c(m_a, m_ameter), NULL)
-    grp_col$run(dir = dir_shared, separate = FALSE, echo = FALSE, output = "bare")
-    expect_true(grp_col$status()$successful)
-    expect_gt(nrow(grp_col$report_data()), 0L)
+    m_base <- file.path(root, "base.idf")
+    m_hourly <- file.path(root, "base_hourly.idf")
+    file.copy(idf_path, m_base)
+    file.copy(idf_path, m_hourly)
+    grp_shared <- group_job(c(m_base, m_hourly), NULL)
+    grp_shared$run(dir = dir_shared, separate = FALSE, echo = FALSE, output = "default")
+    expect_true(grp_shared$status()$successful)
+    expect_gt(nrow(grp_shared$report_data()), 0L)
+    expect_true(all(c("base.err", "base_hourly.err") %in% list.files(dir_shared)))
     expect_error(
-        grp_col$run(dir = dir_shared, separate = FALSE, echo = FALSE, output = "csv"),
+        grp_shared$run(dir = dir_shared, separate = FALSE, echo = FALSE, output = "json"),
         class = "eplusr_error_output_file_collision"
     )
-    expect_false(grp_col$status()$successful)
-    expect_error(grp_col$report_data(), class = "eplusr_error_job_error")
+    expect_false(grp_shared$status()$successful)
+    expect_error(grp_shared$report_data(), class = "eplusr_error_job_error")
 })

@@ -1011,10 +1011,11 @@ Slab <- function(model, weather,
     list(file = file, run = run)
 }
 
-#' @rdname energyplus
-#' @keywords internal
-#' @export
-EnergyPlus <- function(
+# Internal EnergyPlus execution engine shared by public EnergyPlus() (which
+# copies inputs into output_dir when distinct) and default_sim_runner_adapter()
+# (which writes outputs into an isolated EPTEMP/_eplus_out directory without
+# duplicating staged inputs).
+run__energyplus_exec <- function(
     model,
     weather,
     output_dir = NULL,
@@ -1026,8 +1027,10 @@ EnergyPlus <- function(
     design_day = FALSE,
     idd = NULL,
     eplus = NULL,
-    backend = "cli"
+    backend = "cli",
+    copy_inputs = TRUE
 ) {
+    assert_flag(copy_inputs)
     configuration <- run__backend(backend)
     backend <- configuration$engine
     api_setup <- configuration$setup
@@ -1037,7 +1040,7 @@ EnergyPlus <- function(
         # Orchestration returns a normal R process; live API objects stay in its engine child.
         runner <- run_command(
             function(...) {
-                result <- EnergyPlus(..., wait = TRUE)
+                result <- run__energyplus_exec(..., wait = TRUE)
                 result$run$process <- NULL
                 result
             },
@@ -1052,7 +1055,8 @@ EnergyPlus <- function(
                 design_day = design_day,
                 idd = idd,
                 eplus = eplus,
-                backend = api_setup %||% backend
+                backend = api_setup %||% backend,
+                copy_inputs = copy_inputs
             ),
             wd = tempdir(),
             wait = FALSE,
@@ -1066,18 +1070,12 @@ EnergyPlus <- function(
     assert_flag(design_day)
     output_suffix <- match.arg(output_suffix)
 
-    # Private EPTEMP/_eplus_out subdirectories isolate EnergyPlus outputs from
-    # staged resources in EPTEMP without duplicating in.idf / in.epw on disk.
-    is_private_out <- !is.null(output_dir) &&
-        identical(basename(output_dir), "_eplus_out") &&
-        startsWith(basename(dirname(output_dir)), "EPTEMP-")
-
     cmd <- pre_eplus_command(
         exectuable = NULL,
         model = model, weather = weather,
         output_dir = output_dir, output_prefix = output_prefix,
         wait = wait, echo = echo, eplus = eplus,
-        copy_inputs = !is_private_out
+        copy_inputs = copy_inputs
     )
 
     eplus_ver <- get_ver_from_eplus_path(dirname(cmd$energyplus))
@@ -1186,10 +1184,10 @@ EnergyPlus <- function(
         file_callback <- function() {
             if (clean_idf) unlink(model, expand = FALSE)
             file <- list()
-            idf_dir <- if (is_private_out) dirname(cmd$model) else cmd$output_dir
+            idf_dir <- if (copy_inputs) cmd$output_dir else dirname(cmd$model)
             file$idf <- normalizePath(file.path(idf_dir, basename(cmd$model)))
             if (!is.null(cmd$weather)) {
-                epw_dir <- if (is_private_out) dirname(cmd$weather) else cmd$output_dir
+                epw_dir <- if (copy_inputs) cmd$output_dir else dirname(cmd$weather)
                 file$epw <- normalizePath(file.path(epw_dir, basename(cmd$weather)))
             }
             out <- lapply(out_files, function(files) {
@@ -1229,6 +1227,40 @@ EnergyPlus <- function(
     if (wait) file <- file_callback()
 
     list(file = file, run = run, backend = backend)
+}
+
+#' @rdname energyplus
+#' @keywords internal
+#' @export
+EnergyPlus <- function(
+    model,
+    weather,
+    output_dir = NULL,
+    output_prefix = NULL,
+    output_suffix = c("C", "L", "D"),
+    wait = TRUE,
+    echo = TRUE,
+    annual = FALSE,
+    design_day = FALSE,
+    idd = NULL,
+    eplus = NULL,
+    backend = "cli"
+) {
+    run__energyplus_exec(
+        model = model,
+        weather = weather,
+        output_dir = output_dir,
+        output_prefix = output_prefix,
+        output_suffix = output_suffix,
+        wait = wait,
+        echo = echo,
+        annual = annual,
+        design_day = design_day,
+        idd = idd,
+        eplus = eplus,
+        backend = backend,
+        copy_inputs = TRUE
+    )
 }
 
 #' @rdname energyplus
@@ -1558,9 +1590,9 @@ HVAC_Diagram <- function(bnd, output_dir = NULL, output_prefix = NULL,
 #' @param readvars \[`logical(1)`\]\cr
 #' If `TRUE`, ReadVarsESO post-processor is called after simulation. When
 #' omitted, the effective default follows `output`: `TRUE` for `"default"` and
-#' custom profiles requesting `"csv"`, `"variable"`, or `"meter"`, and `FALSE`
-#' for `"minimal"`, `"bare"`, and other custom profiles. Passing `TRUE` or
-#' `FALSE` explicitly overrides the profile default.
+#' custom profiles requesting `"csv"`, `"variable"`, `"meter"`, or `"rvaudit"`,
+#' and `FALSE` for `"minimal"`, `"bare"`, and other custom profiles. Passing
+#' `TRUE` or `FALSE` explicitly overrides the profile default.
 #'
 #' @param echo \[`logical(1)`\]\cr
 #' Whether to show standard output and error from EnergyPlus and its pre- and
@@ -1611,8 +1643,9 @@ HVAC_Diagram <- function(bnd, output_dir = NULL, output_prefix = NULL,
 #'     explicitly supplied), and skip `HVAC_Diagram`.
 #'   - A non-empty character vector of specific output types (e.g.
 #'     `c("sql", "err", "eio")`), keeping only the requested types, running
-#'     `ReadVarsESO` by default only when `"csv"`, `"variable"`, or `"meter"` is
-#'     requested, and running `HVAC_Diagram` only when `"svg"` is requested.
+#'     `ReadVarsESO` by default only when `"csv"`, `"variable"`, `"meter"`, or
+#'     `"rvaudit"` is requested, and running `HVAC_Diagram` only when `"svg"` is
+#'     requested.
 #'     Supported types include `"sql"`, `"sqlite_err"`, `"err"`, `"rdd"`,
 #'     `"mdd"`, `"csv"`, `"variable"`, `"meter"`, `"mtr"`, `"eso"`, `"eio"`,
 #'     `"table"`, `"json"`, `"audit"`, `"zsz"`, `"ssz"`, `"spsz"`, `"psz"`,
@@ -1717,7 +1750,36 @@ default_sim_runner_adapter <- function() {
         ExpandObjects = ExpandObjects,
         Basement = Basement,
         Slab = Slab,
-        EnergyPlus = EnergyPlus,
+        EnergyPlus = function(
+            model,
+            weather,
+            output_dir = NULL,
+            output_prefix = NULL,
+            output_suffix = c("C", "L", "D"),
+            wait = TRUE,
+            echo = TRUE,
+            annual = FALSE,
+            design_day = FALSE,
+            idd = NULL,
+            eplus = NULL,
+            backend = "cli"
+        ) {
+            run__energyplus_exec(
+                model = model,
+                weather = weather,
+                output_dir = output_dir,
+                output_prefix = output_prefix,
+                output_suffix = output_suffix,
+                wait = wait,
+                echo = echo,
+                annual = annual,
+                design_day = design_day,
+                idd = idd,
+                eplus = eplus,
+                backend = backend,
+                copy_inputs = FALSE
+            )
+        },
         convertESOMTR = convertESOMTR,
         ReadVarsESO = ReadVarsESO,
         HVAC_Diagram = HVAC_Diagram,
@@ -1786,7 +1848,8 @@ ep_pipeline_init <- function(
     epmacro = TRUE, expand_obj = TRUE, annual = FALSE, design_day = FALSE,
     eso_to_ip = FALSE, readvars = NULL, echo = TRUE, idd = NULL, eplus = NULL,
     resources = NULL, adapter = default_sim_runner_adapter(), backend = "cli",
-    output = "default", extra_protected_paths = NULL, ext_info = NULL
+    output = "default", extra_protected_paths = NULL, ext_info = NULL,
+    claimed_outputs = NULL
 ) {
     configuration <- run__backend(backend)
     backend <- configuration$engine
@@ -1859,6 +1922,7 @@ ep_pipeline_init <- function(
     ))
     pipe$mtr_rvaudit <- NULL
     pipe$mtr_rvaudit_file <- NA_character_
+    pipe$claimed_outputs <- claimed_outputs
     pipe$failed_exit_status <- NULL
     pipe$result <- NULL
 
@@ -1899,12 +1963,32 @@ ep_pipeline_init <- function(
         res[!isna] <- file_rename(file[!isna], to)
         res
     }
+    pipe$flush_stream <- function(stream = c("mtr", "eso")) {
+        stream <- match.arg(stream)
+        ext <- paste0(".", stream)
+        if (!pipe$eso_to_ip) {
+            out <- pipe$file_out(pipe$res_eplus$file[[stream]], ext, key = stream)
+            pipe$res_eplus$file[[stream]] <- out
+            pipe$file[[stream]] <- out
+        } else {
+            ip_key <- paste0("ip", stream)
+            ip_out <- pipe$file_out(pipe$res_ip$file[[ip_key]], paste0(".", ip_key), key = ip_key)
+            pipe$res_ip$file[[ip_key]] <- ip_out
+            pipe$file[[ip_key]] <- ip_out
+
+            si_out <- pipe$file_out(pipe$res_ip$file[[stream]], ext, key = stream)
+            pipe$res_ip$file[[stream]] <- si_out
+            pipe$file[[stream]] <- si_out
+        }
+        invisible(pipe)
+    }
 
     committed <- FALSE
     on.exit(if (!committed) ep_pipeline_cleanup(pipe), add = TRUE)
 
-    # Snapshot pre-existing output_dir files only when external-dep uncertainty
-    # is possible (model mentions an external-dep class or is an EPMacro .imf).
+    # Snapshot pre-existing potential dependency files only when external-dep
+    # uncertainty is possible (model mentions an external-dep class or is an
+    # EPMacro .imf).
     is_imf <- epmacro && has_ext(cmd$model, "imf")
     has_ext_hint <- if (is.null(ext_info)) {
         job_model_store_file_has_ext_class(cmd$model)
@@ -1912,7 +1996,7 @@ ep_pipeline_init <- function(
         isTRUE(ext_info$uncertain)
     }
     pipe$preexisting_out_files <- if (is_imf || has_ext_hint) {
-        run__list_existing_files(cmd$output_dir)
+        run__list_potential_dep_files(cmd$output_dir, model_paths = cmd$model)
     } else {
         character()
     }
@@ -1920,7 +2004,6 @@ ep_pipeline_init <- function(
     orig_resources <- resources
     if (!is.null(orig_resources) && length(orig_resources)) {
         res_dst <- pipe$path_out(orig_resources)
-        run__assert_safe_copy(orig_resources, res_dst, "resource")
         base_src <- c(cmd$model, if (!is.null(cmd$weather)) cmd$weather)
         base_dst <- pipe$path_out(base_src)
         run__assert_safe_copy(
@@ -1959,7 +2042,7 @@ ep_pipeline_init <- function(
             .clean_wd(
                 pipe$path_out(cmd$model),
                 output_suffix,
-                exclude_keys = pipe$protected_paths
+                exclude_keys = run__clean_exclude_keys(pipe)
             )
         }
     }
@@ -2146,15 +2229,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
             }
             mtr <- if (!pipe$eso_to_ip) pipe$res_eplus$file$mtr else pipe$res_ip$file$ipmtr
             if (!run__want_readvars_mtr(pipe) || is.null(mtr) || is.na(mtr)) {
-                if (!pipe$eso_to_ip) {
-                    pipe$res_eplus$file$mtr <- pipe$file_out(pipe$res_eplus$file$mtr, ".mtr", key = "mtr")
-                    pipe$file$mtr <- pipe$res_eplus$file$mtr
-                } else {
-                    pipe$res_ip$file$ipmtr <- pipe$file_out(pipe$res_ip$file$ipmtr, ".ipmtr", key = "ipmtr")
-                    pipe$file$ipmtr <- pipe$res_ip$file$ipmtr
-                    pipe$res_ip$file$mtr <- pipe$file_out(pipe$res_ip$file$mtr, ".mtr", key = "mtr")
-                    pipe$file$mtr <- pipe$res_ip$file$mtr
-                }
+                pipe$flush_stream("mtr")
                 return(list(action = "skip", next_stage = "ReadVarsESO_ESO"))
             }
             res <- adapter$ReadVarsESO(
@@ -2172,15 +2247,7 @@ ep_pipeline_start_stage <- function(pipe, stage, adapter, wait = FALSE) {
             }
             eso <- if (!pipe$eso_to_ip) pipe$res_eplus$file$eso else pipe$res_ip$file$ipeso
             if (!run__want_readvars_eso(pipe) || is.null(eso) || is.na(eso)) {
-                if (!pipe$eso_to_ip) {
-                    pipe$res_eplus$file$eso <- pipe$file_out(pipe$res_eplus$file$eso, ".eso", key = "eso")
-                    pipe$file$eso <- pipe$res_eplus$file$eso
-                } else {
-                    pipe$res_ip$file$ipeso <- pipe$file_out(pipe$res_ip$file$ipeso, ".ipeso", key = "ipeso")
-                    pipe$file$ipeso <- pipe$res_ip$file$ipeso
-                    pipe$res_ip$file$eso <- pipe$file_out(pipe$res_ip$file$eso, ".eso", key = "eso")
-                    pipe$file$eso <- pipe$res_ip$file$eso
-                }
+                pipe$flush_stream("eso")
                 if (!is.null(pipe$mtr_rvaudit_file) && !is.na(pipe$mtr_rvaudit_file)) {
                     pipe$file$rvaudit <- pipe$file_out(pipe$mtr_rvaudit_file, ".rvaudit", key = "rvaudit")
                 }
@@ -2479,16 +2546,7 @@ ep_pipeline_apply_stage_result <- function(pipe, stage, res) {
                 pipe$mtr_rvaudit_file <- pipe$file_temp(res$file$rvaudit, ".rvaudit")
             }
 
-            if (!pipe$eso_to_ip) {
-                pipe$res_eplus$file$mtr <- pipe$file_out(pipe$res_eplus$file$mtr, ".mtr", key = "mtr")
-                pipe$file$mtr <- pipe$res_eplus$file$mtr
-            } else {
-                pipe$res_ip$file$ipmtr <- pipe$file_out(pipe$res_ip$file$ipmtr, ".ipmtr", key = "ipmtr")
-                pipe$file$ipmtr <- pipe$res_ip$file$ipmtr
-
-                pipe$res_ip$file$mtr <- pipe$file_out(pipe$res_ip$file$mtr, ".mtr", key = "mtr")
-                pipe$file$mtr <- pipe$res_ip$file$mtr
-            }
+            pipe$flush_stream("mtr")
 
             pipe$next_stage <- "ReadVarsESO_ESO"
         },
@@ -2506,16 +2564,7 @@ ep_pipeline_apply_stage_result <- function(pipe, stage, res) {
             }
             pipe$file$rvaudit <- pipe$file_out(res$file$rvaudit, ".rvaudit", key = "rvaudit")
 
-            if (!pipe$eso_to_ip) {
-                pipe$res_eplus$file$eso <- pipe$file_out(pipe$res_eplus$file$eso, ".eso", key = "eso")
-                pipe$file$eso <- pipe$res_eplus$file$eso
-            } else {
-                pipe$res_ip$file$ipeso <- pipe$file_out(pipe$res_ip$file$ipeso, ".ipeso", key = "ipeso")
-                pipe$file$ipeso <- pipe$res_ip$file$ipeso
-
-                pipe$res_ip$file$eso <- pipe$file_out(pipe$res_ip$file$eso, ".eso", key = "eso")
-                pipe$file$eso <- pipe$res_ip$file$eso
-            }
+            pipe$flush_stream("eso")
 
             pipe$next_stage <- "HVAC_Diagram"
         },
@@ -2651,6 +2700,27 @@ run_sim_event_loop <- function(state, adapter = NULL) {
     # validate cross-case output collisions and aggregate shared protections
     state <- run__prepare_multi_protection(state)
 
+    # Share per-directory claimed output registries across cases sharing an
+    # output_dir so move-time collisions (e.g. A.idf + AMeter.idf under
+    # output = "default") are caught cleanly without upfront false positives.
+    n_jobs <- nrow(state$jobs)
+    claimed_outputs <- vector("list", n_jobs)
+    if (n_jobs > 1L) {
+        dir_keys <- normalizePath(state$jobs$output_dir, mustWork = FALSE)
+        if (run__is_case_insensitive_fs()) {
+            dir_keys <- tolower(dir_keys)
+        }
+        for (idx in split(seq_len(n_jobs), dir_keys)) {
+            if (length(idx) >= 2L) {
+                env <- new.env(hash = TRUE, parent = emptyenv())
+                for (i in idx) {
+                    claimed_outputs[[i]] <- env
+                }
+            }
+        }
+    }
+    state$claimed_outputs <- claimed_outputs
+
     # initialize job status and worker
     set(state$jobs, NULL,
            c("status",  "process", "exit_status", "result", "start_time",   "end_time",     "stdout", "stderr"),
@@ -2695,6 +2765,7 @@ run_sim_event_loop <- function(state, adapter = NULL) {
     }
 
     state$pipelines <- NULL
+    state$claimed_outputs <- NULL
     state$adapter <- NULL
     state
 }
@@ -2935,7 +3006,8 @@ do_sim <- function(state) {
             backend = state$options$api_setup %||% state$options$backend %||% "cli",
             output = output,
             extra_protected_paths = if (!is.null(state$extra_protected_paths)) state$extra_protected_paths[[i]] else NULL,
-            ext_info = if (!is.null(state$pre_scanned_ext)) state$pre_scanned_ext[[i]] else NULL
+            ext_info = if (!is.null(state$pre_scanned_ext)) state$pre_scanned_ext[[i]] else NULL,
+            claimed_outputs = if (!is.null(state$claimed_outputs)) state$claimed_outputs[[i]] else NULL
         )
         state$pipelines[[i]] <- pipe
 
@@ -4009,16 +4081,27 @@ run__cli_failure <- function(
     )
 }
 
-# Build a failed group/parametric CLI state with empty per-case output
-# inventories when foreground execution aborts before returning.
-run__cli_failed_state <- function(state, condition, terminated = FALSE) {
-    run__failed_state(
-        state,
-        condition,
-        run__cli_failure,
-        terminated = terminated,
-        exit_code = if (terminated) 130L else 1L
-    )
+# Record a foreground caller-side failure for either the API or CLI backend,
+# setting pipeline-specific stop metadata and exit status.
+run__capture_failure <- function(
+    backend,
+    condition,
+    output_dir,
+    weather,
+    interrupted = FALSE
+) {
+    if (identical(backend, "api")) {
+        result <- run__api_failure(condition, output_dir, weather, interrupted)
+        result$api$stop_reason <- if (interrupted) {
+            "interrupt"
+        } else {
+            "pipeline_error"
+        }
+        result$exit_status <- if (interrupted) 130L else 1L
+        result
+    } else {
+        run__cli_failure(condition, output_dir, weather, interrupted)
+    }
 }
 
 # Report an unavailable pipeline result without inventing native identity or cleanup outcomes.

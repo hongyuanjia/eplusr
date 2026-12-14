@@ -7,6 +7,52 @@ RUN__OUTPUT_PRESETS <- c("default", "minimal", "bare")
 # `$locate_output(".idf")` (covered by test-sql.R).
 RUN__INPUT_FILE_KEYS <- c("imf", "epw", "resource")
 
+# Pure EnergyPlus simulation-only output extensions that cannot serve as user
+# external dependencies when falling back to directory snapshots under
+# uncertain IDF parsing.
+RUN__EPLUS_ONLY_EXTS <- c(
+    "err",
+    "sql",
+    "end",
+    "eio",
+    "rdd",
+    "mdd",
+    "eso",
+    "mtr",
+    "audit",
+    "bnd",
+    "dxf",
+    "edd",
+    "mtd",
+    "shd",
+    "svg",
+    "rvaudit",
+    "htm",
+    "html",
+    "tab",
+    "expidf",
+    "experr",
+    "epmidf",
+    "epmdet",
+    "ipeso",
+    "ipmtr",
+    "iperr",
+    "dbg",
+    "dfs",
+    "glhe",
+    "sln",
+    "sci",
+    "wrl",
+    "delightin",
+    "delightout",
+    "delighteldmp",
+    "delightdfdmp",
+    "cbor",
+    "msgpack",
+    "epjsonout",
+    "log"
+)
+
 RUN__OUTPUT_ALIASES <- c(
     sqlite = "sql",
     tabular = "table",
@@ -454,7 +500,7 @@ run__configure_idf_output <- function(
     }
 
     modified <- FALSE
-    want_sql <- "sql" %chin% profile$keep
+    want_sql <- any(c("sql", "sqlite_err") %chin% profile$keep)
     want_dict <- any(c("rdd", "mdd") %chin% profile$keep)
 
     with_silent(without_checking({
@@ -557,7 +603,7 @@ run__assert_safe_copy <- function(from, to, label = "file") {
             },
             use.names = FALSE
         )
-        bad <- bad[!is.na(bad)]
+        bad <- collapse::na_rm(bad)
         if (length(bad)) {
             abort(
                 sprintf(
@@ -622,19 +668,149 @@ run__list_existing_files <- function(dir) {
     entries[!dir.exists(entries)]
 }
 
-# Register additional protected file paths onto a simulation pipeline so neither
-# default cleanup nor output moves can delete or overwrite them.
-run__register_protected_paths <- function(pipe, paths) {
+# Check whether an existing non-symlink .csv/.txt/.xml file carries a standard
+# EnergyPlus generated output header so reruns under uncertain IDF parsing can
+# safely overwrite prior EnergyPlus CSV/tabular outputs without touching user
+# schedules or other external dependencies.
+run__is_eplus_generated_text_output <- function(path, ext) {
+    hdr <- tryCatch(
+        readLines(path, n = 3L, warn = FALSE),
+        error = function(e) character()
+    )
+    if (!length(hdr)) {
+        return(FALSE)
+    }
+    if (identical(ext, "csv")) {
+        grepl(
+            "^(?:Date/Time,|Program Version:?[, ]+EnergyPlus,|Program,Environment,)",
+            hdr[[1L]]
+        )
+    } else if (identical(ext, "txt")) {
+        grepl("^Program Version:?[, ]+EnergyPlus,", hdr[[1L]])
+    } else if (identical(ext, "xml")) {
+        any(grepl("<EnergyPlusTabularReports", hdr, fixed = TRUE))
+    } else {
+        FALSE
+    }
+}
+
+# Filter existing files in `dir` to potential external dependencies when IDF
+# parsing fails (`uncertain = TRUE`), excluding pure EnergyPlus simulation-only
+# outputs and unreferenced EnergyPlus-headered text outputs so repeated
+# "default" reruns in the same directory succeed while user inputs remain safe.
+run__list_potential_dep_files <- function(dir, model_paths = NULL) {
+    entries <- run__list_existing_files(dir)
+    if (!length(entries)) {
+        return(character())
+    }
+
+    links <- Sys.readlink(entries)
+    is_link <- !is.na(links) & nzchar(links)
+    nms_lower <- tolower(basename(entries))
+    exts <- tolower(tools::file_ext(nms_lower))
+
+    is_pure_eplus <- !is_link &
+        (exts %chin%
+            RUN__EPLUS_ONLY_EXTS |
+            grepl(
+                "(?:_bsmt\\.(?:idf|out|audit)|_slab\\.(?:gtp|out|ger))$",
+                nms_lower
+            ))
+    keep <- !is_pure_eplus
+
+    text_cand <- which(keep & !is_link & exts %chin% c("csv", "txt", "xml"))
+    if (length(text_cand)) {
+        model_text <- ""
+        if (!is.null(model_paths) && length(model_paths)) {
+            valid_models <- unique(model_paths[
+                !is.na(model_paths) &
+                    nzchar(model_paths) &
+                    file.exists(model_paths)
+            ])
+            if (length(valid_models)) {
+                chunks <- lapply(valid_models, function(mp) {
+                    tryCatch(
+                        paste(readLines(mp, warn = FALSE), collapse = "\n"),
+                        error = function(e) ""
+                    )
+                })
+                model_text <- tolower(paste(chunks, collapse = "\n"))
+            }
+        }
+        has_model_text <- nzchar(model_text)
+        for (idx in text_cand) {
+            if (
+                has_model_text &&
+                    grepl(nms_lower[[idx]], model_text, fixed = TRUE)
+            ) {
+                next
+            }
+            if (
+                run__is_eplus_generated_text_output(entries[[idx]], exts[[idx]])
+            ) {
+                keep[[idx]] <- FALSE
+            }
+        }
+    }
+
+    entries[keep]
+}
+
+# Return TRUE on platforms whose default filesystem matches paths
+# case-insensitively.
+run__is_case_insensitive_fs <- function() {
+    os_type() %in% c("windows", "macos")
+}
+
+# Expand file paths into comparable path keys for both their unresolved
+# locations (protecting symlink basenames) and normalized target paths.
+run__expand_path_keys <- function(paths) {
     paths <- paths[!is.na(paths) & nzchar(paths)]
     if (!length(paths)) {
-        return(invisible(pipe))
+        return(character())
     }
-    pipe$protected_paths <- unique(c(
-        pipe$protected_paths,
+    unique(c(
         run__path_key(paths),
         run__path_key(normalizePath(paths, mustWork = FALSE))
     ))
+}
+
+# Register additional protected file paths onto a simulation pipeline so neither
+# default cleanup nor output moves can delete or overwrite them.
+run__register_protected_paths <- function(pipe, paths) {
+    keys <- run__expand_path_keys(paths)
+    if (!length(keys)) {
+        return(invisible(pipe))
+    }
+    pipe$protected_paths <- unique(c(pipe$protected_paths, keys))
     invisible(pipe)
+}
+
+# Apply discovered external dependency paths and uncertainty fallback onto a
+# simulation pipeline's protected-path registry.
+run__apply_ext_info <- function(pipe, ext_info) {
+    if (length(ext_info$paths)) {
+        run__register_protected_paths(pipe, ext_info$paths)
+    }
+    if (isTRUE(ext_info$uncertain)) {
+        pipe$ext_dep_uncertain <- TRUE
+        run__register_protected_paths(pipe, pipe$preexisting_out_files)
+    }
+    invisible(pipe)
+}
+
+# Collect all path keys that default-profile pre-run cleanup must preserve:
+# protected inputs/resources/dependencies plus outputs already claimed by
+# sibling cases in the same batch sharing output_dir.
+run__clean_exclude_keys <- function(pipe) {
+    claimed <- pipe$claimed_outputs
+    if (is.environment(claimed)) {
+        claimed_keys <- ls(claimed, all.names = TRUE)
+        if (length(claimed_keys)) {
+            return(unique(c(pipe$protected_paths, claimed_keys)))
+        }
+    }
+    pipe$protected_paths
 }
 
 # Apply a non-default output profile to the temporary simulation IDF inside
@@ -661,19 +837,13 @@ run__apply_output_profile <- function(pipe) {
                 energyplus = pipe$cmd$energyplus,
                 output_dir = pipe$cmd$output_dir
             )
-            if (length(ext_info$paths)) {
-                run__register_protected_paths(pipe, ext_info$paths)
-            }
-            if (isTRUE(ext_info$uncertain)) {
-                pipe$ext_dep_uncertain <- TRUE
-                run__register_protected_paths(pipe, pipe$preexisting_out_files)
-            }
+            run__apply_ext_info(pipe, ext_info)
         }
         if (isTRUE(pipe$defer_default_clean)) {
             .clean_wd(
                 pipe$path_out(pipe$cmd$model),
                 pipe$output_suffix,
-                exclude_keys = pipe$protected_paths
+                exclude_keys = run__clean_exclude_keys(pipe)
             )
             pipe$defer_default_clean <- FALSE
         }
@@ -730,13 +900,7 @@ run__apply_output_profile <- function(pipe) {
         base_dirs,
         output_dir = pipe$cmd$output_dir
     )
-    if (length(ext_info$paths)) {
-        run__register_protected_paths(pipe, ext_info$paths)
-    }
-    if (isTRUE(ext_info$uncertain)) {
-        pipe$ext_dep_uncertain <- TRUE
-        run__register_protected_paths(pipe, pipe$preexisting_out_files)
-    }
+    run__apply_ext_info(pipe, ext_info)
     if (isTRUE(attr(idf, "output_modified"))) {
         write_lines(idf$to_string(), pipe$cmd$idf)
         return(invisible(TRUE))
@@ -787,7 +951,7 @@ run__path_key <- function(path) {
         normalizePath(dirname(path), mustWork = FALSE),
         basename(path)
     )
-    if (os_type() %in% c("windows", "macos")) tolower(norm) else norm
+    if (run__is_case_insensitive_fs()) tolower(norm) else norm
 }
 
 # Collect external file dependency paths referenced by a parsed Idf across
@@ -987,19 +1151,14 @@ run__protected_output_paths <- function(
         },
         if (!is.null(extra_paths) && length(extra_paths)) extra_paths
     )
-    paths <- paths[!is.na(paths) & nzchar(paths)]
-    keys <- if (length(paths)) {
-        c(
-            run__path_key(paths),
-            run__path_key(normalizePath(paths, mustWork = FALSE))
-        )
-    } else {
-        character()
-    }
+    keys <- run__expand_path_keys(paths)
     if (!is.null(extra_keys) && length(extra_keys)) {
-        keys <- c(keys, extra_keys[!is.na(extra_keys) & nzchar(extra_keys)])
+        keys <- unique(c(
+            keys,
+            extra_keys[!is.na(extra_keys) & nzchar(extra_keys)]
+        ))
     }
-    unique(keys)
+    keys
 }
 
 # Validate cross-case output collisions and aggregate shared protected input and
@@ -1016,8 +1175,9 @@ run__prepare_multi_protection <- function(state) {
 
     jobs <- state$jobs
     n_jobs <- nrow(jobs)
+    ci_fs <- run__is_case_insensitive_fs()
     dir_keys <- normalizePath(jobs$output_dir, mustWork = FALSE)
-    if (os_type() %in% c("windows", "macos")) {
+    if (ci_fs) {
         dir_keys <- tolower(dir_keys)
     }
 
@@ -1044,6 +1204,15 @@ run__prepare_multi_protection <- function(state) {
     output_suffix <- state$options$output_suffix %||% "C"
     opt_prefix <- state$options$output_prefix %||% NULL
     idd_opt <- state$options$idd %||% NULL
+    is_default_profile <- identical(profile$mode, "default")
+    kept_keys <- if (!is_default_profile) {
+        out_names <- names(get_eplus_output_name("model", output_suffix))
+        out_names[out_names %chin% profile$file_keys]
+    } else {
+        character()
+    }
+    has_resources_col <- "resources" %in% names(jobs)
+    has_ep_col <- "energyplus_exe" %in% names(jobs)
 
     # Cache EnergyPlus version lookup by executable path across shared cases.
     ep_ver_cache <- new.env(hash = TRUE, parent = emptyenv())
@@ -1065,51 +1234,95 @@ run__prepare_multi_protection <- function(state) {
     for (idx in shared_groups) {
         dir_i <- jobs$output_dir[[idx[[1L]]]]
         n_grp <- length(idx)
+        prefixes <- if (!is.null(opt_prefix)) {
+            rep_len(opt_prefix, n_grp)
+        } else {
+            tools::file_path_sans_ext(basename(jobs$model[idx]))
+        }
 
-        # 1. Reject overlapping kept output destinations across cases in dir_i
-        claimed_owner <- new.env(hash = TRUE, parent = emptyenv())
-        for (i in idx) {
-            prefix_i <- opt_prefix %||%
-                tools::file_path_sans_ext(basename(jobs$model[[i]]))
-            out_map <- get_eplus_output_name(prefix_i, output_suffix)
-            kept_mask <- vlapply(names(out_map), function(k) {
-                run__should_keep_file(profile, k)
-            })
-            cand_files <- unique(unlist(
-                out_map[kept_mask],
-                use.names = FALSE
-            ))
-            if (!length(cand_files)) {
-                next
-            }
-            cand_keys <- run__path_key(file.path(dir_i, cand_files))
-            hit <- vlapply(
-                cand_keys,
-                exists,
-                envir = claimed_owner,
-                inherits = FALSE
-            )
-            if (any(hit)) {
-                hit_keys <- cand_keys[hit]
-                first_owner <- get(
-                    hit_keys[[1L]],
-                    envir = claimed_owner,
-                    inherits = FALSE
-                )
-                bad_names <- unique(cand_files[hit])
+        # 1. Reject overlapping output destinations across cases sharing dir_i
+        if (is_default_profile) {
+            # Under "default", check only guaranteed upfront collisions
+            # (legacy suffix "L" or duplicate output prefixes); runtime
+            # move-time tracking catches actual overlapping outputs without
+            # false positives on unused suffixed outputs like base_hourly.json.
+            if (identical(output_suffix, "L")) {
                 abort(
                     sprintf(
                         "Multiple simulations in output directory %s target the same output file(s) %s (%s and %s). Run them in separate directories or exclude the conflicting output type.",
                         surround(dir_i),
-                        collapse_chr(bad_names),
-                        surround(basename(jobs$model[[first_owner]])),
-                        surround(basename(jobs$model[[i]]))
+                        collapse_chr("eplusout.err"),
+                        surround(basename(jobs$model[[idx[[1L]]]])),
+                        surround(basename(jobs$model[[idx[[2L]]]]))
                     ),
                     "output_file_collision"
                 )
             }
-            for (ck in cand_keys) {
-                assign(ck, i, envir = claimed_owner)
+            norm_prefixes <- data.table::fifelse(
+                prefixes == "in",
+                "eplus",
+                prefixes
+            )
+            prefix_keys <- if (ci_fs) tolower(norm_prefixes) else norm_prefixes
+            dup_pos <- anyDuplicated(prefix_keys)
+            if (dup_pos > 0L) {
+                first_pos <- collapse::fmatch(
+                    prefix_keys[[dup_pos]],
+                    prefix_keys
+                )
+                abort(
+                    sprintf(
+                        "Multiple simulations in output directory %s target the same output file(s) %s (%s and %s). Run them in separate directories or exclude the conflicting output type.",
+                        surround(dir_i),
+                        collapse_chr(paste0(norm_prefixes[[dup_pos]], ".err")),
+                        surround(basename(jobs$model[[idx[[first_pos]]]])),
+                        surround(basename(jobs$model[[idx[[dup_pos]]]]))
+                    ),
+                    "output_file_collision"
+                )
+            }
+        } else if (length(kept_keys)) {
+            cand_files_list <- vector("list", n_grp)
+            for (pos in seq_len(n_grp)) {
+                out_map <- get_eplus_output_name(
+                    prefixes[[pos]],
+                    output_suffix
+                )
+                cf <- unique(unlist(out_map[kept_keys], use.names = FALSE))
+                if (ci_fs && length(cf) > 1L) {
+                    cf <- cf[!duplicated(tolower(cf))]
+                }
+                cand_files_list[[pos]] <- cf
+            }
+            all_files <- unlist(cand_files_list, use.names = FALSE)
+            if (length(all_files)) {
+                all_owners <- rep.int(idx, lengths(cand_files_list))
+                all_keys <- if (ci_fs) tolower(all_files) else all_files
+                dup_pos <- anyDuplicated(all_keys)
+                if (dup_pos > 0L) {
+                    dup_owner <- all_owners[[dup_pos]]
+                    first_pos <- collapse::fmatch(
+                        all_keys[[dup_pos]],
+                        all_keys
+                    )
+                    first_owner <- all_owners[[first_pos]]
+                    earlier_keys <- all_keys[seq_len(dup_pos - 1L)]
+                    owner_idx <- collapse::whichv(all_owners, dup_owner)
+                    hit_idx <- owner_idx[
+                        all_keys[owner_idx] %chin% earlier_keys
+                    ]
+                    bad_names <- unique(all_files[hit_idx])
+                    abort(
+                        sprintf(
+                            "Multiple simulations in output directory %s target the same output file(s) %s (%s and %s). Run them in separate directories or exclude the conflicting output type.",
+                            surround(dir_i),
+                            collapse_chr(bad_names),
+                            surround(basename(jobs$model[[first_owner]])),
+                            surround(basename(jobs$model[[dup_owner]]))
+                        ),
+                        "output_file_collision"
+                    )
+                }
             }
         }
 
@@ -1122,68 +1335,39 @@ run__prepare_multi_protection <- function(state) {
 
         for (pos in seq_len(n_grp)) {
             i <- idx[[pos]]
-            src_i <- list()
-            dst_i <- list()
-            p_i <- list()
 
             m_i <- jobs$model[[i]]
-            if (!is.na(m_i) && nzchar(m_i)) {
-                p_i[[length(p_i) + 1L]] <- c(
-                    m_i,
-                    file.path(dir_i, basename(m_i))
-                )
-                if (file.exists(m_i)) {
-                    src_i[[length(src_i) + 1L]] <- m_i
-                    dst_i[[length(dst_i) + 1L]] <- file.path(
-                        dir_i,
-                        basename(m_i)
-                    )
-                }
+            has_m <- !is.na(m_i) && nzchar(m_i)
+            m_src <- if (has_m && file.exists(m_i)) m_i else character()
+            m_prot <- if (has_m) {
+                c(m_i, file.path(dir_i, basename(m_i)))
+            } else {
+                character()
             }
 
-            w_i <- unlist(jobs$weather[[i]])
+            w_i <- unlist(jobs$weather[[i]], use.names = FALSE)
             w_i <- w_i[!is.na(w_i) & nzchar(w_i)]
-            if (length(w_i)) {
-                p_i[[length(p_i) + 1L]] <- c(
-                    w_i,
-                    file.path(dir_i, basename(w_i))
-                )
-                exist_w <- w_i[file.exists(w_i)]
-                if (length(exist_w)) {
-                    src_i[[length(src_i) + 1L]] <- exist_w
-                    dst_i[[length(dst_i) + 1L]] <- file.path(
-                        dir_i,
-                        basename(exist_w)
-                    )
-                }
+            w_src <- if (length(w_i)) w_i[file.exists(w_i)] else character()
+            w_prot <- if (length(w_i)) {
+                c(w_i, file.path(dir_i, basename(w_i)))
+            } else {
+                character()
             }
 
-            r_i <- if ("resources" %in% names(jobs)) {
-                unlist(jobs$resources[[i]])
+            r_i <- if (has_resources_col) {
+                unlist(jobs$resources[[i]], use.names = FALSE)
             } else {
                 character()
             }
             r_i <- r_i[!is.na(r_i) & nzchar(r_i)]
-            if (length(r_i)) {
-                p_i[[length(p_i) + 1L]] <- c(
-                    r_i,
-                    file.path(dir_i, basename(r_i))
-                )
-                exist_r <- r_i[file.exists(r_i)]
-                if (length(exist_r)) {
-                    src_i[[length(src_i) + 1L]] <- exist_r
-                    dst_i[[length(dst_i) + 1L]] <- file.path(
-                        dir_i,
-                        basename(exist_r)
-                    )
-                }
+            r_src <- if (length(r_i)) r_i[file.exists(r_i)] else character()
+            r_prot <- if (length(r_i)) {
+                c(r_i, file.path(dir_i, basename(r_i)))
+            } else {
+                character()
             }
 
-            ep_i <- if ("energyplus_exe" %in% names(jobs)) {
-                jobs$energyplus_exe[[i]]
-            } else {
-                NULL
-            }
+            ep_i <- if (has_ep_col) jobs$energyplus_exe[[i]] else NULL
             ext_info <- run__scan_file_external_deps(
                 m_i,
                 base_dirs = c(dir_i, dirname(m_i)),
@@ -1193,16 +1377,18 @@ run__prepare_multi_protection <- function(state) {
                 output_dir = dir_i
             )
             pre_scanned_ext[[i]] <- ext_info
-            if (length(ext_info$paths)) {
-                p_i[[length(p_i) + 1L]] <- ext_info$paths
-            }
             if (isTRUE(ext_info$uncertain)) {
                 any_uncertain <- TRUE
             }
 
-            copy_src_list[[pos]] <- unlist(src_i, use.names = FALSE)
-            copy_dst_list[[pos]] <- unlist(dst_i, use.names = FALSE)
-            prot_list[[pos]] <- unlist(p_i, use.names = FALSE)
+            src_vec <- c(m_src, w_src, r_src)
+            copy_src_list[[pos]] <- src_vec
+            copy_dst_list[[pos]] <- if (length(src_vec)) {
+                file.path(dir_i, basename(src_vec))
+            } else {
+                character()
+            }
+            prot_list[[pos]] <- c(m_prot, w_prot, r_prot, ext_info$paths)
         }
 
         copy_src <- unlist(copy_src_list, use.names = FALSE)
@@ -1215,20 +1401,13 @@ run__prepare_multi_protection <- function(state) {
         if (any_uncertain) {
             protected_paths <- c(
                 protected_paths,
-                run__list_existing_files(dir_i)
+                run__list_potential_dep_files(
+                    dir_i,
+                    model_paths = jobs$model[idx]
+                )
             )
         }
-        protected_paths <- protected_paths[
-            !is.na(protected_paths) & nzchar(protected_paths)
-        ]
-        shared_keys <- if (length(protected_paths)) {
-            unique(c(
-                run__path_key(protected_paths),
-                run__path_key(normalizePath(protected_paths, mustWork = FALSE))
-            ))
-        } else {
-            character()
-        }
+        shared_keys <- run__expand_path_keys(protected_paths)
         for (i in idx) {
             extra_protected[[i]] <- shared_keys
         }
@@ -1259,7 +1438,7 @@ run__inventory_has_output <- function(result, target_path) {
         return(FALSE)
     }
     target_name <- basename(target_path)
-    if (os_type() %in% c("windows", "macos")) {
+    if (run__is_case_insensitive_fs()) {
         tolower(target_name) %chin% tolower(recorded)
     } else {
         target_name %chin% recorded
@@ -1267,13 +1446,17 @@ run__inventory_has_output <- function(result, target_path) {
 }
 
 # Abort before moving a kept simulation output into output_dir if its target
-# path collides with a protected input model, weather, or resource file.
+# path collides with a protected input/resource file or with an output already
+# moved by a sibling case sharing output_dir.
 run__assert_no_output_collision <- function(pipe, dst, key) {
-    if (!length(dst) || all(is.na(dst))) {
+    if (!length(dst) || collapse::allNA(dst)) {
         return(invisible(NULL))
     }
     protected <- pipe$protected_paths
-    if (is.null(protected) || !length(protected)) {
+    claimed <- pipe$claimed_outputs
+    has_protected <- !is.null(protected) && length(protected) > 0L
+    has_claimed <- is.environment(claimed)
+    if (!has_protected && !has_claimed) {
         return(invisible(NULL))
     }
 
@@ -1282,25 +1465,65 @@ run__assert_no_output_collision <- function(pipe, dst, key) {
         return(invisible(NULL))
     }
 
-    hit <- run__path_key(valid) %chin% protected
-    if (any(hit)) {
-        bad <- unique(basename(valid[hit]))
-        reason <- if (isTRUE(pipe$ext_dep_uncertain)) {
-            sprintf(
-                "Simulation output %s (type '%s') conflicts with pre-existing file %s while external IDF dependencies could not be verified. Rename or remove the conflicting file, fix IDF parsing, or exclude this output type.",
-                collapse_chr(bad),
-                key %||% "<unknown>",
-                collapse_chr(bad)
+    dst_keys <- run__path_key(valid)
+    if (has_protected) {
+        hit <- dst_keys %chin% protected
+        if (any(hit)) {
+            bad <- unique(basename(valid[hit]))
+            reason <- if (isTRUE(pipe$ext_dep_uncertain)) {
+                sprintf(
+                    "Simulation output %s (type '%s') conflicts with pre-existing file %s while external IDF dependencies could not be verified. Rename or remove the conflicting file, fix IDF parsing, or exclude this output type.",
+                    collapse_chr(bad),
+                    key %||% "<unknown>",
+                    collapse_chr(bad)
+                )
+            } else {
+                sprintf(
+                    "Simulation output %s (type '%s') conflicts with protected input or resource file %s. Rename the conflicting file or exclude this output type.",
+                    collapse_chr(bad),
+                    key %||% "<unknown>",
+                    collapse_chr(bad)
+                )
+            }
+            abort(reason, "output_file_collision")
+        }
+    }
+
+    if (has_claimed) {
+        self_id <- pipe$cmd$sim_dir
+        hit <- vlapply(dst_keys, function(k) {
+            exists(k, envir = claimed, inherits = FALSE) &&
+                !identical(
+                    get(k, envir = claimed, inherits = FALSE)$sim_dir,
+                    self_id
+                )
+        })
+        if (any(hit)) {
+            hit_keys <- dst_keys[hit]
+            first_owner <- get(
+                hit_keys[[1L]],
+                envir = claimed,
+                inherits = FALSE
             )
-        } else {
-            sprintf(
-                "Simulation output %s (type '%s') conflicts with protected input or resource file %s. Rename the conflicting file or exclude this output type.",
-                collapse_chr(bad),
-                key %||% "<unknown>",
-                collapse_chr(bad)
+            bad <- unique(basename(valid[hit]))
+            abort(
+                sprintf(
+                    "Multiple simulations in output directory %s produced the same output file(s) %s (%s and %s). Run them in separate directories or exclude the conflicting output type.",
+                    surround(pipe$cmd$output_dir),
+                    collapse_chr(bad),
+                    surround(first_owner$model),
+                    surround(basename(pipe$cmd$model))
+                ),
+                "output_file_collision"
             )
         }
-        abort(reason, "output_file_collision")
+        owner <- list(
+            sim_dir = self_id,
+            model = basename(pipe$cmd$model)
+        )
+        for (k in dst_keys) {
+            assign(k, owner, envir = claimed)
+        }
     }
 
     invisible(NULL)

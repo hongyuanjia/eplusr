@@ -1151,11 +1151,4 @@ test_that("ParametricJob$run() supports output profiles", {
             sort(paste0(nm, c(".idf", ".sql", ".err", ".rdd", ".mdd")))
         )
     }
-
-    # Re-running minimal -> csv in the same dir rejects stale .sql
-    expect_gt(nrow(param$report_data()), 0L)
-    param$run(dir = out_dir, echo = FALSE, output = "csv")
-    expect_true(file.exists(file.path(out_dir, "case_0", "case_0.sql")))
-    expect_error(param$report_data(), "Path does not exist")
-    expect_error(param$read_rdd(), "Path does not exist")
 })

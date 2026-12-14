@@ -7,6 +7,15 @@ skip_if_not_integration <- function() {
     )
 }
 
+# Check whether background callr workers load a version of eplusr whose
+# energyplus() supports the `output` profile argument.
+eplus_bg_has_output <- function() {
+    tryCatch(
+        callr::r(function() "output" %in% names(formals(eplusr::energyplus))),
+        error = function(e) FALSE
+    )
+}
+
 if (identical(Sys.getenv("NOT_CRAN"), "true") &&
     identical(Sys.getenv("CI"), "true") &&
     !is_avail_eplus(LATEST_EPLUS_VER)) {

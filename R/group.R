@@ -107,10 +107,10 @@ EplusGroupJob <- R6::R6Class(classname = "EplusGroupJob", cloneable = FALSE,
         #'        setting it to `FALSE` can speed up the simulation if there are
         #'        hundreds of output variables or meters. When omitted, the
         #'        effective default follows `output`: `TRUE` for `"default"` and
-        #'        custom profiles requesting `"csv"`, `"variable"`, or `"meter"`,
-        #'        and `FALSE` for `"minimal"`, `"bare"`, and other custom
-        #'        profiles. Passing `TRUE` or `FALSE` explicitly overrides the
-        #'        profile default.
+        #'        custom profiles requesting `"csv"`, `"variable"`, `"meter"`,
+        #'        or `"rvaudit"`, and `FALSE` for `"minimal"`, `"bare"`, and
+        #'        other custom profiles. Passing `TRUE` or `FALSE` explicitly
+        #'        overrides the profile default.
         #'
         #' @return The `EplusGroupJob` object itself, invisibly.
         #'
@@ -1115,20 +1115,15 @@ epgroup_run_models <- function(
             failure <<- condition
             interrupted <- inherits(condition, "interrupt")
             private$m_log$killed <- interrupted
-            if (backend == "api") {
-                result <- run__api_failed_state(state, condition, interrupted)
-                result$jobs$result <- lapply(result$jobs$result, function(entry) {
-                    entry$api$stop_reason <- if (interrupted) {
-                        "interrupt"
-                    } else {
-                        "pipeline_error"
-                    }
-                    entry
-                })
-                result
-            } else {
-                run__cli_failed_state(state, condition, interrupted)
-            }
+            run__failed_state(
+                state,
+                condition,
+                function(cond, dir, weather, term) {
+                    run__capture_failure(backend, cond, dir, weather, term)
+                },
+                terminated = interrupted,
+                exit_code = if (interrupted) 130L else 1L
+            )
         }
         private$m_job <- tryCatch(
             run_sim_event_loop(state),

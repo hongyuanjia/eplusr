@@ -2617,10 +2617,10 @@ Idf <- R6::R6Class(classname = "Idf",
         #'        setting it to `FALSE` can speed up the simulation if there are
         #'        hundreds of output variables or meters. When omitted, the
         #'        effective default follows `output`: `TRUE` for `"default"` and
-        #'        custom profiles requesting `"csv"`, `"variable"`, or `"meter"`,
-        #'        and `FALSE` for `"minimal"`, `"bare"`, and other custom
-        #'        profiles. Passing `TRUE` or `FALSE` explicitly overrides the
-        #'        profile default.
+        #'        custom profiles requesting `"csv"`, `"variable"`, `"meter"`,
+        #'        or `"rvaudit"`, and `FALSE` for `"minimal"`, `"bare"`, and
+        #'        other custom profiles. Passing `TRUE` or `FALSE` explicitly
+        #'        overrides the profile default.
         #'
         #' @return An [EplusJob] object of current simulation.
         #'

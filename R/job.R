@@ -157,10 +157,10 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #'        setting it to `FALSE` can speed up the simulation if there are
         #'        hundreds of output variables or meters. When omitted, the
         #'        effective default follows `output`: `TRUE` for `"default"` and
-        #'        custom profiles requesting `"csv"`, `"variable"`, or `"meter"`,
-        #'        and `FALSE` for `"minimal"`, `"bare"`, and other custom
-        #'        profiles. Passing `TRUE` or `FALSE` explicitly overrides the
-        #'        profile default.
+        #'        custom profiles requesting `"csv"`, `"variable"`, `"meter"`,
+        #'        or `"rvaudit"`, and `FALSE` for `"minimal"`, `"bare"`, and
+        #'        other custom profiles. Passing `TRUE` or `FALSE` explicitly
+        #'        overrides the profile default.
         #'
         #' @return The `EplusJob` object itself, invisibly.
         #'
@@ -1085,18 +1085,7 @@ job_run <- function(
         failure <<- condition
         interrupted <- inherits(condition, "interrupt")
         private$m_log$killed <- interrupted
-        if (backend == "api") {
-            result <- run__api_failure(condition, run_dir, path_epw, interrupted)
-            result$api$stop_reason <- if (interrupted) {
-                "interrupt"
-            } else {
-                "pipeline_error"
-            }
-            result$exit_status <- if (interrupted) 130L else 1L
-            result
-        } else {
-            run__cli_failure(condition, run_dir, path_epw, interrupted)
-        }
+        run__capture_failure(backend, condition, run_dir, path_epw, interrupted)
     }
     private$m_job <- tryCatch(launch(), error = capture, interrupt = capture)
 

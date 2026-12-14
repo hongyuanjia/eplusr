@@ -499,11 +499,7 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     expect_error(job_stale$locate_output(".sql", strict = TRUE), class = "eplusr_error_missing_output_file")
     expect_true(file.exists(job_stale$locate_output(".csv", strict = TRUE)))
 
-    bg_has_output <- tryCatch(
-        callr::r(function() "output" %in% names(formals(eplusr::energyplus))),
-        error = function(e) FALSE
-    )
-    if (bg_has_output) {
+    if (eplus_bg_has_output()) {
         job_stale$run(dir = dir_stale, wait = FALSE, echo = FALSE, output = "csv")
         while (job_stale$status()$alive) Sys.sleep(0.1)
         expect_true(job_stale$status()$successful)
