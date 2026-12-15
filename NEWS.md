@@ -85,6 +85,11 @@
   (`sync_eplus()`), and opt-in portable export with optional component
   stripping (`export_eplus()`) (#697).
 
+* Export `parse_eplus_ver(ver)` to parse, validate, and normalize exact
+  `major.minor.patch` EnergyPlus versions against known releases, and add an
+  `exact = FALSE` option to `is_eplus_ver()` to test for exact three-segment
+  EnergyPlus versions (#699).
+
 ## Performance
 
 * Speed up `$report_data()` for single files and sequential batches by letting

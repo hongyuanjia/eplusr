@@ -123,6 +123,7 @@ reference:
       - avail_eplus
       - locate_eplus
       - is_avail_eplus
+      - parse_eplus_ver
       - path_eplus
       - path_eplus_processor
       - path_eplus_example

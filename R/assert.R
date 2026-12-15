@@ -4,15 +4,129 @@
 NULL
 
 # convert_to_ver {{{
-convert_to_eplus_ver <- function(ver, strict = FALSE, all_ver = c(ALL_EPLUS_VER, names(.globals$eplus)), max = TRUE, verbose = FALSE) {
+convert_to_eplus_ver <- function(
+    ver,
+    strict = FALSE,
+    all_ver = c(ALL_EPLUS_VER, names(.globals$eplus)),
+    max = TRUE,
+    verbose = FALSE
+) {
     ver <- standardize_ver(ver, strict = strict, complete = FALSE)
-    res <- lapply(ver, match_minor_ver, all_ver = all_ver, type = "eplus", max = max, verbose = verbose)
+    res <- lapply(
+        ver,
+        match_minor_ver,
+        all_ver = all_ver,
+        type = "eplus",
+        max = max,
+        verbose = verbose
+    )
     if (max) do.call(c, res) else res
 }
-convert_to_idd_ver <- function(ver, strict = FALSE, all_ver = c(ALL_IDD_VER, names(.globals$idd)), max = TRUE, verbose = FALSE) {
+convert_to_idd_ver <- function(
+    ver,
+    strict = FALSE,
+    all_ver = c(ALL_IDD_VER, names(.globals$idd)),
+    max = TRUE,
+    verbose = FALSE
+) {
     ver <- standardize_ver(ver, strict = strict, complete = FALSE)
-    res <- lapply(ver, match_minor_ver, all_ver = all_ver, type = "idd", max = max, verbose = verbose)
+    res <- lapply(
+        ver,
+        match_minor_ver,
+        all_ver = all_ver,
+        type = "idd",
+        max = max,
+        verbose = verbose
+    )
     if (max) do.call(c, res) else res
+}
+# }}}
+
+# Match exact `major.minor.patch` tokens against known EnergyPlus versions,
+# returning normalized version strings (or NA_character_ for invalid entries).
+# match_exact_eplus_ver {{{
+match_exact_eplus_ver <- function(tokens) {
+    nv <- suppressWarnings(numeric_version(tokens, strict = FALSE))
+    norm <- as.character(nv)
+    ok <- !is.na(nv) &
+        lengths(unclass(nv)) == 3L &
+        !grepl("-", tokens, fixed = TRUE) &
+        norm %chin% c(ALL_EPLUS_VER, names(.globals$eplus))
+    norm[!ok] <- NA_character_
+    norm
+}
+# }}}
+
+# Validate and normalize exact `major.minor.patch` EnergyPlus version tokens,
+# preserving caller-specific error prefixes, suffixes, and condition classes.
+# parse_exact_eplus_ver {{{
+parse_exact_eplus_ver <- function(
+    tokens,
+    err_prefix = "Invalid EnergyPlus version(s) in `ver`: ",
+    err_suffix = "Expected exact 'major.minor.patch' EnergyPlus versions (e.g., \"24.2.0\").",
+    err_class = "invalid_eplus_versions"
+) {
+    norm <- match_exact_eplus_ver(tokens)
+    if (anyNA(norm)) {
+        abort(
+            paste0(
+                err_prefix,
+                collapse_chr(tokens[is.na(norm)]),
+                ". ",
+                err_suffix
+            ),
+            err_class
+        )
+    }
+    unique(norm)
+}
+# }}}
+
+#' Parse and Validate Exact EnergyPlus Versions
+#'
+#' Parse, validate, and normalize exact `major.minor.patch` EnergyPlus versions
+#' into a deduplicated character vector.
+#'
+#' `ver` must be a non-empty character or
+#' [numeric_version][base::numeric_version()] vector of exact
+#' `major.minor.patch` EnergyPlus versions matching a known release (or an
+#' EnergyPlus version registered in the current session via [use_eplus()]).
+#' Leading and trailing whitespace is trimmed and numeric components are
+#' normalized (for example, `" 025.01.00 "` becomes `"25.1.0"`). Partial
+#' versions (such as `"25.1"` or `25.1`), four-segment versions, `"latest"`,
+#' unknown versions (such as `"999.0.0"`), `NA`, empty vectors, and invalid
+#' input types abort with an error of class `eplusr_error_invalid_eplus_versions`.
+#'
+#' @param ver A non-empty character or [numeric_version][base::numeric_version()]
+#'   vector of exact `major.minor.patch` EnergyPlus versions.
+#'
+#' @return A deduplicated character vector of normalized `major.minor.patch`
+#'   EnergyPlus version strings, preserving first-seen order.
+#'
+#' @seealso [is_eplus_ver()], [sync_eplus()], [use_eplus()], [avail_eplus()]
+#' @examples
+#' parse_eplus_ver("25.1.0")
+#' parse_eplus_ver(c(" 24.2.0 ", "25.1.0", "024.02.00"))
+#' parse_eplus_ver(numeric_version("25.1.0"))
+#' @export
+#' @author Hongyuan Jia
+# parse_eplus_ver {{{
+parse_eplus_ver <- function(ver) {
+    if (
+        !length(ver) ||
+            (!is.character(ver) && !inherits(ver, "numeric_version")) ||
+            anyNA(ver)
+    ) {
+        abort(
+            paste0(
+                "`ver` must contain one or more exact 'major.minor.patch' ",
+                "EnergyPlus versions (e.g., \"24.2.0\")."
+            ),
+            "invalid_eplus_versions"
+        )
+    }
+
+    parse_exact_eplus_ver(trimws(as.character(ver)))
 }
 # }}}
 
@@ -45,13 +159,20 @@ convert_to_idd_ver <- function(ver, strict = FALSE, all_ver = c(ALL_IDD_VER, nam
 #' strings.
 #' @param strict If `FALSE`, `ver` can be a special string "latest" which
 #' represents the latest version.
+#' @param exact Logical flag (for `is_eplus_ver()` only). If `TRUE`, only exact
+#' `major.minor.patch` character or [numeric_version][base::numeric_version()]
+#' inputs are accepted (partial versions such as `"8.8"`, numeric inputs, and
+#' `"latest"` return `FALSE`). Default: `FALSE`.
 #' @return A logical vector.
+#' @seealso [parse_eplus_ver()]
 #' @rdname assertion
 #' @export
 #' @examples
 #' is_eplus_ver("8.8")
 #' is_eplus_ver("8.0")
 #' is_eplus_ver("latest", strict = FALSE)
+#' is_eplus_ver("25.1.0", exact = TRUE)
+#' is_eplus_ver("25.1", exact = TRUE)
 #'
 #' is_idd_ver("9.0.1")
 #' is_idd_ver("8.0.1")
@@ -75,7 +196,17 @@ convert_to_idd_ver <- function(ver, strict = FALSE, all_ver = c(ALL_IDD_VER, nam
 #' is_epw(read_epw(download_weather("los angeles.*tmy3", type = "epw", ask = FALSE, max_match = 1)))
 #' }
 # is_eplus_ver {{{
-is_eplus_ver <- function(ver, strict = FALSE) {
+is_eplus_ver <- function(ver, strict = FALSE, exact = FALSE) {
+    checkmate::assert_flag(strict)
+    checkmate::assert_flag(exact)
+
+    if (exact) {
+        if (!is.character(ver) && !inherits(ver, "numeric_version")) {
+            return(rep(FALSE, length(ver)))
+        }
+        return(!is.na(match_exact_eplus_ver(as.character(ver))))
+    }
+
     !is.na(convert_to_eplus_ver(ver, strict))
 }
 # }}}
@@ -98,8 +229,9 @@ is_eplus_path <- function(path) {
     # in case input is a numeric version
     path <- as.character(path)
     dir.exists(path) &
-    (file.exists(file.path(path, eplus)) | file.exists(file.path(path, eplus1))) &
-    file.exists(file.path(path, "Energy+.idd"))
+        (file.exists(file.path(path, eplus)) |
+            file.exists(file.path(path, eplus1))) &
+        file.exists(file.path(path, "Energy+.idd"))
 }
 # }}}
 
@@ -150,7 +282,12 @@ check_same_len <- function(x, y) {
     if (NROW(x) == NROW(y)) TRUE else "Must have same length"
 }
 test_same_len <- checkmate::makeTestFunction(check_same_len)
-assert_same_len <- function(x, y, .var.name = paste(checkmate::vname(x), "and", checkmate::vname(y)), add = NULL) {
+assert_same_len <- function(
+    x,
+    y,
+    .var.name = paste(checkmate::vname(x), "and", checkmate::vname(y)),
+    add = NULL
+) {
     res <- check_same_len(x, y)
     checkmate::makeAssertion(x, res, .var.name, add)
 }
