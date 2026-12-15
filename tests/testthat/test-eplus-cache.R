@@ -753,6 +753,47 @@ test_that("export_eplus() strips requested components, enforces cache/symlink/gl
                 "survive"
             )
             unlink(broken_link, expand = FALSE)
+
+            # Unreadable (chmod 0111) dest or src directories must abort instead of looking empty
+            unreadable_dest <- file.path(base, "unreadable-dest")
+            dir.create(unreadable_dest)
+            writeLines("hidden", file.path(unreadable_dest, "secret.txt"))
+            on.exit(
+                {
+                    if (dir.exists(unreadable_dest)) {
+                        Sys.chmod(unreadable_dest, "0755")
+                    }
+                    if (dir.exists(ext_src)) {
+                        Sys.chmod(ext_src, "0755")
+                    }
+                },
+                add = TRUE
+            )
+            Sys.chmod(unreadable_dest, "0111")
+            if (!identical(unname(file.access(unreadable_dest, 4L)), 0L)) {
+                expect_error(
+                    export_eplus(ext_src, unreadable_dest, overwrite = FALSE),
+                    class = "eplusr_error_invalid_export_dir"
+                )
+            }
+            Sys.chmod(unreadable_dest, "0755")
+            expect_identical(
+                readLines(file.path(unreadable_dest, "secret.txt")),
+                "hidden"
+            )
+
+            Sys.chmod(ext_src, "0111")
+            if (!identical(unname(file.access(ext_src, 4L)), 0L)) {
+                expect_error(
+                    export_eplus(
+                        ext_src,
+                        file.path(base, "from-unreadable"),
+                        overwrite = FALSE
+                    ),
+                    class = "eplusr_error_invalid_export_source"
+                )
+            }
+            Sys.chmod(ext_src, "0755")
         }
 
         # P11: copy failure mid-export preserves existing target under overwrite = TRUE

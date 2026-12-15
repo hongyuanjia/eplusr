@@ -497,11 +497,11 @@ export_eplus <- function(
 
     # Select entries to export and validate all source symlinks recursively
     # before creating directories or copying so external targets are never read.
-    entries <- list.files(
+    entries <- eplus_cache__list_dir(
         src_dir,
-        all.files = TRUE,
         full.names = TRUE,
-        no.. = TRUE
+        label = "Source EnergyPlus directory",
+        err_class = "invalid_export_source"
     )
     strip_gui <- "gui" %chin% strip
     top_copy <- character()
@@ -517,11 +517,11 @@ export_eplus <- function(
                 eplus_cache__validate_source_entries(entry, src_dir)
             }
             pre_dir <- entry
-            kids <- list.files(
+            kids <- eplus_cache__list_dir(
                 entry,
-                all.files = TRUE,
                 full.names = TRUE,
-                no.. = TRUE
+                label = "Source EnergyPlus directory",
+                err_class = "invalid_export_source"
             )
             keep <- !grepl(
                 "^(idfversionupdater|ep-?launch)",
@@ -636,6 +636,28 @@ eplus_cache__path_join <- function(...) {
     do.call(file.path, c(parts, list(fsep = sep)))
 }
 
+# List entries inside `dir`, aborting cleanly when `dir` is not readable so
+# execute-only (`chmod 0111`) directories are never misclassified as empty.
+eplus_cache__list_dir <- function(
+    dir,
+    full.names = FALSE,
+    label = "Directory",
+    err_class = NULL
+) {
+    if (!is_windows() && !identical(unname(file.access(dir, 4L)), 0L)) {
+        abort(
+            paste0(label, " ", surround(dir), " is not readable."),
+            err_class
+        )
+    }
+    list.files(
+        dir,
+        all.files = TRUE,
+        full.names = full.names,
+        no.. = TRUE
+    )
+}
+
 # Ensure `path` exists as a directory, creating missing parents recursively.
 eplus_cache__dir_create <- function(path, label = "target directory") {
     if (!dir.exists(path)) {
@@ -716,15 +738,19 @@ eplus_cache__guard_install_target <- function(ver, target_dir) {
             "invalid_install_eplus"
         )
     }
-    if (
-        dir.exists(target_dir) &&
-            length(list.files(target_dir, all.files = TRUE, no.. = TRUE)) > 0L
-    ) {
-        abort(paste0(
-            "Target cache directory ",
-            surround(target_dir),
-            " already exists and is not empty. Set `force` to `TRUE` to reinstall."
-        ))
+    if (dir.exists(target_dir)) {
+        existing <- eplus_cache__list_dir(
+            target_dir,
+            label = "Target cache directory",
+            err_class = "invalid_install_eplus"
+        )
+        if (length(existing) > 0L) {
+            abort(paste0(
+                "Target cache directory ",
+                surround(target_dir),
+                " already exists and is not empty. Set `force` to `TRUE` to reinstall."
+            ))
+        }
     }
     invisible(TRUE)
 }
@@ -1454,9 +1480,13 @@ eplus_cache__prepare_export_dest <- function(dir, protected_roots, overwrite) {
         )
     }
 
-    if (dir.exists(dest)) {
-        existing <- list.files(dest, all.files = TRUE, no.. = TRUE)
-        if (length(existing) > 0L && !isTRUE(overwrite)) {
+    if (dir.exists(dest) && !isTRUE(overwrite)) {
+        existing <- eplus_cache__list_dir(
+            dest,
+            label = "Target directory",
+            err_class = "invalid_export_dir"
+        )
+        if (length(existing) > 0L) {
             abort(
                 paste0(
                     "Target directory ",
@@ -1550,11 +1580,11 @@ eplus_cache__validate_source_entries <- function(entries, src_root) {
     while (idx <= length(queue)) {
         cur_dir <- queue[[idx]]
         idx <- idx + 1L
-        kids <- list.files(
+        kids <- eplus_cache__list_dir(
             cur_dir,
-            all.files = TRUE,
             full.names = TRUE,
-            no.. = TRUE
+            label = "Source EnergyPlus directory",
+            err_class = "invalid_export_source"
         )
         if (length(kids)) {
             more <- check_batch(kids)

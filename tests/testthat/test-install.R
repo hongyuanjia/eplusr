@@ -836,6 +836,17 @@ test_that("install_eplus() preserves positional dir_bin and installs validated p
         dir.create(target_251)
         writeLines("junk", file.path(target_251, "junk.txt"))
         expect_error(install_eplus("25.1.0", cache = TRUE, force = FALSE), "not empty")
+        if (!is_windows()) {
+            on.exit(if (dir.exists(target_251)) Sys.chmod(target_251, "0755"), add = TRUE)
+            Sys.chmod(target_251, "0111")
+            if (!identical(unname(file.access(target_251, 4L)), 0L)) {
+                expect_error(
+                    install_eplus("25.1.0", cache = TRUE, force = FALSE),
+                    class = "eplusr_error_invalid_install_eplus"
+                )
+            }
+            Sys.chmod(target_251, "0755")
+        }
         unlink(target_251, recursive = TRUE, expand = FALSE)
         active_tar <- tar_251
         suppressMessages(install_eplus("25.1.0", cache = TRUE))
@@ -847,6 +858,29 @@ test_that("install_eplus() preserves positional dir_bin and installs validated p
             suppressWarnings(suppressMessages(install_eplus("25.1.0", cache = TRUE, force = TRUE)))
         )
         expect_identical(readLines(keep_marker), "existing")
+
+        # Damaged zip with a corrupt trailing entry aborts on unzip warning and preserves existing install
+        zip_cmd <- Sys.getenv("R_ZIPCMD", "zip")
+        if (nzchar(Sys.which(zip_cmd))) {
+            zip_src <- file.path(base, "src-bad-zip")
+            ep_zip <- fake_eplus_install(zip_src, ver = "25.1.0")
+            writeLines(rep("EnergyPlus payload line", 200L), file.path(ep_zip, "z_payload.txt"))
+            zip_bad <- file.path(base, "damaged.zip")
+            zip_entries <- file.path(basename(ep_zip), c("Energy+.idd", eplus_exe_name(ep_zip), "z_payload.txt"))
+            withr::with_dir(zip_src, utils::zip(zip_bad, files = zip_entries, flags = "-qX"))
+            zb <- readBin(zip_bad, "raw", file.info(zip_bad)$size)
+            zi <- as.integer(zb)
+            zpos <- regexpr("z_payload.txt", rawToChar(as.raw(ifelse(zi >= 32L & zi <= 126L, zi, 46L))), fixed = TRUE)[[1L]]
+            zb[zpos + 16L] <- as.raw(bitwXor(as.integer(zb[zpos + 16L]), 0xffL))
+            writeBin(zb, zip_bad)
+            active_tar <- zip_bad
+            expect_error(
+                suppressMessages(install_eplus("25.1.0", cache = TRUE, force = TRUE)),
+                "Failed to extract",
+                class = "eplusr_error_invalid_install_eplus"
+            )
+            expect_identical(readLines(keep_marker), "existing")
+        }
 
         # Valid force = TRUE replaces cleanly
         active_tar <- tar_251

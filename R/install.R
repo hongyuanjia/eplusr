@@ -1014,7 +1014,7 @@ install_eplus_portable <- function(ver, file, dir) {
     ver <- standardize_ver(ver)
     file <- normalizePath(file, mustWork = TRUE)
     if (!dir.exists(dir)) dir.create(dir, recursive = TRUE)
-    ext <- tools::file_ext(file)
+    ext <- tolower(tools::file_ext(file))
 
     # It is possible that unzip fails due to very long path on Windows So first
     # unzip it in R's temporary directory and then move the extracted files to
@@ -1028,9 +1028,22 @@ install_eplus_portable <- function(ver, file, dir) {
     on.exit(unlink(tmpdir, recursive = TRUE, force = TRUE, expand = FALSE), add = TRUE)
 
     if (ext == "zip") {
-        utils::unzip(file, overwrite = TRUE, exdir = tmpdir)
+        # Escalate unzip warnings (e.g., CRC/deflate or truncation errors) so a
+        # damaged archive cannot partially extract and overwrite a valid install.
+        withCallingHandlers(
+            utils::unzip(file, overwrite = TRUE, exdir = tmpdir),
+            warning = function(w) {
+                abort(
+                    paste0(
+                        "Failed to extract EnergyPlus v", ver, " portable archive ",
+                        surround(file), ": ", conditionMessage(w)
+                    ),
+                    "invalid_install_eplus"
+                )
+            }
+        )
         res <- 0L
-    } else if (ext == "gz" && tools::file_ext(tools::file_path_sans_ext(file)) == "tar") {
+    } else if (ext == "gz" && tolower(tools::file_ext(tools::file_path_sans_ext(file))) == "tar") {
         res <- utils::untar(file, exdir = tmpdir)
         if (res != 0L) return(res)
     } else {
@@ -1041,18 +1054,28 @@ install_eplus_portable <- function(ver, file, dir) {
     if (!(length(epdir) == 1L && dir.exists(epdir))) epdir <- tmpdir
 
     # file.rename only works if dest does not exist or is empty
-    files <- list.files(epdir, full.names = TRUE)
-    if (length(list.files(dir)) == 0L) {
-        res <- file.rename(files, file.path(dir, basename(files)))
-        # file.rename is error-prone, so check if the file is moved successfully
-        # if not, copy it
+    files <- list.files(epdir, all.files = TRUE, full.names = TRUE, no.. = TRUE)
+    if (!length(files)) {
+        res <- 1L
+        attr(res, "path") <- dir
+        return(res)
+    }
+    if (length(list.files(dir, all.files = TRUE, no.. = TRUE)) == 0L) {
+        res <- suppressWarnings(file.rename(files, file.path(dir, basename(files))))
+        # file.rename can fail across filesystems or drives; copy failed entries
+        # into the existing target parent directory `dir` so `recursive = TRUE`
+        # preserves subdirectories cleanly.
         if (!all(res)) {
-            res <- file.copy(files[!res], file.path(dir, basename(files))[!res],
-                overwrite = TRUE, recursive = TRUE, copy.date = TRUE
+            res[!res] <- file.copy(
+                files[!res], dir,
+                overwrite = TRUE, recursive = TRUE, copy.mode = TRUE, copy.date = TRUE
             )
         }
     } else {
-        res <- file.copy(files, dir, overwrite = TRUE, recursive = TRUE, copy.date = TRUE)
+        res <- file.copy(
+            files, dir,
+            overwrite = TRUE, recursive = TRUE, copy.mode = TRUE, copy.date = TRUE
+        )
     }
 
     res <- as.integer(!all(res))
