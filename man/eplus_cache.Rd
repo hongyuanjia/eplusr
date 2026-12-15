@@ -15,9 +15,11 @@ eplus_cache(action = c("list", "dir", "clean"), ver = NULL)
 \item \code{"dir"}: return the EnergyPlus cache directory path
 (\code{file.path(cache_root, "eplus")}, where \code{cache_root} is environment
 variable \code{EPLUSR_CACHE_DIR} or \code{tools::R_user_dir("eplusr", "cache")}).
-\item \code{"clean"}: delete cached installation(s) for \code{ver} (or all cached
-versions when \code{ver = NULL}) from disk, remove matching entries from the
-session registry, and invisibly return the removed directory paths.
+\item \code{"clean"}: delete cached installation(s) (including dangling
+version-directory symbolic links) for \code{ver} (or all cached versions when
+\code{ver = NULL}) from disk, remove matching entries from the session
+registry while preserving independent explicit registrations, and
+invisibly return the removed directory paths.
 }}
 
 \item{ver}{Optional character, numeric, or \link[base:numeric_version]{numeric_version}

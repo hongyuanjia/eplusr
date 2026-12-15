@@ -16,7 +16,8 @@ export_eplus(
 installation directory path.}
 
 \item{dir}{Target directory path for the exported EnergyPlus copy. Must not
-overlap with the source installation directory.}
+overlap with the source installation directory or the global EnergyPlus
+cache directory (\code{eplus_cache("dir")}).}
 
 \item{strip}{Optional character vector of components to omit from the
 exported copy, or \code{NULL}/\code{character()} to keep everything. Supported values:
@@ -29,16 +30,18 @@ exported copy, or \code{NULL}/\code{character()} to keep everything. Supported v
 \item \code{"gui"}: \verb{EP-Launch*} / \verb{EPLaunch*}, \verb{IDFEditor*},
 \verb{IDFVersionUpdater*} / \verb{VersionUpdater*}, \code{PreProcess/IDFVersionUpdater},
 \verb{PreProcess/EP-Launch*}, and \verb{maintenancetool*}
-\item \code{"python_stdlib"}: \verb{python_standard_lib/}, \verb{python_lib/}, and
-\verb{pyenergyplus/} (experimental; disables \verb{PythonPlugin:*} objects and
-\code{\link[=eplus_plugin]{eplus_plugin()}}, while always preserving \verb{libpython*} / \code{python*.dll}
-shared libraries)
+\item \code{"python_stdlib"}: \verb{python_standard_lib/} and \verb{python_lib/}
+(experimental; disables \verb{PythonPlugin:*} objects and \code{\link[=eplus_plugin]{eplus_plugin()}},
+while preserving \verb{pyenergyplus/} and \verb{libpython*} / \code{python*.dll} shared
+libraries). Only include \code{"python_stdlib"} after verifying that the
+models to be run do not use \verb{PythonPlugin:*} objects or \code{\link[=eplus_plugin]{eplus_plugin()}}.
 }
 
 Default: \code{c("docs", "examples", "weather", "datasets")}.}
 
-\item{overwrite}{Whether to replace an existing non-empty \code{dir}. Default:
-\code{FALSE}.}
+\item{overwrite}{Whether to replace an existing non-empty \code{dir} (staged into
+a sibling temporary directory and replaced atomically only after copying
+succeeds). Default: \code{FALSE}.}
 }
 \value{
 The normalized target directory path \code{dir}, invisibly.
@@ -48,6 +51,17 @@ Copy an installed or cached EnergyPlus directory to \code{dir} as a standalone
 portable directory, optionally omitting large non-simulation components for
 Docker images, CI runners, or offline archives. The source installation and
 global cache are never modified.
+}
+\details{
+\code{export_eplus()} always stages the copy into a sibling temporary directory
+before replacing an existing \code{dir}, so a failed copy never destroys a
+previously usable export. Symbolic links inside the source installation that
+escape outside the source directory are rejected, and \code{dir} is rejected if
+it overlaps the source installation or the global cache (\code{eplus_cache("dir")}).
+
+Because \code{export_eplus()} does not inspect user simulation models, callers
+must explicitly verify that their models do not rely on \verb{PythonPlugin:*}
+objects or \code{\link[=eplus_plugin]{eplus_plugin()}} before adding \code{"python_stdlib"} to \code{strip}.
 }
 \examples{
 \dontrun{

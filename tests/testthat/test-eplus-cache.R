@@ -1,138 +1,12 @@
-test_that("install_eplus(cache = TRUE) installs uniform portable archive into cache and enforces guards", {
-    with_clean_eplus_cache({
-        base <- tempfile("eplus-install-cache-")
-        dir.create(base, recursive = TRUE)
-        on.exit(unlink(base, recursive = TRUE), add = TRUE)
-
-        # Incompatible or invalid arguments
-        expect_error(install_eplus("25.1.0", cache = 1L), "logical flag")
-        expect_error(
-            install_eplus("25.1.0", dir = base, cache = TRUE),
-            class = "eplusr_error_invalid_install_eplus"
-        )
-        expect_error(
-            install_eplus("8.7.0", cache = TRUE),
-            "v8.8 and above"
-        )
-
-        # EPLUSR_EPLUS_VERSIONS allowlist is enforced before downloading
-        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "24.2.0")
-        expect_error(
-            install_eplus("25.1.0", cache = TRUE),
-            class = "eplusr_error_eplus_version_not_allowed"
-        )
-        Sys.unsetenv("EPLUSR_EPLUS_VERSIONS")
-
-        # Existing non-cache install elsewhere must NOT block cache = TRUE
-        other_root <- file.path(base, "other")
-        other_251 <- fake_eplus_install(other_root, ver = "25.1.0")
-        options(eplusr.eplus_dirs = other_root)
-        expect_true(is_avail_eplus("25.1.0"))
-
-        tarball <- file.path(base, "EnergyPlus-25.1.0.tar.gz")
-        file.create(tarball)
-
-        oses <- c("windows", "macos", "linux")
-        seen_portable <- logical(length(oses))
-        seen_targets <- character(length(oses))
-        for (i in seq_along(oses)) {
-            os <- oses[[i]]
-            eplus_cache("clean")
-            res <- with_mocked_bindings(
-                suppressMessages(install_eplus("25.1.0", cache = TRUE)),
-                os_type = function() os,
-                download_eplus = function(ver, dir, portable = FALSE) {
-                    seen_portable[[i]] <<- portable
-                    res <- 0L
-                    attr(res, "file") <- tarball
-                    res
-                },
-                install_eplus_portable = function(ver, file, dir) {
-                    seen_targets[[i]] <<- dir
-                    fake_eplus_install(
-                        dirname(dir),
-                        ver = ver,
-                        name = basename(dir)
-                    )
-                    res <- 0L
-                    attr(res, "path") <- dir
-                    res
-                }
-            )
-            expected <- file.path(
-                normalizePath(eplus_cache("dir"), mustWork = TRUE),
-                "EnergyPlus-25-1-0"
-            )
-            expect_identical(as.integer(res), 0L)
-            expect_identical(attr(res, "path"), expected)
-            expect_true(is_eplus_path(expected))
-            # Tier 2 options(eplusr.eplus_dirs) registration must not be clobbered by Tier 3 cache install
-            expect_identical(
-                eplus_config("25.1.0")$dir,
-                normalizePath(other_251, mustWork = TRUE)
-            )
-        }
-        expect_true(all(seen_portable))
-        expect_true(all(basename(seen_targets) == "EnergyPlus-25-1-0"))
-
-        # Clearing Tier 2 falls through cleanly to the cached Tier 3 installation
-        options(eplusr.eplus_dirs = NULL)
-        cached_251 <- file.path(
-            normalizePath(eplus_cache("dir"), mustWork = TRUE),
-            "EnergyPlus-25-1-0"
-        )
-        expect_identical(eplus_config("25.1.0")$dir, cached_251)
-
-        # Re-caching without force = TRUE fails once cached; force = TRUE replaces stale files
-        stale_file <- file.path(cached_251, "stale.txt")
-        writeLines("old", stale_file)
-        local_mocked_bindings(
-            download_eplus = function(ver, dir, portable = FALSE) {
-                res <- 0L
-                attr(res, "file") <- tarball
-                res
-            },
-            install_eplus_portable = function(ver, file, dir) {
-                fake_eplus_install(
-                    dirname(dir),
-                    ver = ver,
-                    name = basename(dir)
-                )
-                res <- 0L
-                attr(res, "path") <- dir
-                res
-            }
-        )
-        expect_error(install_eplus("25.1.0", cache = TRUE), "already cached")
-        expect_identical(
-            as.integer(suppressMessages(install_eplus(
-                "25.1.0",
-                cache = TRUE,
-                force = TRUE
-            ))),
-            0L
-        )
-        expect_false(file.exists(stale_file))
-
-        # Partial version resolves to the allowed patch under EPLUSR_EPLUS_VERSIONS
-        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "9.0.1")
-        res_90 <- suppressMessages(install_eplus("9.0", cache = TRUE))
-        expect_identical(
-            attr(res_90, "path"),
-            file.path(
-                normalizePath(eplus_cache("dir"), mustWork = TRUE),
-                "EnergyPlus-9-0-1"
-            )
-        )
-    })
-})
-
 test_that("eplus_cache() supports dir, sorted list, filtered/full clean, and symlink safety", {
     with_clean_eplus_cache({
         cache_dir <- eplus_cache("dir")
         expect_identical(
             cache_dir,
-            file.path(Sys.getenv("EPLUSR_CACHE_DIR"), "eplus")
+            eplus_cache__path_join(
+                normalizePath(Sys.getenv("EPLUSR_CACHE_DIR"), mustWork = FALSE),
+                "eplus"
+            )
         )
         expect_false(dir.exists(cache_dir))
 
@@ -144,6 +18,7 @@ test_that("eplus_cache() supports dir, sorted list, filtered/full clean, and sym
         expect_type(empty$version, "character")
         expect_type(empty$dir, "character")
         expect_type(empty$size_bytes, "double")
+        expect_identical(eplus_cache("clean"), character())
 
         # Populate multiple versions out of order
         d_251 <- normalizePath(
@@ -164,8 +39,13 @@ test_that("eplus_cache() supports dir, sorted list, filtered/full clean, and sym
         expect_identical(listed$dir, c(d_960, d_242, d_251))
         expect_true(all(listed$size_bytes > 0))
         expect_identical(eplus_cache("list", ver = "24.2.0")$version, "24.2.0")
+        expect_identical(nrow(eplus_cache("list", ver = character())), 0L)
         expect_error(
             eplus_cache("list", ver = list("24.2.0")),
+            class = "eplusr_error_invalid_eplus_versions"
+        )
+        expect_error(
+            eplus_cache("list", ver = "not-a-ver"),
             class = "eplusr_error_invalid_eplus_versions"
         )
 
@@ -175,7 +55,10 @@ test_that("eplus_cache() supports dir, sorted list, filtered/full clean, and sym
             tempfile("explicit-251-"),
             ver = "25.1.0"
         )
-        on.exit(unlink(dirname(other_251), recursive = TRUE), add = TRUE)
+        on.exit(
+            unlink(dirname(other_251), recursive = TRUE, expand = FALSE),
+            add = TRUE
+        )
         suppressMessages(use_eplus(other_251))
 
         # Clean single version removes dir & matching .globals$eplus entry
@@ -194,38 +77,112 @@ test_that("eplus_cache() supports dir, sorted list, filtered/full clean, and sym
             normalizePath(other_251, mustWork = TRUE)
         )
 
-        # Symlinked cache entry: clean() unlinks only the symlink, preserving external target
+        # P12 & P13: symlinked cache entry size accounting, explicit provenance
+        # preservation on alias cleanup, and dangling symlink cleanup
         if (!is_windows()) {
             ext_root <- tempfile("eplus-ext-target-")
-            on.exit(unlink(ext_root, recursive = TRUE), add = TRUE)
-            ext_232 <- fake_eplus_install(ext_root, ver = "23.2.0")
-            sym_232 <- file.path(
-                normalizePath(cache_dir, mustWork = TRUE),
-                "EnergyPlus-23-2-0"
+            on.exit(
+                unlink(ext_root, recursive = TRUE, expand = FALSE),
+                add = TRUE
             )
+            ext_232 <- fake_eplus_install(ext_root, ver = "23.2.0")
+            writeLines(strrep("x", 4096L), file.path(ext_232, "payload.bin"))
+            cache_norm <- normalizePath(cache_dir, mustWork = TRUE)
+            sym_232 <- file.path(cache_norm, "EnergyPlus-23-2-0")
             expect_true(file.symlink(ext_232, sym_232))
 
-            expect_identical(eplus_cache("list")$dir, sym_232)
+            # Dangling version-directory symlink is hidden from list() but removed by clean()
+            dangling_222 <- file.path(cache_norm, "EnergyPlus-22-2-0")
+            expect_true(file.symlink(
+                file.path(ext_root, "missing-target"),
+                dangling_222
+            ))
+
+            # Explicit registration of ext_232 survives cleaning the cache alias under strict mode
+            Sys.setenv(EPLUSR_STRICT = "true")
+            suppressMessages(use_eplus(ext_232))
+            ls_sym <- eplus_cache("list")
+            expect_identical(ls_sym$version, "23.2.0")
+            expect_identical(ls_sym$dir, sym_232)
+            expect_identical(ls_sym$size_bytes, 0)
+
             expect_identical(eplus_cache("clean", ver = "23.2.0"), sym_232)
-            expect_false(file.exists(sym_232))
-            expect_true(is.na(Sys.readlink(sym_232)))
+            expect_false(eplus_cache__is_symlink(sym_232))
             expect_true(is_eplus_path(ext_232))
+            expect_identical(
+                eplus_config("23.2.0")$dir,
+                normalizePath(ext_232, mustWork = TRUE)
+            )
+
+            # Non-explicit cache-discovered symlink & updater entry are evicted on clean()
+            ext_231 <- fake_eplus_install(ext_root, ver = "23.1.0")
+            sym_231 <- file.path(cache_norm, "EnergyPlus-23-1-0")
+            expect_true(file.symlink(ext_231, sym_231))
+            expect_identical(
+                eplus_config("23.1.0")$dir,
+                normalizePath(ext_231, mustWork = TRUE)
+            )
+            .globals$eplus_updater[["22.2.0"]] <- list(
+                dir = dangling_222,
+                source = "cache"
+            )
+            # Unrelated dangling symlink and plain file are ignored
+            ignored_link <- file.path(cache_norm, "notes-link")
+            expect_true(file.symlink(
+                file.path(ext_root, "missing-notes"),
+                ignored_link
+            ))
+            expect_identical(
+                eplus_cache("clean"),
+                c(dangling_222, sym_231)
+            )
+            expect_false(eplus_cache__is_symlink(dangling_222))
+            expect_null(.globals$eplus[["23.1.0"]])
+            expect_null(.globals$eplus_updater[["22.2.0"]])
+            expect_identical(nrow(eplus_cache("list")), 0L)
+            unlink(ignored_link, expand = FALSE)
+            Sys.unsetenv("EPLUSR_STRICT")
+
+            # Internal subdirs and symlinks inside a real cached dir: subdirs counted, symlinks skipped
+            real_242 <- fake_eplus_install(cache_dir, ver = "24.2.0")
+            dir.create(file.path(real_242, "sub"))
+            dir.create(file.path(real_242, "empty-sub"))
+            dir.create(file.path(real_242, "link-only"))
+            writeLines("abc", file.path(real_242, "sub", "f.txt"))
+            base_sz <- eplus_cache("list", ver = "24.2.0")$size_bytes
+            expect_true(file.symlink(
+                file.path(ext_232, "payload.bin"),
+                file.path(real_242, "link-only", "ext-link.bin")
+            ))
+            expect_identical(
+                eplus_cache("list", ver = "24.2.0")$size_bytes,
+                base_sz
+            )
         }
     })
 })
 
-test_that("sync_eplus() reads .eplus-version, checks consistency, resolves/installs, and sets strict env", {
+test_that("sync_eplus() reads .eplus-version upward, validates executables, preserves discovery, and sets strict env", {
     with_clean_eplus_cache({
         base <- tempfile("eplus-sync-")
         proj <- file.path(base, "project")
-        dir.create(proj, recursive = TRUE)
-        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+        sub_scripts <- file.path(proj, "scripts", "nested")
+        dir.create(sub_scripts, recursive = TRUE)
+        on.exit(unlink(base, recursive = TRUE, expand = FALSE), add = TRUE)
 
         # Flag validation and missing version sources
         expect_error(sync_eplus(proj, install = 1L), "logical flag")
         expect_error(sync_eplus(proj, strict = "yes"), "logical flag")
         expect_error(
+            sync_eplus(file.path(base, "no-such-path"), install = FALSE),
+            class = "eplusr_error_missing_eplus_version"
+        )
+        expect_error(
             sync_eplus(proj, install = FALSE),
+            class = "eplusr_error_missing_eplus_version"
+        )
+        expect_error(
+            sync_eplus(path = NULL, ver = NULL, install = FALSE),
             class = "eplusr_error_missing_eplus_version"
         )
 
@@ -241,25 +198,60 @@ test_that("sync_eplus() reads .eplus-version, checks consistency, resolves/insta
             ver_file
         )
 
-        # Mismatch between .eplus-version and ver
+        # P1: ancestor search from nested subdirectory detects parent .eplus-version
         expect_error(
-            sync_eplus(proj, ver = "25.1.0", install = FALSE),
+            sync_eplus(sub_scripts, ver = "25.1.0", install = FALSE),
             class = "eplusr_error_eplus_version_mismatch"
         )
 
-        # Non-exact version rejected
+        # Non-exact version and malformed version files rejected
         expect_error(
             sync_eplus(path = NULL, ver = "25.1", install = FALSE),
             class = "eplusr_error_invalid_eplus_versions"
         )
-
-        # Malformed version file rejected
+        expect_error(
+            sync_eplus(path = NULL, ver = character(), install = FALSE),
+            class = "eplusr_error_invalid_eplus_versions"
+        )
         bad_file <- file.path(base, "bad.version")
         writeLines(c("# only comments", ""), bad_file)
         expect_error(
             sync_eplus(bad_file, install = FALSE),
             class = "eplusr_error_invalid_eplus_version_file"
         )
+        bad_line_file <- file.path(base, "bad-line.version")
+        writeLines("25.1", bad_line_file)
+        expect_error(
+            sync_eplus(bad_line_file, install = FALSE),
+            class = "eplusr_error_invalid_eplus_version_file"
+        )
+
+        # P8: candidate with 25.1.0 IDD and exe symlink to disallowed 24.2.0 is rejected
+        if (!is_windows()) {
+            bad_root <- file.path(base, "bad-exe")
+            real_242 <- fake_eplus_install(
+                file.path(base, "real-242"),
+                ver = "24.2.0"
+            )
+            spoof_251 <- fake_eplus_install(bad_root, ver = "25.1.0")
+            unlink(file.path(spoof_251, "energyplus"), expand = FALSE)
+            expect_true(file.symlink(
+                file.path(real_242, "energyplus"),
+                file.path(spoof_251, "energyplus")
+            ))
+            Sys.setenv(EPLUSR_EPLUS_DIRS = bad_root)
+            expect_error(
+                sync_eplus(
+                    path = NULL,
+                    ver = "25.1.0",
+                    install = FALSE,
+                    strict = TRUE
+                ),
+                class = "eplusr_error_eplus_version_not_allowed"
+            )
+            expect_identical(Sys.getenv("EPLUSR_STRICT", ""), "")
+            Sys.unsetenv("EPLUSR_EPLUS_DIRS")
+        }
 
         # Place 24.2.0 in EPLUSR_EPLUS_DIRS; leave 25.1.0 missing
         env_root <- file.path(base, "env-dir")
@@ -268,7 +260,7 @@ test_that("sync_eplus() reads .eplus-version, checks consistency, resolves/insta
 
         # install = FALSE errors cleanly and leaves EPLUSR_STRICT unset
         expect_error(
-            sync_eplus(proj, install = FALSE, strict = TRUE),
+            sync_eplus(sub_scripts, install = FALSE, strict = TRUE),
             class = "eplusr_error_sync_eplus_missing"
         )
         expect_identical(Sys.getenv("EPLUSR_STRICT", ""), "")
@@ -277,7 +269,7 @@ test_that("sync_eplus() reads .eplus-version, checks consistency, resolves/insta
         # install = TRUE installs missing 25.1.0 into cache and activates strict env vars
         installed_vers <- character()
         local_mocked_bindings(
-            install_eplus = function(ver, cache = FALSE, ...) {
+            install_eplus = function(ver, ..., cache = FALSE) {
                 expect_true(isTRUE(cache))
                 check_eplus_ver_allowed(ver, strict = FALSE)
                 installed_vers <<- c(installed_vers, as.character(ver))
@@ -288,9 +280,9 @@ test_that("sync_eplus() reads .eplus-version, checks consistency, resolves/insta
             }
         )
 
-        # Order-independent set equality when ver matches .eplus-version
+        # Order-independent set equality when ver matches ancestor .eplus-version
         meta <- sync_eplus(
-            proj,
+            sub_scripts,
             ver = c("24.2.0", "25.1.0"),
             install = TRUE,
             strict = TRUE
@@ -342,23 +334,79 @@ test_that("sync_eplus() reads .eplus-version, checks consistency, resolves/insta
         expect_identical(meta2$source, "cache")
         expect_identical(Sys.getenv("EPLUSR_EPLUS_VERSIONS"), "26.2.0")
 
+        # P9: installing missing 23.2.0 does not discard a `dirs`-registered 25.1.0,
+        # and failed install rolls back both env vars and .globals discovery state
+        Sys.unsetenv(c("EPLUSR_EPLUS_VERSIONS", "EPLUSR_EPLUS_DIRS"))
+        Sys.setenv(EPLUSR_STRICT = "true")
+        eplus_cache("clean")
+        dirs_root <- file.path(base, "dirs-only")
+        dirs_251 <- fake_eplus_install(dirs_root, ver = "25.1.0")
+        expect_identical(
+            locate_eplus(dirs = dirs_root),
+            numeric_version("25.1.0")
+        )
+        installed_vers <- character()
+
+        with_mocked_bindings(
+            expect_error(
+                sync_eplus(
+                    path = NULL,
+                    ver = c("23.2.0", "25.1.0"),
+                    install = TRUE,
+                    strict = TRUE
+                ),
+                "boom"
+            ),
+            install_eplus = function(ver, ..., cache = FALSE) {
+                sync_eplus_discovery_state()
+                abort("boom")
+            }
+        )
+        expect_identical(Sys.getenv("EPLUSR_EPLUS_VERSIONS", ""), "")
+        expect_identical(
+            eplus_config("25.1.0")$dir,
+            normalizePath(dirs_251, mustWork = TRUE)
+        )
+
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "25.1.0")
+        locate_eplus(dirs = dirs_root)
+        installed_vers <- character()
+        meta_p9 <- sync_eplus(
+            path = NULL,
+            ver = c("23.2.0", "25.1.0"),
+            install = TRUE,
+            strict = TRUE
+        )
+        expect_identical(installed_vers, "23.2.0")
+        expect_identical(meta_p9$source, c("cache", "dirs"))
+        expect_identical(
+            meta_p9$dir[[2L]],
+            normalizePath(dirs_251, mustWork = TRUE)
+        )
+
         # strict = FALSE does not set strict env vars when allowlist is unset
         Sys.unsetenv(c("EPLUSR_STRICT", "EPLUSR_EPLUS_VERSIONS"))
-        meta3 <- sync_eplus(ver_file2, install = FALSE, strict = FALSE)
-        expect_identical(meta3$version, "26.2.0")
+        meta3 <- sync_eplus(
+            path = NULL,
+            ver = "23.2.0",
+            install = FALSE,
+            strict = FALSE
+        )
+        expect_identical(meta3$version, "23.2.0")
         expect_identical(Sys.getenv("EPLUSR_STRICT", ""), "")
         expect_identical(Sys.getenv("EPLUSR_EPLUS_VERSIONS", ""), "")
     })
 })
 
-test_that("export_eplus() strips requested components, enforces allowlist & safety, and never mutates source", {
+test_that("export_eplus() strips requested components, enforces cache/symlink/glob/atomic safety, and never mutates source", {
     with_clean_eplus_cache({
         base <- tempfile("eplus-export-")
         dir.create(base, recursive = TRUE)
-        on.exit(unlink(base, recursive = TRUE), add = TRUE)
+        on.exit(unlink(base, recursive = TRUE, expand = FALSE), add = TRUE)
 
         # Build a realistic EnergyPlus installation tree with strippable components
         src <- fake_eplus_install(eplus_cache("dir"), ver = "25.1.0")
+        cached_other <- fake_eplus_install(eplus_cache("dir"), ver = "24.2.0")
         writeLines("dylib", file.path(src, "libpython3.12.dylib"))
         writeLines("dll", file.path(src, "python312.dll"))
         subdirs <- c(
@@ -385,6 +433,17 @@ test_that("export_eplus() strips requested components, enforces allowlist & safe
         }
         writeLines("gui", file.path(src, "EP-Launch.exe"))
         writeLines("gui", file.path(src, "IDFEditor.exe"))
+        if (!is_windows()) {
+            # Legitimate internal file and directory symlinks inside src_dir must be accepted
+            expect_true(file.symlink(
+                "libpython3.12.dylib",
+                file.path(src, "libpython.dylib")
+            ))
+            expect_true(file.symlink(
+                "PreProcess",
+                file.path(src, "PreProcessAlias")
+            ))
+        }
         src_files_before <- sort(list.files(
             src,
             all.files = TRUE,
@@ -420,7 +479,12 @@ test_that("export_eplus() strips requested components, enforces allowlist & safe
 
         # 1. Default strip = c("docs", "examples", "weather", "datasets") using version lookup
         out_default <- file.path(base, "export-default")
-        ret <- suppressMessages(export_eplus("25.1.0", out_default))
+        expect_identical(
+            testthat::capture_messages(
+                ret <- with_silent(export_eplus("25.1.0", out_default))
+            ),
+            character()
+        )
         expect_identical(ret, normalizePath(out_default, mustWork = TRUE))
         expect_true(is_eplus_path(out_default))
         expect_false(dir.exists(file.path(out_default, "Documentation")))
@@ -444,10 +508,11 @@ test_that("export_eplus() strips requested components, enforces allowlist & safe
             )
         }
 
-        # 2. Full strip including gui and python_stdlib preserves libpython*, python*.dll, and GrndTempCalc
+        # 2. Full strip (with_verbose works even when testthat.R sets verbose_info = FALSE);
+        # P14: pyenergyplus/ is preserved when stripping python_stdlib
         out_slim <- file.path(base, "export-slim")
         msgs <- testthat::capture_messages(
-            export_eplus(
+            with_verbose(export_eplus(
                 src,
                 out_slim,
                 strip = c(
@@ -458,12 +523,13 @@ test_that("export_eplus() strips requested components, enforces allowlist & safe
                     "gui",
                     "python_stdlib"
                 )
-            )
+            ))
         )
         expect_true(any(grepl("PythonPlugin", msgs, fixed = TRUE)))
         expect_true(is_eplus_path(out_slim))
         expect_true(file.exists(file.path(out_slim, "libpython3.12.dylib")))
         expect_true(file.exists(file.path(out_slim, "python312.dll")))
+        expect_true(dir.exists(file.path(out_slim, "pyenergyplus")))
         expect_true(dir.exists(file.path(
             out_slim,
             "PreProcess",
@@ -487,12 +553,11 @@ test_that("export_eplus() strips requested components, enforces allowlist & safe
         expect_false(dir.exists(file.path(out_slim, "maintenancetool.app")))
         expect_false(dir.exists(file.path(out_slim, "python_standard_lib")))
         expect_false(dir.exists(file.path(out_slim, "python_lib")))
-        expect_false(dir.exists(file.path(out_slim, "pyenergyplus")))
 
         # 3. strip = NULL copies everything intact (empty existing dir allowed without overwrite = TRUE)
         out_full <- file.path(base, "export-full")
         dir.create(out_full)
-        suppressMessages(export_eplus(
+        with_silent(export_eplus(
             src,
             out_full,
             strip = NULL,
@@ -508,22 +573,63 @@ test_that("export_eplus() strips requested components, enforces allowlist & safe
             src_files_before
         )
 
-        # 4. Non-empty target refused unless overwrite = TRUE
+        # Missing version raises miss_eplus_config
+        Sys.setenv(EPLUSR_STRICT = "true")
+        expect_error(
+            export_eplus("26.2.0", file.path(base, "missing-ver")),
+            class = "eplusr_error_miss_eplus_config"
+        )
+        Sys.unsetenv("EPLUSR_STRICT")
+
+        # 4. Non-empty target refused unless overwrite = TRUE; regular file & root targets rejected
+        file_dest <- file.path(base, "existing-file.txt")
+        writeLines("file", file_dest)
+        expect_error(
+            export_eplus(src, file_dest, overwrite = TRUE),
+            class = "eplusr_error_invalid_export_dir"
+        )
+        expect_error(
+            export_eplus(src, "/", overwrite = TRUE),
+            class = "eplusr_error_invalid_export_dir"
+        )
         expect_error(
             export_eplus(src, out_slim, overwrite = FALSE),
             class = "eplusr_error_export_dir_not_empty"
         )
         writeLines("stale", file.path(out_slim, "stale.txt"))
-        suppressMessages(export_eplus(
-            src,
-            out_slim,
-            strip = c("docs"),
-            overwrite = TRUE
-        ))
+        docs_msgs <- testthat::capture_messages(
+            with_verbose(export_eplus(
+                src,
+                out_slim,
+                strip = c("docs"),
+                overwrite = TRUE
+            ))
+        )
+        expect_true(any(grepl("stripped: 'docs'", docs_msgs, fixed = TRUE)))
         expect_false(file.exists(file.path(out_slim, "stale.txt")))
         expect_true(dir.exists(file.path(out_slim, "ExampleFiles")))
 
-        # 5. Overlapping source/target directories rejected without mutating source
+        # Relative target, nested missing parent, and existing-dir `..` traversal
+        dir.create(file.path(base, "existing-sub"))
+        withr::with_dir(base, {
+            out_rel <- with_silent(export_eplus(
+                src,
+                file.path("new-parent", "rel-out"),
+                strip = c("docs", "examples", "weather", "datasets")
+            ))
+            expect_true(is_eplus_path(out_rel))
+        })
+        out_dd <- with_silent(export_eplus(
+            src,
+            file.path(base, "existing-sub", "..", "via-dotdot")
+        ))
+        expect_true(is_eplus_path(out_dd))
+
+        # 5. P3 & P4: overlapping source, global cache, and ambiguous `..` targets rejected
+        ext_src <- fake_eplus_install(
+            file.path(base, "ext-src"),
+            ver = "23.2.0"
+        )
         expect_error(
             export_eplus(src, src, overwrite = TRUE),
             class = "eplusr_error_invalid_export_dir"
@@ -536,25 +642,131 @@ test_that("export_eplus() strips requested components, enforces allowlist & safe
             export_eplus(src, dirname(src), overwrite = TRUE),
             class = "eplusr_error_invalid_export_dir"
         )
+        expect_error(
+            export_eplus(ext_src, eplus_cache("dir"), overwrite = TRUE),
+            class = "eplusr_error_invalid_export_dir"
+        )
+        expect_error(
+            export_eplus(
+                ext_src,
+                file.path(eplus_cache("dir"), "custom"),
+                overwrite = TRUE
+            ),
+            class = "eplusr_error_invalid_export_dir"
+        )
+        expect_error(
+            export_eplus(
+                ext_src,
+                dirname(eplus_cache("dir")),
+                overwrite = TRUE
+            ),
+            class = "eplusr_error_invalid_export_dir"
+        )
+        expect_true(is_eplus_path(cached_other))
+        expect_error(
+            export_eplus(
+                ext_src,
+                file.path(base, "missing", "..", "ext-src", "Documentation"),
+                overwrite = TRUE
+            ),
+            class = "eplusr_error_invalid_export_dir"
+        )
 
-        # 6. Symlink target: overwrite = TRUE replaces symlink without deleting external target
+        # 6. P5: literal glob characters in target directory name never delete sibling
+        sib_dir <- file.path(base, "run1")
+        glob_dir <- file.path(base, "run[1]")
+        dir.create(sib_dir)
+        dir.create(glob_dir)
+        writeLines("keep-sibling", file.path(sib_dir, "keep.txt"))
+        writeLines("old-glob", file.path(glob_dir, "old.txt"))
+        with_silent(export_eplus(ext_src, glob_dir, overwrite = TRUE))
+        expect_true(is_eplus_path(glob_dir))
+        expect_false(file.exists(file.path(glob_dir, "old.txt")))
+        expect_identical(
+            readLines(file.path(sib_dir, "keep.txt")),
+            "keep-sibling"
+        )
+
+        # 7. P4, P7, P11: symlink safety (link/., inside-src link, escaping/broken source links, atomic rollback)
         if (!is_windows()) {
             ext_dir <- file.path(base, "external-dir")
             dir.create(ext_dir)
             keep_file <- file.path(ext_dir, "keep.txt")
             writeLines("precious", keep_file)
+
+            # Destination symlink addressed via `link/.`
             sym_dest <- file.path(base, "sym-export")
             expect_true(file.symlink(ext_dir, sym_dest))
-
             expect_error(
-                export_eplus(src, sym_dest, overwrite = FALSE),
+                export_eplus(src, file.path(sym_dest, "."), overwrite = FALSE),
                 class = "eplusr_error_export_dir_not_empty"
             )
-            suppressMessages(export_eplus(src, sym_dest, overwrite = TRUE))
+            with_silent(export_eplus(
+                src,
+                file.path(sym_dest, "."),
+                overwrite = TRUE
+            ))
             expect_identical(Sys.readlink(sym_dest), "")
             expect_true(is_eplus_path(sym_dest))
             expect_identical(readLines(keep_file), "precious")
+
+            # Destination symlink inside src pointing outside src must still be rejected
+            ext_src_w <- file.path(ext_src, "WeatherData")
+            expect_true(file.symlink(ext_dir, ext_src_w))
+            expect_error(
+                export_eplus(ext_src, ext_src_w, overwrite = TRUE),
+                class = "eplusr_error_invalid_export_dir"
+            )
+            expect_error(
+                export_eplus(
+                    ext_src,
+                    file.path(ext_src_w, "sub"),
+                    overwrite = TRUE
+                ),
+                class = "eplusr_error_invalid_export_dir"
+            )
+            expect_true(eplus_cache__is_symlink(ext_src_w))
+
+            # P7 & P11: escaping or broken source symlink rejected without destroying existing target
+            writeLines("survive", file.path(out_slim, "survive.txt"))
+            expect_error(
+                export_eplus(ext_src, out_slim, strip = NULL, overwrite = TRUE),
+                class = "eplusr_error_invalid_export_source"
+            )
+            expect_identical(
+                readLines(file.path(out_slim, "survive.txt")),
+                "survive"
+            )
+            unlink(ext_src_w, expand = FALSE)
+
+            broken_link <- file.path(ext_src, "broken-link")
+            expect_true(file.symlink(
+                file.path(base, "does-not-exist"),
+                broken_link
+            ))
+            expect_error(
+                export_eplus(ext_src, out_slim, strip = NULL, overwrite = TRUE),
+                class = "eplusr_error_invalid_export_source"
+            )
+            expect_identical(
+                readLines(file.path(out_slim, "survive.txt")),
+                "survive"
+            )
+            unlink(broken_link, expand = FALSE)
         }
+
+        # P11: copy failure mid-export preserves existing target under overwrite = TRUE
+        writeLines("intact", file.path(out_slim, "intact.txt"))
+        with_mocked_bindings(
+            expect_error(
+                export_eplus(ext_src, out_slim, overwrite = TRUE),
+                "Failed to copy"
+            ),
+            eplus_cache__copy_entry = function(from, dest_dir) {
+                abort("Failed to copy")
+            }
+        )
+        expect_identical(readLines(file.path(out_slim, "intact.txt")), "intact")
 
         # Source directory is completely unchanged
         expect_identical(

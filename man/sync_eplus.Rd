@@ -7,9 +7,9 @@
 sync_eplus(path = ".", ver = NULL, install = TRUE, strict = TRUE)
 }
 \arguments{
-\item{path}{Path to a project directory containing \code{.eplus-version}, a direct
-path to a version file, or \code{NULL} (only valid when \code{ver} is provided).
-Default: \code{"."}.}
+\item{path}{Path to a project directory (searched upward through ancestor
+directories for the nearest \code{.eplus-version} file), a direct path to a
+version file, or \code{NULL} (only valid when \code{ver} is provided). Default: \code{"."}.}
 
 \item{ver}{Optional character or \link[base:numeric_version]{numeric_version}
 vector of exact \code{major.minor.patch} EnergyPlus versions (e.g.,
@@ -45,12 +45,16 @@ discovery environment variables (\code{EPLUSR_STRICT}, \code{EPLUSR_EPLUS_VERSIO
 }
 \details{
 \code{.eplus-version} is a plain-text file with one exact \code{major.minor.patch}
-EnergyPlus version per line. Blank lines and \verb{#} comments are ignored.
+EnergyPlus version per line. Blank lines and \verb{#} comments are ignored. When
+\code{path} is a directory, \code{sync_eplus()} searches upward from \code{path} to the
+filesystem root for the nearest \code{.eplus-version} file.
 
 For each requested version, \code{sync_eplus()} searches already-registered
 explicit paths, \code{EPLUSR_EPLUS_DIRS}, \code{options(eplusr.eplus_dirs)}, and the
 global cache (\code{eplus_cache("dir")}), without falling back to user/system
-default installation directories. Missing versions are installed via
+default installation directories. Every candidate installation is verified
+for IDD version identity, executable containment, and allowlist compliance
+before publishing strict state. Missing versions are installed via
 \code{install_eplus(v, cache = TRUE)} when \code{install = TRUE}.
 }
 \examples{

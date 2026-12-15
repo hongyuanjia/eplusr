@@ -720,6 +720,172 @@ test_that("install_eplus() appends versioned subdir for macOS portable custom di
     })
 })
 
+test_that("install_eplus() preserves positional dir_bin and installs validated portable archives into cache", {
+    with_clean_eplus_cache({
+        base <- tempfile("eplus-install-cache-")
+        dir.create(base, recursive = TRUE)
+        on.exit(unlink(base, recursive = TRUE, expand = FALSE), add = TRUE)
+
+        # S1: positional 6th argument still forwards to Linux dir_bin (cache is after `...`)
+        seen_dir_bin <- NULL
+        bin_dir <- file.path(base, "custom-bin")
+        tar_dummy <- file.path(base, "dummy.tar.gz")
+        file.create(tar_dummy)
+        with_mocked_bindings(
+            suppressMessages(install_eplus("25.1.0", TRUE, NULL, FALSE, FALSE, bin_dir)),
+            os_type = function() "linux",
+            download_eplus = function(ver, dir, portable = FALSE) structure(0L, file = tar_dummy),
+            install_eplus_linux = function(ver, exec, local = FALSE, dir = NULL, dir_bin = NULL, portable = FALSE, target_dir = NULL) {
+                seen_dir_bin <<- dir_bin
+                structure(0L, path = target_dir)
+            },
+            use_eplus = function(eplus) invisible(list(dir = eplus))
+        )
+        expect_identical(seen_dir_bin, bin_dir)
+
+        # Cache argument guards and allowlist enforcement before downloading
+        expect_error(install_eplus("25.1.0", cache = 1L), "logical flag")
+        expect_error(
+            install_eplus("25.1.0", dir = base, cache = TRUE),
+            class = "eplusr_error_invalid_install_eplus"
+        )
+        expect_error(install_eplus("8.7.0", cache = TRUE), "v8.8 and above")
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "24.2.0")
+        expect_error(
+            install_eplus("25.1.0", cache = TRUE),
+            class = "eplusr_error_eplus_version_not_allowed"
+        )
+        Sys.unsetenv("EPLUSR_EPLUS_VERSIONS")
+
+        # Build real portable tar.gz archives (valid 25.1.0, mismatched 24.2.0, valid 9.0.1, corrupt)
+        make_tar <- function(ver, archive_name) {
+            src_parent <- file.path(base, paste0("src-", archive_name))
+            ep <- fake_eplus_install(src_parent, ver = ver)
+            tar_path <- file.path(base, paste0(archive_name, ".tar.gz"))
+            withr::with_dir(src_parent, utils::tar(tar_path, files = basename(ep), compression = "gzip"))
+            tar_path
+        }
+        tar_251 <- make_tar("25.1.0", "ep251")
+        tar_242 <- make_tar("24.2.0", "ep242")
+        tar_901 <- make_tar("9.0.1", "ep901")
+        # Incomplete archive (missing Energy+.idd and executable)
+        inc_parent <- file.path(base, "src-incomplete")
+        dir.create(file.path(inc_parent, "EnergyPlus-25-1-0"), recursive = TRUE)
+        writeLines("incomplete", file.path(inc_parent, "EnergyPlus-25-1-0", "README.txt"))
+        tar_inc <- file.path(base, "incomplete.tar.gz")
+        withr::with_dir(inc_parent, utils::tar(tar_inc, files = "EnergyPlus-25-1-0", compression = "gzip"))
+        tar_bad <- file.path(base, "corrupt.tar.gz")
+        writeLines("not a valid archive", tar_bad)
+
+        # Tier 2 install elsewhere must NOT block cache = TRUE or be clobbered
+        other_root <- file.path(base, "other")
+        other_251 <- fake_eplus_install(other_root, ver = "25.1.0")
+        options(eplusr.eplus_dirs = other_root)
+        expect_true(is_avail_eplus("25.1.0"))
+
+        seen_portable <- FALSE
+        active_tar <- tar_251
+        local_mocked_bindings(
+            download_eplus = function(ver, dir, portable = FALSE) {
+                seen_portable <<- portable
+                structure(0L, file = active_tar)
+            }
+        )
+
+        # Real portable extraction into cache
+        res <- suppressMessages(install_eplus("25.1.0", cache = TRUE))
+        cached_251 <- normalizePath(file.path(eplus_cache("dir"), "EnergyPlus-25-1-0"), mustWork = TRUE)
+        expect_true(seen_portable)
+        expect_identical(as.integer(res), 0L)
+        expect_identical(attr(res, "path"), cached_251)
+        expect_true(is_eplus_path(cached_251))
+        expect_identical(eplus_config("25.1.0")$dir, normalizePath(other_251, mustWork = TRUE))
+
+        # Clearing Tier 2 falls through to cached Tier 3
+        options(eplusr.eplus_dirs = NULL)
+        expect_identical(eplus_config("25.1.0")$dir, cached_251)
+
+        # Re-caching without force = TRUE fails; failed reinstalls under force = TRUE preserve prior install
+        keep_marker <- file.path(cached_251, "keep.txt")
+        writeLines("existing", keep_marker)
+        expect_error(install_eplus("25.1.0", cache = TRUE), "already cached")
+
+        # P10 & P11: mismatched or incomplete archive rejected without destroying existing 25.1.0
+        active_tar <- tar_242
+        expect_error(
+            suppressMessages(install_eplus("25.1.0", cache = TRUE, force = TRUE)),
+            class = "eplusr_error_eplus_ver_mismatch"
+        )
+        expect_identical(readLines(keep_marker), "existing")
+        active_tar <- tar_inc
+        expect_error(
+            suppressMessages(install_eplus("25.1.0", cache = TRUE, force = TRUE)),
+            class = "eplusr_error_invalid_install_eplus"
+        )
+        expect_identical(readLines(keep_marker), "existing")
+
+        # Non-directory file or non-empty non-EnergyPlus dir at target rejected under force = FALSE
+        eplus_cache("clean", "25.1.0")
+        target_251 <- file.path(normalizePath(eplus_cache("dir"), mustWork = TRUE), "EnergyPlus-25-1-0")
+        writeLines("file", target_251)
+        expect_error(
+            install_eplus("25.1.0", cache = TRUE, force = FALSE),
+            class = "eplusr_error_invalid_install_eplus"
+        )
+        unlink(target_251, expand = FALSE)
+        dir.create(target_251)
+        writeLines("junk", file.path(target_251, "junk.txt"))
+        expect_error(install_eplus("25.1.0", cache = TRUE, force = FALSE), "not empty")
+        unlink(target_251, recursive = TRUE, expand = FALSE)
+        active_tar <- tar_251
+        suppressMessages(install_eplus("25.1.0", cache = TRUE))
+        writeLines("existing", keep_marker)
+
+        # P11: corrupt archive under force = TRUE preserves existing 25.1.0
+        active_tar <- tar_bad
+        expect_error(
+            suppressWarnings(suppressMessages(install_eplus("25.1.0", cache = TRUE, force = TRUE)))
+        )
+        expect_identical(readLines(keep_marker), "existing")
+
+        # Valid force = TRUE replaces cleanly
+        active_tar <- tar_251
+        expect_identical(
+            as.integer(suppressMessages(install_eplus("25.1.0", cache = TRUE, force = TRUE))),
+            0L
+        )
+        expect_false(file.exists(keep_marker))
+
+        # P6: symlink at target version dir pointing to empty external dir is caught under force = FALSE
+        # and unlinked without touching external target under force = TRUE
+        if (!is_windows()) {
+            eplus_cache("clean", "25.1.0")
+            ext_empty <- file.path(base, "ext-empty")
+            dir.create(ext_empty)
+            sym_target <- file.path(normalizePath(eplus_cache("dir"), mustWork = TRUE), "EnergyPlus-25-1-0")
+            expect_true(file.symlink(ext_empty, sym_target))
+
+            expect_error(install_eplus("25.1.0", cache = TRUE, force = FALSE), "symbolic link")
+            expect_identical(list.files(ext_empty, all.files = TRUE, no.. = TRUE), character())
+
+            res_sym <- suppressMessages(install_eplus("25.1.0", cache = TRUE, force = TRUE))
+            expect_identical(as.integer(res_sym), 0L)
+            expect_identical(Sys.readlink(sym_target), "")
+            expect_true(is_eplus_path(sym_target))
+            expect_identical(list.files(ext_empty, all.files = TRUE, no.. = TRUE), character())
+        }
+
+        # Partial version resolves to the allowed patch under EPLUSR_EPLUS_VERSIONS
+        Sys.setenv(EPLUSR_EPLUS_VERSIONS = "9.0.1")
+        active_tar <- tar_901
+        res_90 <- suppressMessages(install_eplus("9.0", cache = TRUE))
+        expect_identical(
+            attr(res_90, "path"),
+            normalizePath(file.path(eplus_cache("dir"), "EnergyPlus-9-0-1"), mustWork = TRUE)
+        )
+    })
+})
+
 test_that("macOS Qt installer executable is found inside a mounted app bundle", {
     skip_on_os("windows")
 
