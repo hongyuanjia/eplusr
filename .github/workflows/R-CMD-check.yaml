@@ -88,7 +88,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck, any::pkgload, any::roxygen2
+          extra-packages: any::rcmdcheck, any::pkgload
           needs: check
 
       - name: Locate DuckDB extension cache
@@ -155,8 +155,48 @@ jobs:
 
       - uses: r-lib/actions/check-r-package@v2
 
+      # Enable tmate debugging of manually-triggered workflows if the input option was provided
+      - name: Setup tmate session
+        uses: mxschmitt/action-tmate@v3
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.debug_enabled && (inputs.os == matrix.config.os || inputs.os == 'all') }}
+        with:
+          limit-access-to-actor: true
+
+  roxygen2-sync:
+    if: >-
+      ${{
+        (
+          github.event_name != 'push' ||
+          !contains(github.event.head_commit.message, '[ci skip]')
+        ) &&
+        (
+          github.event_name != 'pull_request' ||
+          (
+            !contains(github.event.pull_request.title, '[ci skip]') &&
+            !contains(github.event.pull_request.body, '[ci skip]')
+          )
+        )
+      }}
+    runs-on: ubuntu-latest
+    name: roxygen2 sync (release)
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::pkgload, any::roxygen2
+          needs: check
+
       - name: Check roxygen2 documentation sync
-        if: ${{ matrix.config.os == 'ubuntu-latest' && matrix.config.not_cran }}
         run: |
           set -euo pipefail
           Rscript -e '
@@ -173,10 +213,3 @@ jobs:
             echo "::error::NAMESPACE or man/*.Rd is out of sync with R/ roxygen2 comments. Run devtools::document() and commit the updated files."
             exit 1
           fi
-
-      # Enable tmate debugging of manually-triggered workflows if the input option was provided
-      - name: Setup tmate session
-        uses: mxschmitt/action-tmate@v3
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.debug_enabled && (inputs.os == matrix.config.os || inputs.os == 'all') }}
-        with:
-          limit-access-to-actor: true
