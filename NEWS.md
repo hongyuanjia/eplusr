@@ -80,6 +80,11 @@
   creating a `<stem>_files/model_store/` directory and encode relative paths
   against a project root directory (#695).
 
+* Add global portable EnergyPlus caching (`install_eplus(..., cache = TRUE)`
+  and `eplus_cache()`), project version synchronization via `.eplus-version`
+  (`sync_eplus()`), and opt-in portable export with optional component
+  stripping (`export_eplus()`) (#697).
+
 ## Performance
 
 * Speed up `$report_data()` for single files and sequential batches by letting

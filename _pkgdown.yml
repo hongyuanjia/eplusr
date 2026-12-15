@@ -115,6 +115,9 @@ reference:
       - install_eplus
       - uninstall_eplus
       - download_eplus
+      - eplus_cache
+      - sync_eplus
+      - export_eplus
       - use_eplus
       - eplus_config
       - avail_eplus

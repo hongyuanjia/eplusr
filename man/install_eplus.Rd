@@ -12,7 +12,8 @@ install_eplus(
   dir = NULL,
   force = FALSE,
   portable = FALSE,
-  ...
+  ...,
+  cache = FALSE
 )
 
 uninstall_eplus(ver)
@@ -62,6 +63,15 @@ additional argument exists and is only for Linux:
 executables. The default is \verb{/usr/local/bin} if \code{local} is \code{FALSE}
 and \verb{~/.local/bin} if \code{local} is \code{TRUE}.
 }}
+
+\item{cache}{Whether to install an intact official portable EnergyPlus
+archive into the global eplusr cache directory
+(\code{file.path(eplus_cache("dir"), "EnergyPlus-X-Y-Z")}, controlled by
+\code{EPLUSR_CACHE_DIR}). Implies \code{portable = TRUE} and \code{local = TRUE},
+and cannot be combined with a non-\code{NULL} \code{dir}. When \code{cache = TRUE}
+and \code{force = FALSE}, installation is skipped only if that exact
+version is already present in the cache directory (or the target
+cache directory is a symbolic link or non-empty). Default: \code{FALSE}.}
 }
 \value{
 An invisible integer \code{0} if succeed. Moreover, some attributes will
