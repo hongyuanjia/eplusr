@@ -67,7 +67,7 @@ sync_eplus(install = FALSE, strict = TRUE)
 }
 }
 \seealso{
-\code{\link[=install_eplus]{install_eplus()}}, \code{\link[=eplus_cache]{eplus_cache()}}, \code{\link[=export_eplus]{export_eplus()}}, \code{\link[=use_eplus]{use_eplus()}}
+\code{\link[=install_eplus]{install_eplus()}}, \code{\link[=eplus_cache]{eplus_cache()}}, \code{\link[=export_eplus]{export_eplus()}}, \code{\link[=use_eplus]{use_eplus()}}, \code{\link[=parse_eplus_ver]{parse_eplus_ver()}}
 }
 \author{
 Hongyuan Jia

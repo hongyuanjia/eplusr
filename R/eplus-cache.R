@@ -175,7 +175,7 @@ eplus_cache <- function(action = c("list", "dir", "clean"), ver = NULL) {
 #' * `source`: resolution source (`"explicit"`, `"dirs"`, `"env"`, `"option"`,
 #'   or `"cache"`).
 #'
-#' @seealso [install_eplus()], [eplus_cache()], [export_eplus()], [use_eplus()]
+#' @seealso [install_eplus()], [eplus_cache()], [export_eplus()], [use_eplus()], [parse_eplus_ver()]
 #' @examples
 #' \dontrun{
 #' # Read ./.eplus-version, install missing versions into cache, and lock env vars
@@ -213,7 +213,7 @@ sync_eplus <- function(path = ".", ver = NULL, install = TRUE, strict = TRUE) {
 
     arg_vers <- NULL
     if (!is.null(ver)) {
-        arg_vers <- eplus_cache__parse_exact_vers(ver, label = "`ver`")
+        arg_vers <- parse_eplus_ver(ver)
     }
 
     if (is.null(file_vers) && is.null(arg_vers)) {
@@ -1030,50 +1030,6 @@ eplus_cache__parse_filter_vers <- function(ver) {
     unique(as.character(std))
 }
 
-# Shared exact `major.minor.patch` token validator preserving caller-specific
-# error prefixes, suffixes, and typed condition classes.
-eplus_cache__validate_exact_tokens <- function(
-    tokens,
-    err_prefix,
-    err_suffix,
-    err_class
-) {
-    bad <- !grepl("^[0-9]+\\.[0-9]+\\.[0-9]+$", tokens)
-    if (any(bad)) {
-        abort(
-            paste0(err_prefix, collapse_chr(tokens[bad]), ". ", err_suffix),
-            err_class
-        )
-    }
-    unique(as.character(numeric_version(tokens)))
-}
-
-# Validate and normalize exact major.minor.patch versions for sync_eplus().
-eplus_cache__parse_exact_vers <- function(ver, label = "`ver`") {
-    if (
-        !length(ver) ||
-            (!inherits(ver, "numeric_version") &&
-                !is.character(ver) &&
-                !is.numeric(ver)) ||
-            anyNA(ver)
-    ) {
-        abort(
-            paste0(
-                label,
-                " must contain one or more exact 'major.minor.patch' EnergyPlus versions ",
-                "(e.g., \"24.2.0\")."
-            ),
-            "invalid_eplus_versions"
-        )
-    }
-    eplus_cache__validate_exact_tokens(
-        trimws(as.character(ver)),
-        err_prefix = paste0("Invalid version(s) in ", label, ": "),
-        err_suffix = "Expected exact 'major.minor.patch' versions (e.g., \"24.2.0\").",
-        err_class = "invalid_eplus_versions"
-    )
-}
-
 # Read and validate a plain-text `.eplus-version` file (ignoring blank lines
 # and `#` comments, and stripping any leading UTF-8 BOM).
 eplus_cache__read_version_file <- function(file) {
@@ -1094,7 +1050,7 @@ eplus_cache__read_version_file <- function(file) {
             "invalid_eplus_version_file"
         )
     }
-    eplus_cache__validate_exact_tokens(
+    parse_exact_eplus_ver(
         lines,
         err_prefix = paste0(
             "Invalid version line(s) in ",

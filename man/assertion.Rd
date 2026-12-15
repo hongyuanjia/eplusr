@@ -12,7 +12,7 @@
 \alias{is_epw}
 \title{Check for Idd, Idf and Epw objects}
 \usage{
-is_eplus_ver(ver, strict = FALSE)
+is_eplus_ver(ver, strict = FALSE, exact = FALSE)
 
 is_idd_ver(ver, strict = FALSE)
 
@@ -36,6 +36,11 @@ strings.}
 
 \item{strict}{If \code{FALSE}, \code{ver} can be a special string "latest" which
 represents the latest version.}
+
+\item{exact}{Logical flag (for \code{is_eplus_ver()} only). If \code{TRUE}, only exact
+\code{major.minor.patch} character or \link[base:numeric_version]{numeric_version}
+inputs are accepted (partial versions such as \code{"8.8"}, numeric inputs, and
+\code{"latest"} return \code{FALSE}). Default: \code{FALSE}.}
 
 \item{path}{A path to test.}
 
@@ -73,6 +78,8 @@ file.
 is_eplus_ver("8.8")
 is_eplus_ver("8.0")
 is_eplus_ver("latest", strict = FALSE)
+is_eplus_ver("25.1.0", exact = TRUE)
+is_eplus_ver("25.1", exact = TRUE)
 
 is_idd_ver("9.0.1")
 is_idd_ver("8.0.1")
@@ -95,4 +102,7 @@ is_idfobjects(idf$objects(1:2))
 
 is_epw(read_epw(download_weather("los angeles.*tmy3", type = "epw", ask = FALSE, max_match = 1)))
 }
+}
+\seealso{
+\code{\link[=parse_eplus_ver]{parse_eplus_ver()}}
 }
