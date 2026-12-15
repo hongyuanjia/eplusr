@@ -87,6 +87,9 @@
 
 ## Performance
 
+* Speed up `$report_data()` for single files and sequential batches by letting
+  DuckDB scan SQLite in parallel while preserving the order of readings (#696).
+
 * Replace per-case `callr` wrapper processes in `run_multi()`, `EplusGroupJob`,
   and `ParametricJob` with an event-driven `processx` multi-stage pipeline and
   `O(N)` case materialization (#676).

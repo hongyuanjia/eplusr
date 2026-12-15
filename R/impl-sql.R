@@ -2033,10 +2033,12 @@ query_report_data_con <- function(con, time_idx = NULL, dict_idx = NULL) {
         return(empty_res())
     }
 
+    # Explicit rowid order lets DuckDB scan SQLite ranges in parallel while
+    # keeping the original order of readings tied on variable and time.
     if (is.null(time_idx) && is.null(dict_idx)) {
         return(tidy_sql_name(get_sql_query_con(
             con,
-            "SELECT TimeIndex, ReportDataDictionaryIndex, Value FROM ReportData"
+            "SELECT TimeIndex, ReportDataDictionaryIndex, Value FROM ReportData ORDER BY rowid"
         )))
     }
 
@@ -2064,7 +2066,9 @@ query_report_data_con <- function(con, time_idx = NULL, dict_idx = NULL) {
     sql_q <- paste(
         "SELECT rd.TimeIndex, rd.ReportDataDictionaryIndex, rd.Value FROM ReportData AS rd",
         if (length(joins)) paste(joins, collapse = " "),
-        if (length(wheres)) paste("WHERE", paste(wheres, collapse = " AND "))
+        if (length(wheres)) paste("WHERE", paste(wheres, collapse = " AND ")),
+        # SEMI JOIN already permits parallel scans without an extra sort.
+        if (!length(joins)) "ORDER BY rd.rowid"
     )
 
     tidy_sql_name(get_sql_query_con(con, sql_q))
