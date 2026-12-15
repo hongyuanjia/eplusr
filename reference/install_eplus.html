@@ -115,7 +115,8 @@ install it.</p>
 <span>  dir <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  force <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  portable <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  <span class="va">...</span></span>
+<span>  <span class="va">...</span>,</span>
+<span>  cache <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">uninstall_eplus</span><span class="op">(</span><span class="va">ver</span><span class="op">)</span></span>
@@ -176,6 +177,17 @@ additional argument exists and is only for Linux:</p><ul><li><p><code>dir_bin</c
 executables. The default is <code>/usr/local/bin</code> if <code>local</code> is <code>FALSE</code>
 and <code>~/.local/bin</code> if <code>local</code> is <code>TRUE</code>.</p></li>
 </ul></dd>
+
+
+<dt id="arg-cache">cache<a class="anchor" aria-label="anchor" href="#arg-cache"></a></dt>
+<dd><p>Whether to install an intact official portable EnergyPlus
+archive into the global eplusr cache directory
+(<code>file.path(eplus_cache("dir"), "EnergyPlus-X-Y-Z")</code>, controlled by
+<code>EPLUSR_CACHE_DIR</code>). Implies <code>portable = TRUE</code> and <code>local = TRUE</code>,
+and cannot be combined with a non-<code>NULL</code> <code>dir</code>. When <code>cache = TRUE</code>
+and <code>force = FALSE</code>, installation is skipped only if that exact
+version is already present in the cache directory (or the target
+cache directory is a symbolic link or non-empty). Default: <code>FALSE</code>.</p></dd>
 
 </dl></div>
     <div id="value">

@@ -50,6 +50,7 @@
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/empty_idf.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/energyplus.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/eplus_api.html</loc></url>
+<url><loc>https://hongyuanjia.github.io/eplusr/reference/eplus_cache.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/eplus_plugin.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/eplus_session.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/eplus_sql.html</loc></url>
@@ -60,6 +61,7 @@
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/expand_idf_dots_object.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/expand_idf_dots_value.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/expand_idf_regex.html</loc></url>
+<url><loc>https://hongyuanjia.github.io/eplusr/reference/export_eplus.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/export_eplus_plugin.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/format.Idd.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/format.IddObject.html</loc></url>
@@ -104,6 +106,7 @@
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/save_job.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/set_idf_object.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/standardize_idf_value.html</loc></url>
+<url><loc>https://hongyuanjia.github.io/eplusr/reference/sync_eplus.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/transition.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/unique_idf_object.html</loc></url>
 <url><loc>https://hongyuanjia.github.io/eplusr/reference/use_eplus.html</loc></url>
