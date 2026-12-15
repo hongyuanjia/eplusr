@@ -109,7 +109,7 @@ main classes.</p>
     </div>
 
     <div id="ref-usage">
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">is_eplus_ver</span><span class="op">(</span><span class="va">ver</span>, strict <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">is_eplus_ver</span><span class="op">(</span><span class="va">ver</span>, strict <span class="op">=</span> <span class="cn">FALSE</span>, exact <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">is_idd_ver</span><span class="op">(</span><span class="va">ver</span>, strict <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
 <span></span>
@@ -142,6 +142,13 @@ strings.</p></dd>
 represents the latest version.</p></dd>
 
 
+<dt id="arg-exact">exact<a class="anchor" aria-label="anchor" href="#arg-exact"></a></dt>
+<dd><p>Logical flag (for <code>is_eplus_ver()</code> only). If <code>TRUE</code>, only exact
+<code>major.minor.patch</code> character or <a href="https://rdrr.io/r/base/numeric_version.html" class="external-link">numeric_version</a>
+inputs are accepted (partial versions such as <code>"8.8"</code>, numeric inputs, and
+<code>"latest"</code> return <code>FALSE</code>). Default: <code>FALSE</code>.</p></dd>
+
+
 <dt id="arg-path">path<a class="anchor" aria-label="anchor" href="#arg-path"></a></dt>
 <dd><p>A path to test.</p></dd>
 
@@ -168,6 +175,10 @@ file.</p>
 <p><code>is_idfobjects()</code> returns <code>TRUE</code> if input is an IdfObjects object.</p>
 <p><code>is_epw()</code> returns <code>TRUE</code> if input is an Epw object.</p>
     </div>
+    <div id="see-also">
+    <h2>See also</h2>
+    <div class="dont-index"><p><code><a href="parse_eplus_ver.html">parse_eplus_ver()</a></code></p></div>
+    </div>
 
     <div id="ref-examples">
     <h2>Examples</h2>
@@ -177,6 +188,10 @@ file.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
 <span class="r-in"><span><span class="fu">is_eplus_ver</span><span class="op">(</span><span class="st">"latest"</span>, strict <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
+<span class="r-in"><span><span class="fu">is_eplus_ver</span><span class="op">(</span><span class="st">"25.1.0"</span>, exact <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
+<span class="r-in"><span><span class="fu">is_eplus_ver</span><span class="op">(</span><span class="st">"25.1"</span>, exact <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] FALSE</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="fu">is_idd_ver</span><span class="op">(</span><span class="st">"9.0.1"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
