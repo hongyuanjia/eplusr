@@ -1,0 +1,155 @@
+name: Update Weather Database
+
+on:
+  schedule:
+    # Refresh the standalone weather station catalog weekly on Sunday at 04:00 UTC.
+    - cron: '0 4 * * 0'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        type: boolean
+        description: 'Build and validate weather_db.rds without publishing to the release'
+        required: false
+        default: false
+      force_publish:
+        type: boolean
+        description: 'Republish release assets even if the SHA-256 checksum is unchanged'
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  update-weather-db:
+    runs-on: ubuntu-latest
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: weather-db
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Install weather database build dependencies
+        uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: |
+            any::cli
+            any::data.table
+            any::jsonlite
+            any::rvest
+            any::sf
+            any::stringi
+            any::stringr
+            any::xml2
+
+      - name: Build and export weather_db.rds
+        id: build
+        shell: Rscript {0}
+        run: |
+          source("tools/R/weather_db.R")
+          res <- build_and_export_weather_db(dir_out = "dist/weather-db")
+          message(sprintf(
+            "Built weather_db.rds: %d rows, %d bytes, sha256=%s",
+            res$nrow, res$bytes, res$sha256
+          ))
+          out <- Sys.getenv("GITHUB_OUTPUT")
+          cat("sha256=", res$sha256, "\n", file = out, append = TRUE, sep = "")
+          cat("nrow=", res$nrow, "\n", file = out, append = TRUE, sep = "")
+          cat("bytes=", res$bytes, "\n", file = out, append = TRUE, sep = "")
+
+      - name: Verify SHA-256 sidecar
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist/weather-db && sha256sum -c weather_db.rds.sha256)
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: weather-db-${{ steps.build.outputs.sha256 }}
+          path: dist/weather-db/
+          retention-days: 14
+
+      - name: Check whether published checksum changed
+        id: diff
+        shell: bash
+        env:
+          NEW_SHA256: ${{ steps.build.outputs.sha256 }}
+          FORCE_PUBLISH: ${{ inputs.force_publish || false }}
+        run: |
+          set -euo pipefail
+          release_exists=false
+          current_sha=""
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            release_exists=true
+            tmp_dir=$(mktemp -d)
+            if gh release download "${RELEASE_TAG}" \
+              --pattern "weather_db.rds.sha256" \
+              --dir "${tmp_dir}" >/dev/null 2>&1; then
+              current_sha=$(awk 'NR==1 {print tolower($1)}' "${tmp_dir}/weather_db.rds.sha256")
+            fi
+            rm -rf "${tmp_dir}"
+          fi
+
+          should_publish=false
+          if [ "${release_exists}" = "false" ] || [ "${FORCE_PUBLISH}" = "true" ] || [ "${NEW_SHA256}" != "${current_sha}" ]; then
+            should_publish=true
+          fi
+
+          echo "release_exists=${release_exists}" >> "${GITHUB_OUTPUT}"
+          echo "current_sha=${current_sha}" >> "${GITHUB_OUTPUT}"
+          echo "should_publish=${should_publish}" >> "${GITHUB_OUTPUT}"
+
+      - name: Publish weather_db.rds to stable release
+        if: ${{ inputs.dry_run != true && steps.diff.outputs.should_publish == 'true' }}
+        shell: bash
+        env:
+          BUILD_NROW: ${{ steps.build.outputs.nrow }}
+          BUILD_BYTES: ${{ steps.build.outputs.bytes }}
+          BUILD_SHA256: ${{ steps.build.outputs.sha256 }}
+          RELEASE_EXISTS: ${{ steps.diff.outputs.release_exists }}
+        run: |
+          set -euo pipefail
+          updated_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          notes=$(printf '%s\n' \
+            'Automated weekly sync of the standalone `eplusr` weather station database (EnergyPlus.net + Climate.OneBuilding.Org).' \
+            '' \
+            "- **Updated (UTC):** ${updated_at}" \
+            "- **Stations:** ${BUILD_NROW}" \
+            "- **Size:** ${BUILD_BYTES} bytes" \
+            '- **SHA-256:** `'"${BUILD_SHA256}"'`' \
+            '' \
+            '`eplusr::download_weather()` downloads `weather_db.rds` on demand and verifies `weather_db.rds.sha256` automatically.')
+
+          if [ "${RELEASE_EXISTS}" = "false" ]; then
+            gh release create "${RELEASE_TAG}" \
+              dist/weather-db/weather_db.rds \
+              dist/weather-db/weather_db.rds.sha256 \
+              dist/weather-db/weather_db.manifest.json \
+              --target "${GITHUB_REF_NAME}" \
+              --title "Weather Station Database" \
+              --notes "${notes}" \
+              --latest=false
+          else
+            gh release upload "${RELEASE_TAG}" \
+              dist/weather-db/weather_db.rds \
+              dist/weather-db/weather_db.rds.sha256 \
+              dist/weather-db/weather_db.manifest.json \
+              --clobber
+            gh release edit "${RELEASE_TAG}" \
+              --notes "${notes}" \
+              --latest=false
+          fi
