@@ -108,12 +108,15 @@ EpwIdd <- R6::R6Class(
 # epwidd_print {{{
 epwidd_print <- function(self, private) {
     cli::cat_rule("EnergyPlus Weather File Data Dictionary")
-    cli::cat_line("* ", c(
-        paste0("Version:",       private$m_version),
-        paste0("Build:",         private$m_build),
-        paste0("Specs Version:", private$m_ver_specs),
-        paste0("Total Class:",   nrow(private$m_idd_env$class))
-    ))
+    cli::cat_line(
+        "* ",
+        c(
+            paste0("Version:", private$m_version),
+            paste0("Build:", private$m_build),
+            paste0("Specs Version:", private$m_ver_specs),
+            paste0("Total Class:", nrow(private$m_idd_env$class))
+        )
+    )
 }
 # }}}
 
@@ -185,9 +188,9 @@ NULL
 
 #' @export
 # Epw {{{
-Epw <- R6::R6Class(classname = "Epw",
+Epw <- R6::R6Class(
+    classname = "Epw",
     public = list(
-
         # INITIALIZE {{{
         #' @description
         #' Create an `Epw` object
@@ -233,7 +236,11 @@ Epw <- R6::R6Class(classname = "Epw",
             }
 
             parsed_meta <- new.env(hash = FALSE, parent = emptyenv())
-            epw_file <- parse_epw_file(path, encoding = encoding, cache_out = parsed_meta)
+            epw_file <- parse_epw_file(
+                path,
+                encoding = encoding,
+                cache_out = parsed_meta
+            )
 
             private$m_idf_env <- list2env(epw_file$header, parent = emptyenv())
             private$m_idd <- get_epw_idd(attr(epw_file$header, "version_specs"))
@@ -251,13 +258,26 @@ Epw <- R6::R6Class(classname = "Epw",
             private$m_log$purged <- FALSE
             private$m_log$unsaved <- FALSE
             private$m_log$uuid <- unique_id()
-            private$m_log$order <- log_init_order(.subset2(private$m_idf_env$object, "object_id"))
+            private$m_log$order <- log_init_order(.subset2(
+                private$m_idf_env$object,
+                "object_id"
+            ))
             idf_state_init(private$m_idf_env, log = private$m_log)
             if (!is.null(parsed_meta$period)) {
-                epw_header_cache_set(private$idd_env(), private$m_idf_env, "period", parsed_meta$period)
+                epw_header_cache_set(
+                    private$idd_env(),
+                    private$m_idf_env,
+                    "period",
+                    parsed_meta$period
+                )
             }
             if (!is.null(parsed_meta$holiday)) {
-                epw_header_cache_set(private$idd_env(), private$m_idf_env, "holiday", parsed_meta$holiday)
+                epw_header_cache_set(
+                    private$idd_env(),
+                    private$m_idf_env,
+                    "holiday",
+                    parsed_meta$holiday
+                )
             }
         },
         # }}}
@@ -280,8 +300,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$path()
         #' }
         #'
-        path = function()
-            epw_path(self, private),
+        path = function() {
+            epw_path(self, private)
+        },
         # }}}
         # definition {{{
         #' @description
@@ -311,8 +332,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$definition("LOCATION")
         #' }
         #'
-        definition = function(class)
-            epw_definition(self, private, class),
+        definition = function(class) {
+            epw_definition(self, private, class)
+        },
         # }}}
         # }}}
 
@@ -357,10 +379,31 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$location(city = "MyCity")
         #' }
         #'
-        location = function(city, state_province, country, data_source, wmo_number,
-                             latitude, longitude, time_zone, elevation)
-            epw_location(self, private, city, state_province, country, data_source,
-                         wmo_number, latitude, longitude, time_zone, elevation),
+        location = function(
+            city,
+            state_province,
+            country,
+            data_source,
+            wmo_number,
+            latitude,
+            longitude,
+            time_zone,
+            elevation
+        ) {
+            epw_location(
+                self,
+                private,
+                city,
+                state_province,
+                country,
+                data_source,
+                wmo_number,
+                latitude,
+                longitude,
+                time_zone,
+                elevation
+            )
+        },
         # }}}
 
         # design_condition {{{
@@ -385,8 +428,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$design_condition()
         #' }
         #'
-        design_condition = function()
-            epw_design_condition(self, private),
+        design_condition = function() {
+            epw_design_condition(self, private)
+        },
         # }}}
 
         # typical_extreme_period {{{
@@ -414,8 +458,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$typical_extreme_period()
         #' }
         #'
-        typical_extreme_period = function()
-            epw_typical_extreme_period(self, private),
+        typical_extreme_period = function() {
+            epw_typical_extreme_period(self, private)
+        },
         # }}}
 
         # ground_temperature {{{
@@ -441,8 +486,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$ground_temperature()
         #' }
         #'
-        ground_temperature = function()
-            epw_ground_temperature(self, private),
+        ground_temperature = function() {
+            epw_ground_temperature(self, private)
+        },
         # }}}
 
         # holiday {{{
@@ -519,8 +565,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$holiday(dst = c(3.10, 11.3))
         #' }
         #'
-        holiday = function(leapyear, dst, holiday)
-            epw_holiday(self, private, leapyear, dst, holiday),
+        holiday = function(leapyear, dst, holiday) {
+            epw_holiday(self, private, leapyear, dst, holiday)
+        },
         # }}}
 
         # comment1 {{{
@@ -545,8 +592,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$comment1("Comment1")
         #' }
         #'
-        comment1 = function(comment)
-            epw_comment1(self, private, comment),
+        comment1 = function(comment) {
+            epw_comment1(self, private, comment)
+        },
         # }}}
 
         # comment2 {{{
@@ -571,8 +619,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$comment2("Comment2")
         #' }
         #'
-        comment2 = function(comment)
-            epw_comment2(self, private, comment),
+        comment2 = function(comment) {
+            epw_comment2(self, private, comment)
+        },
         # }}}
 
         # num_period {{{
@@ -590,8 +639,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$num_period()
         #' }
         #'
-        num_period = function()
-            epw_num_period(self, private),
+        num_period = function() {
+            epw_num_period(self, private)
+        },
         # }}}
 
         # interval {{{
@@ -609,8 +659,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$interval()
         #' }
         #'
-        interval = function()
-            epw_interval(self, private),
+        interval = function() {
+            epw_interval(self, private)
+        },
         # }}}
 
         # period {{{
@@ -648,8 +699,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$period(1, start_day_of_week = 3)
         #' }
         #'
-        period = function(period, name, start_day_of_week)
-            epw_period(self, private, period, name, start_day_of_week),
+        period = function(period, name, start_day_of_week) {
+            epw_period(self, private, period, name, start_day_of_week)
+        },
         # }}}
         # }}}
 
@@ -669,8 +721,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$missing_code()
         #' }
         #'
-        missing_code = function()
-            epw_missing_code(self, private),
+        missing_code = function() {
+            epw_missing_code(self, private)
+        },
         # }}}
 
         # initial_missing_value {{{
@@ -689,8 +742,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$initial_missing_value()
         #' }
         #'
-        initial_missing_value = function()
-            epw_initial_missing_value(self, private),
+        initial_missing_value = function() {
+            epw_initial_missing_value(self, private)
+        },
         # }}}
 
         # range_exist {{{
@@ -709,8 +763,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$range_exist()
         #' }
         #'
-        range_exist = function()
-            epw_range_exist(self, private),
+        range_exist = function() {
+            epw_range_exist(self, private)
+        },
         # }}}
 
         # range_valid {{{
@@ -729,8 +784,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$range_valid()
         #' }
         #'
-        range_valid = function()
-            epw_range_valid(self, private),
+        range_valid = function() {
+            epw_range_valid(self, private)
+        },
         # }}}
 
         # fill_action {{{
@@ -759,8 +815,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$fill_action("out_of_range")
         #' }
         #'
-        fill_action = function(type = c("missing", "out_of_range"))
-            epw_fill_action(self, private, type = type),
+        fill_action = function(type = c("missing", "out_of_range")) {
+            epw_fill_action(self, private, type = type)
+        },
         # }}}
         # }}}
 
@@ -838,8 +895,25 @@ Epw <- R6::R6Class(classname = "Epw",
         #' attributes(epw$data(tz = "Etc/GMT+8")$datetime)
         #' }
         #'
-        data = function(period = 1L, start_year = NULL, align_wday = TRUE, tz = "UTC", update = FALSE, line = FALSE)
-            epw_data(self, private, period, start_year, align_wday, tz, update, line),
+        data = function(
+            period = 1L,
+            start_year = NULL,
+            align_wday = TRUE,
+            tz = "UTC",
+            update = FALSE,
+            line = FALSE
+        ) {
+            epw_data(
+                self,
+                private,
+                period,
+                start_year,
+                align_wday,
+                tz,
+                update,
+                line
+            )
+        },
         # }}}
 
         # abnormal_data {{{
@@ -898,8 +972,14 @@ Epw <- R6::R6Class(classname = "Epw",
         #' )
         #' }
         #'
-        abnormal_data = function(period = 1L, cols = NULL, keep_all = TRUE, type = c("both", "missing", "out_of_range"))
-            epw_abnormal_data(self, private, period, cols, keep_all, type),
+        abnormal_data = function(
+            period = 1L,
+            cols = NULL,
+            keep_all = TRUE,
+            type = c("both", "missing", "out_of_range")
+        ) {
+            epw_abnormal_data(self, private, period, cols, keep_all, type)
+        },
         # }}}
 
         # redundant_data {{{
@@ -923,8 +1003,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$redundant_data()
         #' }
         #'
-        redundant_data = function()
-            epw_redundant_data(self, private),
+        redundant_data = function() {
+            epw_redundant_data(self, private)
+        },
         # }}}
         # }}}
 
@@ -968,8 +1049,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' summary(epw$data()$liquid_precip_rate)
         #' }
         #'
-        make_na = function(missing = FALSE, out_of_range = FALSE)
-            epw_make_na(self, private, missing, out_of_range),
+        make_na = function(missing = FALSE, out_of_range = FALSE) {
+            epw_make_na(self, private, missing, out_of_range)
+        },
         # }}}
 
         # fill_abnormal {{{
@@ -1021,8 +1103,13 @@ Epw <- R6::R6Class(classname = "Epw",
         #' summary(epw$data()$liquid_precip_rate)
         #' }
         #'
-        fill_abnormal = function(missing = FALSE, out_of_range = FALSE, special = FALSE)
-            epw_fill_abnormal(self, private, missing, out_of_range, special),
+        fill_abnormal = function(
+            missing = FALSE,
+            out_of_range = FALSE,
+            special = FALSE
+        ) {
+            epw_fill_abnormal(self, private, missing, out_of_range, special)
+        },
         # }}}
 
         # add_unit {{{
@@ -1065,8 +1152,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' head(t_dry_bulb)
         #' }
         #'
-        add_unit = function()
-            epw_add_unit(self, private),
+        add_unit = function() {
+            epw_add_unit(self, private)
+        },
         # }}}
 
         # drop_unit {{{
@@ -1099,8 +1187,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$data()
         #' }
         #'
-        drop_unit = function()
-            epw_drop_unit(self, private),
+        drop_unit = function() {
+            epw_drop_unit(self, private)
+        },
         # }}}
 
         # purge {{{
@@ -1117,8 +1206,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$purge()
         #' }
         #'
-        purge = function()
-            epw_purge(self, private),
+        purge = function() {
+            epw_purge(self, private)
+        },
         # }}}
         # }}}
 
@@ -1178,8 +1268,23 @@ Epw <- R6::R6Class(classname = "Epw",
         #' try(epw$add(epw$data()), silent = TRUE)
         #' }
         #'
-        add = function(data, realyear = FALSE, name = NULL, start_day_of_week = NULL, after = 0L)
-            epw_add(self, private, data, realyear, name, start_day_of_week, after),
+        add = function(
+            data,
+            realyear = FALSE,
+            name = NULL,
+            start_day_of_week = NULL,
+            after = 0L
+        ) {
+            epw_add(
+                self,
+                private,
+                data,
+                realyear,
+                name,
+                start_day_of_week,
+                after
+            )
+        },
         # }}}
 
         # set {{{
@@ -1233,8 +1338,23 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$set(epw$data())
         #' }
         #'
-        set = function(data, realyear = FALSE, name = NULL, start_day_of_week = NULL, period = 1L)
-            epw_set(self, private, data, realyear, name, start_day_of_week, period),
+        set = function(
+            data,
+            realyear = FALSE,
+            name = NULL,
+            start_day_of_week = NULL,
+            period = 1L
+        ) {
+            epw_set(
+                self,
+                private,
+                data,
+                realyear,
+                name,
+                start_day_of_week,
+                period
+            )
+        },
         # }}}
 
         # del {{{
@@ -1250,8 +1370,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #'
         #' @return The modified `Epw` object itself, invisibly.
         #'
-        del = function(period)
-            epw_del(self, private, period),
+        del = function(period) {
+            epw_del(self, private, period)
+        },
         # }}}
         # }}}
         # }}}
@@ -1273,8 +1394,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$is_unsaved()
         #' }
         #'
-        is_unsaved = function()
-            epw_is_unsaved(self, private),
+        is_unsaved = function() {
+            epw_is_unsaved(self, private)
+        },
         # }}}
 
         # save {{{
@@ -1304,8 +1426,14 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$save(file.path(tempdir(), "weather.epw"), overwrite = TRUE)
         #' }
         #'
-        save = function(path = NULL, overwrite = FALSE, purge = FALSE, format_digit = TRUE)
-            epw_save(self, private, path, overwrite, purge, format_digit),
+        save = function(
+            path = NULL,
+            overwrite = FALSE,
+            purge = FALSE,
+            format_digit = TRUE
+        ) {
+            epw_save(self, private, path, overwrite, purge, format_digit)
+        },
         # }}}
         # }}}
 
@@ -1325,8 +1453,9 @@ Epw <- R6::R6Class(classname = "Epw",
         #' epw$print()
         #' }
         #'
-        print = function()
+        print = function() {
             epw_print(self, private)
+        }
         # }}}
     ),
 
@@ -1353,27 +1482,40 @@ Epw <- R6::R6Class(classname = "Epw",
         idd_env = function() get_priv_env(private$m_idd)$idd_env(),
         idf_env = function() {
             st <- idf_state_get(private$m_idf_env)
-            if (!is.null(st) && is.null(st$log) && is.environment(private$m_log)) {
+            if (
+                !is.null(st) && is.null(st$log) && is.environment(private$m_log)
+            ) {
                 st$log <- private$m_log
             }
             private$m_idf_env
         },
 
         update_idf_env = function(lst) {
-            idf_state_commit(private$m_idf_env,
-                object = lst$object, value = lst$value, reference = lst$reference
+            idf_state_commit(
+                private$m_idf_env,
+                object = lst$object,
+                value = lst$value,
+                reference = lst$reference
             )
         },
 
-        commit_idf_env = function(lst, action = c("modify", "add", "del", "reorder", "none"),
-                                  order_ids = NULL) {
+        commit_idf_env = function(
+            lst,
+            action = c("modify", "add", "del", "reorder", "none"),
+            order_ids = NULL
+        ) {
             idf_commit_result(
-                private$m_idf_env, private$m_log, lst,
-                action = action, order_ids = order_ids
+                private$m_idf_env,
+                private$m_log,
+                lst,
+                action = action,
+                order_ids = order_ids
             )
         },
 
-        deep_clone = function(name, value) epw_deep_clone(self, private, name, value)
+        deep_clone = function(name, value) {
+            epw_deep_clone(self, private, name, value)
+        }
         # }}}
     )
 )
@@ -1435,22 +1577,56 @@ epw_definition <- function(self, private, class) {
 }
 # }}}
 # epw_location {{{
-epw_location <- function(self, private,
-                         city, state_province, country, data_source,
-                         wmo_number, latitude, longitude, time_zone, elevation) {
+epw_location <- function(
+    self,
+    private,
+    city,
+    state_province,
+    country,
+    data_source,
+    wmo_number,
+    latitude,
+    longitude,
+    time_zone,
+    elevation
+) {
     l <- list()
-    if (!missing(city))           l$city           <- city
-    if (!missing(state_province)) l$state_province <- state_province
-    if (!missing(country))        l$country        <- country
-    if (!missing(data_source))    l$data_source    <- data_source
-    if (!missing(wmo_number))     l$wmo_number     <- wmo_number
-    if (!missing(latitude))       l$latitude       <- latitude
-    if (!missing(longitude))      l$longitude      <- longitude
-    if (!missing(time_zone))      l$time_zone      <- time_zone
-    if (!missing(elevation))      l$elevation      <- elevation
+    if (!missing(city)) {
+        l$city <- city
+    }
+    if (!missing(state_province)) {
+        l$state_province <- state_province
+    }
+    if (!missing(country)) {
+        l$country <- country
+    }
+    if (!missing(data_source)) {
+        l$data_source <- data_source
+    }
+    if (!missing(wmo_number)) {
+        l$wmo_number <- wmo_number
+    }
+    if (!missing(latitude)) {
+        l$latitude <- latitude
+    }
+    if (!missing(longitude)) {
+        l$longitude <- longitude
+    }
+    if (!missing(time_zone)) {
+        l$time_zone <- time_zone
+    }
+    if (!missing(elevation)) {
+        l$elevation <- elevation
+    }
 
     if (length(l)) {
-        idf_set(self, private, ..(EPW_CLASS$location) := l, .default = FALSE, .empty = TRUE)
+        idf_set(
+            self,
+            private,
+            ..(EPW_CLASS$location) := l,
+            .default = FALSE,
+            .empty = TRUE
+        )
     }
 
     parse_epw_header_location(private$idd_env(), private$idf_env())
@@ -1460,76 +1636,76 @@ epw_location <- function(self, private,
 epw_design_condition <- function(self, private) {
     # short names {{{
     nm <- c(
-        "n",                                               # [2] int
-        "source",                                          # [3] chr
-        "empty_separator",                                 # [4] chr
-        "heating",                                         # [5] chr
-        "coldest_month",                                   # [6] int
-        "heating_db_99.6",                                 # [7] dbl
-        "heating_db_99.0",                                 # [8] dbl
-        "humidification_dp_99.6",                          # [9] dbl
-        "humidification_hr_99.6",                          #[10] dbl
-        "humidification_mcdb_99.6",                        #[11] dbl
-        "humidification_dp_99.0",                          #[12] dbl
-        "humidification_hr_99.0",                          #[13] dbl
-        "humidification_mcdb_99.0",                        #[14] dbl
-        "coldest_month_ws_0.4",                            #[15] dbl
-        "coldest_month_mcdb_0.4",                          #[16] dbl
-        "coldest_month_ws_1.0",                            #[17] dbl
-        "coldest_month_mcdb_1.0",                          #[18] dbl
-        "mcws_99.6_db",                                    #[19] dbl
-        "pcwd_99.6_db",                                    #[20] dbl
-        "wsf",                                             #[21] dbl
-        "cooling",                                         #[22] chr
-        "hotest_month",                                    #[23] int
-        "hotest_month_db_range",                           #[24] dbl
-        "cooling_db_0.4",                                  #[25] dbl
-        "cooling_mcwb_0.4",                                #[26] dbl
-        "cooling_db_1.0",                                  #[27] dbl
-        "cooling_mcwb_1.0",                                #[28] dbl
-        "cooling_db_2.0",                                  #[29] dbl
-        "cooling_mcwb_2.0",                                #[30] dbl
-        "evaporation_wb_0.4",                              #[31] dbl
-        "evaporation_mcdb_0.4",                            #[32] dbl
-        "evaporation_wb_1.0",                              #[33] dbl
-        "evaporation_mcdb_1.0",                            #[34] dbl
-        "evaporation_wb_2.0",                              #[35] dbl
-        "evaporation_mcdb_2.0",                            #[36] dbl
-        "mcws_0.4_db",                                     #[37] dbl
-        "pcwd_0.4_db",                                     #[38] dbl
-        "dehumification_dp_0.4",                           #[39] dbl
-        "dehumification_hr_0.4",                           #[40] dbl
-        "dehumification_mcdb_0.4",                         #[41] dbl
-        "dehumification_dp_1.0",                           #[42] dbl
-        "dehumification_hr_1.0",                           #[43] dbl
-        "dehumification_mcdb_1.0",                         #[44] dbl
-        "dehumification_dp_2.0",                           #[45] dbl
-        "dehumification_hr_2.0",                           #[46] dbl
-        "dehumification_mcdb_2.0",                         #[47] dbl
-        "enthalpy_0.4",                                    #[48] dbl
-        "mcdb_0.4",                                        #[49] dbl
-        "enthalpy_1.0",                                    #[50] dbl
-        "mcdb_1.0",                                        #[51] dbl
-        "enthalpy_2.0",                                    #[52] dbl
-        "mcdb_2.0",                                        #[53] dbl
-        "hours_8_to_4_12.8_20.6",                          #[54] dbl
-        "extremes",                                        #[55] chr
-        "extreme_annual_ws_1.0",                           #[56] dbl
-        "extreme_annual_ws_2.5",                           #[57] dbl
-        "extreme_annual_ws_5.0",                           #[58] dbl
-        "extreme_max_wb",                                  #[59] dbl
-        "extreme_annual_db_mean_min",                      #[60] dbl
-        "extreme_annual_db_mean_max",                      #[61] dbl
-        "extreme_annual_db_sd_min",                        #[62] dbl
-        "extreme_annual_db_sd_max",                        #[63] dbl
-        "5_year_return_period_values_of_extreme_db_min",   #[64] dbl
-        "5_year_return_period_values_of_extreme_db_max",   #[65] dbl
-        "10_year_return_period_values_of_extreme_db_min",  #[66] dbl
-        "10_year_return_period_values_of_extreme_db_max",  #[67] dbl
-        "20_year_return_period_values_of_extreme_db_min",  #[68] dbl
-        "20_year_return_period_values_of_extreme_db_max",  #[69] dbl
-        "50_year_return_period_values_of_extreme_db_min",  #[70] dbl
-        "50_year_return_period_values_of_extreme_db_max"   #[71] dbl
+        "n", # [2] int
+        "source", # [3] chr
+        "empty_separator", # [4] chr
+        "heating", # [5] chr
+        "coldest_month", # [6] int
+        "heating_db_99.6", # [7] dbl
+        "heating_db_99.0", # [8] dbl
+        "humidification_dp_99.6", # [9] dbl
+        "humidification_hr_99.6", #[10] dbl
+        "humidification_mcdb_99.6", #[11] dbl
+        "humidification_dp_99.0", #[12] dbl
+        "humidification_hr_99.0", #[13] dbl
+        "humidification_mcdb_99.0", #[14] dbl
+        "coldest_month_ws_0.4", #[15] dbl
+        "coldest_month_mcdb_0.4", #[16] dbl
+        "coldest_month_ws_1.0", #[17] dbl
+        "coldest_month_mcdb_1.0", #[18] dbl
+        "mcws_99.6_db", #[19] dbl
+        "pcwd_99.6_db", #[20] dbl
+        "wsf", #[21] dbl
+        "cooling", #[22] chr
+        "hotest_month", #[23] int
+        "hotest_month_db_range", #[24] dbl
+        "cooling_db_0.4", #[25] dbl
+        "cooling_mcwb_0.4", #[26] dbl
+        "cooling_db_1.0", #[27] dbl
+        "cooling_mcwb_1.0", #[28] dbl
+        "cooling_db_2.0", #[29] dbl
+        "cooling_mcwb_2.0", #[30] dbl
+        "evaporation_wb_0.4", #[31] dbl
+        "evaporation_mcdb_0.4", #[32] dbl
+        "evaporation_wb_1.0", #[33] dbl
+        "evaporation_mcdb_1.0", #[34] dbl
+        "evaporation_wb_2.0", #[35] dbl
+        "evaporation_mcdb_2.0", #[36] dbl
+        "mcws_0.4_db", #[37] dbl
+        "pcwd_0.4_db", #[38] dbl
+        "dehumification_dp_0.4", #[39] dbl
+        "dehumification_hr_0.4", #[40] dbl
+        "dehumification_mcdb_0.4", #[41] dbl
+        "dehumification_dp_1.0", #[42] dbl
+        "dehumification_hr_1.0", #[43] dbl
+        "dehumification_mcdb_1.0", #[44] dbl
+        "dehumification_dp_2.0", #[45] dbl
+        "dehumification_hr_2.0", #[46] dbl
+        "dehumification_mcdb_2.0", #[47] dbl
+        "enthalpy_0.4", #[48] dbl
+        "mcdb_0.4", #[49] dbl
+        "enthalpy_1.0", #[50] dbl
+        "mcdb_1.0", #[51] dbl
+        "enthalpy_2.0", #[52] dbl
+        "mcdb_2.0", #[53] dbl
+        "hours_8_to_4_12.8_20.6", #[54] dbl
+        "extremes", #[55] chr
+        "extreme_annual_ws_1.0", #[56] dbl
+        "extreme_annual_ws_2.5", #[57] dbl
+        "extreme_annual_ws_5.0", #[58] dbl
+        "extreme_max_wb", #[59] dbl
+        "extreme_annual_db_mean_min", #[60] dbl
+        "extreme_annual_db_mean_max", #[61] dbl
+        "extreme_annual_db_sd_min", #[62] dbl
+        "extreme_annual_db_sd_max", #[63] dbl
+        "5_year_return_period_values_of_extreme_db_min", #[64] dbl
+        "5_year_return_period_values_of_extreme_db_max", #[65] dbl
+        "10_year_return_period_values_of_extreme_db_min", #[66] dbl
+        "10_year_return_period_values_of_extreme_db_max", #[67] dbl
+        "20_year_return_period_values_of_extreme_db_min", #[68] dbl
+        "20_year_return_period_values_of_extreme_db_max", #[69] dbl
+        "50_year_return_period_values_of_extreme_db_min", #[70] dbl
+        "50_year_return_period_values_of_extreme_db_max" #[71] dbl
     )
     # }}}
 
@@ -1541,12 +1717,17 @@ epw_design_condition <- function(self, private) {
         nm <- nm[-59L]
     }
 
-    val <- parse_epw_header_design(private$idd_env(), private$idf_env(), strict = TRUE)$value
+    val <- parse_epw_header_design(
+        private$idd_env(),
+        private$idf_env(),
+        strict = TRUE
+    )$value
     setattr(val, "names", nm)
 
     ind <- match(c("heating", "cooling", "extremes"), nm)
 
-    list(source = val$source,
+    list(
+        source = val$source,
         heating = val[seq(ind[1L] + 1L, ind[2L] - 1L)],
         cooling = val[seq(ind[2L] + 1L, ind[3L] - 1L)],
         extremes = val[seq(ind[3L] + 1L, length(val))]
@@ -1555,7 +1736,11 @@ epw_design_condition <- function(self, private) {
 # }}}
 # epw_typical_extreme_period {{{
 epw_typical_extreme_period <- function(self, private) {
-    parse_epw_header_typical(private$idd_env(), private$idf_env(), strict = TRUE)
+    parse_epw_header_typical(
+        private$idd_env(),
+        private$idf_env(),
+        strict = TRUE
+    )
 }
 # }}}
 # epw_ground_temperature {{{
@@ -1566,17 +1751,29 @@ epw_ground_temperature <- function(self, private) {
 # epw_holiday {{{
 epw_holiday <- function(self, private, leapyear, dst, holiday) {
     if (missing(leapyear) && missing(dst) && missing(holiday)) {
-        return(get_epw_header_holiday(private$idd_env(), private$idf_env(), copy_dt = TRUE))
+        return(get_epw_header_holiday(
+            private$idd_env(),
+            private$idf_env(),
+            copy_dt = TRUE
+        ))
     }
 
-    hol <- get_epw_header_holiday(private$idd_env(), private$idf_env(), copy_dt = FALSE)
+    hol <- get_epw_header_holiday(
+        private$idd_env(),
+        private$idf_env(),
+        copy_dt = FALSE
+    )
     l <- list()
 
     if (!missing(leapyear)) {
         assert_flag(leapyear)
         l$"..1" <- if (leapyear) "Yes" else "No"
 
-        period <- get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = FALSE)
+        period <- get_epw_header_period(
+            private$idd_env(),
+            private$idf_env(),
+            copy_dt = FALSE
+        )
 
         # note that parsed start and end day in data period can only be
         # either md or ymd type
@@ -1591,24 +1788,41 @@ epw_holiday <- function(self, private, leapyear, dst, holiday) {
         if (hol$leapyear && !leapyear) {
             for (i in seq_along(s)) {
                 # in case ymd format that spans multiple years
-                feb29 <- lubridate::make_date(c(lubridate::year(s[i]) : lubridate::year(e[i])), 2, 29)
+                feb29 <- lubridate::make_date(
+                    c(lubridate::year(s[i]):lubridate::year(e[i])),
+                    2,
+                    29
+                )
                 # for case [2007-01-01, 2009-01-01]
                 feb29 <- feb29[!is.na(feb29)]
 
                 # if February exists in the data
                 if (any(s[i] <= feb29 & feb29 <= e[i])) {
-                    abort(paste0("Failed to change leap year indicator to ", leapyear, ", ",
-                        "because data period ",
-                        period$period[i, paste0("#", index, " ", surround(name))],
-                        " contains weather data of February 29th [", s[i], ", ", e[i], "]."
-                    ), "epw_header")
+                    abort(
+                        paste0(
+                            "Failed to change leap year indicator to ",
+                            leapyear,
+                            ", ",
+                            "because data period ",
+                            period$period[
+                                i,
+                                paste0("#", index, " ", surround(name))
+                            ],
+                            " contains weather data of February 29th [",
+                            s[i],
+                            ", ",
+                            e[i],
+                            "]."
+                        ),
+                        "epw_header"
+                    )
                 }
             }
 
-        # current is non-leap year but want to change to leap year
-        # for md type, it is ok to change only if that period does not
-        # across Feb, e.g. [01/02, 02/28], [03/01, 12/31]
-        # for ymd type, it is always OK
+            # current is non-leap year but want to change to leap year
+            # for md type, it is ok to change only if that period does not
+            # across Feb, e.g. [01/02, 02/28], [03/01, 12/31]
+            # for ymd type, it is always OK
         } else if (!hol$leapyear && leapyear) {
             is_md <- is_epwdate_type(s, "md")
             if (any(is_md)) {
@@ -1616,14 +1830,31 @@ epw_holiday <- function(self, private, leapyear, dst, holiday) {
                 e_md <- e[is_md]
                 for (i in seq_along(s_md)) {
                     # in case ymd format that spans multiple years
-                    feb28 <- lubridate::make_date(lubridate::year(s_md[i]), 2L, 28L)
+                    feb28 <- lubridate::make_date(
+                        lubridate::year(s_md[i]),
+                        2L,
+                        28L
+                    )
 
                     if (!all(e_md[i] <= feb28 | feb28 <= s_md[i])) {
-                        abort(paste0("Failed to change leap year indicator to ", leapyear, ", ",
-                            "because data period ",
-                            period$period[is_md][i, paste0("#", index, " ", surround(name))],
-                            " contains weather data of February 29th [", s_md[i], ", ", e_md[i], "]."
-                        ), "epw_header")
+                        abort(
+                            paste0(
+                                "Failed to change leap year indicator to ",
+                                leapyear,
+                                ", ",
+                                "because data period ",
+                                period$period[is_md][
+                                    i,
+                                    paste0("#", index, " ", surround(name))
+                                ],
+                                " contains weather data of February 29th [",
+                                s_md[i],
+                                ", ",
+                                e_md[i],
+                                "]."
+                            ),
+                            "epw_header"
+                        )
                     }
                 }
             }
@@ -1631,7 +1862,11 @@ epw_holiday <- function(self, private, leapyear, dst, holiday) {
     }
 
     if (!missing(dst)) {
-        dst <- assert_vector(as.character(dst), len = 2L, .var.name = "Daylight saving time")
+        dst <- assert_vector(
+            as.character(dst),
+            len = 2L,
+            .var.name = "Daylight saving time"
+        )
         dst <- epw_date(dst)
 
         # make it possible for directly giving Date-Time object
@@ -1648,23 +1883,45 @@ epw_holiday <- function(self, private, leapyear, dst, holiday) {
         assert_list(holiday, len = 2L)
         assert_names(names(holiday), must.include = c("name", "day"))
 
-        holiday <- as.list(unlist(data.table::transpose(as.data.table(holiday))))
+        holiday <- as.list(unlist(data.table::transpose(as.data.table(
+            holiday
+        ))))
         setattr(holiday, "names", paste0("..", 4 + seq_along(holiday)))
         l <- c(l, holiday)
-        l$"Number of Holidays" <- length(holiday)/2L
+        l$"Number of Holidays" <- length(holiday) / 2L
     }
 
     # store current values in case error occur in later procedures
-    obj <- get_idf_object(private$idd_env(), private$idf_env(), EPW_CLASS$holiday)
-    val <- get_idf_value(private$idd_env(), private$idf_env(), EPW_CLASS$holiday)
+    obj <- get_idf_object(
+        private$idd_env(),
+        private$idf_env(),
+        EPW_CLASS$holiday
+    )
+    val <- get_idf_value(
+        private$idd_env(),
+        private$idf_env(),
+        EPW_CLASS$holiday
+    )
     # store save status
     unsaved <- private$m_log$unsaved
 
-    idf_set(self, private, ..(EPW_CLASS$holiday) := l, .default = FALSE, .empty = TRUE)
+    idf_set(
+        self,
+        private,
+        ..(EPW_CLASS$holiday) := l,
+        .default = FALSE,
+        .empty = TRUE
+    )
 
     withCallingHandlers(
-        get_epw_header_holiday(private$idd_env(), private$idf_env(), copy_dt = TRUE),
-        eplusr_warning_epw_header_num_field = function(w) invokeRestart("muffleWarning"),
+        get_epw_header_holiday(
+            private$idd_env(),
+            private$idf_env(),
+            copy_dt = TRUE
+        ),
+        eplusr_warning_epw_header_num_field = function(w) {
+            invokeRestart("muffleWarning")
+        },
         eplusr_error_parse_epw_header = function(e) {
             # restore header value
             env <- private$idf_env()
@@ -1683,7 +1940,11 @@ epw_holiday <- function(self, private, leapyear, dst, holiday) {
 # epw_comment {{{
 #' @importFrom checkmate assert_string
 epw_comment <- function(self, private, index = 1L, comment) {
-    val <- get_idf_value(private$idd_env(), private$idf_env(), EPW_CLASS[[paste0("comment", index)]])
+    val <- get_idf_value(
+        private$idd_env(),
+        private$idf_env(),
+        EPW_CLASS[[paste0("comment", index)]]
+    )
 
     if (missing(comment)) {
         if (is.na(val$value_chr)) return(NULL) else return(val$value_chr)
@@ -1721,33 +1982,60 @@ epw_comment2 <- function(self, private, comment) {
 # }}}
 # epw_num_period {{{
 epw_num_period <- function(self, private) {
-    as.double(nrow(get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = FALSE)$period))
+    as.double(nrow(
+        get_epw_header_period(
+            private$idd_env(),
+            private$idf_env(),
+            copy_dt = FALSE
+        )$period
+    ))
 }
 # }}}
 # epw_interval {{{
 epw_interval <- function(self, private) {
-    get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = FALSE)$interval
+    get_epw_header_period(
+        private$idd_env(),
+        private$idf_env(),
+        copy_dt = FALSE
+    )$interval
 }
 # }}}
 # epw_period {{{
 epw_period <- function(self, private, period, name, start_day_of_week) {
-    p <- get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = TRUE)
+    p <- get_epw_header_period(
+        private$idd_env(),
+        private$idf_env(),
+        copy_dt = TRUE
+    )
 
     if (!missing(period)) {
         period <- assert_count(period, coerce = TRUE)
         if (period > nrow(p$period)) {
-            abort(paste0("Invalid data period index found. EPW contains only ",
-                nrow(p$period), " data period(s) but ", surround(period), " is specified."
-                ), "epw_data_period_index"
+            abort(
+                paste0(
+                    "Invalid data period index found. EPW contains only ",
+                    nrow(p$period),
+                    " data period(s) but ",
+                    surround(period),
+                    " is specified."
+                ),
+                "epw_data_period_index"
             )
         }
     }
 
     l <- list()
-    if (!missing(name)) l[sprintf("Data Period %i Name/Description", period)] <- name
+    if (!missing(name)) {
+        l[sprintf("Data Period %i Name/Description", period)] <- name
+    }
     if (!missing(start_day_of_week)) {
-        if (!is.na(wd <- get_epw_wday(start_day_of_week, TRUE))) start_day_of_week <- wd
-        l[sprintf("Data Period %i Start Day of Week", period)] <- start_day_of_week
+        if (!is.na(wd <- get_epw_wday(start_day_of_week, TRUE))) {
+            start_day_of_week <- wd
+        }
+        l[sprintf(
+            "Data Period %i Start Day of Week",
+            period
+        )] <- start_day_of_week
     }
 
     if (!length(l)) {
@@ -1755,16 +2043,32 @@ epw_period <- function(self, private, period, name, start_day_of_week) {
     }
 
     # store current values in case error occur in later procedures
-    obj <- get_idf_object(private$idd_env(), private$idf_env(), EPW_CLASS$period)
+    obj <- get_idf_object(
+        private$idd_env(),
+        private$idf_env(),
+        EPW_CLASS$period
+    )
     val <- get_idf_value(private$idd_env(), private$idf_env(), EPW_CLASS$period)
     # store save status
     unsaved <- private$m_log$unsaved
 
-    idf_set(self, private, ..(EPW_CLASS$period) := l, .default = FALSE, .empty = TRUE)
+    idf_set(
+        self,
+        private,
+        ..(EPW_CLASS$period) := l,
+        .default = FALSE,
+        .empty = TRUE
+    )
 
     withCallingHandlers(
-        get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = TRUE)$period[period],
-        eplusr_warning_epw_header_num_field = function(w) invokeRestart("muffleWarning"),
+        get_epw_header_period(
+            private$idd_env(),
+            private$idf_env(),
+            copy_dt = TRUE
+        )$period[period],
+        eplusr_warning_epw_header_num_field = function(w) {
+            invokeRestart("muffleWarning")
+        },
         eplusr_error_parse_epw_header = function(e) {
             # restore header value
             env <- private$idf_env()
@@ -1801,41 +2105,87 @@ epw_range_valid <- function(self, private) {
 }
 # }}}
 # epw_fill_action {{{
-epw_fill_action <- function(self, private, type = c("missing", "out_of_range")) {
+epw_fill_action <- function(
+    self,
+    private,
+    type = c("missing", "out_of_range")
+) {
     get_epw_data_fill_action(match.arg(type))
 }
 # }}}
 # epw_data {{{
-epw_data <- function(self, private, period = 1L, start_year = NULL, align_wday = TRUE,
-                     tz = "UTC", update = FALSE, line = FALSE) {
-    d <- get_epw_data(private$idd_env(), private$idf_env(), private$m_data,
-        private$m_log$matched, period, start_year, align_wday, tz, update)
+epw_data <- function(
+    self,
+    private,
+    period = 1L,
+    start_year = NULL,
+    align_wday = TRUE,
+    tz = "UTC",
+    update = FALSE,
+    line = FALSE
+) {
+    d <- get_epw_data(
+        private$idd_env(),
+        private$idf_env(),
+        private$m_data,
+        private$m_log$matched,
+        period,
+        start_year,
+        align_wday,
+        tz,
+        update
+    )
 
     assert_flag(line)
 
-    if (!line) set(d, NULL, "line", NULL)
+    if (!line) {
+        set(d, NULL, "line", NULL)
+    }
     d[]
 }
 # }}}
 # epw_abnormal_data {{{
-epw_abnormal_data <- function(self, private, period = 1L, cols = NULL,
-                              keep_all = TRUE, type = c("both", "missing", "out_of_range")) {
-    get_epw_data_abnormal(private$idd_env(), private$idf_env(), private$m_data,
-        private$m_log$matched, period, cols, keep_all, type)
+epw_abnormal_data <- function(
+    self,
+    private,
+    period = 1L,
+    cols = NULL,
+    keep_all = TRUE,
+    type = c("both", "missing", "out_of_range")
+) {
+    get_epw_data_abnormal(
+        private$idd_env(),
+        private$idf_env(),
+        private$m_data,
+        private$m_log$matched,
+        period,
+        cols,
+        keep_all,
+        type
+    )
 }
 # }}}
 # epw_redundant_data {{{
 epw_redundant_data <- function(self, private) {
-    get_epw_data_redundant(private$idd_env(), private$idf_env(), private$m_data, private$m_log$matched)
+    get_epw_data_redundant(
+        private$idd_env(),
+        private$idf_env(),
+        private$m_data,
+        private$m_log$matched
+    )
 }
 # }}}
 # epw_make_na {{{
 #' @importFrom checkmate assert_flag
 epw_make_na <- function(self, private, missing = FALSE, out_of_range = FALSE) {
-    if (!missing && !out_of_range) return(invisible(self))
+    if (!missing && !out_of_range) {
+        return(invisible(self))
+    }
     if (missing) {
         if (private$m_log$miss_na) {
-            verbose_info("Missing values have been already converted to NAs before. Skip...")
+            verbose_info(
+                "Missing values have been already converted to NAs before. Skip..."
+            )
             missing <- FALSE
         } else {
             private$m_log$miss_na <- TRUE
@@ -1844,32 +2194,50 @@ epw_make_na <- function(self, private, missing = FALSE, out_of_range = FALSE) {
     }
     if (out_of_range) {
         if (private$m_log$range_na) {
-            verbose_info("Out-of-range values have been already converted to NAs before. Skip...")
+            verbose_info(
+                "Out-of-range values have been already converted to NAs before. Skip..."
+            )
             out_of_range <- FALSE
         } else {
             private$m_log$range_na <- TRUE
             private$m_log$range_filled <- FALSE
         }
     }
-    private$m_data <- make_epw_data_na(private$idd_env(), private$idf_env(), private$m_data,
-        private$m_log$matched, period = NULL, missing = missing, out_of_range = out_of_range
+    private$m_data <- make_epw_data_na(
+        private$idd_env(),
+        private$idf_env(),
+        private$m_data,
+        private$m_log$matched,
+        period = NULL,
+        missing = missing,
+        out_of_range = out_of_range
     )
     invisible(self)
 }
 # }}}
 # epw_fill_abnormal {{{
 #' @importFrom checkmate assert_flag
-epw_fill_abnormal <- function(self, private, missing = FALSE, out_of_range = FALSE, special = FALSE) {
+epw_fill_abnormal <- function(
+    self,
+    private,
+    missing = FALSE,
+    out_of_range = FALSE,
+    special = FALSE
+) {
     assert_flag(missing)
     assert_flag(out_of_range)
     assert_flag(special)
 
-    if (!missing && !out_of_range) return(invisible(self))
+    if (!missing && !out_of_range) {
+        return(invisible(self))
+    }
 
     miss_na <- private$m_log$miss_na
     if (missing) {
         if (private$m_log$miss_filled) {
-            verbose_info("Missing values have been already filled before. Skip...")
+            verbose_info(
+                "Missing values have been already filled before. Skip..."
+            )
             missing <- FALSE
         } else {
             private$m_log$miss_filled <- TRUE
@@ -1881,7 +2249,9 @@ epw_fill_abnormal <- function(self, private, missing = FALSE, out_of_range = FAL
     range_na <- private$m_log$range_na
     if (out_of_range) {
         if (private$m_log$range_filled) {
-            verbose_info("Out-of-range values have been already filled before. Skip...")
+            verbose_info(
+                "Out-of-range values have been already filled before. Skip..."
+            )
             out_of_range <- FALSE
         } else {
             private$m_log$range_filled <- TRUE
@@ -1891,9 +2261,17 @@ epw_fill_abnormal <- function(self, private, missing = FALSE, out_of_range = FAL
     }
 
     private$m_data <- fill_epw_data_abnormal(
-        private$idd_env(), private$idf_env(), private$m_data,
-        private$m_log$matched, NULL, NULL, missing, out_of_range, special,
-        private$m_log$miss_na, private$m_log$range_na
+        private$idd_env(),
+        private$idf_env(),
+        private$m_data,
+        private$m_log$matched,
+        NULL,
+        NULL,
+        missing,
+        out_of_range,
+        special,
+        private$m_log$miss_na,
+        private$m_log$range_na
     )
 
     # have to update na status after filling, as it was used when doing filling
@@ -1930,7 +2308,11 @@ epw_purge <- function(self, private) {
     if (private$m_log$purged) {
         verbose_info("Redundant data has already been purged before. Skip...")
     } else {
-        purged <- purge_epw_data_redundant(private$idf_env(), private$m_data, private$m_log$matched)
+        purged <- purge_epw_data_redundant(
+            private$idf_env(),
+            private$m_data,
+            private$m_log$matched
+        )
         if (nrow(purged$data) != nrow(private$m_data)) {
             private$log_unsaved()
             private$log_new_uuid()
@@ -1943,20 +2325,33 @@ epw_purge <- function(self, private) {
 # }}}
 # epw_align_data_status {{{
 epw_align_data_status <- function(self, private, data, period = NULL) {
-    data <- make_epw_data_na(private$idd_env(), private$idf_env(), data, private$m_log$matched,
-        period, missing = private$m_log$miss_na, out_of_range = private$m_log$range_na
+    data <- make_epw_data_na(
+        private$idd_env(),
+        private$idf_env(),
+        data,
+        private$m_log$matched,
+        period,
+        missing = private$m_log$miss_na,
+        out_of_range = private$m_log$range_na
     )
 
     data <- fill_epw_data_abnormal(
-        private$idd_env(), private$idf_env(), data,
-        private$m_log$matched, period, NULL,
+        private$idd_env(),
+        private$idf_env(),
+        data,
+        private$m_log$matched,
+        period,
+        NULL,
         private$m_log$miss_filled,
         private$m_log$range_filled,
         private$m_log$miss_filled_special && private$m_log$range_filled_special,
-        private$m_log$miss_na, private$m_log$range_na
+        private$m_log$miss_na,
+        private$m_log$range_na
     )
 
-    if (private$m_log$unit) data <- add_epw_data_unit(private$idd_env(), data)
+    if (private$m_log$unit) {
+        data <- add_epw_data_unit(private$idd_env(), data)
+    }
 
     data
 }
@@ -1965,23 +2360,47 @@ epw_align_data_status <- function(self, private, data, period = NULL) {
 format_epw_period_info <- function(period) {
     fmt <- format(period)
     header <- names(period)
-    width <- pmax(nchar(header, type = "width"), apply(fmt, 2L, function(x) max(nchar(x, type = "width"))))
+    width <- pmax(
+        nchar(header, type = "width"),
+        apply(fmt, 2L, function(x) max(nchar(x, type = "width")))
+    )
 
     lines <- c(
         paste0(rpad(header, width = width), collapse = " "),
-        vapply(seq_len(nrow(fmt)), function(i) {
-            paste0(rpad(fmt[i, ], width = width), collapse = " ")
-        }, character(1L), USE.NAMES = FALSE)
+        vapply(
+            seq_len(nrow(fmt)),
+            function(i) {
+                paste0(rpad(fmt[i, ], width = width), collapse = " ")
+            },
+            character(1L),
+            USE.NAMES = FALSE
+        )
     )
 
     paste0(lines, collapse = "\n")
 }
 # }}}
 # epw_add {{{
-epw_add <- function(self, private, data, realyear = FALSE, name = NULL,
-                     start_day_of_week = NULL, after = 0L) {
-    lst <- add_epw_data(private$idd_env(), private$idf_env(), private$m_data, private$m_log$matched,
-        data, realyear, name, start_day_of_week, after)
+epw_add <- function(
+    self,
+    private,
+    data,
+    realyear = FALSE,
+    name = NULL,
+    start_day_of_week = NULL,
+    after = 0L
+) {
+    lst <- add_epw_data(
+        private$idd_env(),
+        private$idf_env(),
+        private$m_data,
+        private$m_log$matched,
+        data,
+        realyear,
+        name,
+        start_day_of_week,
+        after
+    )
 
     lst$data <- epw_align_data_status(self, private, lst$data, lst$period)
     private$m_data <- lst$data
@@ -1994,10 +2413,13 @@ epw_add <- function(self, private, data, realyear = FALSE, name = NULL,
                 " " = paste0(index, ": "),
                 Name = name,
                 `StartDayOfWeek` = start_day_of_week,
-                `StartDay` = start_day, `EndDay` = end_day)
+                `StartDay` = start_day,
+                `EndDay` = end_day
+            )
         ]
 
-        verbose_info("New data period has been added successfully:\n\n",
+        verbose_info(
+            "New data period has been added successfully:\n\n",
             format_epw_period_info(period_dt),
             class = "epw_period"
         )
@@ -2010,10 +2432,25 @@ epw_add <- function(self, private, data, realyear = FALSE, name = NULL,
 }
 # }}}
 # epw_set {{{
-epw_set <- function(self, private, data, realyear = FALSE, name = NULL,
-                     start_day_of_week = NULL, period = 1L) {
-    lst <- set_epw_data(private$idd_env(), private$idf_env(), private$m_data,
-        private$m_log$matched, data, realyear, name, start_day_of_week, period
+epw_set <- function(
+    self,
+    private,
+    data,
+    realyear = FALSE,
+    name = NULL,
+    start_day_of_week = NULL,
+    period = 1L
+) {
+    lst <- set_epw_data(
+        private$idd_env(),
+        private$idf_env(),
+        private$m_data,
+        private$m_log$matched,
+        data,
+        realyear,
+        name,
+        start_day_of_week,
+        period
     )
 
     lst$data <- epw_align_data_status(self, private, lst$data, lst$period)
@@ -2028,10 +2465,14 @@ epw_set <- function(self, private, data, realyear = FALSE, name = NULL,
                 " " = paste0(index, ": "),
                 Name = name,
                 `StartDayOfWeek` = start_day_of_week,
-                `StartDay` = start_day, `EndDay` = end_day)
+                `StartDay` = start_day,
+                `EndDay` = end_day
+            )
         ]
 
-        verbose_info("Data period ", paste0("#", lst$period),
+        verbose_info(
+            "Data period ",
+            paste0("#", lst$period),
             " has been replaced with input data.\n\n",
             format_epw_period_info(period_dt),
             class = "epw_period"
@@ -2045,9 +2486,17 @@ epw_set <- function(self, private, data, realyear = FALSE, name = NULL,
 # }}}
 # epw_del {{{
 epw_del <- function(self, private, period) {
-    lst <- del_epw_data(private$idd_env(), private$idf_env(), private$m_data, private$m_log$matched, period)
+    lst <- del_epw_data(
+        private$idd_env(),
+        private$idf_env(),
+        private$m_data,
+        private$m_log$matched,
+        period
+    )
 
-    if (in_verbose()) p <- self$period()
+    if (in_verbose()) {
+        p <- self$period()
+    }
 
     private$m_data <- lst$data
     private$m_log$matched <- lst$matched
@@ -2059,10 +2508,14 @@ epw_del <- function(self, private, period) {
                 " " = paste0(index, ": "),
                 Name = name,
                 `StartDayOfWeek` = start_day_of_week,
-                `StartDay` = start_day, `EndDay` = end_day)
+                `StartDay` = start_day,
+                `EndDay` = end_day
+            )
         ]
 
-        verbose_info("Data period ", paste0("#", lst$period),
+        verbose_info(
+            "Data period ",
+            paste0("#", lst$period),
             " has been successfully deleted:\n\n",
             format_epw_period_info(period_dt),
             class = "epw_period"
@@ -2080,26 +2533,47 @@ epw_is_unsaved <- function(self, private) {
 }
 # }}}
 # epw_save {{{
-epw_save <- function(self, private, path = NULL, overwrite = FALSE, purge = FALSE, format_digit = TRUE) {
+epw_save <- function(
+    self,
+    private,
+    path = NULL,
+    overwrite = FALSE,
+    purge = FALSE,
+    format_digit = TRUE
+) {
     if (is.null(path)) {
         if (is.null(private$m_path)) {
-            abort("The Epw object is not created from local file. Please give the path to save.", "epw_not_local")
+            abort(
+                "The Epw object is not created from local file. Please give the path to save.",
+                "epw_not_local"
+            )
         } else {
             path <- private$m_path
         }
     }
 
     assert_string(path)
-    if (!has_ext(path, "epw")) abort("'path' should have an file extension of 'epw'", "epw_save_ext")
+    if (!has_ext(path, "epw")) {
+        abort("'path' should have an file extension of 'epw'", "epw_save_ext")
+    }
     assert_flag(overwrite)
     assert_flag(purge)
 
     # fill all NAs with missing code
-    fill <- if (!private$m_log$miss_filled || !private$m_log$range_filled) TRUE else FALSE
+    fill <- if (!private$m_log$miss_filled || !private$m_log$range_filled) {
+        TRUE
+    } else {
+        FALSE
+    }
 
     p <- save_epw_file(
-        private$idd_env(), private$idf_env(), private$m_data, private$m_log$matched,
-        path, overwrite, fmt_digit = format_digit,
+        private$idd_env(),
+        private$idf_env(),
+        private$m_data,
+        private$m_log$matched,
+        path,
+        overwrite,
+        fmt_digit = format_digit,
         fill = fill,
         missing = private$m_log$miss_filled,
         out_of_range = private$m_log$range_filled,
@@ -2124,11 +2598,23 @@ epw_print <- function(self, private) {
 
     cli::cat_rule("Data Periods")
 
-    period <- get_epw_header_period(private$idd_env(), private$idf_env(), copy_dt = FALSE)
-    print(period$period[,
-       list(Name = name,
-        `StartDayOfWeek` = get_epw_wday(start_day_of_week, label = TRUE),
-        `StartDay` = start_day, `EndDay` = end_day)],
+    period <- get_epw_header_period(
+        private$idd_env(),
+        private$idf_env(),
+        copy_dt = FALSE
+    )
+    print(
+        period$period[,
+            list(
+                Name = name,
+                `StartDayOfWeek` = get_epw_wday(
+                    start_day_of_week,
+                    label = TRUE
+                ),
+                `StartDay` = start_day,
+                `EndDay` = end_day
+            )
+        ],
         class = FALSE
     )
 
@@ -2159,13 +2645,389 @@ format.Epw <- function(x, ...) {
 
 #' @export
 `==.Epw` <- function(e1, e2) {
-    if (!is_epw(e2)) return(FALSE)
+    if (!is_epw(e2)) {
+        return(FALSE)
+    }
     identical(get_priv_env(e1)$uuid(), get_priv_env(e2)$uuid())
 }
 
 #' @export
 `!=.Epw` <- function(e1, e2) {
     Negate(`==.Epw`)(e1, e2)
+}
+# }}}
+
+# Weather station database cache & loader {{{
+WEATHER_DB_DEFAULT_URL <- paste0(
+    "https://github.com/hongyuanjia/eplusr/releases/download/",
+    "weather-db/weather_db.rds"
+)
+
+WEATHER_DB_REQUIRED_COLS <- c(
+    "title",
+    "location",
+    "state_province",
+    "country",
+    "wmo_region",
+    "wmo_number",
+    "source_type",
+    "longitude",
+    "latitude",
+    "epw_url",
+    "ddy_url",
+    "stat_url",
+    "zip_url",
+    "provider"
+)
+
+# Return the user cache directory for eplusr weather database assets.
+weather_db__cache_dir <- function() {
+    tools::R_user_dir("eplusr", "cache")
+}
+
+# Return the cached weather_db.rds file path.
+weather_db__cache_path <- function() {
+    file.path(weather_db__cache_dir(), "weather_db.rds")
+}
+
+# Return the cached companion SHA-256 sidecar path.
+weather_db__cache_sha_path <- function() {
+    paste0(weather_db__cache_path(), ".sha256")
+}
+
+# Resolve the weather database source URL or local path from package options.
+weather_db__resolve_url <- function() {
+    url <- getOption("eplusr.weather_db_url")
+    if (is.null(url)) {
+        return(WEATHER_DB_DEFAULT_URL)
+    }
+    if (
+        !is.character(url) ||
+            length(url) != 1L ||
+            is.na(url) ||
+            !nzchar(trimws(url))
+    ) {
+        cli::cli_abort(
+            c(
+                "Invalid {.code options(eplusr.weather_db_url = ...)} setting.",
+                "i" = "Provide a non-empty character string pointing to a remote {.file weather_db.rds} URL or a local file path, or set it to {.code NULL} to use the default index."
+            ),
+            class = condition_classes("error", "weather_db_url")
+        )
+    }
+    trimws(url)
+}
+
+# Check whether a weather database source string uses a URL scheme.
+weather_db__is_remote_url <- function(x) {
+    grepl("^(https?|ftp|file)://", x, ignore.case = TRUE)
+}
+
+# Compute lowercase SHA-256 hex digest using base tools (>= 4.5) or cli.
+weather_db__file_sha256 <- function(path) {
+    if (exists("sha256sum", envir = asNamespace("tools"), inherits = FALSE)) {
+        fn <- get("sha256sum", envir = asNamespace("tools"), inherits = FALSE)
+        return(tolower(unname(as.character(fn(path))[[1L]])))
+    }
+    if (
+        exists("hash_file_sha256", envir = asNamespace("cli"), inherits = FALSE)
+    ) {
+        fn <- get(
+            "hash_file_sha256",
+            envir = asNamespace("cli"),
+            inherits = FALSE
+        )
+        return(tolower(unname(as.character(fn(path))[[1L]])))
+    }
+    NA_character_
+}
+
+# Extract a 64-character lowercase SHA-256 digest from a GNU sha256sum or plain hash file.
+weather_db__parse_sha256 <- function(path) {
+    lines <- tryCatch(readLines(path, warn = FALSE), error = function(e) {
+        character()
+    })
+    lines <- trimws(lines)
+    lines <- lines[nzchar(lines)]
+    if (!length(lines)) {
+        return(NA_character_)
+    }
+    token <- sub("\\s+.*$", "", lines[[1L]])
+    if (!grepl("^[0-9a-fA-F]{64}$", token)) {
+        return(NA_character_)
+    }
+    tolower(token)
+}
+
+# Verify a weather database RDS file against its companion SHA-256 checksum file.
+weather_db__verify_sha256 <- function(file_path, sha_path, source_label) {
+    expected <- weather_db__parse_sha256(sha_path)
+    if (is.na(expected)) {
+        cli::cli_abort(
+            c(
+                "Malformed SHA-256 checksum file for weather station database {.val {source_label}}.",
+                "i" = "Expected a 64-character hexadecimal SHA-256 digest in {.path {sha_path}}.",
+                "i" = "Retry with {.code download_weather(..., update = TRUE)} or check {.code options(eplusr.weather_db_url = ...)}."
+            ),
+            class = condition_classes("error", "weather_db_checksum")
+        )
+    }
+    actual <- weather_db__file_sha256(file_path)
+    if (is.na(actual)) {
+        warn(
+            "Unable to compute SHA-256 checksum on this R/cli installation; skipping weather station database integrity check.",
+            "weather_db_checksum_unavailable"
+        )
+        return(invisible(FALSE))
+    }
+    if (!identical(actual, expected)) {
+        cli::cli_abort(
+            c(
+                "SHA-256 checksum mismatch for weather station database {.val {source_label}}.",
+                "x" = "Expected: {.val {expected}}",
+                "x" = "Actual:   {.val {actual}}",
+                "i" = "Retry with {.code download_weather(..., update = TRUE)} or verify your {.code options(eplusr.weather_db_url = ...)} source."
+            ),
+            class = condition_classes("error", "weather_db_checksum")
+        )
+    }
+    invisible(TRUE)
+}
+
+# Validate required schema columns and return an isolated data.table copy.
+weather_db__validate <- function(obj, source_label) {
+    if (!is.data.frame(obj)) {
+        cli::cli_abort(
+            c(
+                "Weather station database loaded from {.val {source_label}} is not a data frame.",
+                "i" = "Refresh the cache with {.code download_weather(..., update = TRUE)} or check {.code options(eplusr.weather_db_url = ...)}."
+            ),
+            class = condition_classes("error", "weather_db_invalid")
+        )
+    }
+    missing_cols <- setdiff(WEATHER_DB_REQUIRED_COLS, names(obj))
+    if (length(missing_cols) || !nrow(obj)) {
+        detail <- if (length(missing_cols)) {
+            paste0(
+                "Missing required columns: ",
+                paste(missing_cols, collapse = ", "),
+                "."
+            )
+        } else {
+            "The weather station table contains 0 rows."
+        }
+        cli::cli_abort(
+            c(
+                "Weather station database loaded from {.val {source_label}} has an invalid schema.",
+                "x" = "{detail}",
+                "i" = "Refresh the cache with {.code download_weather(..., update = TRUE)} or check {.code options(eplusr.weather_db_url = ...)}."
+            ),
+            class = condition_classes("error", "weather_db_invalid")
+        )
+    }
+    data.table::copy(data.table::as.data.table(obj))
+}
+
+# Read and validate a weather_db.rds file from disk.
+weather_db__read_rds <- function(path, source_label) {
+    obj <- tryCatch(
+        readRDS(path),
+        error = function(e) {
+            cli::cli_abort(
+                c(
+                    "Failed to read weather station database from {.val {source_label}}.",
+                    "x" = "{conditionMessage(e)}",
+                    "i" = "Refresh the cache with {.code download_weather(..., update = TRUE)} or check {.code options(eplusr.weather_db_url = ...)}."
+                ),
+                class = condition_classes("error", "weather_db_invalid")
+            )
+        }
+    )
+    weather_db__validate(obj, source_label)
+}
+
+# Load a weather database directly from a local file path override.
+weather_db__read_local <- function(path) {
+    if (!file.exists(path) || dir.exists(path)) {
+        cli::cli_abort(
+            c(
+                "Weather station database file not found at {.path {path}}.",
+                "i" = "Check {.code options(eplusr.weather_db_url = ...)} or set it to {.code NULL} to download the default remote index."
+            ),
+            class = condition_classes("error", "weather_db_not_found")
+        )
+    }
+    # Verify companion checksum file whenever present alongside the local RDS.
+    sha_path <- paste0(path, ".sha256")
+    if (file.exists(sha_path) && !dir.exists(sha_path)) {
+        weather_db__verify_sha256(path, sha_path, path)
+    }
+    weather_db__read_rds(path, path)
+}
+
+# Download a URL to a destination file while capturing warnings/errors cleanly.
+weather_db__download_file <- function(url, dest, quiet = TRUE) {
+    err_msg <- NULL
+    status <- tryCatch(
+        withCallingHandlers(
+            utils::download.file(url, dest, mode = "wb", quiet = quiet),
+            warning = function(w) {
+                err_msg <<- conditionMessage(w)
+                invokeRestart("muffleWarning")
+            }
+        ),
+        error = function(e) {
+            err_msg <<- conditionMessage(e)
+            1L
+        }
+    )
+    ok <- identical(as.integer(status), 0L) &&
+        file.exists(dest) &&
+        isTRUE(file.info(dest)$size > 0)
+    if (!ok) {
+        unlink(dest, force = TRUE, expand = FALSE)
+        return(list(
+            ok = FALSE,
+            error = err_msg %||% "Download failed with missing or empty file."
+        ))
+    }
+    list(ok = TRUE, error = NULL)
+}
+
+# Atomically move a staged file into place with copy fallback for Windows.
+weather_db__move_file <- function(from, to) {
+    if (isTRUE(file.rename(from, to))) {
+        return(invisible(to))
+    }
+    if (isTRUE(file.copy(from, to, overwrite = TRUE))) {
+        unlink(from, force = TRUE, expand = FALSE)
+        return(invisible(to))
+    }
+    cli::cli_abort(
+        c(
+            "Failed to save weather station database cache to {.path {to}}.",
+            "i" = "Ensure you have write permissions to {.path {dirname(to)}}."
+        ),
+        class = condition_classes("error", "weather_db_cache_write")
+    )
+}
+
+# Download, verify, validate, and atomically cache the weather database index.
+weather_db__fetch <- function(url, cache_path, cache_sha_path) {
+    cache_dir <- dirname(cache_path)
+    if (!dir.exists(cache_dir)) {
+        dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
+    }
+
+    # Stage downloads in the cache directory so replacement stays atomic.
+    tmp_rds <- tempfile("weather_db_", tmpdir = cache_dir, fileext = ".rds")
+    tmp_sha <- paste0(tmp_rds, ".sha256")
+    on.exit(
+        unlink(c(tmp_rds, tmp_sha), force = TRUE, expand = FALSE),
+        add = TRUE
+    )
+
+    verbose_info(
+        "Downloading weather station database from ",
+        surround(url),
+        "..."
+    )
+    dl <- weather_db__download_file(url, tmp_rds, quiet = !in_verbose())
+    if (!dl$ok) {
+        if (file.exists(cache_path)) {
+            cli::cli_abort(
+                c(
+                    "Failed to refresh the weather station database from {.url {url}}.",
+                    "x" = "Download error: {dl$error}",
+                    "i" = "Your existing cached database at {.path {cache_path}} was left unchanged.",
+                    "i" = "Retry with {.code download_weather(..., update = FALSE)} to use the cached copy, or configure {.code options(eplusr.weather_db_url = ...)}."
+                ),
+                class = condition_classes("error", "weather_db_download")
+            )
+        }
+        cli::cli_abort(
+            c(
+                "Failed to download the weather station database from {.url {url}}, and no cached copy exists at {.path {cache_path}}.",
+                "x" = "Download error: {dl$error}",
+                "i" = "Check your internet connection or proxy settings and try again.",
+                "i" = "For restricted networks or offline use, set {.code options(eplusr.weather_db_url = \"<mirror-url-or-local-path>\")} to a regional mirror URL or a local {.file weather_db.rds} file."
+            ),
+            class = condition_classes("error", "weather_db_download")
+        )
+    }
+
+    # Verify SHA-256 when a companion checksum file is published alongside the index.
+    sha_url <- paste0(url, ".sha256")
+    sha_dl <- weather_db__download_file(sha_url, tmp_sha, quiet = TRUE)
+    has_sha <- isTRUE(sha_dl$ok)
+    if (has_sha) {
+        weather_db__verify_sha256(tmp_rds, tmp_sha, url)
+    } else {
+        verbose_info(
+            "No SHA-256 checksum file found at ",
+            surround(sha_url),
+            "; skipping checksum verification."
+        )
+    }
+
+    # Validate the downloaded RDS structure before replacing any existing cache.
+    db <- weather_db__read_rds(tmp_rds, url)
+
+    weather_db__move_file(tmp_rds, cache_path)
+    if (has_sha) {
+        weather_db__move_file(tmp_sha, cache_sha_path)
+    } else if (file.exists(cache_sha_path)) {
+        unlink(cache_sha_path, force = TRUE, expand = FALSE)
+    }
+
+    db
+}
+
+# Load the weather station database from a local override, client cache, or remote URL.
+weather_db__load <- function(update = FALSE) {
+    assert_flag(update)
+    url <- weather_db__resolve_url()
+
+    # Local file overrides always read directly without touching the remote cache.
+    if (!weather_db__is_remote_url(url)) {
+        return(weather_db__read_local(url))
+    }
+
+    cache_path <- weather_db__cache_path()
+    cache_sha_path <- weather_db__cache_sha_path()
+
+    if (!update && file.exists(cache_path)) {
+        cached <- tryCatch(
+            {
+                if (file.exists(cache_sha_path)) {
+                    weather_db__verify_sha256(
+                        cache_path,
+                        cache_sha_path,
+                        cache_path
+                    )
+                }
+                weather_db__read_rds(cache_path, cache_path)
+            },
+            error = function(e) {
+                warn(
+                    paste0(
+                        "Cached weather station database at ",
+                        surround(cache_path),
+                        " is invalid or failed checksum verification (",
+                        conditionMessage(e),
+                        "). Attempting to re-download..."
+                    ),
+                    "weather_db_cache_corrupt"
+                )
+                NULL
+            }
+        )
+        if (!is.null(cached)) {
+            return(cached)
+        }
+    }
+
+    weather_db__fetch(url, cache_path, cache_sha_path)
 }
 # }}}
 
@@ -2184,6 +3046,19 @@ format.Epw <- function(x, ...) {
 #' EnergyPlus sources allow downloading EPW, STAT, and DDY files separately
 #' while OneBuilding sources can only download them all through a ZIP file.
 #'
+#' @section Weather station database cache:
+#'
+#' The weather station index (`weather_db.rds`) is downloaded on demand the
+#' first time `download_weather()` is called and cached locally in
+#' `tools::R_user_dir("eplusr", "cache")`. When a companion `.sha256` checksum
+#' file is available alongside the index, the downloaded and cached files are
+#' verified against it.
+#'
+#' You can refresh the cached index at any time by passing `update = TRUE`. For
+#' regional mirrors or offline environments, set
+#' `options(eplusr.weather_db_url = "<url-or-local-rds-path>")` to point to a
+#' mirror URL or a local `weather_db.rds` file.
+#'
 #' @param pattern A regular expression used to search locations, e.g. `"los
 #'     angeles.*tmy3"`. The search is case-insensitive.
 #' @param filename File names (without extension) used to save downloaded files.
@@ -2197,6 +3072,9 @@ format.Epw <- function(x, ...) {
 #'     which one to download. If `FALSE` and the number of returned results is
 #'     less than `max_match`, files are downloaded automatically without asking.
 #' @param max_match The max results allowed to download when `ask` is `FALSE`.
+#' @param update If `TRUE`, force re-downloading the weather station database
+#'     index into the local cache even if a cached copy already exists.
+#'     Default: `FALSE`.
 #' @return A character vector containing paths of downloaded files.
 #' @examples
 #' \dontrun{
@@ -2205,33 +3083,77 @@ format.Epw <- function(x, ...) {
 #' @author Hongyuan Jia
 #' @export
 # download_weather {{{
-download_weather <- function(pattern, filename = NULL, dir = ".", type = c("all", "epw", "ddy", "stat"),
-                              ask = TRUE, max_match = 3) {
+download_weather <- function(
+    pattern,
+    filename = NULL,
+    dir = ".",
+    type = c("all", "epw", "ddy", "stat"),
+    ask = TRUE,
+    max_match = 3,
+    update = FALSE
+) {
     assert_string(pattern)
     assert_string(filename, null.ok = TRUE)
     assert_flag(ask)
     assert_count(max_match)
+    assert_flag(update)
     type <- match.arg(type)
 
     pattern <- gsub("\\s+", ".", pattern)
-    d <- as.data.table(WEATHER_DB)
+    d <- weather_db__load(update = update)
     res <- d[stri_detect_regex(title, pattern, case_insensitive = TRUE)]
 
-    mes_location <- function(index = NULL, title, country, state_province, location, wmo_number, source_type, longitude, latitude, provider) {
+    mes_location <- function(
+        index = NULL,
+        title,
+        country,
+        state_province,
+        location,
+        wmo_number,
+        source_type,
+        longitude,
+        latitude,
+        provider
+    ) {
         if (!is.null(index)) {
             h <- cli::rule(paste0("[", index, "] ", title))
         } else {
             h <- cli::rule(paste0(title))
         }
         country <- if (is.na(country)) NULL else paste0(" * Country: ", country)
-        state_province <- if (is.na(state_province)) NULL else paste0(" * State or Province: ", state_province)
-        location <- if (is.na(location)) NULL else paste0(" * Location: ", location)
-        wmo_number <- if (is.na(wmo_number)) NULL else paste0(" * WMO number: ", wmo_number)
-        source_type <- if (is.na(source_type)) NULL else paste0(" * Source type: ", source_type)
+        state_province <- if (is.na(state_province)) {
+            NULL
+        } else {
+            paste0(" * State or Province: ", state_province)
+        }
+        location <- if (is.na(location)) {
+            NULL
+        } else {
+            paste0(" * Location: ", location)
+        }
+        wmo_number <- if (is.na(wmo_number)) {
+            NULL
+        } else {
+            paste0(" * WMO number: ", wmo_number)
+        }
+        source_type <- if (is.na(source_type)) {
+            NULL
+        } else {
+            paste0(" * Source type: ", source_type)
+        }
         longitude <- paste0(" * Longitude: ", longitude)
         latitude <- paste0(" * Latitude: ", latitude)
         provider <- paste0(" * Provider: ", provider)
-        paste(h, country, state_province, location, wmo_number, source_type, longitude, latitude, provider,
+        paste(
+            h,
+            country,
+            state_province,
+            location,
+            wmo_number,
+            source_type,
+            longitude,
+            latitude,
+            provider,
             sep = "\n"
         )
     }
@@ -2244,56 +3166,121 @@ download_weather <- function(pattern, filename = NULL, dir = ".", type = c("all"
     }
 
     if (nrow(res) > 1L) {
-        m <- res[, mes_location(index, title, country, state_province, location, wmo_number, source_type, longitude, latitude, provider), by = index]$V1
+        m <- res[,
+            mes_location(
+                index,
+                title,
+                country,
+                state_province,
+                location,
+                wmo_number,
+                source_type,
+                longitude,
+                latitude,
+                provider
+            ),
+            by = index
+        ]$V1
         if (ask) {
-            h <- paste0(nrow(res), " matched results found. Please select which one to download:")
+            h <- paste0(
+                nrow(res),
+                " matched results found. Please select which one to download:"
+            )
             ch <- c(res$title, "All")
-            r <- utils::menu(ch, title = paste0(h, "\n\n", paste(m, collapse = "\n\n")))
-            if (r == 0) return(invisible(NULL))
+            r <- utils::menu(
+                ch,
+                title = paste0(h, "\n\n", paste(m, collapse = "\n\n"))
+            )
+            if (r == 0) {
+                return(invisible(NULL))
+            }
             if (r < length(ch)) res <- res[index == r]
         } else {
             if (nrow(res) <= max_match) {
-                verbose_info(nrow(res), " matched results found. All of them will be downloaded:\n",
+                verbose_info(
+                    nrow(res),
+                    " matched results found. All of them will be downloaded:\n",
                     paste0(m, collapse = "\n\n")
                 )
             } else {
-                stop(nrow(res), " matched results found which exceeds current ",
-                    "max allowed match number (", max_match, "). Please modify your search string.\n\n",
-                    paste0("[", res$index, "] ", res$title, collapse = "\n"), call. = FALSE
+                stop(
+                    nrow(res),
+                    " matched results found which exceeds current ",
+                    "max allowed match number (",
+                    max_match,
+                    "). Please modify your search string.\n\n",
+                    paste0("[", res$index, "] ", res$title, collapse = "\n"),
+                    call. = FALSE
                 )
             }
         }
     } else {
-        m <- res[, mes_location(NULL, title, country, state_province, location, wmo_number, source_type, longitude, latitude, provider), by = index]$V1
+        m <- res[,
+            mes_location(
+                NULL,
+                title,
+                country,
+                state_province,
+                location,
+                wmo_number,
+                source_type,
+                longitude,
+                latitude,
+                provider
+            ),
+            by = index
+        ]$V1
         if (ask) {
-            h <- paste0("One matched result found. Please confirm to start downloading:")
-            r <- utils::menu(c("Yes", "No"), title = paste0(h, "\n\n", paste(m, collapse = "\n\n")))
+            h <- paste0(
+                "One matched result found. Please confirm to start downloading:"
+            )
+            r <- utils::menu(
+                c("Yes", "No"),
+                title = paste0(h, "\n\n", paste(m, collapse = "\n\n"))
+            )
             if (r != 1) return(invisible(NULL))
         } else {
             h <- paste0("One matched results found. Start downloading:")
-            verbose_info("One matched results found. Start downloading:\n",
+            verbose_info(
+                "One matched results found. Start downloading:\n",
                 paste0(m, collapse = "\n\n")
             )
         }
     }
 
     if (type != "all" && "Climate.OneBuilding.Org" %in% res$provider) {
-        verbose_info("Found sources from provider 'Climate.OneBuilding.Org'. 'type' will be reset to 'all'.")
+        verbose_info(
+            "Found sources from provider 'Climate.OneBuilding.Org'. 'type' will be reset to 'all'."
+        )
         type <- "all"
     }
-    if (type == "all") type <- "zip"
+    if (type == "all") {
+        type <- "zip"
+    }
 
     set(res, NULL, "URL", res[[paste0(type, "_url")]])
     if (is.null(filename)) {
         set(res, NULL, "NAME", basename(res[[paste0(type, "_url")]]))
     } else {
         set(res, NULL, "NAME", filename)
-        set(res, NULL, "NAME", paste0(make.unique(res$NAME, sep = "_"), ".", type))
+        set(
+            res,
+            NULL,
+            "NAME",
+            paste0(make.unique(res$NAME, sep = "_"), ".", type)
+        )
     }
 
-    set(res, NULL, "PATH", normalizePath(file.path(dir, res$NAME), mustWork = FALSE))
+    set(
+        res,
+        NULL,
+        "PATH",
+        normalizePath(file.path(dir, res$NAME), mustWork = FALSE)
+    )
 
-    for (i in seq_along(res$URL)) download_file(res$URL[[i]], res$PATH[[i]])
+    for (i in seq_along(res$URL)) {
+        download_file(res$URL[[i]], res$PATH[[i]])
+    }
     res$PATH
 }
 # }}}
