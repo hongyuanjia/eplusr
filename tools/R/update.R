@@ -1,24 +1,50 @@
-update_weather_db <- function(eplus_src = NULL, force = FALSE, dir_assets = here::here("tools/data/weather_db")) {
+# Update weather_db from upstream assets and optionally export standalone RDS + SHA-256
+update_weather_db <- function(
+    eplus_src = NULL,
+    force = FALSE,
+    dir_assets = here::here("tools/data/weather_db"),
+    dir_out = NULL
+) {
     meta <- read_meta()
-    if (is.null(meta$weather_db)) force <- TRUE
+    if (is.null(meta$weather_db)) {
+        force <- TRUE
+    }
 
     if (is.null(dir_assets)) {
         dir_assets <- here::here("tools/data/weather_db")
-        if (force && !dir.exists(dir_assets)) dir.create(dir_assets, recursive = TRUE)
+    }
+    if (force && !dir.exists(dir_assets)) {
+        dir.create(dir_assets, recursive = TRUE)
     }
 
     dir_assets_json <- file.path(dir_assets, "EnergyPlus")
-    if (force && !dir.exists(dir_assets_json)) dir.create(dir_assets_json)
+    if (force && !dir.exists(dir_assets_json)) {
+        dir.create(dir_assets_json, recursive = TRUE)
+    }
 
     dir_assets_kml <- file.path(dir_assets, "OneBuilding")
-    if (force && !dir.exists(dir_assets_kml)) dir.create(dir_assets_kml)
+    if (force && !dir.exists(dir_assets_kml)) {
+        dir.create(dir_assets_kml, recursive = TRUE)
+    }
 
     if (!force) {
-        geojson <- normalizePath(file.path(dir_assets_json, "weather.geojson"), mustWork = TRUE)
-        kml <- normalizePath(list.files(dir_assets_kml, "\\.kml$", full.names = TRUE), mustWork = TRUE)
-        country_code <- normalizePath(file.path(dir_assets, "country_codes.csv"), mustWork = TRUE)
+        geojson <- normalizePath(
+            file.path(dir_assets_json, "weather.geojson"),
+            mustWork = TRUE
+        )
+        kml <- normalizePath(
+            list.files(dir_assets_kml, "\\.kml$", full.names = TRUE),
+            mustWork = TRUE
+        )
+        country_code <- normalizePath(
+            file.path(dir_assets, "country_codes.csv"),
+            mustWork = TRUE
+        )
     } else {
-        geojson <- download_geojson(eplus_src, file.path(dir_assets, "EnergyPlus"))
+        geojson <- download_geojson(
+            eplus_src,
+            file.path(dir_assets, "EnergyPlus")
+        )
         kml <- download_kml(dir_assets_kml)
         country_code <- download_countrycode(dir_assets)
     }
@@ -33,7 +59,11 @@ update_weather_db <- function(eplus_src = NULL, force = FALSE, dir_assets = here
     names(new_hash_kml) <- basename(names(new_hash_kml))
     names(new_hash_country) <- basename(names(new_hash_country))
 
-    hash <- list(geojson = as.list(new_hash_geojson), kml = as.list(new_hash_kml), country_code = as.list(new_hash_country))
+    hash <- list(
+        geojson = as.list(new_hash_geojson),
+        kml = as.list(new_hash_kml),
+        country_code = as.list(new_hash_country)
+    )
 
     if (identical(meta$weather_db, hash) && !force) {
         message("'weather.geojson' did not change since last update. Skip")
@@ -41,11 +71,23 @@ update_weather_db <- function(eplus_src = NULL, force = FALSE, dir_assets = here
     }
 
     db_geojson <- parse_weather_geojson(geojson, country_code)
-    db_kml <- data.table::rbindlist(lapply(kml, parse_kml, path_codes = country_code))
+    db_kml <- data.table::rbindlist(lapply(
+        kml,
+        parse_kml,
+        path_codes = country_code
+    ))
 
-    db <- data.table::rbindlist(list(db_geojson, db_kml), use.names = TRUE, fill = TRUE)
+    db <- data.table::rbindlist(
+        list(db_geojson, db_kml),
+        use.names = TRUE,
+        fill = TRUE
+    )
 
     write_meta(meta, weather_db = hash)
+
+    if (!is.null(dir_out)) {
+        export_weather_db(db, dir = dir_out)
+    }
 
     db
 }
@@ -53,7 +95,9 @@ update_weather_db <- function(eplus_src = NULL, force = FALSE, dir_assets = here
 update_output_vars <- function(eplus_src, force = FALSE) {
     meta <- read_meta()
 
-    if (is.null(meta$output_vars)) force <- TRUE
+    if (is.null(meta$output_vars)) {
+        force <- TRUE
+    }
 
     if (force) {
         ver <- eplusr:::ALL_EPLUS_VER
@@ -65,7 +109,10 @@ update_output_vars <- function(eplus_src, force = FALSE) {
             return(invisible())
         }
         ver <- eplusr:::ALL_EPLUS_VER[(i + 1):length(eplusr:::ALL_EPLUS_VER)]
-        output_vars <- append(eplusr:::OUTPUT_VARS, extract_output_vars(eplus_src, ver))
+        output_vars <- append(
+            eplusr:::OUTPUT_VARS,
+            extract_output_vars(eplus_src, ver)
+        )
     }
 
     write_meta(meta, output_vars = eplusr:::LATEST_EPLUS_VER)
@@ -76,7 +123,9 @@ update_output_vars <- function(eplus_src, force = FALSE) {
 update_reportvar_rules <- function(eplus_src, force = FALSE) {
     meta <- read_meta()
 
-    if (is.null(meta$reportvar_rules)) force <- TRUE
+    if (is.null(meta$reportvar_rules)) {
+        force <- TRUE
+    }
 
     if (force) {
         ver <- eplusr:::ALL_EPLUS_VER
@@ -84,7 +133,9 @@ update_reportvar_rules <- function(eplus_src, force = FALSE) {
     } else {
         i <- which(meta$reportvar_rules == eplusr:::ALL_EPLUS_VER)
         if (i == length(eplusr:::ALL_EPLUS_VER)) {
-            message("Report variable rules did not change since last update. Skip")
+            message(
+                "Report variable rules did not change since last update. Skip"
+            )
             return(invisible())
         }
         ver <- eplusr:::ALL_EPLUS_VER[(i + 1):length(eplusr:::ALL_EPLUS_VER)]
@@ -100,27 +151,34 @@ update_reportvar_rules <- function(eplus_src, force = FALSE) {
     reportvar_rules
 }
 
+# Update bundled internal data (REPORTVAR_RULES and OUTPUT_VARS) in R/sysdata.rda.
+# WEATHER_DB is no longer bundled; export it separately via update_weather_db()
+# or build_and_export_weather_db().
 update_internal_data <- function(eplus_src, force = FALSE) {
     "%||%" <- function(x, y) if (is.null(x)) y else x
     if (is.logical(force) && length(force) == 1L && !is.na(force)) {
-        force_weather_db <- force_reportvar_rules <- force_output_vars <- force
+        force_reportvar_rules <- force_output_vars <- force
     } else if (is.list(force) && !is.null(names(force))) {
-        force_weather_db <- force$weather_db %||% FALSE
+        if (!is.null(force$weather_db)) {
+            warning(
+                "'WEATHER_DB' is no longer bundled in R/sysdata.rda; use update_weather_db() or build_and_export_weather_db() instead.",
+                call. = FALSE
+            )
+        }
         force_reportvar_rules <- force$reportvar_rules %||% FALSE
         force_output_vars <- force$output_vars %||% FALSE
     } else {
         stop("'force' should be a length-1 logical vector or a named list")
     }
 
-    WEATHER_DB <- update_weather_db(eplus_src, force = force_weather_db)
-    REPORTVAR_RULES <- update_reportvar_rules(eplus_src, force = force_reportvar_rules)
+    REPORTVAR_RULES <- update_reportvar_rules(
+        eplus_src,
+        force = force_reportvar_rules
+    )
     OUTPUT_VARS <- update_output_vars(eplus_src, force = force_output_vars)
 
-    save <- any(!is.null(WEATHER_DB), !is.null(REPORTVAR_RULES), !is.null(OUTPUT_VARS))
+    save <- any(!is.null(REPORTVAR_RULES), !is.null(OUTPUT_VARS))
 
-    if (is.null(WEATHER_DB)) {
-        WEATHER_DB <- eplusr:::WEATHER_DB
-    }
     if (is.null(REPORTVAR_RULES)) {
         REPORTVAR_RULES <- eplusr:::REPORTVAR_RULES
     }
@@ -129,8 +187,14 @@ update_internal_data <- function(eplus_src, force = FALSE) {
     }
 
     if (save) {
-        usethis::use_data(WEATHER_DB, REPORTVAR_RULES, OUTPUT_VARS,
-            internal = TRUE, overwrite = TRUE, compress = "xz", version = 2)
+        usethis::use_data(
+            REPORTVAR_RULES,
+            OUTPUT_VARS,
+            internal = TRUE,
+            overwrite = TRUE,
+            compress = "xz",
+            version = 2
+        )
     } else {
         message("Nothing has been updated. Skip saving internal data.")
     }
