@@ -24,7 +24,7 @@ and design day files (DDY)."><meta property="og:image" content="https://hongyuan
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">eplusr</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.18.0.9001</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.19.0</span>
       </span>
     </div>
 
@@ -99,7 +99,7 @@ and design day files (DDY)."><meta property="og:image" content="https://hongyuan
   <div class="col-md-9 contents">
     <div class="page-header">
     <h1>Download EnergyPlus Weather File (EPW) and Design Day File (DDY)</h1>
-    <small class="dont-index">Source: <a href="https://github.com/hongyuanjia/eplusr/blob/weather-db/R/epw.R" class="external-link"><code>R/epw.R</code></a></small>
+    <small class="dont-index">Source: <a href="https://github.com/hongyuanjia/eplusr/blob/master/R/epw.R" class="external-link"><code>R/epw.R</code></a></small>
     <div class="hidden name"><code>download_weather.Rd</code></div>
     </div>
 
@@ -115,7 +115,8 @@ and design day files (DDY).</p>
 <span>  dir <span class="op">=</span> <span class="st">"."</span>,</span>
 <span>  type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"all"</span>, <span class="st">"epw"</span>, <span class="st">"ddy"</span>, <span class="st">"stat"</span><span class="op">)</span>,</span>
 <span>  ask <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  max_match <span class="op">=</span> <span class="fl">3</span></span>
+<span>  max_match <span class="op">=</span> <span class="fl">3</span>,</span>
+<span>  update <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -152,6 +153,12 @@ less than <code>max_match</code>, files are downloaded automatically without ask
 <dt id="arg-max-match">max_match<a class="anchor" aria-label="anchor" href="#arg-max-match"></a></dt>
 <dd><p>The max results allowed to download when <code>ask</code> is <code>FALSE</code>.</p></dd>
 
+
+<dt id="arg-update">update<a class="anchor" aria-label="anchor" href="#arg-update"></a></dt>
+<dd><p>If <code>TRUE</code>, force re-downloading the weather station database
+index into the local cache even if a cached copy already exists.
+Default: <code>FALSE</code>.</p></dd>
+
 </dl></div>
     <div id="value">
     <h2>Value</h2>
@@ -166,6 +173,21 @@ less than <code>max_match</code>, files are downloaded automatically without ask
 <li><p><a href="https://climate.onebuilding.org/" class="external-link">OneBuilding.org</a></p></li>
 </ul><p>EnergyPlus sources allow downloading EPW, STAT, and DDY files separately
 while OneBuilding sources can only download them all through a ZIP file.</p>
+    </div>
+    <div id="weather-station-database-cache">
+    <h2>Weather station database cache</h2>
+
+
+
+<p>The weather station index (<code>weather_db.parquet</code>) is downloaded on demand the
+first time <code>download_weather()</code> is called and cached locally in
+<code>tools::R_user_dir("eplusr", "cache")</code>. When a companion <code>.sha256</code> checksum
+file is available alongside the index, the downloaded and cached files are
+verified against it.</p>
+<p>You can refresh the cached index at any time by passing <code>update = TRUE</code>. For
+regional mirrors or offline environments, set
+<code>options(eplusr.weather_db_url = "&lt;url-or-local-parquet-path&gt;")</code> to point to
+a mirror URL or a local <code>weather_db.parquet</code> file.</p>
     </div>
     <div id="author">
     <h2>Author</h2>

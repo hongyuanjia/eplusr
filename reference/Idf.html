@@ -26,7 +26,7 @@ but with total different data structure under the hook."><meta property="og:imag
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">eplusr</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.18.0.9001</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.19.0</span>
       </span>
     </div>
 
@@ -101,7 +101,7 @@ but with total different data structure under the hook."><meta property="og:imag
   <div class="col-md-9 contents">
     <div class="page-header">
     <h1>Read, Modify, and Run an EnergyPlus Model</h1>
-    <small class="dont-index">Source: <a href="https://github.com/hongyuanjia/eplusr/blob/weather-db/R/idf.R" class="external-link"><code>R/idf.R</code></a></small>
+    <small class="dont-index">Source: <a href="https://github.com/hongyuanjia/eplusr/blob/master/R/idf.R" class="external-link"><code>R/idf.R</code></a></small>
     <div class="hidden name"><code>Idf.Rd</code></div>
     </div>
 
@@ -3145,7 +3145,7 @@ using the <a href="https://cran.r-project.org/package=rgl" class="external-link"
 
 <p></p><hr><a id="method-Idf-view"></a><div class="section">
 <h3 id="idf-view-"><code>Idf$view()</code><a class="anchor" aria-label="anchor" href="#idf-view-"></a></h3>
-<p>View 3D <code>Idf</code> geometry</p><div class="section">
+<p>View 3D <code>Idf</code> geometry (legacy <code>rgl</code> backend deprecated)</p><div class="section">
 <h4 id="usage-47">Usage<a class="anchor" aria-label="anchor" href="#usage-47"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Idf</span><span class="op">$</span><span class="fu">view</span><span class="op">(</span></span>
 <span>  new <span class="op">=</span> <span class="cn">FALSE</span>,</span>
@@ -3192,11 +3192,17 @@ global origin. Default: <code>TRUE</code>.</p></dd>
 </dl><p></p></div>
 </div><p></p><div class="section">
 <h4 id="details-47">Details<a class="anchor" aria-label="anchor" href="#details-47"></a></h4>
-<p><code>$view()</code> uses the <a href="https://cran.r-project.org/package=rgl" class="external-link">rgl</a>
-package to visualize the IDF geometry in 3D in a similar way as
-<a href="https://openstudio.net/" class="external-link">OpenStudio</a>.</p>
-<p><code>$view()</code> returns an <a href="IdfViewer.html">IdfViewer</a> object which can be used to further
-tweak the viewer scene.</p>
+<p><strong>Deprecated legacy backend</strong>: The current
+<a href="https://cran.r-project.org/package=rgl" class="external-link">rgl</a>-based 3D viewer and
+<a href="IdfViewer.html">IdfViewer</a> are deprecated and will be removed in eplusr 0.20.0.
+Interactive 3D Geometry Inspection, Result Mapping, and Results
+Explorer are moving to the standalone companion package <code>eplusviz</code>,
+and <code>Idf$view()</code> will delegate to <code>eplusviz</code> in eplusr 0.20.0.</p>
+<p>In eplusr 0.19.0, <code>$view()</code> continues to use the
+<a href="https://cran.r-project.org/package=rgl" class="external-link">rgl</a> package to visualize
+the IDF geometry in 3D in a similar way as
+<a href="https://openstudio.net/" class="external-link">OpenStudio</a>, and returns an <a href="IdfViewer.html">IdfViewer</a>
+object which can be used to further tweak the viewer scene.</p>
 <p>In the rgl window, you can control the view using your mouse:</p><ul><li><p>Left button: Trackball</p></li>
 <li><p>Right button: Pan</p></li>
 <li><p>Middle button: Field-of-view (FOV). '0' means orthographic

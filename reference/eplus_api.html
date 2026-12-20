@@ -27,7 +27,7 @@ managed state argument. This experimental interface does not change CLI jobs."><
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">eplusr</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.18.0.9001</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.19.0</span>
       </span>
     </div>
 
@@ -102,7 +102,7 @@ managed state argument. This experimental interface does not change CLI jobs."><
   <div class="col-md-9 contents">
     <div class="page-header">
     <h1>Access the EnergyPlus library API</h1>
-    <small class="dont-index">Source: <a href="https://github.com/hongyuanjia/eplusr/blob/weather-db/R/api.R" class="external-link"><code>R/api.R</code></a></small>
+    <small class="dont-index">Source: <a href="https://github.com/hongyuanjia/eplusr/blob/master/R/api.R" class="external-link"><code>R/api.R</code></a></small>
     <div class="hidden name"><code>eplus_api.Rd</code></div>
     </div>
 
@@ -264,13 +264,13 @@ EPMacro, ExpandObjects or a custom IDD cannot supply this metadata; prepare the
 input first. Executable-hosted plugins lack this R launch context and report
 metadata unavailable. Reset discards metadata; source edits after run entry do
 not change the captured object names.</p>
-<p><code>rdyncall</code> is optional and is loaded only here. A build containing its native
-callback-boundary fix (PR 75), existing-handle dynport loading and signature
-metadata are required. A quarantined R process checks error,
-interrupt and return-conversion behavior; package version alone is insufficient
-until the fix has an official release. Start a fresh R process if rdyncall
-was already loaded by other code. EnergyPlus is loaded lazily and its
-version/API identity is checked. Do not serialize live API objects to workers.</p>
+<p><code>rdyncall (&gt;= 0.10.3)</code> from CRAN is optional and is loaded only here. Its
+native callback-boundary isolation, existing-handle dynport loading and
+signature metadata are required. A quarantined R process checks error,
+interrupt and return-conversion behavior before loading EnergyPlus. Start a
+fresh R process if <code>rdyncall</code> was already loaded by other code. EnergyPlus is
+loaded lazily and its version/API identity is checked. Do not serialize live
+API objects to workers.</p>
 <p><code><a href="https://rdrr.io/r/base/connections.html" class="external-link">close()</a></code> deletes states and resources before unloading the library (9.4 retains
 the library and callbacks until its worker exits). A
 finalizer is a fallback. Close/reset/delete and nested runs are rejected during
