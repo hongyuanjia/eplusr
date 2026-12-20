@@ -20,9 +20,10 @@ An \code{IdfGeometry} object.
 }
 \description{
 \code{IdfGeometry} is an abstraction of a collection of geometry in an \link{Idf}. It
-provides more detail methods to query geometry properties, update geometry
-vertices and visualize geometry in 3D using the
-\href{https://cran.r-project.org/package=rgl}{rgl} package.
+provides more detailed methods to query geometry properties and update
+geometry vertices. The legacy \href{https://cran.r-project.org/package=rgl}{rgl}-based
+3D \verb{$view()} method is deprecated and will delegate to the standalone
+companion package \code{eplusviz} in eplusr 0.20.0.
 }
 \examples{
 
@@ -497,7 +498,7 @@ Default: \code{NULL}.}
 \if{html}{\out{<a id="method-IdfGeometry-view"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfGeometry-view}{}}}
 \subsection{\code{IdfGeometry$view()}}{
-  View 3D geometry
+  View 3D geometry (legacy \code{rgl} backend deprecated)
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{IdfGeometry$view(
@@ -541,17 +542,25 @@ global origin. Default: \code{TRUE}.}
     \if{html}{\out{</div>}}
   }
   \subsection{Details}{
-    \verb{$view()} uses the \href{https://cran.r-project.org/package=rgl}{rgl}
-package to visualize the IDF geometry in 3D in a similar way as
-\href{https://openstudio.net/}{OpenStudio}.
+    \strong{Deprecated legacy backend}: The current
+\href{https://cran.r-project.org/package=rgl}{rgl}-based 3D viewer and
+\link{IdfViewer} are deprecated and will be removed in eplusr 0.20.0.
+Interactive 3D Geometry Inspection, Result Mapping, and Results
+Explorer are moving to the standalone companion package \code{eplusviz},
+and \code{IdfGeometry$view()} will delegate to \code{eplusviz} in eplusr
+0.20.0.
 
-\verb{$view()} returns an \link{IdfViewer} object which can be used to further
-tweak the viewer scene.
+In eplusr 0.19.0, \verb{$view()} continues to use the
+\href{https://cran.r-project.org/package=rgl}{rgl} package to visualize
+the IDF geometry in 3D in a similar way as
+\href{https://openstudio.net/}{OpenStudio}, and returns an \link{IdfViewer}
+object which can be used to further tweak the viewer scene.
 
 In the rgl window, you can control the view using your mouse:
 \itemize{
 \item Left button: Trackball
 \item Right button: Pan
+\item Middle button: Field-of-view (FOV). '0' means orthographic
 projection.
 \item Wheel: Zoom
 }

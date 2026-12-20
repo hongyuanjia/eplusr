@@ -45,7 +45,8 @@ compressed RDS files under \code{EPLUSR_CACHE_DIR} (defaulting to
 \code{tools::R_user_dir("eplusr", "cache")}) to speed up subsequent R sessions.
 When \code{FALSE}, no cache files are read or written. Default: \code{FALSE}.
 \item \code{autocomplete}: \strong{Deprecated}. Whether to turn on autocompletion on class
-and field names. Now autocompletion is enabled all the time.
+and field names. Autocompletion is now enabled all the time, and this
+option will be removed in eplusr 0.20.0.
 }
 }
 \examples{

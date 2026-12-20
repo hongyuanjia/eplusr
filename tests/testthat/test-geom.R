@@ -3,7 +3,10 @@ test_that("IdfGeometry", {
     skip_on_cran()
 
     # simple shading
-    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "4ZoneWithShading_Simple_1.idf"))
+    idf <- read_idf(path_eplus_example(
+        LATEST_EPLUS_VER,
+        "4ZoneWithShading_Simple_1.idf"
+    ))
     expect_warning(geom <- idf_geometry(idf$path()), "Relative")
     expect_warning(geom <- idf_geometry(idf), "Relative")
     suppressWarnings(expect_warning(idf_geometry(empty_idf(LATEST_EPLUS_VER))))
@@ -14,9 +17,15 @@ test_that("IdfGeometry", {
     expect_warning(expect_type(geom$rules(), "list"))
     expect_s3_class(geom$coord_system(), "IdfGeometry")
     expect_s3_class(geom$coord_system("world", "world", "world"), "IdfGeometry")
-    expect_s3_class(geom$coord_system("absolute", "absolute", "absolute"), "IdfGeometry")
+    expect_s3_class(
+        geom$coord_system("absolute", "absolute", "absolute"),
+        "IdfGeometry"
+    )
     expect_equal(unlist(geom$rules()[3:5], use.names = FALSE), rep("world", 3L))
-    expect_equal(unlist(idf$GlobalGeometryRules$value(3:5), use.names = FALSE), rep("World", 3L))
+    expect_equal(
+        unlist(idf$GlobalGeometryRules$value(3:5), use.names = FALSE),
+        rep("World", 3L)
+    )
 
     expect_s3_class(conv <- geom$convert(), "Idf")
     expect_s3_class(attr(conv, "mapping"), "data.table")
@@ -26,9 +35,15 @@ test_that("IdfGeometry", {
     expect_s3_class(geom$area(), "data.table")
     expect_s3_class(geom$area(class = "Shading:Zone:Detailed"), "data.table")
     expect_s3_class(geom$area(net = TRUE), "data.table")
-    expect_s3_class({
-        area <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "5ZoneAirCooledWithSpaces.idf"))$geometry()$area()
-    }, "data.table")
+    expect_s3_class(
+        {
+            area <- read_idf(path_eplus_example(
+                LATEST_EPLUS_VER,
+                "5ZoneAirCooledWithSpaces.idf"
+            ))$geometry()$area()
+        },
+        "data.table"
+    )
     expect_equal(length(!is.na(area$space)), 63L)
 
     expect_s3_class(geom$azimuth(), "data.table")
@@ -38,8 +53,17 @@ test_that("IdfGeometry", {
     expect_s3_class(geom$tilt(class = "Shading:Zone:Detailed"), "data.table")
 
     skip_on_os("mac")
-    expect_s3_class(v1 <- geom$view(render_by = "construction"), "IdfViewer")
-    expect_s3_class(v2 <- geom$view(axis = FALSE), "IdfViewer")
+    expect_warning(
+        expect_s3_class(
+            v1 <- geom$view(render_by = "construction"),
+            "IdfViewer"
+        ),
+        class = "eplusr_warning_deprecated_fun"
+    )
+    expect_warning(
+        expect_s3_class(v2 <- geom$view(axis = FALSE), "IdfViewer"),
+        class = "eplusr_warning_deprecated_fun"
+    )
     v1$close()
     v2$close()
 
@@ -87,7 +111,11 @@ test_that("Ticket 07: vectorized geometry kernel matches scalar math bit-for-bit
     area_dt <- geom$area()
     az_dt <- geom$azimuth()
     tilt_dt <- geom$tilt()
-    nv_surf <- if (NROW(geoms$daylighting_point)) nv[!J(geoms$daylighting_point$id), on = "id"] else nv
+    nv_surf <- if (NROW(geoms$daylighting_point)) {
+        nv[!J(geoms$daylighting_point$id), on = "id"]
+    } else {
+        nv
+    }
     ref_area <- nv_surf[, by = "id", list(v = get_area(c(x, y, z)))]$v
     ref_az <- nv_surf[, by = "id", list(v = get_azimuth(c(x, y, z)))]$v
     ref_tilt <- nv_surf[, by = "id", list(v = get_tilt(c(x, y, z)))]$v
@@ -113,7 +141,10 @@ test_that("Ticket 07: vectorized geometry kernel matches scalar math bit-for-bit
     expect_equal(get_newall_vector(v_ulc), nv, tolerance = 1e-11)
 
     # 5. coord_system() and round_digits() preserve .idf_cache without wiping unrelated indexes
-    idf_c <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "4ZoneWithShading_Simple_1.idf"))
+    idf_c <- read_idf(path_eplus_example(
+        LATEST_EPLUS_VER,
+        "4ZoneWithShading_Simple_1.idf"
+    ))
     env_c <- get_priv_env(idf_c)$idf_env()
     c_before <- get_idf_cache(env_c)
     suppressWarnings(g_c <- idf_c$geometry())
@@ -128,7 +159,10 @@ test_that("IdfGeometry construction, subset extraction, and parent-sync detectio
     skip_on_cran()
     eplusr_option(verbose_info = FALSE)
 
-    idf <- read_idf(path_eplus_example(LATEST_EPLUS_VER, "HospitalLowEnergy.idf"))
+    idf <- read_idf(path_eplus_example(
+        LATEST_EPLUS_VER,
+        "HospitalLowEnergy.idf"
+    ))
 
     # Full construction and subset construction
     g_full <- IdfGeometry$new(idf)
@@ -139,7 +173,11 @@ test_that("IdfGeometry construction, subset extraction, and parent-sync detectio
     expect_identical(nrow(geoms_full$shading), 25L)
     expect_identical(nrow(geoms_full$daylighting_point), 48L)
 
-    sub_ids <- c(geoms_full$surface$id[1:3], geoms_full$subsurface$id[1:2], geoms_full$daylighting_point$id[1:2])
+    sub_ids <- c(
+        geoms_full$surface$id[1:3],
+        geoms_full$subsurface$id[1:2],
+        geoms_full$daylighting_point$id[1:2]
+    )
     g_sub <- IdfGeometry$new(idf, object = sub_ids)
     geoms_sub <- get_priv_env(g_sub)$geoms()
     expect_identical(nrow(geoms_sub$surface), 3L)
@@ -154,7 +192,10 @@ test_that("IdfGeometry construction, subset extraction, and parent-sync detectio
     # Modify non-geometry object (Material)
     mat_id <- idf2$object_id("Material", simplify = TRUE)[[1L]]
     idf2$object(mat_id)$set(roughness = "Smooth")
-    expect_identical(data.table::address(get_priv_env(g2)$geoms()$vertices), addr_before)
+    expect_identical(
+        data.table::address(get_priv_env(g2)$geoms()$vertices),
+        addr_before
+    )
 
     # Modify geometry object (BuildingSurface:Detailed vertex) -> must re-extract
     surf_id <- get_priv_env(g2)$m_geoms$surface$id[[1L]]
@@ -178,7 +219,10 @@ test_that("IdfGeometry construction, subset extraction, and parent-sync detectio
 
     # Truncated vertex extensible group (<3 coords) pads missing coords with NA safely
     v_trunc <- extract_detailed_vertices_from_vecs(
-        oids = c(10L, 10L), egrp = c(1L, 1L), fidx = c(12L, 13L), vnum = c(1.5, 2.5)
+        oids = c(10L, 10L),
+        egrp = c(1L, 1L),
+        fidx = c(12L, 13L),
+        vnum = c(1.5, 2.5)
     )
     expect_identical(names(v_trunc), c("id", "index", "x", "y", "z"))
     expect_identical(v_trunc$x, 1.5)
