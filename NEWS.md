@@ -1,4 +1,4 @@
-# eplusr (development version)
+# eplusr 0.19.0
 
 ## Breaking changes
 
@@ -8,14 +8,31 @@
   `param$models(names = ...)$models()` if you also want the named list of `Idf`
   objects (#685).
 
+## Deprecated and defunct
+
+* Legacy `rgl`-based 3D geometry viewers (`Idf$view()`, `IdfGeometry$view()`,
+  `plot.Idf()`, `idf_viewer()`, and `IdfViewer`) are now deprecated and will be
+  removed in `eplusr 0.20.0`. Interactive 3D geometry inspection, result
+  mapping, and results exploration are moving to the standalone `eplusviz`
+  companion package; in `0.20.0`, `Idf$view()` and `IdfGeometry$view()` will
+  delegate to `eplusviz`, while `idf_viewer()`, `IdfViewer`, and the `rgl`
+  viewer stack will be removed.
+
+* Previously deprecated helpers and options are scheduled for removal in
+  `eplusr 0.20.0`:
+  * `with_speed()` -> use `without_checking()`.
+  * `hvac_diagram()` -> use `HVAC_Diagram()`.
+  * `eplusr_option(autocomplete = ...)` -> autocompletion is always enabled.
+
 ## New features
 
 * Add an experimental EnergyPlus library API (`eplus_api()`) supporting stock
   EnergyPlus `9.4` through `26.2` through unified `state_manager`, `functional`,
   `runtime`, and `exchange` interfaces with capability checking, version-aware
-  metadata normalization, and callback error/interrupt safety. Ordinary IDF and
-  CLI workflows keep `rdyncall` optional; EnergyPlus `9.4` runs inside isolated
-  workers (#651, #656, #693).
+  metadata normalization, and callback error/interrupt safety. The library API
+  requires `rdyncall (>= 0.10.3)` from CRAN while ordinary IDF and CLI workflows
+  keep `rdyncall` optional; EnergyPlus `9.4` runs inside isolated workers (#651,
+  #656, #693).
 
 * Add a `backend` argument (`"cli"`, `"api"`, or a worker `function(api, state)`
   initializer) to `Idf$run()`, `EplusJob$run()`, `EplusGroupJob$run()`,
@@ -97,6 +114,16 @@
   `download_weather(..., update = TRUE)` to force a cache refresh and
   `options(eplusr.weather_db_url = ...)` to override the index with a mirror
   URL or local `.rds` file (#593).
+
+* Add read-only geometry export (`IdfGeometry$as_list()`) and revision tracking
+  (`IdfGeometry$uuid()`) to support downstream 3D geometry inspection (such as
+  the standalone `eplusviz` companion package) without private-API coupling.
+  `$as_list()` returns isolated deep copies of all nine geometry tables in
+  `"world"` (default), `"relative"`, or native coordinates with normalized
+  `zone_name` and `space_name` columns on `subsurface` and `shading` and
+  consistent filtering by `type`, `zone`, `space`, and `surface`. `$uuid()`
+  automatically synchronizes with parent `Idf` geometry mutations while keeping
+  the revision stable across non-geometry edits.
 
 ## Performance
 
