@@ -564,13 +564,21 @@ describe("api", {
             isNamespaceLoaded = function(...) loaded,
             .package = "base"
         )
-        expect_error(api__check_bridge(), "Install a rdyncall build")
+        expect_error(
+            api__check_bridge(),
+            "Install rdyncall \\(>= 0\\.10\\.3\\) from CRAN",
+            class = "eplusr_api_error"
+        )
         available <- TRUE
         local_mocked_bindings(
             dynport_load_into = function(portfile, envir) NULL,
             .package = "rdyncall"
         )
-        expect_error(api__check_bridge(), "existing-handle")
+        expect_error(
+            api__check_bridge(),
+            "rdyncall \\(>= 0\\.10\\.3\\) from CRAN.*existing-handle",
+            class = "eplusr_api_error"
+        )
         local_mocked_bindings(
             dynport_load_into = function(portfile, envir, libhandle = NULL) {
                 NULL
@@ -587,7 +595,11 @@ describe("api", {
             },
             add = TRUE
         )
-        expect_error(api__check_bridge(), "Restart R")
+        expect_error(
+            api__check_bridge(),
+            "Restart R",
+            class = "eplusr_api_error"
+        )
         loaded <- FALSE
         safe <- FALSE
         local_mocked_bindings(
@@ -600,11 +612,16 @@ describe("api", {
             },
             .package = "callr"
         )
-        expect_error(api__check_bridge(), "complete callback")
+        expect_error(
+            api__check_bridge(),
+            "callback-boundary safety check.*rdyncall \\(>= 0\\.10\\.3\\) from CRAN",
+            class = "eplusr_api_error"
+        )
         safe <- "error"
         expect_error(
             api__check_bridge(),
-            "safety probe failed: probe child failed"
+            "safety probe failed: probe child failed",
+            class = "eplusr_api_error"
         )
         safe <- rep(TRUE, 3L)
         expect_null(api__check_bridge())
@@ -612,7 +629,88 @@ describe("api", {
         expect_null(api__check_bridge())
         key <- ls(api__bridge_cache)[1L]
         api__bridge_cache[[key]]$namespace <- new.env(parent = emptyenv())
-        expect_error(api__check_bridge(), "Restart R")
+        expect_error(
+            api__check_bridge(),
+            "Restart R",
+            class = "eplusr_api_error"
+        )
+    })
+
+    test_that("eplus_api() directs users to CRAN rdyncall (>= 0.10.3) when bridge checks fail", {
+        local_mocked_bindings(
+            resolve_eplus_config = function(eplus) {
+                list(version = numeric_version("26.1.0"), dir = "discovered")
+            },
+            api__load = function(directory, version) {
+                stop("api__load should not be reached when bridge checks fail")
+            }
+        )
+
+        local({
+            local_mocked_bindings(
+                requireNamespace = function(...) FALSE,
+                isNamespaceLoaded = function(...) FALSE,
+                .package = "base"
+            )
+            err_missing <- expect_error(
+                eplus_api("26.1"),
+                class = "eplusr_api_error"
+            )
+            expect_match(
+                conditionMessage(err_missing),
+                "rdyncall \\(>= 0\\.10\\.3\\) from CRAN"
+            )
+            expect_no_match(conditionMessage(err_missing), "PR #?75")
+        })
+
+        skip_if_not_installed("rdyncall")
+        local_mocked_bindings(
+            requireNamespace = function(...) TRUE,
+            isNamespaceLoaded = function(...) FALSE,
+            .package = "base"
+        )
+        local_mocked_bindings(
+            dynport_load_into = function(portfile, envir) NULL,
+            .package = "rdyncall"
+        )
+        err_dynport <- expect_error(
+            eplus_api("26.1"),
+            class = "eplusr_api_error"
+        )
+        expect_match(
+            conditionMessage(err_dynport),
+            "rdyncall \\(>= 0\\.10\\.3\\) from CRAN"
+        )
+        expect_no_match(conditionMessage(err_dynport), "PR #?75")
+
+        local_mocked_bindings(
+            dynport_load_into = function(portfile, envir, libhandle = NULL) {
+                NULL
+            },
+            .package = "rdyncall"
+        )
+        saved <- as.list(api__bridge_cache)
+        rm(list = ls(api__bridge_cache), envir = api__bridge_cache)
+        on.exit(
+            {
+                rm(list = ls(api__bridge_cache), envir = api__bridge_cache)
+                list2env(saved, api__bridge_cache)
+            },
+            add = TRUE
+        )
+        local_mocked_bindings(
+            r = function(..., timeout) rep(FALSE, 3L),
+            .package = "callr"
+        )
+        err_probe <- expect_error(
+            eplus_api("26.1"),
+            class = "eplusr_api_error"
+        )
+        expect_match(
+            conditionMessage(err_probe),
+            "rdyncall \\(>= 0\\.10\\.3\\) from CRAN"
+        )
+        expect_no_match(conditionMessage(err_probe), "PR #?75")
     })
 
     test_that("bridge probe requires all three diagnostic contracts", {

@@ -45,8 +45,8 @@ library(eplusr)
 library(data.table)
 library(ggplot2)
 
-# Evaluate live examples only when a supported stock EnergyPlus release and a
-# compatible rdyncall build are available in this environment.
+# Evaluate live examples only when a supported stock EnergyPlus release and
+# rdyncall (>= 0.10.3) are available in this environment.
 supported_vers <- numeric_version(c(
     "9.5.0", "9.6.0", "22.1.0", "22.2.0", "23.1.0", "23.2.0",
     "24.1.0", "24.2.0", "25.1.0", "25.2.0", "26.1.0", "26.2.0"
@@ -79,8 +79,8 @@ In a standard eplusr workflow (`backend = "cli"`), EnergyPlus runs as a
 black-box executable from start to finish and you inspect outputs afterward.
 With eplusr's experimental **EnergyPlus library API**, R loads the EnergyPlus
 shared library (`libenergyplusapi` / `EnergyPlusAPI.dll`) via
-[rdyncall](https://github.com/hongyuanjia/rdyncall) so you can interact with
-the engine *before* and *during* simulation:
+[rdyncall](https://cran.r-project.org/package=rdyncall) (`>= 0.10.3`) so you
+can interact with the engine *before* and *during* simulation:
 
 - **Thermophysical calculations** — evaluate EnergyPlus's psychrometric and
   fluid property routines directly in R without launching a simulation
@@ -104,9 +104,10 @@ the engine *before* and *during* simulation:
 
 # Requirements and version support
 
-Ordinary IDF editing and CLI simulations do **not** require `rdyncall`. Do not
-call `library(rdyncall)` beforehand; let `eplus_api()` load `rdyncall` on
-demand after running its callback-safety probe.
+The library API requires `rdyncall (>= 0.10.3)` from CRAN. Ordinary IDF editing
+and CLI simulations do **not** require `rdyncall`. Do not call
+`library(rdyncall)` beforehand; let `eplus_api()` load `rdyncall` on demand
+after running its callback-safety probe.
 
 - **Supported stock releases:** EnergyPlus `9.4` through `26.2` on matching
   64-bit R and EnergyPlus architectures.
