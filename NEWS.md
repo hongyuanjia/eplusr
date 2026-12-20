@@ -16,10 +16,10 @@
   mapping, and results exploration are moving to the standalone `eplusviz`
   companion package; in `0.20.0`, `Idf$view()` and `IdfGeometry$view()` will
   delegate to `eplusviz`, while `idf_viewer()`, `IdfViewer`, and the `rgl`
-  viewer stack will be removed.
+  viewer stack will be removed (#701).
 
 * Previously deprecated helpers and options are scheduled for removal in
-  `eplusr 0.20.0`:
+  `eplusr 0.20.0` (#701):
   * `with_speed()` -> use `without_checking()`.
   * `hvac_diagram()` -> use `HVAC_Diagram()`.
   * `eplusr_option(autocomplete = ...)` -> autocompletion is always enabled.
@@ -32,7 +32,7 @@
   metadata normalization, and callback error/interrupt safety. The library API
   requires `rdyncall (>= 0.10.3)` from CRAN while ordinary IDF and CLI workflows
   keep `rdyncall` optional; EnergyPlus `9.4` runs inside isolated workers (#651,
-  #656, #693).
+  #656, #693, #701).
 
 * Add a `backend` argument (`"cli"`, `"api"`, or a worker `function(api, state)`
   initializer) to `Idf$run()`, `EplusJob$run()`, `EplusGroupJob$run()`,
@@ -113,7 +113,7 @@
   `tools::R_user_dir("eplusr", "cache")` by `download_weather()`. Added
   `download_weather(..., update = TRUE)` to force a cache refresh and
   `options(eplusr.weather_db_url = ...)` to override the index with a mirror
-  URL or local `.rds` file (#593).
+  URL or local `.rds` file (#593, #701).
 
 * Add read-only geometry export (`IdfGeometry$as_list()`) and revision tracking
   (`IdfGeometry$uuid()`) to support downstream 3D geometry inspection (such as
@@ -123,7 +123,7 @@
   `zone_name` and `space_name` columns on `subsurface` and `shading` and
   consistent filtering by `type`, `zone`, `space`, and `surface`. `$uuid()`
   automatically synchronizes with parent `Idf` geometry mutations while keeping
-  the revision stable across non-geometry edits.
+  the revision stable across non-geometry edits (#701).
 
 ## Performance
 
