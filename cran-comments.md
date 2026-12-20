@@ -1,8 +1,4 @@
-This is an update release of eplusr, from 0.17.0 to 0.18.0.
-
-## Test environments
-
-* Local macOS 27.0.1, arm64, R 4.6.1.
+This is an update release of eplusr, from 0.18.0 to 0.19.0.
 
 ## R CMD check results
 

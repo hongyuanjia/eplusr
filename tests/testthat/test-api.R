@@ -4551,22 +4551,23 @@ describe("session-errors", {
             add = TRUE
         )
         select <- base::socketSelect
+        empty_selects <- 0L
         # Keep actual TCP readiness but emulate R's Windows minimum wait when no descriptor is ready.
         local_mocked_bindings(
             socketSelect = function(socklist, write = FALSE, timeout = 0) {
                 ready <- select(socklist, write = write, timeout = timeout)
                 if (timeout == 0 && !any(ready)) {
+                    empty_selects <<- empty_selects + 1L
                     Sys.sleep(0.2)
                 }
                 ready
             },
             .package = "base"
         )
-        started <- proc.time()[["elapsed"]]
         for (index in 1:5) {
             expect_false(api_session__readable(pair$ctx$connection))
         }
-        expect_lt(proc.time()[["elapsed"]] - started, 0.5)
+        expect_identical(empty_selects, 0L)
         message <- list(type = "boundary", id = 1L)
         api_session__send(pair$client, message)
         # TCP delivery itself is asynchronous; poll until the message arrives without blocking an idle probe.

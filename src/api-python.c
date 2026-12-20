@@ -47,9 +47,12 @@ SEXP eplusr_python_prepare(SEXP library, SEXP directory)
     }
     if (owners[0].dli_fbase != owners[1].dli_fbase || owners[0].dli_fbase != owners[2].dli_fbase)
         return python_result(NULL, NULL, "Selected CPython public symbols do not belong to one library");
-    const char *(*get_version)(void) = (const char *(*)(void))addresses[0];
-    int (*is_initialized)(void) = (int (*)(void))addresses[1];
-    void (*set_program_name)(const wchar_t *) = (void (*)(const wchar_t *))addresses[2];
+    const char *(*get_version)(void);
+    int (*is_initialized)(void);
+    void (*set_program_name)(const wchar_t *);
+    memcpy(&get_version, &addresses[0], sizeof(get_version));
+    memcpy(&is_initialized, &addresses[1], sizeof(is_initialized));
+    memcpy(&set_program_name, &addresses[2], sizeof(set_program_name));
     const char *version = get_version();
     char owner[PATH_MAX], root[PATH_MAX];
     if (!realpath(owners[0].dli_fname, owner) || !realpath(CHAR(STRING_ELT(directory, 0)), root))
