@@ -279,6 +279,10 @@ test_that("browser snapshots contain rendered scene pixels", {
         if (length(extra_args)) {
             chromote::set_chrome_args(c(old_args, extra_args))
         }
+        chrome <- chromote::default_chromote_object()
+        old_timeout <- chrome$default_timeout
+        withr::defer(chrome$default_timeout <- old_timeout)
+        chrome$default_timeout <- 60
     }
     dev <- rgl::open3d(useNULL = TRUE)
     withr::defer(rgl::close3d(dev))
