@@ -102,6 +102,7 @@ IdfGeometry <- R6Class(
             private$log_parent_uuid()
             private$log_parent_order()
             private$log_geom_class()
+            private$log_extra_geom_ids()
         },
         # }}}
 
@@ -139,6 +140,122 @@ IdfGeometry <- R6Class(
         #' }
         rules = function() {
             idfgeom_rules(self, private)
+        },
+        # }}}
+
+        # uuid {{{
+        #' @description
+        #' Get geometry revision UUID
+        #'
+        #' @details
+        #' `$uuid()` returns a single string identifying the current revision of
+        #' extracted geometry data. Before returning, it checks whether geometry
+        #' objects in the parent [Idf] have changed and synchronizes the cached
+        #' geometry accordingly:
+        #'
+        #' * Adding, modifying, or deleting geometry-related objects in the
+        #'   parent [Idf] (including `Building`, `GlobalGeometryRules`, zones,
+        #'   spaces, surfaces, subsurfaces, shadings, and daylighting reference
+        #'   points) rotates `$uuid()`.
+        #' * Editing non-geometry objects in the parent [Idf] (such as
+        #'   `Material`, `Schedule`, or `Output:Variable`) leaves `$uuid()`
+        #'   unchanged without triggering geometry re-extraction.
+        #' * Calling geometry-mutating methods on `IdfGeometry` (`$coord_system()`,
+        #'   `$convert()`, `$round_digits()`) also rotates `$uuid()`.
+        #'
+        #' @return A single string.
+        #'
+        #' @examples
+        #' \dontrun{
+        #' geom$uuid()
+        #' }
+        uuid = function() {
+            idfgeom_uuid(self, private)
+        },
+        # }}}
+
+        # as_list {{{
+        #' @description
+        #' Export geometry data as a read-only named list
+        #'
+        #' @details
+        #' `$as_list()` synchronizes with the parent [Idf] and returns an
+        #' isolated deep copy of all extracted geometry tables and metadata,
+        #' optionally transformed to a requested coordinate system and filtered
+        #' by component type, zone, space, or surface.
+        #'
+        #' `$as_list()` is strictly read-only: it never modifies the parent
+        #' [Idf] (including `GlobalGeometryRules` or vertex fields) or internal
+        #' `IdfGeometry` state, and mutating any returned `data.table` in place
+        #' does not affect subsequent calls.
+        #'
+        #' @param coord_system A single string specifying the coordinate system
+        #'        for exported vertices and `rules`, or `NULL` to keep the
+        #'        model's current coordinate system unchanged. Possible values
+        #'        are `"world"` (default), `"absolute"` (normalized to
+        #'        `"world"`), `"relative"`, and `NULL`.
+        #'
+        #' @param type A character vector specifying which geometry components
+        #'        to include. Possible values are `"all"` (default) or any
+        #'        subset of `"floor"`, `"wall"`, `"roof"`, `"window"`,
+        #'        `"door"`, `"shading"`, and `"daylighting"` (including
+        #'        `character(0)`).
+        #'
+        #' @param zone A character vector of zone names (case-insensitive) or an
+        #'        integer vector of zone IDs used to filter geometry. Default:
+        #'        `NULL` (no filtering).
+        #'
+        #' @param space A character vector of space names (case-insensitive) or
+        #'        an integer vector of space IDs used to filter geometry.
+        #'        Default: `NULL` (no filtering).
+        #'
+        #' @param surface A character vector of surface, subsurface, or shading
+        #'        names (case-insensitive) or an integer vector of their IDs
+        #'        used to filter geometry. Default: `NULL` (no filtering).
+        #'
+        #' @return A named `list` of 9 elements:
+        #'
+        #' * `rules`: A named list of 5 global geometry rules matching the
+        #'   exported coordinate system.
+        #' * `building`: A named list of 3 elements (`id`, `name`, `north_axis`).
+        #' * `zone`: A [data.table::data.table()] of zone transformations
+        #'   (`id`, `name`, `x`, `y`, `z`, `dir_relative_north`).
+        #' * `space`: A [data.table::data.table()] of spaces (`id`, `name`,
+        #'   `type`, `zone`).
+        #' * `surface`: A [data.table::data.table()] of building surfaces.
+        #' * `subsurface`: A [data.table::data.table()] of fenestration
+        #'   subsurfaces, always including normalized `zone_name` and
+        #'   `space_name` columns.
+        #' * `shading`: A [data.table::data.table()] of shading surfaces,
+        #'   always including normalized `zone_name` and `space_name` columns
+        #'   (`NA_character_` for standalone site or building shadings).
+        #' * `daylighting_point`: A [data.table::data.table()] of daylighting
+        #'   reference points (`id`, `name`, `class`, `zone_name`).
+        #' * `vertices`: A [data.table::data.table()] of vertices (`id`,
+        #'   `index`, `x`, `y`, `z`) aligned to `coord_system` and filtered to
+        #'   the exported components.
+        #'
+        #' @examples
+        #' \dontrun{
+        #' geom$as_list()
+        #' geom$as_list(coord_system = "relative", type = c("wall", "window"))
+        #' }
+        as_list = function(
+            coord_system = "world",
+            type = "all",
+            zone = NULL,
+            space = NULL,
+            surface = NULL
+        ) {
+            idfgeom_as_list(
+                self,
+                private,
+                coord_system = coord_system,
+                type = type,
+                zone = zone,
+                space = space,
+                surface = surface
+            )
         },
         # }}}
 
@@ -456,7 +573,6 @@ IdfGeometry <- R6Class(
         m_log = NULL,
 
         # PRIVATE FUNCTIONS {{{
-        uuid = function() private$m_log$uuid,
         log_new_uuid = function() log_new_uuid(private$m_log),
 
         parent_uuid = function() get_priv_env(private$m_parent)$uuid(),
@@ -587,6 +703,34 @@ IdfGeometry <- R6Class(
         },
         cached_geom_class = function() private$m_log$geom_class,
 
+        extra_geom_ids = function() {
+            priv <- get_priv_env(private$m_parent)
+            idd_env <- priv$idd_env()
+            idf_env <- priv$idf_env()
+            cls_dt <- idd_env$class
+            obj_dt <- idf_env$object
+            extra_cids <- .subset2(cls_dt, "class_id")[collapse::fmatch(
+                c("Building", "GlobalGeometryRules"),
+                .subset2(cls_dt, "class_name")
+            )]
+            extra_cids <- extra_cids[collapse::whichNA(
+                extra_cids,
+                invert = TRUE
+            )]
+            if (!length(extra_cids)) {
+                return(integer(0L))
+            }
+            rows <- .subset2(obj_dt, "class_id") %iin% extra_cids
+            if (!length(rows)) {
+                return(integer(0L))
+            }
+            .subset2(obj_dt, "object_id")[rows]
+        },
+        log_extra_geom_ids = function() {
+            private$m_log$extra_geom_ids <- private$extra_geom_ids()
+        },
+        cached_extra_geom_ids = function() private$m_log$extra_geom_ids,
+
         # dynamic update data when parent IDF has been changed
         geoms = function() {
             if (private$parent_uuid() == private$cached_parent_uuid()) {
@@ -600,24 +744,32 @@ IdfGeometry <- R6Class(
             )
 
             # should re-extract geometry
-            if (
-                any(
-                    changed_ids %in%
-                        c(
-                            private$geom_class()$object_id,
-                            private$cached_geom_class()$object_id
-                        )
-                )
-            ) {
+            cur_geom_class <- private$geom_class()
+            cur_extra_ids <- private$extra_geom_ids()
+            geom_ids <- c(
+                cur_geom_class$object_id,
+                private$cached_geom_class()$object_id,
+                cur_extra_ids,
+                private$cached_extra_geom_ids()
+            )
+            if (any(changed_ids %in% geom_ids)) {
                 private$m_geoms <- extract_geom(
                     private$m_parent,
                     private$m_log$object
                 )
 
+                # rotate geometry revision uuid on actual geometry change
+                private$log_new_uuid()
+
                 # log parent data
                 private$log_parent_uuid()
                 private$log_parent_order()
-                private$log_geom_class()
+                private$m_log$geom_class <- cur_geom_class
+                private$m_log$extra_geom_ids <- cur_extra_ids
+            } else {
+                # non-geometry parent edit: refresh cached parent state without re-extracting or rotating uuid
+                private$log_parent_uuid()
+                private$log_parent_order()
             }
 
             private$m_geoms
@@ -635,6 +787,56 @@ idfgeom_parent <- function(self, private) {
 # idfgeom_rules {{{
 idfgeom_rules <- function(self, private) {
     private$geoms()$rules
+}
+# }}}
+# idfgeom_uuid {{{
+idfgeom_uuid <- function(self, private) {
+    private$geoms()
+    private$m_log$uuid
+}
+# }}}
+# idfgeom_as_list {{{
+idfgeom_as_list <- function(
+    self,
+    private,
+    coord_system = "world",
+    type = "all",
+    zone = NULL,
+    space = NULL,
+    surface = NULL
+) {
+    assert_choice(
+        coord_system,
+        c("world", "absolute", "relative"),
+        null.ok = TRUE
+    )
+    if (!is.null(coord_system) && coord_system == "absolute") {
+        coord_system <- "world"
+    }
+
+    geoms <- copy_list(private$geoms())
+
+    if (!is.null(coord_system)) {
+        geoms <- align_coord_system(
+            geoms,
+            coord_system,
+            coord_system,
+            coord_system
+        )
+    }
+
+    # enrich subsurface/shading with zone_name & space_name and enforce typed 0-row schemas before subsetting
+    geoms <- normalize_geom_list(geoms, enrich = TRUE)
+
+    geoms <- subset_geom(
+        geoms,
+        type = type,
+        zone = zone,
+        surface = surface,
+        space = space
+    )
+
+    normalize_geom_list(geoms, enrich = FALSE)
 }
 # }}}
 # idfgeom_coord_system {{{
@@ -739,6 +941,7 @@ idfgeom_coord_system <- function(
     private$log_parent_uuid()
     private$log_parent_order()
     private$log_geom_class()
+    private$log_extra_geom_ids()
 
     self
 }
@@ -778,6 +981,7 @@ idfgeom_convert <- function(
     private$log_parent_uuid()
     private$log_parent_order()
     private$log_geom_class()
+    private$log_extra_geom_ids()
 
     # store the mapping as an attribute
     setattr(private$m_parent, "mapping", conv$map)
@@ -787,35 +991,73 @@ idfgeom_convert <- function(
 # }}}
 # idfgeom_round_digits {{{
 idfgeom_round_digits <- function(self, private, digits = 4L) {
+    assert_count(digits)
+    geoms <- private$geoms()
+
     zone <- data.table()
     origin <- data.table()
-    if (nrow(private$m_geoms$zone)) {
-        zone <- data.table(id = private$m_geoms$zone$id, class = "Zone")
-        origin <- private$m_geoms$zone[, .SD, .SDcols = c("id", "x", "y", "z")]
+    if (nrow(geoms$zone)) {
+        zone <- data.table(id = geoms$zone$id, class = "Zone")
+        origin <- geoms$zone[, .SD, .SDcols = c("id", "x", "y", "z")]
         set(origin, NULL, "index", 1L)
     }
 
     check_empty <- function(dt) if (!nrow(dt)) data.table() else dt
     meta <- rbindlist(list(
         zone,
-        check_empty(fast_subset(private$m_geoms$surface, c("id", "class"))),
-        check_empty(fast_subset(private$m_geoms$subsurface, c("id", "class"))),
-        check_empty(fast_subset(private$m_geoms$shading, c("id", "class")))
+        check_empty(fast_subset(geoms$surface, c("id", "class"))),
+        check_empty(fast_subset(geoms$subsurface, c("id", "class"))),
+        check_empty(fast_subset(geoms$shading, c("id", "class")))
     ))
 
-    # add a uuid
-    private$log_new_uuid()
-
-    # log parent data
-    private$log_parent_uuid()
-    private$log_parent_order()
-
-    vert <- rbindlist(list(private$m_geoms$vertices, origin), use.names = TRUE)
+    vert <- rbindlist(list(geoms$vertices, origin), use.names = TRUE)
     set_geom_vertices(
         private$m_parent,
         list(meta = meta, vertices = vert),
         digits = digits
     )
+
+    # keep cached m_geoms in sync with the rounded values committed to parent
+    if (nrow(geoms$zone)) {
+        set(geoms$zone, NULL, "x", round(geoms$zone$x, digits = digits))
+        set(geoms$zone, NULL, "y", round(geoms$zone$y, digits = digits))
+        set(geoms$zone, NULL, "z", round(geoms$zone$z, digits = digits))
+    }
+    if (nrow(meta) && nrow(geoms$vertices)) {
+        det_classes <- names(get_first_vertex_field_index(private$m_parent$version()))
+        det_ids <- meta$id[meta$class %chin% det_classes & meta$class != "Zone"]
+        if (length(det_ids)) {
+            v_rows <- geoms$vertices$id %iin% det_ids
+            if (length(v_rows)) {
+                set(
+                    geoms$vertices,
+                    v_rows,
+                    "x",
+                    round(geoms$vertices$x[v_rows], digits = digits)
+                )
+                set(
+                    geoms$vertices,
+                    v_rows,
+                    "y",
+                    round(geoms$vertices$y[v_rows], digits = digits)
+                )
+                set(
+                    geoms$vertices,
+                    v_rows,
+                    "z",
+                    round(geoms$vertices$z[v_rows], digits = digits)
+                )
+            }
+        }
+    }
+    private$m_geoms <- geoms
+
+    # add a uuid
+    private$log_new_uuid()
+
+    # log parent data after set_geom_vertices() mutates parent
+    private$log_parent_uuid()
+    private$log_parent_order()
 
     invisible(private$m_parent)
 }
