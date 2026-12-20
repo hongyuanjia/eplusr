@@ -34,9 +34,10 @@ NULL
 
 #' @export
 # EplusJob {{{
-EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
+EplusJob <- R6::R6Class(
+    classname = "EplusJob",
+    cloneable = FALSE,
     public = list(
-
         # INITIALIZE {{{
         #' @description
         #' Create an `EplusJob` object
@@ -82,8 +83,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$version()
         #' }
         #'
-        version = function()
-            job_version(self, private),
+        version = function() {
+            job_version(self, private)
+        },
         # }}}
 
         # path {{{
@@ -107,8 +109,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$path("epw")
         #' }
         #'
-        path = function(type = c("all", "idf", "epw"))
-            job_path(self, private, type),
+        path = function(type = c("all", "idf", "epw")) {
+            job_path(self, private, type)
+        },
         # }}}
 
         # run {{{
@@ -233,7 +236,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
             backend = "cli",
             output = "default"
         ) {
-            if (!missing(readvars)) assert_flag(readvars)
+            if (!missing(readvars)) {
+                assert_flag(readvars)
+            }
             job_run(
                 self,
                 private,
@@ -265,8 +270,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$kill()
         #' }
         #'
-        kill = function()
-            job_kill(self, private),
+        kill = function() {
+            job_kill(self, private)
+        },
         # }}}
 
         # status {{{
@@ -295,8 +301,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$status()
         #' }
         #'
-        status = function()
-            job_status(self, private),
+        status = function() {
+            job_status(self, private)
+        },
         # }}}
 
         # errors {{{
@@ -321,8 +328,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$errors(info = TRUE)
         #' }
         #'
-        errors = function(info = FALSE)
-            job_output_errors(self, private, info),
+        errors = function(info = FALSE) {
+            job_output_errors(self, private, info)
+        },
         # }}}
 
         # output_dir {{{
@@ -342,8 +350,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' # job$output_dir(open = TRUE)
         #' }
         #'
-        output_dir = function(open = FALSE)
-            job_output_dir(self, private, open),
+        output_dir = function(open = FALSE) {
+            job_output_dir(self, private, open)
+        },
         # }}}
 
         # list_files {{{
@@ -447,8 +456,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$locate_output(full = TRUE)
         #' }
         #'
-        list_files = function(simplify = FALSE, full = FALSE)
-            job_list_files(self, private, simplify, full),
+        list_files = function(simplify = FALSE, full = FALSE) {
+            job_list_files(self, private, simplify, full)
+        },
         # }}}
 
         # locate_output {{{
@@ -474,8 +484,15 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$locate_output(".expidf", strict = TRUE)
         #' }
         #'
-        locate_output = function(suffix = ".err", strict = TRUE)
-            job_locate_output(self, private, suffix, strict, must_exist = strict),
+        locate_output = function(suffix = ".err", strict = TRUE) {
+            job_locate_output(
+                self,
+                private,
+                suffix,
+                strict,
+                must_exist = strict
+            )
+        },
         # }}}
 
         # read_rdd {{{
@@ -493,8 +510,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$read_rdd()
         #' }
         #'
-        read_rdd = function()
-            job_read_rdd(self, private),
+        read_rdd = function() {
+            job_read_rdd(self, private)
+        },
         # }}}
 
         # read_mdd {{{
@@ -512,8 +530,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$read_mdd()
         #' }
         #'
-        read_mdd = function()
-            job_read_mdd(self, private),
+        read_mdd = function() {
+            job_read_mdd(self, private)
+        },
         # }}}
 
         # list_table {{{
@@ -531,8 +550,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$list_table()
         #' }
         #'
-        list_table = function()
-            job_list_table(self, private),
+        list_table = function() {
+            job_list_table(self, private)
+        },
         # }}}
 
         # read_table {{{
@@ -554,8 +574,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$read_table("Zones")
         #' }
         #'
-        read_table = function(name)
-            job_read_table(self, private, name),
+        read_table = function(name) {
+            job_read_table(self, private, name)
+        },
         # }}}
 
         # report_data_dict {{{
@@ -591,8 +612,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$report_data_dict()
         #' }
         #'
-        report_data_dict = function()
-            job_report_data_dict(self, private),
+        report_data_dict = function() {
+            job_report_data_dict(self, private)
+        },
         # }}}
 
         # report_data {{{
@@ -788,17 +810,45 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$report_data(dict[1], all = TRUE)[environment_period_index == 3L]
         #' }
         #'
-        report_data = function(key_value = NULL, name = NULL, year = NULL,
-                                tz = "UTC", case = "auto", all = FALSE, wide = FALSE,
-                                period = NULL, month = NULL, day = NULL, hour = NULL, minute = NULL,
-                                interval = NULL, simulation_days = NULL, day_type = NULL,
-                                environment_name = NULL)
-            job_report_data(self, private, key_value = key_value, name = name, year = year,
-                tz = tz, case = case, all = all, wide = wide,
-                period = period, month = month, day = day, hour = hour, minute = minute,
-                interval = interval, simulation_days = simulation_days, day_type = day_type,
+        report_data = function(
+            key_value = NULL,
+            name = NULL,
+            year = NULL,
+            tz = "UTC",
+            case = "auto",
+            all = FALSE,
+            wide = FALSE,
+            period = NULL,
+            month = NULL,
+            day = NULL,
+            hour = NULL,
+            minute = NULL,
+            interval = NULL,
+            simulation_days = NULL,
+            day_type = NULL,
+            environment_name = NULL
+        ) {
+            job_report_data(
+                self,
+                private,
+                key_value = key_value,
+                name = name,
+                year = year,
+                tz = tz,
+                case = case,
+                all = all,
+                wide = wide,
+                period = period,
+                month = month,
+                day = day,
+                hour = hour,
+                minute = minute,
+                interval = interval,
+                simulation_days = simulation_days,
+                day_type = day_type,
                 environment_name = environment_name
-            ),
+            )
+        },
         # }}}
 
         # tabular_data {{{
@@ -867,12 +917,27 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' ))
         #' }
         #'
-        tabular_data = function(report_name = NULL, report_for = NULL, table_name = NULL,
-                                column_name = NULL, row_name = NULL, wide = FALSE, string_value = !wide)
-            job_tabular_data(self, private, report_name = report_name,
-                report_for = report_for, table_name = table_name,
-                column_name = column_name, row_name = row_name,
-                wide = wide, string_value = string_value),
+        tabular_data = function(
+            report_name = NULL,
+            report_for = NULL,
+            table_name = NULL,
+            column_name = NULL,
+            row_name = NULL,
+            wide = FALSE,
+            string_value = !wide
+        ) {
+            job_tabular_data(
+                self,
+                private,
+                report_name = report_name,
+                report_for = report_for,
+                table_name = table_name,
+                column_name = column_name,
+                row_name = row_name,
+                wide = wide,
+                string_value = string_value
+            )
+        },
         # }}}
 
         # print {{{
@@ -895,8 +960,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         #' job$print()
         #' }
         #'
-        print = function()
+        print = function() {
             job_print(self, private)
+        }
         # }}}
         # }}}
     ),
@@ -914,7 +980,9 @@ EplusJob <- R6::R6Class(classname = "EplusJob", cloneable = FALSE,
         log_new_uuid = function() log_new_uuid(private$m_log),
 
         seed_uuid = function() private$m_model_store$case_signatures()[[1L]],
-        log_seed_uuid = function() private$m_log$seed_uuid <- private$seed_uuid(),
+        log_seed_uuid = function() {
+            private$m_log$seed_uuid <- private$seed_uuid()
+        },
         cached_seed_uuid = function() private$m_log$seed_uuid,
 
         is_unsaved = function() private$m_log$unsaved,
@@ -952,32 +1020,48 @@ job_initialize <- function(self, private, idf, epw) {
     store$set_cases(model_id)
     private$m_model_store <- store
 
-    if (!is.null(epw)) private$m_epw_path <- get_init_epw(epw)
+    if (!is.null(epw)) {
+        private$m_epw_path <- get_init_epw(epw)
+    }
 
     # log if the input idf has been changed
     private$m_log <- new.env(hash = FALSE, parent = emptyenv())
     private$m_log$unsaved <- FALSE
 
     # save uuid
-    private$m_log$seed_uuid <- if (is_idf(idf)) get_priv_env(idf)$uuid() else private$seed_uuid()
+    private$m_log$seed_uuid <- if (is_idf(idf)) {
+        get_priv_env(idf)$uuid()
+    } else {
+        private$seed_uuid()
+    }
     private$log_new_uuid()
 }
 # }}}
 # job_version {{{
 job_version <- function(self, private) {
-    private$m_model_store$model_version(private$m_model_store$case_model_ids()[[1L]])
+    private$m_model_store$model_version(private$m_model_store$case_model_ids()[[
+        1L
+    ]])
 }
 # }}}
 # job_path {{{
 job_path <- function(self, private, type = c("all", "idf", "epw")) {
     type <- match.arg(type)
 
-    path_epw <- if (is.null(private$m_epw_path)) NA_character_ else private$m_epw_path
+    path_epw <- if (is.null(private$m_epw_path)) {
+        NA_character_
+    } else {
+        private$m_epw_path
+    }
     path_idf <- private$m_model_store$case_source_paths()[[1L]]
-    if (is.na(path_idf)) path_idf <- private$m_model_store$case_model_paths()[[1L]]
-    switch(type,
+    if (is.na(path_idf)) {
+        path_idf <- private$m_model_store$case_model_paths()[[1L]]
+    }
+    switch(
+        type,
         all = c(idf = path_idf, epw = path_epw),
-        idf = path_idf, epw = path_epw
+        idf = path_idf,
+        epw = path_epw
     )
 }
 # }}}
@@ -999,7 +1083,9 @@ job_run <- function(
     backend <- configuration$engine
     api_setup <- configuration$setup
     profile <- run__output_profile(output, readvars = readvars)
-    if (missing(epw)) epw <- private$m_epw_path
+    if (missing(epw)) {
+        epw <- private$m_epw_path
+    }
 
     if (is.null(epw)) {
         private$m_epw_path <- NULL
@@ -1011,7 +1097,9 @@ job_run <- function(
 
     model_id <- private$m_model_store$case_model_ids()[[1L]]
     path_idf <- private$m_model_store$case_source_paths()[[1L]]
-    if (is.na(path_idf)) path_idf <- private$m_model_store$case_model_paths()[[1L]]
+    if (is.na(path_idf)) {
+        path_idf <- private$m_model_store$case_model_paths()[[1L]]
+    }
     if (is.null(dir)) {
         run_dir <- dirname(path_idf)
     } else {
@@ -1021,15 +1109,18 @@ job_run <- function(
     # pre-existing symlinks are rejected before materialization.
     path_idf <- run__unresolved_path(file.path(run_dir, basename(path_idf)))
 
-    materialized <- private$m_model_store$materialize_cases(path_idf,
-        copy_external = copy_external)
+    materialized <- private$m_model_store$materialize_cases(
+        path_idf,
+        copy_external = copy_external
+    )
     path_idf <- materialized$paths[[1L]]
     private$log_saved()
 
     # when no epw is given, at least one design day object should exists
     if (is.null(private$m_epw_path)) {
         if (!private$m_model_store$model_has_design_day(model_id)) {
-            abort(paste0("When no weather file is given, input IDF should contain ",
+            abort(paste0(
+                "When no weather file is given, input IDF should contain ",
                 "at least one 'SizingPeriod:DesignDay' object to enable ",
                 "Design-Day-only simulation."
             ))
@@ -1042,12 +1133,17 @@ job_run <- function(
         if (inherits(proc, "process") && proc$is_alive()) {
             pid <- proc$get_pid()
             if (force) {
-                verbose_info("Force to kill current running simulation (PID: ", pid,
-                    ") and start a new simulation...")
+                verbose_info(
+                    "Force to kill current running simulation (PID: ",
+                    pid,
+                    ") and start a new simulation..."
+                )
                 suppressMessages(self$kill())
             } else {
-                abort(paste0("The simulation of current Idf is still running (PID: ",
-                    pid, "). Please set `force` to TRUE if you want ",
+                abort(paste0(
+                    "The simulation of current Idf is still running (PID: ",
+                    pid,
+                    "). Please set `force` to TRUE if you want ",
                     "to kill the running process and start a new simulation."
                 ))
             }
@@ -1100,7 +1196,9 @@ job_run <- function(
     private$m_job <- tryCatch(launch(), error = capture, interrupt = capture)
 
     private$log_new_uuid()
-    if (wait) private$m_log$end_time <- current()
+    if (wait) {
+        private$m_log$end_time <- current()
+    }
 
     # Metadata is committed before the original caller-side condition is rethrown.
     if (!is.null(failure)) {
@@ -1109,9 +1207,14 @@ job_run <- function(
     # Establish manifest-origin trust only after a synchronous run completes
     # with exit_status == 0 (background runs defer until collection in
     # job_status(), and ordinary non-manifest jobs return immediately).
-    if (isTRUE(wait) && !isTRUE(private$m_log$killed) &&
-        !is.null(private$m_job) && !inherits(private$m_job, "process") &&
-        !is.na(private$m_job$exit_status) && private$m_job$exit_status == 0L) {
+    if (
+        isTRUE(wait) &&
+            !isTRUE(private$m_log$killed) &&
+            !is.null(private$m_job) &&
+            !inherits(private$m_job, "process") &&
+            !is.na(private$m_job$exit_status) &&
+            private$m_job$exit_status == 0L
+    ) {
         private$m_model_store$trust_models(model_id)
     }
     self
@@ -1143,7 +1246,9 @@ job_kill <- function(self, private) {
         verbose_info("The job has been successfully killed.")
         return(invisible(TRUE))
     } else {
-        verbose_info("Failed to kill the job, because it was already finished/dead.")
+        verbose_info(
+            "Failed to kill the job, because it was already finished/dead."
+        )
         return(invisible(FALSE))
     }
 }
@@ -1165,7 +1270,10 @@ job_status <- function(self, private) {
     if (is.null(proc)) {
         path_idf <- private$m_model_store$case_source_paths()[[1L]]
         if (!is.na(path_idf) && !file.exists(path_idf)) {
-            warn(sprintf("Could not find local idf file '%s'.", surround(path_idf)))
+            warn(sprintf(
+                "Could not find local idf file '%s'.",
+                surround(path_idf)
+            ))
         }
         return(status)
     }
@@ -1187,7 +1295,7 @@ job_status <- function(self, private) {
         # in waiting mode
         if (!inherits(proc, "process")) {
             exit_status <- proc$exit_status
-        # in non-waiting mode
+            # in non-waiting mode
         } else {
             proc$wait()
             private$m_job <- if (identical(private$m_log$backend, "api")) {
@@ -1203,7 +1311,11 @@ job_status <- function(self, private) {
             exit_status <- private$m_job$exit_status
             # Background runs defer manifest-origin trust establishment until
             # collection confirms successful completion (exit_status == 0).
-            if (!isTRUE(status$terminated) && !is.na(exit_status) && exit_status == 0L) {
+            if (
+                !isTRUE(status$terminated) &&
+                    !is.na(exit_status) &&
+                    exit_status == 0L
+            ) {
                 private$m_model_store$trust_models(private$m_model_store$case_model_ids())
             }
         }
@@ -1233,7 +1345,9 @@ job_output_dir <- function(self, private, open = FALSE) {
         dir <- private$m_model_store$default_dir()
         dir <- normalizePath(dir, mustWork = FALSE)
     }
-    if (!open) return(dir)
+    if (!open) {
+        return(dir)
+    }
     if (open) {
         if (is.null(dir)) {
             verbose_info("No simulation has been run yet.")
@@ -1263,18 +1377,29 @@ job_list_files <- function(self, private, simplify = FALSE, full = FALSE) {
     status <- job_status(self, private)
 
     if (!isTRUE(status$run_before)) {
-        stop("Simulation did not run before. Please run it using `$run()` ",
-            "before collect output", call. = FALSE)
+        stop(
+            "Simulation did not run before. Please run it using `$run()` ",
+            "before collect output",
+            call. = FALSE
+        )
     }
 
-    if (isTRUE(status$terminated))
-        stop("Simulation was terminated before. Please solve ",
+    if (isTRUE(status$terminated)) {
+        stop(
+            "Simulation was terminated before. Please solve ",
             "the problems and re-run the simulation before collect ",
-            "output", call. = FALSE)
+            "output",
+            call. = FALSE
+        )
+    }
 
-    if (isTRUE(status$alive))
-        stop("Simulation is still running. Please wait simulation ",
-            "to finish before collecting results.", call. = FALSE)
+    if (isTRUE(status$alive)) {
+        stop(
+            "Simulation is still running. Please wait simulation ",
+            "to finish before collecting results.",
+            call. = FALSE
+        )
+    }
 
     files <- private$m_job$file
     if (simplify) {
@@ -1290,7 +1415,10 @@ job_list_files <- function(self, private, simplify = FALSE, full = FALSE) {
             if (all(is.na(f))) {
                 f
             } else {
-                normalizePath(file.path(job_output_dir(self, private), f), mustWork = FALSE)
+                normalizePath(
+                    file.path(job_output_dir(self, private), f),
+                    mustWork = FALSE
+                )
             }
         })
     }
@@ -1299,11 +1427,19 @@ job_list_files <- function(self, private, simplify = FALSE, full = FALSE) {
 }
 # }}}
 # job_locate_output {{{
-job_locate_output <- function(self, private, suffix = ".err", strict = TRUE, must_exist = TRUE) {
+job_locate_output <- function(
+    self,
+    private,
+    suffix = ".err",
+    strict = TRUE,
+    must_exist = TRUE
+) {
     path_idf <- private$m_model_store$case_run_paths()[[1L]]
     if (is.na(path_idf)) {
         path_idf <- private$m_model_store$case_source_paths()[[1L]]
-        if (is.na(path_idf)) path_idf <- private$m_model_store$case_model_paths()[[1L]]
+        if (is.na(path_idf)) {
+            path_idf <- private$m_model_store$case_model_paths()[[1L]]
+        }
     }
     out <- paste0(tools::file_path_sans_ext(path_idf), suffix)
 
@@ -1311,26 +1447,45 @@ job_locate_output <- function(self, private, suffix = ".err", strict = TRUE, mus
         status <- job_status(self, private)
 
         if (!isTRUE(status$run_before)) {
-            stop("Simulation did not run before. Please run it using `$run()` ",
-                "before collect output", call. = FALSE)
+            stop(
+                "Simulation did not run before. Please run it using `$run()` ",
+                "before collect output",
+                call. = FALSE
+            )
         }
 
-        if (isTRUE(status$terminated))
-            stop("Simulation was terminated before. Please solve ",
+        if (isTRUE(status$terminated)) {
+            stop(
+                "Simulation was terminated before. Please solve ",
                 "the problems and re-run the simulation before collect ",
-                "output", call. = FALSE)
+                "output",
+                call. = FALSE
+            )
+        }
 
-        if (isTRUE(status$alive))
-            stop("Simulation is still running. Please wait simulation ",
-                "to finish before collecting results.", call. = FALSE)
+        if (isTRUE(status$alive)) {
+            stop(
+                "Simulation is still running. Please wait simulation ",
+                "to finish before collecting results.",
+                call. = FALSE
+            )
+        }
 
-        if (isTRUE(status$changed_after))
-            warning("The Idf has been changed since last simulation. ",
-                "The simulation output may not be correct.", call. = FALSE)
+        if (isTRUE(status$changed_after)) {
+            warning(
+                "The Idf has been changed since last simulation. ",
+                "The simulation output may not be correct.",
+                call. = FALSE
+            )
+        }
 
-        if (isTRUE(status$run_before) && !isTRUE(status$successful))
-            warning("Simulation ended with errors. Simulation results ",
-                "may not be correct.", call. = FALSE)
+        if (isTRUE(status$run_before) && !isTRUE(status$successful)) {
+            warning(
+                "Simulation ended with errors. Simulation results ",
+                "may not be correct.",
+                call. = FALSE
+            )
+        }
 
         # Verify against the latest run's file inventory so stale outputs
         # left on disk from an earlier run in the same directory are rejected.
@@ -1345,7 +1500,9 @@ job_locate_output <- function(self, private, suffix = ".err", strict = TRUE, mus
         }
     }
 
-    if (must_exist) checkmate::assert_file_exists(out, "r", .var.name = "output file")
+    if (must_exist) {
+        checkmate::assert_file_exists(out, "r", .var.name = "output file")
+    }
 
     out
 }
@@ -1361,15 +1518,25 @@ job_output_errors <- function(self, private, info = FALSE) {
 # job_sql_path {{{
 job_sql_path <- function(self, private) {
     path_sql <- job_locate_output(self, private, ".sql", must_exist = FALSE)
-    checkmate::assert_file_exists(path_sql, "r", .var.name = "Simulation SQL output")
+    checkmate::assert_file_exists(
+        path_sql,
+        "r",
+        .var.name = "Simulation SQL output"
+    )
     path_sql
 }
 # }}}
 # job_rdd_path {{{
 job_rdd_path <- function(self, private, type = c("rdd", "mdd")) {
     type <- match.arg(type)
-    path <- job_locate_output(self, private, paste0(".", type), must_exist = FALSE)
-    name <- switch(type,
+    path <- job_locate_output(
+        self,
+        private,
+        paste0(".", type),
+        must_exist = FALSE
+    )
+    name <- switch(
+        type,
         rdd = "Report Data Dictionary (RDD) file",
         mdd = "Meter Data Dictionary (MDD) file"
     )
@@ -1405,78 +1572,157 @@ job_report_data_dict <- function(self, private) {
 }
 # }}}
 # job_report_data {{{
-job_report_data <- function(self, private, key_value = NULL, name = NULL, year = NULL,
-                             tz = "UTC", case = "auto", all = FALSE, wide = FALSE,
-                             period = NULL, month = NULL, day = NULL, hour = NULL, minute = NULL,
-                             interval = NULL, simulation_days = NULL, day_type = NULL,
-                             environment_name = NULL) {
+job_report_data <- function(
+    self,
+    private,
+    key_value = NULL,
+    name = NULL,
+    year = NULL,
+    tz = "UTC",
+    case = "auto",
+    all = FALSE,
+    wide = FALSE,
+    period = NULL,
+    month = NULL,
+    day = NULL,
+    hour = NULL,
+    minute = NULL,
+    interval = NULL,
+    simulation_days = NULL,
+    day_type = NULL,
+    environment_name = NULL
+) {
     sql <- job_sql_path(self, private)
-    if (identical(case, "auto")) case <- tools::file_path_sans_ext(basename(sql))
-    get_sql_report_data(sql,
-        key_value = key_value, name = name, year = year,
-        tz = tz, case = case, all = all, wide = wide,
-        period = period, month = month, day = day, hour = hour, minute = minute,
-        interval = interval, simulation_days = simulation_days, day_type = day_type,
+    if (identical(case, "auto")) {
+        case <- tools::file_path_sans_ext(basename(sql))
+    }
+    get_sql_report_data(
+        sql,
+        key_value = key_value,
+        name = name,
+        year = year,
+        tz = tz,
+        case = case,
+        all = all,
+        wide = wide,
+        period = period,
+        month = month,
+        day = day,
+        hour = hour,
+        minute = minute,
+        interval = interval,
+        simulation_days = simulation_days,
+        day_type = day_type,
         environment_name = environment_name
     )
 }
 # }}}
 # job_tabular_data {{{
-job_tabular_data <- function(self, private, report_name = NULL, report_for = NULL,
-                              table_name = NULL, column_name = NULL, row_name = NULL,
-                              case = "auto", wide = FALSE, string_value = !wide) {
+job_tabular_data <- function(
+    self,
+    private,
+    report_name = NULL,
+    report_for = NULL,
+    table_name = NULL,
+    column_name = NULL,
+    row_name = NULL,
+    case = "auto",
+    wide = FALSE,
+    string_value = !wide
+) {
     sql <- job_sql_path(self, private)
-    if (identical(case, "auto")) case <- tools::file_path_sans_ext(basename(sql))
-    get_sql_tabular_data(sql, report_name = report_name, report_for = report_for,
-        table_name = table_name, column_name = column_name, row_name = row_name,
-        case = case, wide = wide, string_value = string_value)
+    if (identical(case, "auto")) {
+        case <- tools::file_path_sans_ext(basename(sql))
+    }
+    get_sql_tabular_data(
+        sql,
+        report_name = report_name,
+        report_for = report_for,
+        table_name = table_name,
+        column_name = column_name,
+        row_name = row_name,
+        case = case,
+        wide = wide,
+        string_value = string_value
+    )
 }
 # }}}
 # job_print {{{
 job_print <- function(self, private) {
     path_epw <- if (is.null(private$m_epw_path)) NULL else private$m_epw_path
     path_idf <- private$m_model_store$case_source_paths()[[1L]]
-    if (is.na(path_idf)) path_idf <- private$m_model_store$case_model_paths()[[1L]]
-    print_job_header(title = "EnergPlus Simulation Job",
+    if (is.na(path_idf)) {
+        path_idf <- private$m_model_store$case_model_paths()[[1L]]
+    }
+    print_job_header(
+        title = "EnergPlus Simulation Job",
         path_idf = path_idf,
         path_epw = path_epw,
         eplus_ver = job_version(self, private),
-        name_idf = "Model", name_epw = "Weather"
+        name_idf = "Model",
+        name_epw = "Weather"
     )
     status <- job_status(self, private)
 
     if (!status$run_before) {
-        cli::cat_line("< Simulation has not been run before >",
-            col = "white", background_col = "blue")
+        cli::cat_line(
+            "< Simulation has not been run before >",
+            col = "white",
+            background_col = "blue"
+        )
     } else if (isTRUE(status$terminated)) {
-        cli::cat_line(" Simulation was terminated before.",
-            col = "white", background_col = "red")
+        cli::cat_line(
+            " Simulation was terminated before.",
+            col = "white",
+            background_col = "red"
+        )
     } else if (status$alive) {
-        cli::cat_line(" Simulation started at ",
-            surround(private$m_log$start_time), " and is still running...",
-            col = "black", background_col = "green")
+        cli::cat_line(
+            " Simulation started at ",
+            surround(private$m_log$start_time),
+            " and is still running...",
+            col = "black",
+            background_col = "green"
+        )
     } else if (!isTRUE(status$successful)) {
         if (identical(status$api$phase, "stopped")) {
-            cli::cat_line(" Simulation started at ",
-                surround(private$m_log$start_time), " and stopped early via the API.",
-                col = "black", background_col = "yellow")
+            cli::cat_line(
+                " Simulation started at ",
+                surround(private$m_log$start_time),
+                " and stopped early via the API.",
+                col = "black",
+                background_col = "yellow"
+            )
         } else {
-            cli::cat_line(" Simulation started at ",
-                surround(private$m_log$start_time), " and ended unsuccessfully...",
-                col = "white", background_col = "red")
+            cli::cat_line(
+                " Simulation started at ",
+                surround(private$m_log$start_time),
+                " and ended unsuccessfully...",
+                col = "white",
+                background_col = "red"
+            )
         }
     } else {
         if (is.null(private$m_log$end_time)) {
             private$m_log$end_time <- private$m_job$end_time
         }
 
-        run_time <- format(round(difftime(
-            private$m_log$end_time, private$m_log$start_time), digits = 2L)
-        )
+        run_time <- format(round(
+            difftime(
+                private$m_log$end_time,
+                private$m_log$start_time
+            ),
+            digits = 2L
+        ))
 
-        cli::cat_line(" Simulation started at ",
-            surround(private$m_log$start_time), " and completed successfully after ",
-            run_time, ".", col = "black", background_col = "green"
+        cli::cat_line(
+            " Simulation started at ",
+            surround(private$m_log$start_time),
+            " and completed successfully after ",
+            run_time,
+            ".",
+            col = "black",
+            background_col = "green"
         )
     }
 }
@@ -1484,18 +1730,10 @@ job_print <- function(self, private) {
 
 # S3 EplusJob methods {{{
 #' @export
-str.EplusSql <- function(object, ...) {
-    object$print()
-}
-
-#' @export
-format.EplusSql <- function(x, ...) {
-    paste0(utils::capture.output(x$print()), collapse = "\n")
-}
-
-#' @export
 `==.EplusJob` <- function(e1, e2) {
-    if (!inherits(e2, "EplusJob")) return(FALSE)
+    if (!inherits(e2, "EplusJob")) {
+        return(FALSE)
+    }
     identical(get_priv_env(e1)$uuid(), get_priv_env(e2)$uuid())
 }
 
@@ -1511,18 +1749,30 @@ get_init_idf <- function(idf, sql = TRUE, dict = TRUE) {
     idf <- if (!is_idf(idf)) read_idf(idf) else idf$clone(deep = TRUE)
 
     if (is.null(idf$path())) {
-        abort("The Idf object is not created from local file. Please save it using `$save()` before running.", "idf_not_local")
+        abort(
+            "The Idf object is not created from local file. Please save it using `$save()` before running.",
+            "idf_not_local"
+        )
     }
 
     if (!utils::file_test("-f", idf$path())) {
-        abort(paste0("Failed to locate the local IDF file of input Idf object. ",
-            "Path: ", surround(idf$path()), " ",
-            "Please re-save it to disk using `$save()` before running."
-        ), "idf_path_not_exist")
+        abort(
+            paste0(
+                "Failed to locate the local IDF file of input Idf object. ",
+                "Path: ",
+                surround(idf$path()),
+                " ",
+                "Please re-save it to disk using `$save()` before running."
+            ),
+            "idf_path_not_exist"
+        )
     }
 
     if (idf$is_unsaved()) {
-        abort("Idf has been modified since read or last saved. Please save it using `$save()` before running.", "idf_not_saved")
+        abort(
+            "Idf has been modified since read or last saved. Please save it using `$save()` before running.",
+            "idf_not_saved"
+        )
     }
 
     # add Output:SQLite if necessary
@@ -1549,28 +1799,47 @@ get_init_idf <- function(idf, sql = TRUE, dict = TRUE) {
 get_init_epw <- function(epw) {
     if (checkmate::test_string(epw)) {
         if (!utils::file_test("-f", epw)) {
-            abort(paste0("Input EPW file does not exist. ",
-                "Path: ", surround(normalizePath(epw, mustWork = FALSE))
-            ), "epw_path_not_exist")
+            abort(
+                paste0(
+                    "Input EPW file does not exist. ",
+                    "Path: ",
+                    surround(normalizePath(epw, mustWork = FALSE))
+                ),
+                "epw_path_not_exist"
+            )
         }
         path <- epw
     } else {
-        if (!is_epw(epw)) epw <- read_epw(epw)
+        if (!is_epw(epw)) {
+            epw <- read_epw(epw)
+        }
 
         path <- epw$path()
         if (is.null(path)) {
-            abort("The Epw object is not created from local file. Please save it using `$save()` before running.", "epw_not_local")
+            abort(
+                "The Epw object is not created from local file. Please save it using `$save()` before running.",
+                "epw_not_local"
+            )
         }
 
         if (!utils::file_test("-f", path)) {
-            abort(paste0("Failed to locate the local EPW file of input Epw object. ",
-                "Path: ", surround(path), " ",
-                "Please re-save it to disk using `$save()` before running."
-            ), "epw_path_not_exist")
+            abort(
+                paste0(
+                    "Failed to locate the local EPW file of input Epw object. ",
+                    "Path: ",
+                    surround(path),
+                    " ",
+                    "Please re-save it to disk using `$save()` before running."
+                ),
+                "epw_path_not_exist"
+            )
         }
 
         if (epw$is_unsaved()) {
-            abort("Epw has been modified since read or last saved. Please save it using `$save()` before running.", "epw_not_saved")
+            abort(
+                "Epw has been modified since read or last saved. Please save it using `$save()` before running.",
+                "epw_not_saved"
+            )
         }
     }
 
@@ -1578,9 +1847,14 @@ get_init_epw <- function(epw) {
 }
 # }}}
 # print_job_header {{{
-print_job_header <- function(title = "EnergyPlus Simulation Job", path_idf, path_epw,
-                              eplus_ver = read_idf(path_idf)$version(),
-                              name_idf = "Model", name_epw = "Weather") {
+print_job_header <- function(
+    title = "EnergyPlus Simulation Job",
+    path_idf,
+    path_epw,
+    eplus_ver = read_idf(path_idf)$version(),
+    name_idf = "Model",
+    name_epw = "Weather"
+) {
     cli::cat_rule(title, col = "green")
     config <- eplus_config(eplus_ver)
     if (is.null(config)) {
@@ -1600,8 +1874,18 @@ print_job_header <- function(title = "EnergyPlus Simulation Job", path_idf, path
     cli::cat_line(cli::ansi_strtrim(c(
         paste0(" ", cli::symbol$bullet, " Path: ", surround(path_idf)),
         paste0(" ", cli::symbol$bullet, " Version: ", surround(path_epw)),
-        paste0(" ", cli::symbol$bullet, " EnergyPlus Version: ", surround(eplus_ver)),
-        paste0(" ", cli::symbol$bullet, " EnergyPlus Path: ", surround(path_eplus))
+        paste0(
+            " ",
+            cli::symbol$bullet,
+            " EnergyPlus Version: ",
+            surround(eplus_ver)
+        ),
+        paste0(
+            " ",
+            cli::symbol$bullet,
+            " EnergyPlus Path: ",
+            surround(path_eplus)
+        )
     )))
 }
 # }}}
