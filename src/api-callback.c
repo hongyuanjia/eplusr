@@ -18,9 +18,22 @@ typedef pthread_t guard_thread;
 #endif
 
 /* EnergyPlus has four void-return callback shapes. Slots keep R out of foreign threads. */
+typedef void (*state_cb)(void *);
+typedef void (*progress_cb)(int);
+typedef void (*message_cb)(const char *);
+typedef void (*error_cb)(int, const char *);
+
+typedef union {
+    DL_FUNC fn;
+    state_cb state;
+    progress_cb progress;
+    message_cb message;
+    error_cb error;
+} callback_fn;
+
 typedef struct {
-    void *original;
-    void *proxy;
+    callback_fn original;
+    DL_FUNC proxy;
     guard_thread owner;
     atomic_uint foreign_calls;
 } callback_guard;
@@ -30,7 +43,7 @@ static callback_guard guards[256];
 static int guard_enter(int index)
 {
     callback_guard *guard = &guards[index];
-    if (!guard->original) return 0;
+    if (!guard->original.fn) return 0;
     if (!SAME_THREAD(guard->owner, CURRENT_THREAD())) {
         atomic_fetch_add_explicit(&guard->foreign_calls, 1, memory_order_relaxed);
         return 0;
@@ -40,10 +53,10 @@ static int guard_enter(int index)
 
 /* Expand per-slot entry points: native APIs provide no user-data parameter for callbacks. */
 #define DECLARE_PROXY(N) \
-static void state_##N(void *s) { if (guard_enter(N)) ((void (*)(void *))guards[N].original)(s); } \
-static void progress_##N(int i) { if (guard_enter(N)) ((void (*)(int))guards[N].original)(i); } \
-static void message_##N(const char *s) { if (guard_enter(N)) ((void (*)(const char *))guards[N].original)(s); } \
-static void error_##N(int i, const char *s) { if (guard_enter(N)) ((void (*)(int,const char *))guards[N].original)(i,s); }
+static void state_##N(void *s) { if (guard_enter(N)) guards[N].original.state(s); } \
+static void progress_##N(int i) { if (guard_enter(N)) guards[N].original.progress(i); } \
+static void message_##N(const char *s) { if (guard_enter(N)) guards[N].original.message(s); } \
+static void error_##N(int i, const char *s) { if (guard_enter(N)) guards[N].original.error(i, s); }
 #define SLOTS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) \
     X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) \
     X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) \
@@ -77,24 +90,24 @@ static void error_##N(int i, const char *s) { if (guard_enter(N)) ((void (*)(int
     X(240) X(241) X(242) X(243) X(244) X(245) X(246) X(247) \
     X(248) X(249) X(250) X(251) X(252) X(253) X(254) X(255)
 SLOTS(DECLARE_PROXY)
-#define STATE_PROXY(N) (void *)state_##N,
-#define PROGRESS_PROXY(N) (void *)progress_##N,
-#define MESSAGE_PROXY(N) (void *)message_##N,
-#define ERROR_PROXY(N) (void *)error_##N,
-static void *proxies[4][256] = {
+#define STATE_PROXY(N) { .state = state_##N },
+#define PROGRESS_PROXY(N) { .progress = progress_##N },
+#define MESSAGE_PROXY(N) { .message = message_##N },
+#define ERROR_PROXY(N) { .error = error_##N },
+static const callback_fn proxies[4][256] = {
     {SLOTS(STATE_PROXY)}, {SLOTS(PROGRESS_PROXY)}, {SLOTS(MESSAGE_PROXY)}, {SLOTS(ERROR_PROXY)}
 };
 
 /* The owning R thread validates a guard before reading its protected original callback. */
 static callback_guard *guard_data(SEXP object)
 {
-    if (TYPEOF(object) != EXTPTRSXP || R_ExternalPtrAddr(object) == NULL)
+    if (TYPEOF(object) != EXTPTRSXP || R_ExternalPtrAddrFn(object) == NULL)
         Rf_error("Callback guard is closed or was serialized");
     SEXP tag = R_ExternalPtrTag(object);
     if (TYPEOF(tag) != INTSXP || XLENGTH(tag) != 1 || INTEGER(tag)[0] < 0 || INTEGER(tag)[0] >= 256)
         Rf_error("Invalid callback guard");
     callback_guard *guard = &guards[INTEGER(tag)[0]];
-    if (guard->proxy != R_ExternalPtrAddr(object) || guard->original == NULL)
+    if (guard->proxy != R_ExternalPtrAddrFn(object) || guard->original.fn == NULL)
         Rf_error("Callback guard is no longer registered");
     return guard;
 }
@@ -102,9 +115,9 @@ static callback_guard *guard_data(SEXP object)
 /* Release only after the engine reset/deleted the state and ended its native registrations. */
 static void guard_finalizer(SEXP object)
 {
-    if (R_ExternalPtrAddr(object) == NULL) return;
+    if (R_ExternalPtrAddrFn(object) == NULL) return;
     callback_guard *guard = guard_data(object);
-    guard->original = NULL;
+    guard->original.fn = NULL;
     guard->proxy = NULL;
     R_ClearExternalPtr(object);
     R_SetExternalPtrProtected(object, R_NilValue);
@@ -113,22 +126,22 @@ static void guard_finalizer(SEXP object)
 /* Protect the rdyncall pointer as part of the proxy so GC cannot remove the real trampoline. */
 static SEXP guard_create(SEXP original, SEXP signature)
 {
-    if (TYPEOF(original) != EXTPTRSXP || R_ExternalPtrAddr(original) == NULL)
+    if (TYPEOF(original) != EXTPTRSXP || R_ExternalPtrAddrFn(original) == NULL)
         Rf_error("Expected a live rdyncall callback pointer");
     const char *sig = CHAR(Rf_asChar(signature));
     int kind = strcmp(sig, "p)v") == 0 ? 0 : strcmp(sig, "i)v") == 0 ? 1 :
                strcmp(sig, "Z)v") == 0 ? 2 : strcmp(sig, "iZ)v") == 0 ? 3 : -1;
     if (kind < 0) Rf_error("Unsupported EnergyPlus callback signature");
     int index;
-    for (index = 0; index < 256; index++) if (!guards[index].original) break;
+    for (index = 0; index < 256; index++) if (!guards[index].original.fn) break;
     if (index == 256) Rf_error("At most 256 EnergyPlus callbacks may be registered in one R process");
     callback_guard *guard = &guards[index];
     guard->owner = CURRENT_THREAD();
     atomic_store_explicit(&guard->foreign_calls, 0, memory_order_relaxed);
-    guard->original = R_ExternalPtrAddr(original);
-    guard->proxy = proxies[kind][index];
+    guard->original.fn = R_ExternalPtrAddrFn(original);
+    guard->proxy = proxies[kind][index].fn;
     SEXP tag = PROTECT(Rf_ScalarInteger(index));
-    SEXP output = PROTECT(R_MakeExternalPtr(guard->proxy, tag, original));
+    SEXP output = PROTECT(R_MakeExternalPtrFn(guard->proxy, tag, original));
     R_RegisterCFinalizerEx(output, guard_finalizer, TRUE);
     UNPROTECT(2);
     return output;

@@ -8536,12 +8536,14 @@ trans_postprocess <- function(idf, from, to, defer_ref = FALSE) {
                 sec <- dt[dt$index %iin% as.integer(field_index)]
 
                 if (nrow(sec)) {
-                    sec <- sec[,
-                        value := {
-                            # in this case, no matched will return NA
-                            dup[J(value_lower), on = "old", new]
-                        }
-                    ][!is.na(value)]
+                    # in this case, no matched will return NA
+                    set(
+                        sec,
+                        NULL,
+                        "value",
+                        dup$new[collapse::fmatch(sec$value_lower, dup$old)]
+                    )
+                    sec <- sec[!is.na(value)]
 
                     if (nrow(sec)) {
                         # get other fields
