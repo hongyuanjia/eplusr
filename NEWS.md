@@ -107,13 +107,16 @@
   `exact = FALSE` option to `is_eplus_ver()` to test for exact three-segment
   EnergyPlus versions (#699).
 
-* Offload the weather station index (`WEATHER_DB`) from `R/sysdata.rda` (~1.05
-  MB saved) to a scheduled GitHub Release artifact (`weather_db.parquet` +
-  SHA-256 sidecar) downloaded on demand and cached in
-  `tools::R_user_dir("eplusr", "cache")` by `download_weather()`. Added
+* Remove `R/sysdata.rda` completely: offload the weather station index
+  (`WEATHER_DB`, ~1.05 MB saved) to a scheduled GitHub Release artifact
+  (`weather_db.parquet` + SHA-256 sidecar) downloaded on demand and cached in
+  `tools::R_user_dir("eplusr", "cache")` by `download_weather()`, and store
+  bundled output variable and transition report-variable metadata as Parquet
+  files (`inst/extdata/output_vars.parquet`,
+  `inst/extdata/reportvar_rules.parquet`) queried on demand via DuckDB. Added
   `download_weather(..., update = TRUE)` to force a cache refresh and
-  `options(eplusr.weather_db_url = ...)` to override the index with a mirror
-  URL or local `.parquet` file (#593, #701).
+  `options(eplusr.weather_db_url = ...)` to override the weather index with a
+  mirror URL or local `.parquet` file (#593, #701).
 
 * Add read-only geometry export (`IdfGeometry$as_list()`) and revision tracking
   (`IdfGeometry$uuid()`) to support downstream 3D geometry inspection (such as

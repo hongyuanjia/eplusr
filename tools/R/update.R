@@ -92,16 +92,57 @@ update_weather_db <- function(
     db
 }
 
-update_output_vars <- function(eplus_src, force = FALSE) {
+read_extdata_parquet <- function(path) {
+    con <- duckdb::dbConnect(
+        suppressMessages(duckdb::duckdb()),
+        dbdir = ":memory:"
+    )
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    q <- duckdb::dbQuoteLiteral(
+        con,
+        normalizePath(path, winslash = "/", mustWork = TRUE)
+    )
+    data.table::setDT(duckdb::sql_query(
+        paste0("SELECT * FROM read_parquet(", q, ")"),
+        conn = con
+    ))
+}
+
+write_extdata_parquet <- function(dt, path) {
+    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+    con <- duckdb::dbConnect(
+        suppressMessages(duckdb::duckdb()),
+        dbdir = ":memory:"
+    )
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    duckdb::duckdb_register(con, "tbl", dt)
+    q <- duckdb::dbQuoteLiteral(
+        con,
+        normalizePath(path, winslash = "/", mustWork = FALSE)
+    )
+    duckdb::sql_exec(
+        sprintf("COPY tbl TO %s (FORMAT PARQUET, COMPRESSION ZSTD)", q),
+        conn = con
+    )
+}
+
+update_output_vars <- function(
+    eplus_src,
+    force = FALSE,
+    path = "inst/extdata/output_vars.parquet"
+) {
     meta <- read_meta()
 
-    if (is.null(meta$output_vars)) {
+    if (is.null(meta$output_vars) || !file.exists(path)) {
         force <- TRUE
     }
 
     if (force) {
         ver <- eplusr:::ALL_EPLUS_VER
-        output_vars <- extract_output_vars(eplus_src, ver)
+        output_vars <- data.table::rbindlist(
+            extract_output_vars(eplus_src, ver),
+            idcol = "version"
+        )
     } else {
         i <- which(meta$output_vars == eplusr:::ALL_EPLUS_VER)
         if (i == length(eplusr:::ALL_EPLUS_VER)) {
@@ -109,21 +150,29 @@ update_output_vars <- function(eplus_src, force = FALSE) {
             return(invisible())
         }
         ver <- eplusr:::ALL_EPLUS_VER[(i + 1):length(eplusr:::ALL_EPLUS_VER)]
-        output_vars <- append(
-            eplusr:::OUTPUT_VARS,
-            extract_output_vars(eplus_src, ver)
-        )
+        output_vars <- data.table::rbindlist(list(
+            read_extdata_parquet(path),
+            data.table::rbindlist(
+                extract_output_vars(eplus_src, ver),
+                idcol = "version"
+            )
+        ))
     }
 
+    write_extdata_parquet(output_vars, path)
     write_meta(meta, output_vars = eplusr:::LATEST_EPLUS_VER)
 
     output_vars
 }
 
-update_reportvar_rules <- function(eplus_src, force = FALSE) {
+update_reportvar_rules <- function(
+    eplus_src,
+    force = FALSE,
+    path = "inst/extdata/reportvar_rules.parquet"
+) {
     meta <- read_meta()
 
-    if (is.null(meta$reportvar_rules)) {
+    if (is.null(meta$reportvar_rules) || !file.exists(path)) {
         force <- TRUE
     }
 
@@ -141,19 +190,20 @@ update_reportvar_rules <- function(eplus_src, force = FALSE) {
         ver <- eplusr:::ALL_EPLUS_VER[(i + 1):length(eplusr:::ALL_EPLUS_VER)]
 
         reportvar_rules <- data.table::rbindlist(list(
-            eplusr:::REPORTVAR_RULES,
+            read_extdata_parquet(path),
             extract_reportvar_rules(eplus_src, ver)
         ))
     }
 
+    write_extdata_parquet(reportvar_rules, path)
     write_meta(meta, reportvar_rules = eplusr:::LATEST_EPLUS_VER)
 
     reportvar_rules
 }
 
-# Update bundled internal data (REPORTVAR_RULES and OUTPUT_VARS) in R/sysdata.rda.
-# WEATHER_DB is no longer bundled; export it separately via update_weather_db()
-# or build_and_export_weather_db().
+# Update bundled Parquet metadata in inst/extdata/ (output_vars.parquet and
+# reportvar_rules.parquet). WEATHER_DB is no longer bundled; export it
+# separately via update_weather_db() or build_and_export_weather_db().
 update_internal_data <- function(eplus_src, force = FALSE) {
     "%||%" <- function(x, y) if (is.null(x)) y else x
     if (is.logical(force) && length(force) == 1L && !is.na(force)) {
@@ -161,7 +211,7 @@ update_internal_data <- function(eplus_src, force = FALSE) {
     } else if (is.list(force) && !is.null(names(force))) {
         if (!is.null(force$weather_db)) {
             warning(
-                "'WEATHER_DB' is no longer bundled in R/sysdata.rda; use update_weather_db() or build_and_export_weather_db() instead.",
+                "'WEATHER_DB' is no longer bundled in the package; use update_weather_db() or build_and_export_weather_db() instead.",
                 call. = FALSE
             )
         }
@@ -177,25 +227,8 @@ update_internal_data <- function(eplus_src, force = FALSE) {
     )
     OUTPUT_VARS <- update_output_vars(eplus_src, force = force_output_vars)
 
-    save <- any(!is.null(REPORTVAR_RULES), !is.null(OUTPUT_VARS))
-
-    if (is.null(REPORTVAR_RULES)) {
-        REPORTVAR_RULES <- eplusr:::REPORTVAR_RULES
+    if (is.null(REPORTVAR_RULES) && is.null(OUTPUT_VARS)) {
+        message("Nothing has been updated.")
     }
-    if (is.null(OUTPUT_VARS)) {
-        OUTPUT_VARS <- eplusr:::OUTPUT_VARS
-    }
-
-    if (save) {
-        usethis::use_data(
-            REPORTVAR_RULES,
-            OUTPUT_VARS,
-            internal = TRUE,
-            overwrite = TRUE,
-            compress = "xz",
-            version = 2
-        )
-    } else {
-        message("Nothing has been updated. Skip saving internal data.")
-    }
+    invisible()
 }
