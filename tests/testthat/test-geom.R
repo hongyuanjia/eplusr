@@ -53,8 +53,17 @@ test_that("IdfGeometry", {
     expect_s3_class(geom$tilt(class = "Shading:Zone:Detailed"), "data.table")
 
     skip_on_os("mac")
-    expect_s3_class(v1 <- geom$view(render_by = "construction"), "IdfViewer")
-    expect_s3_class(v2 <- geom$view(axis = FALSE), "IdfViewer")
+    expect_warning(
+        expect_s3_class(
+            v1 <- geom$view(render_by = "construction"),
+            "IdfViewer"
+        ),
+        class = "eplusr_warning_deprecated_fun"
+    )
+    expect_warning(
+        expect_s3_class(v2 <- geom$view(axis = FALSE), "IdfViewer"),
+        class = "eplusr_warning_deprecated_fun"
+    )
     v1$close()
     v2$close()
 

@@ -5,9 +5,10 @@ NULL
 #' Modify and Visualize an EnergyPlus Model Geometry
 #'
 #' `IdfGeometry` is an abstraction of a collection of geometry in an [Idf]. It
-#' provides more detail methods to query geometry properties, update geometry
-#' vertices and visualize geometry in 3D using the
-#' [rgl](https://cran.r-project.org/package=rgl) package.
+#' provides more detailed methods to query geometry properties and update
+#' geometry vertices. The legacy [rgl](https://cran.r-project.org/package=rgl)-based
+#' 3D `$view()` method is deprecated and will delegate to the standalone
+#' companion package `eplusviz` in eplusr 0.20.0.
 #'
 #' @importFrom R6 R6Class
 #' @docType class
@@ -453,21 +454,28 @@ IdfGeometry <- R6Class(
 
         # view {{{
         #' @description
-        #' View 3D geometry
+        #' View 3D geometry (legacy `rgl` backend deprecated)
         #'
         #' @details
-        #' `$view()` uses the [rgl](https://cran.r-project.org/package=rgl)
-        #' package to visualize the IDF geometry in 3D in a similar way as
-        #' [OpenStudio](https://openstudio.net/).
+        #' **Deprecated legacy backend**: The current
+        #' [rgl](https://cran.r-project.org/package=rgl)-based 3D viewer and
+        #' [IdfViewer] are deprecated and will be removed in eplusr 0.20.0.
+        #' Interactive 3D Geometry Inspection, Result Mapping, and Results
+        #' Explorer are moving to the standalone companion package `eplusviz`,
+        #' and `IdfGeometry$view()` will delegate to `eplusviz` in eplusr
+        #' 0.20.0.
         #'
-        #' `$view()` returns an [IdfViewer] object which can be used to further
-        #' tweak the viewer scene.
+        #' In eplusr 0.19.0, `$view()` continues to use the
+        #' [rgl](https://cran.r-project.org/package=rgl) package to visualize
+        #' the IDF geometry in 3D in a similar way as
+        #' [OpenStudio](https://openstudio.net/), and returns an [IdfViewer]
+        #' object which can be used to further tweak the viewer scene.
         #'
         #' In the rgl window, you can control the view using your mouse:
         #'
         #' * Left button: Trackball
         #' * Right button: Pan
-        #` * Middle button: Field-of-view (FOV). `0' means orthographic
+        #' * Middle button: Field-of-view (FOV). '0' means orthographic
         #'   projection.
         #' * Wheel: Zoom
         #'
@@ -1215,26 +1223,28 @@ idfgeom_view <- function(
     x_ray = FALSE,
     axis = TRUE
 ) {
-    assert_flag(new)
-    assert_flag(wireframe)
-    assert_flag(x_ray)
-    assert_flag(axis)
-    assert_string(render_by)
+    with_rgl_viewer_deprecation("IdfGeometry$view()", {
+        assert_flag(new)
+        assert_flag(wireframe)
+        assert_flag(x_ray)
+        assert_flag(axis)
+        assert_string(render_by)
 
-    if (new || is.null(private$m_viewer)) {
-        private$m_viewer <- idf_viewer(self)
-    }
+        if (new || is.null(private$m_viewer)) {
+            private$m_viewer <- idf_viewer(self)
+        }
 
-    private$m_viewer$render_by(render_by)
-    private$m_viewer$wireframe(wireframe)
-    private$m_viewer$x_ray(x_ray)
-    private$m_viewer$axis(axis)
+        private$m_viewer$render_by(render_by)
+        private$m_viewer$wireframe(wireframe)
+        private$m_viewer$x_ray(x_ray)
+        private$m_viewer$axis(axis)
 
-    if (is.null(private$m_viewer$device())) {
-        private$m_viewer$show()
-    }
+        if (is.null(private$m_viewer$device())) {
+            private$m_viewer$show()
+        }
 
-    invisible(private$m_viewer)
+        invisible(private$m_viewer)
+    })
 }
 # }}}
 # idfgeom_print {{{
