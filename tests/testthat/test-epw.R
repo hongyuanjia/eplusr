@@ -2,7 +2,10 @@ eplusr_option(verbose_info = FALSE)
 
 # IDD {{{
 test_that("IDD", {
-    expect_s3_class(idd <- EpwIdd$new(system.file("extdata/epw.idd", package = "eplusr")), "Idd")
+    expect_s3_class(
+        idd <- EpwIdd$new(system.file("extdata/epw.idd", package = "eplusr")),
+        "Idd"
+    )
     expect_output(idd$print())
 })
 # }}}
@@ -11,7 +14,10 @@ test_that("IDD", {
 test_that("Meta info", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
 
     expect_s3_class(epw <- read_epw(path_epw), "Epw")
 
@@ -29,25 +35,36 @@ test_that("Meta info", {
 test_that("Header getter and setter", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
 
     expect_silent(epw <- Epw$new(path_epw))
 
     # $location() {{{
     expect_equal(
-        epw$location(city = "Chongqing", state_province = "Chongqing", country = "China",
-            data_source = "TMY", wmo_number = "724944", latitude = 20.0,
-            longitude = -120.0, time_zone = 8L, elevation = 100
+        epw$location(
+            city = "Chongqing",
+            state_province = "Chongqing",
+            country = "China",
+            data_source = "TMY",
+            wmo_number = "724944",
+            latitude = 20.0,
+            longitude = -120.0,
+            time_zone = 8L,
+            elevation = 100
         ),
-        list(city = "Chongqing",
-             state_province = "Chongqing",
-             country = "China",
-             data_source = "TMY",
-             wmo_number = "724944",
-             latitude = 20.0,
-             longitude = -120.0,
-             time_zone = 8L,
-             elevation = 100
+        list(
+            city = "Chongqing",
+            state_province = "Chongqing",
+            country = "China",
+            data_source = "TMY",
+            wmo_number = "724944",
+            latitude = 20.0,
+            longitude = -120.0,
+            time_zone = 8L,
+            elevation = 100
         )
     )
     expect_equal(epw$location(city = "chongqing")$city, "chongqing")
@@ -56,38 +73,72 @@ test_that("Header getter and setter", {
 
     # $design_condition() {{{
     expect_type(epw$design_condition(), "list")
-    expect_equal(names(epw$design_condition()), c("source", "heating", "cooling", "extremes"))
+    expect_equal(
+        names(epw$design_condition()),
+        c("source", "heating", "cooling", "extremes")
+    )
     # }}}
 
     # $typical_extreme_period() {{{
     expect_s3_class(epw$typical_extreme_period(), "data.table")
-    expect_equal(names(epw$typical_extreme_period()), c("index", "name", "type", "start_day", "end_day"))
+    expect_equal(
+        names(epw$typical_extreme_period()),
+        c("index", "name", "type", "start_day", "end_day")
+    )
     expect_equal(nrow(epw$typical_extreme_period()), 6L)
     # }}}
 
     # $ground_temperature {{{
     expect_s3_class(epw$ground_temperature(), "data.table")
-    expect_equal(names(epw$ground_temperature()), c(
-        "index",              "depth",
-        "soil_conductivity",  "soil_density",  "soil_specific_heat",
-        "January",            "February",      "March",
-        "April",              "May",           "June",
-        "July",               "August",        "September",
-        "October",            "November",      "December"
-    ))
+    expect_equal(
+        names(epw$ground_temperature()),
+        c(
+            "index",
+            "depth",
+            "soil_conductivity",
+            "soil_density",
+            "soil_specific_heat",
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December"
+        )
+    )
     expect_equal(nrow(epw$ground_temperature()), 3L)
     # }}}
 
     # $ground_temperature {{{
     expect_s3_class(epw$ground_temperature(), "data.table")
-    expect_equal(names(epw$ground_temperature()), c(
-        "index",              "depth",
-        "soil_conductivity",  "soil_density",  "soil_specific_heat",
-        "January",            "February",      "March",
-        "April",              "May",           "June",
-        "July",               "August",        "September",
-        "October",            "November",      "December"
-    ))
+    expect_equal(
+        names(epw$ground_temperature()),
+        c(
+            "index",
+            "depth",
+            "soil_conductivity",
+            "soil_density",
+            "soil_specific_heat",
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December"
+        )
+    )
     expect_equal(nrow(epw$ground_temperature()), 3L)
     # }}}
 
@@ -106,7 +157,13 @@ test_that("Header getter and setter", {
     expect_warning(d <- epw$data(1, start_year = 2016, align_wday = FALSE))
     feb29 <- d[month == 2 & day == 28][, day := 29L]
     d <- rbindlist(list(d, feb29))[order(month, day)]
-    get_priv_env(epw)$idf_env()$value[object_id == 5, value_chr := {value_chr[1] <- "Yes";value_chr}]
+    get_priv_env(epw)$idf_env()$value[
+        object_id == 5,
+        value_chr := {
+            value_chr[1] <- "Yes"
+            value_chr
+        }
+    ]
     epw$.__enclos_env__$private$m_data <- d
     expect_true(epw$holiday()$leapyear)
     expect_error(epw$holiday(FALSE))
@@ -114,19 +171,27 @@ test_that("Header getter and setter", {
     # dst
     expect_s3_class(epw <- Epw$new(path_epw), "Epw")
     expect_equal(epw$holiday(dst = c(1, 2))$dst, epw_date(1:2))
-    expect_equal(epw$holiday(dst = c(as.Date("2008-01-01"), as.Date("2008-02-01")))$dst, epw_date(c("Jan 01", "Feb 01")))
+    expect_equal(
+        epw$holiday(dst = c(as.Date("2008-01-01"), as.Date("2008-02-01")))$dst,
+        epw_date(c("Jan 01", "Feb 01"))
+    )
 
     # holiday
     expect_s3_class(epw <- Epw$new(path_epw), "Epw")
-    expect_type(hol <- epw$holiday(holiday = list(name = "New Year", day = "Jan 01")), "list")
-    expect_equal(hol$holiday,
+    expect_type(
+        hol <- epw$holiday(holiday = list(name = "New Year", day = "Jan 01")),
+        "list"
+    )
+    expect_equal(
+        hol$holiday,
         data.table(index = 1L, name = "New Year", day = epw_date("1/1"))
     )
 
     # can restore the original data
     expect_error(epw$holiday(holiday = list(name = "New Year", day = "Jan 41")))
     expect_type(hol <- epw$holiday(), "list")
-    expect_equal(hol$holiday,
+    expect_equal(
+        hol$holiday,
         data.table(index = 1L, name = "New Year", day = epw_date("1/1"))
     )
     # }}}
@@ -157,9 +222,18 @@ test_that("Header getter and setter", {
     expect_s3_class(epw$period(1), "data.table")
     expect_error(epw$period(2), class = "eplusr_error_epw_data_period_index")
     expect_equal(epw$period(1, name = "test")$name, "test")
-    expect_error(epw$period(1, start_day_of_week = "test"), class = "eplusr_error_validity_check")
-    expect_equal(epw$period(1, start_day_of_week = 3)$start_day_of_week, "Wednesday")
-    expect_equal(epw$period(1, start_day_of_week = "Wed")$start_day_of_week, "Wednesday")
+    expect_error(
+        epw$period(1, start_day_of_week = "test"),
+        class = "eplusr_error_validity_check"
+    )
+    expect_equal(
+        epw$period(1, start_day_of_week = 3)$start_day_of_week,
+        "Wednesday"
+    )
+    expect_equal(
+        epw$period(1, start_day_of_week = "Wed")$start_day_of_week,
+        "Wednesday"
+    )
 
     expect_error(epw$period(1, start_day_of_week = "NoDay"))
     expect_equal(epw$period(1)$start_day_of_week, "Wednesday")
@@ -171,7 +245,10 @@ test_that("Header getter and setter", {
 test_that("Constant data", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
 
     expect_silent(epw <- Epw$new(path_epw))
 
@@ -192,7 +269,10 @@ test_that("Constant data", {
 test_that("$save() & $is_unsaved()", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
 
     expect_s3_class(epw <- Epw$new(path_epw), "Epw")
     expect_s3_class(d_ori <- epw$data(), "data.table")
@@ -205,9 +285,15 @@ test_that("$save() & $is_unsaved()", {
     expect_error(epw$save(".idf"))
     unlink(file.path(tempdir(), "test_save.epw"), force = TRUE)
     expect_type(epw$save(file.path(tempdir(), "test_save.epw")), "character")
-    expect_error(epw$save(file.path(tempdir(), "test_save.epw")), class = "eplusr_error")
+    expect_error(
+        epw$save(file.path(tempdir(), "test_save.epw")),
+        class = "eplusr_error"
+    )
     expect_type(epw$save(overwrite = TRUE), "character")
-    expect_s3_class(epw1 <- Epw$new(file.path(tempdir(), "test_save.epw")), "Epw")
+    expect_s3_class(
+        epw1 <- Epw$new(file.path(tempdir(), "test_save.epw")),
+        "Epw"
+    )
     expect_equal(epw1$data(), d_ori)
     # }}}
 })
@@ -217,7 +303,10 @@ test_that("$save() & $is_unsaved()", {
 test_that("Data Getter", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
 
     expect_s3_class(epw <- Epw$new(path_epw), "Epw")
 
@@ -233,28 +322,44 @@ test_that("Data Getter", {
     # can change year in datetime column
     expect_equal(
         epw$data(start_year = 2018, tz = "GMT")$datetime,
-        seq(as.POSIXct("2018-01-01 01:00:00", tz = "GMT"),
+        seq(
+            as.POSIXct("2018-01-01 01:00:00", tz = "GMT"),
             as.POSIXct("2019-01-01 00:00:00", tz = "GMT"),
             by = "1 hour"
         )
     )
     # can change the year column
-    expect_equal(epw$data(start_year = 2018, update = TRUE)$year, c(rep(2018L, times = 8759), 2019L))
+    expect_equal(
+        epw$data(start_year = 2018, update = TRUE)$year,
+        c(rep(2018L, times = 8759), 2019L)
+    )
 
     # can detect if leap year mismatch found
     expect_warning(epw$data(start_year = 2016))
     expect_warning(epw$data(start_year = 2016, align_wday = FALSE))
 
     # can change the time zone of datetime column in the returned weather data
-    expect_error(attr(epw$data(tz = "America/Chicago")$datetime, "tzone"), class = "eplusr_error_epw_data")
-    expect_equal(attr(epw$data(start_year = 2019, tz = "Etc/GMT+8")$datetime, "tzone"), "Etc/GMT+8")
+    expect_error(
+        attr(epw$data(tz = "America/Chicago")$datetime, "tzone"),
+        class = "eplusr_error_epw_data"
+    )
+    expect_equal(
+        attr(epw$data(start_year = 2019, tz = "Etc/GMT+8")$datetime, "tzone"),
+        "Etc/GMT+8"
+    )
 
     # can detect if Feb 28 data is from a leap year. See #552
     get_priv_env(epw)$m_data[month == 2 & day == 28, year := 1988]
-    get_priv_env(epw)$m_data[month == 2 & day == 28,
+    get_priv_env(epw)$m_data[
+        month == 2 & day == 28,
         datetime := lubridate::make_datetime(
-            year, month, day, hour, minute
-    )]
+            year,
+            month,
+            day,
+            hour,
+            minute
+        )
+    ]
     expect_equal(nrow(epw$data()), 8760)
     # }}}
 
@@ -267,7 +372,10 @@ test_that("Data Getter", {
     expect_equal(ncol(epw$abnormal_data(keep_all = FALSE)), 12L)
     expect_equal(nrow(epw$abnormal_data(cols = "albedo")), 2160L)
     expect_equal(ncol(epw$abnormal_data(cols = "albedo", keep_all = FALSE)), 8L)
-    expect_equal(nrow(epw$abnormal_data(cols = "albedo", type = "out_of_range")), 0L)
+    expect_equal(
+        nrow(epw$abnormal_data(cols = "albedo", type = "out_of_range")),
+        0L
+    )
     # }}}
 
     # $redudant_data() {{{
@@ -280,35 +388,57 @@ test_that("Data Getter", {
 test_that("Data Tagger", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
 
     expect_s3_class(epw <- Epw$new(path_epw), "Epw")
 
     # $make_na() {{{
     expect_true({
         epw$make_na(missing = TRUE, out_of_range = TRUE)
-        all(is.na(epw$abnormal_data(cols = "albedo", keep_all = FALSE, type = "missing")$albedo))
+        all(is.na(
+            epw$abnormal_data(
+                cols = "albedo",
+                keep_all = FALSE,
+                type = "missing"
+            )$albedo
+        ))
     })
-    expect_message(with_verbose(epw$make_na(missing = TRUE, out_of_range = TRUE)), "already")
+    expect_message(
+        with_verbose(epw$make_na(missing = TRUE, out_of_range = TRUE)),
+        "already"
+    )
     # }}}
 
     # $fill_abnormal() {{{
     expect_equal(
         {
-            epw$fill_abnormal(missing = TRUE, out_of_range = TRUE, special = TRUE)
-            epw$abnormal_data(cols = "albedo", keep_all = FALSE, type = "missing")$albedo
-        }, rep(999, 2160)
+            epw$fill_abnormal(
+                missing = TRUE,
+                out_of_range = TRUE,
+                special = TRUE
+            )
+            epw$abnormal_data(
+                cols = "albedo",
+                keep_all = FALSE,
+                type = "missing"
+            )$albedo
+        },
+        rep(999, 2160)
     )
-    expect_message(with_verbose(epw$fill_abnormal(missing = TRUE, out_of_range = TRUE)), "already")
+    expect_message(
+        with_verbose(epw$fill_abnormal(missing = TRUE, out_of_range = TRUE)),
+        "already"
+    )
     # }}}
 
     # $add_unit() & $drop_unit() {{{
-    expect_s3_class(class = "units",
-        {
-            epw$add_unit()
-            rad <- epw$data()$direct_normal_radiation
-        }
-    )
+    expect_s3_class(class = "units", {
+        epw$add_unit()
+        rad <- epw$data()$direct_normal_radiation
+    })
     expect_true(all(attr(rad, "units")$numerator %in% c("W", "h")))
     expect_equal(attr(rad, "units")$denominator, c("m", "m"))
     expect_message(with_verbose(epw$add_unit()), "already")
@@ -320,7 +450,10 @@ test_that("Data Tagger", {
     # $purge() {{{
     expect_s3_class(epw <- Epw$new(path_epw), "Epw")
     expect_s3_class(epw$purge(), "Epw")
-    epw$.__enclos_env__$private$m_data <- rbindlist(list(get_priv_env(epw)$m_data, epw$data()))
+    epw$.__enclos_env__$private$m_data <- rbindlist(list(
+        get_priv_env(epw)$m_data,
+        epw$data()
+    ))
     expect_message(with_verbose(epw$purge()))
     # }}}
 })
@@ -330,7 +463,10 @@ test_that("Data Tagger", {
 test_that("Data Setter", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
 
     expect_s3_class(epw <- read_epw(path_epw), "Epw")
 
@@ -341,20 +477,34 @@ test_that("Data Setter", {
         "Data period #1 has been replaced with input data",
         class = "eplusr_message_epw_period"
     )
-    expect_equal(epw$period(),
-        data.table(index = 1L, name = "Data", start_day_of_week = "Sunday",
-            start_day = epw_date("2017/1/1"), end_day = epw_date("2017/12/31")
+    expect_equal(
+        epw$period(),
+        data.table(
+            index = 1L,
+            name = "Data",
+            start_day_of_week = "Sunday",
+            start_day = epw_date("2017/1/1"),
+            end_day = epw_date("2017/12/31")
         )
     )
 
-    expect_warning(expect_warning(epw$set(d, realyear = TRUE, start_day_of_week = "Monday")))
+    expect_warning(expect_warning(epw$set(
+        d,
+        realyear = TRUE,
+        start_day_of_week = "Monday"
+    )))
     expect_warning(epw$set(d, realyear = TRUE))
     expect_equal(epw$period()$start_day_of_week, "Sunday")
 
     expect_s3_class(epw$set(d[1:48]), "Epw")
-    expect_equal(epw$period(),
-        data.table(index = 1L, name = "Data", start_day_of_week = "Sunday",
-            start_day = epw_date("1/1", F), end_day = epw_date("1/2", F)
+    expect_equal(
+        epw$period(),
+        data.table(
+            index = 1L,
+            name = "Data",
+            start_day_of_week = "Sunday",
+            start_day = epw_date("1/1", F),
+            end_day = epw_date("1/2", F)
         )
     )
     expect_equal(nrow(epw$data()), 48L)
@@ -390,8 +540,12 @@ test_that("Data Setter", {
         class = "eplusr_message_epw_period"
     )
     expect_equal(epw$period()$name, c("Data1", "Data"))
-    expect_equal(lubridate::year(epw$data(1, align_wday = FALSE)$datetime[1]), 2017)
-    expect_equal(get_priv_env(epw)$m_log$matched,
+    expect_equal(
+        lubridate::year(epw$data(1, align_wday = FALSE)$datetime[1]),
+        2017
+    )
+    expect_equal(
+        get_priv_env(epw)$m_log$matched,
         data.table(index = 1:2, row = c(1L, 8761L), num = rep(8760L, 2))
     )
 
@@ -399,17 +553,29 @@ test_that("Data Setter", {
     expect_warning(d <- epw$data(start_year = 2014, align_wday = FALSE))
     expect_s3_class(epw$add(d, after = 10, realyear = TRUE), "Epw")
     expect_equal(epw$period()$name, c("Data1", "Data", "Data2"))
-    expect_equal(lubridate::year(epw$data(3, align_wday = FALSE)$datetime[1]), 2014)
-    expect_equal(get_priv_env(epw)$m_log$matched,
+    expect_equal(
+        lubridate::year(epw$data(3, align_wday = FALSE)$datetime[1]),
+        2014
+    )
+    expect_equal(
+        get_priv_env(epw)$m_log$matched,
         data.table(index = 1:3, row = c(1L, 8761L, 17521L), num = rep(8760L, 3))
     )
 
     # between
     expect_warning(d <- epw$data(1, start_year = 2013, align_wday = FALSE))
     expect_s3_class(epw$add(d, after = 2, realyear = TRUE), "Epw")
-    expect_equal(lubridate::year(epw$data(3, align_wday = FALSE)$datetime[1]), 2013)
-    expect_equal(get_priv_env(epw)$m_log$matched,
-        data.table(index = 1:4, row = c(1L, 8761L, 17521L, 26281L), num = rep(8760L, 4))
+    expect_equal(
+        lubridate::year(epw$data(3, align_wday = FALSE)$datetime[1]),
+        2013
+    )
+    expect_equal(
+        get_priv_env(epw)$m_log$matched,
+        data.table(
+            index = 1:4,
+            row = c(1L, 8761L, 17521L, 26281L),
+            num = rep(8760L, 4)
+        )
     )
 
     # unit + no unit
@@ -443,14 +609,28 @@ test_that("Data Setter", {
     expect_s3_class(d <- epw$data(start_year = 2017), "data.table")
     expect_s3_class(epw$fill_abnormal(TRUE, TRUE), "Epw")
     expect_s3_class(epw$add(d, realyear = TRUE), "Epw")
-    expect_true(all(!is.na(epw$abnormal_data(cols = "albedo", keep_all = FALSE, type = "missing")$albedo)))
+    expect_true(all(
+        !is.na(
+            epw$abnormal_data(
+                cols = "albedo",
+                keep_all = FALSE,
+                type = "missing"
+            )$albedo
+        )
+    ))
 
     # na + no na
     expect_s3_class(epw <- Epw$new(path_epw), "Epw")
     expect_s3_class(d <- epw$data(start_year = 2017), "data.table")
     expect_s3_class(epw$make_na(TRUE, TRUE), "Epw")
     expect_s3_class(epw$add(d, realyear = TRUE), "Epw")
-    expect_true(all(is.na(epw$abnormal_data(cols = "albedo", keep_all = FALSE, type = "missing")$albedo)))
+    expect_true(all(is.na(
+        epw$abnormal_data(
+            cols = "albedo",
+            keep_all = FALSE,
+            type = "missing"
+        )$albedo
+    )))
 
     # can remove extra columns
     expect_s3_class(epw <- Epw$new(path_epw), "Epw")
@@ -467,7 +647,10 @@ test_that("Data Setter", {
     expect_error(epw$del())
     expect_error(epw$del(1))
 
-    expect_s3_class(epw$add(epw$data(start_year = 2017), realyear = TRUE), "Epw")
+    expect_s3_class(
+        epw$add(epw$data(start_year = 2017), realyear = TRUE),
+        "Epw"
+    )
     expect_message(
         expect_message(
             with_verbose(epw$del(1)),
@@ -485,7 +668,10 @@ test_that("Data Setter", {
 test_that("$clone()", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
     expect_s3_class(epw1 <- Epw$new(path_epw), "Epw")
 
     epw2 <- epw1$clone()
@@ -499,7 +685,10 @@ test_that("$clone()", {
 test_that("$print()", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
 
     expect_silent(epw <- Epw$new(path_epw))
 
@@ -513,7 +702,10 @@ test_that("$print()", {
 test_that("str.Epw & format.Epw", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
 
     expect_silent(epw <- Epw$new(path_epw))
     expect_output(str(epw))
@@ -525,7 +717,10 @@ test_that("str.Epw & format.Epw", {
 test_that("==.Epw & !=.Epw", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
 
     expect_silent(epw <- Epw$new(path_epw))
 
@@ -543,12 +738,29 @@ test_that("download_weather()", {
 
     skip_if_not_integration()
     # download weather
-    expect_message({path_epw <- with_verbose(
-        download_weather("USA_CA_San.Francisco.Intl.AP.724940_TMY3", ask = FALSE, type = "epw", dir = tempdir(), max_match = 2)
-    )})
-    expect_message({path_epw <- with_verbose(
-        download_weather("Nanjing.*TMYx.2004-2018", "Nanjing", ask = FALSE, type = "epw", dir = tempdir(), max_match = 1)
-    )})
+    expect_message({
+        path_epw <- with_verbose(
+            download_weather(
+                "USA_CA_San.Francisco.Intl.AP.724940_TMY3",
+                ask = FALSE,
+                type = "epw",
+                dir = tempdir(),
+                max_match = 2
+            )
+        )
+    })
+    expect_message({
+        path_epw <- with_verbose(
+            download_weather(
+                "Nanjing.*TMYx.2004-2018",
+                "Nanjing",
+                ask = FALSE,
+                type = "epw",
+                dir = tempdir(),
+                max_match = 1
+            )
+        )
+    })
 })
 # }}}
 
@@ -572,7 +784,10 @@ test_that("Epw$clone(deep = TRUE) CoW isolation on comment, period normalization
     skip_on_cran()
     eplusr_option(verbose_info = FALSE)
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
     e_orig <- read_epw(path_epw)
     orig_env <- get_priv_env(e_orig)$idf_env()
 
@@ -580,18 +795,33 @@ test_that("Epw$clone(deep = TRUE) CoW isolation on comment, period normalization
     cl_env <- get_priv_env(e_cl)$idf_env()
 
     # Tables are shared CoW right after deep clone
-    expect_identical(data.table::address(cl_env$object), data.table::address(orig_env$object))
-    expect_identical(data.table::address(cl_env$value), data.table::address(orig_env$value))
-    expect_identical(data.table::address(cl_env$reference), data.table::address(orig_env$reference))
+    expect_identical(
+        data.table::address(cl_env$object),
+        data.table::address(orig_env$object)
+    )
+    expect_identical(
+        data.table::address(cl_env$value),
+        data.table::address(orig_env$value)
+    )
+    expect_identical(
+        data.table::address(cl_env$reference),
+        data.table::address(orig_env$reference)
+    )
 
     # No-op read via $period() preserves CoW sharing
     expect_s3_class(e_cl$period(), "data.table")
-    expect_identical(data.table::address(cl_env$value), data.table::address(orig_env$value))
+    expect_identical(
+        data.table::address(cl_env$value),
+        data.table::address(orig_env$value)
+    )
 
     # $comment1() on clone detaches value only and isolates source
     orig_c1 <- e_orig$comment1()
     e_cl$comment1("clone comment 1")
-    expect_false(identical(data.table::address(cl_env$value), data.table::address(orig_env$value)))
+    expect_false(identical(
+        data.table::address(cl_env$value),
+        data.table::address(orig_env$value)
+    ))
     expect_identical(e_cl$comment1(), "clone comment 1")
     expect_identical(e_orig$comment1(), orig_c1)
 
@@ -599,7 +829,11 @@ test_that("Epw$clone(deep = TRUE) CoW isolation on comment, period normalization
     # must detach value and never mutate source's shared value table
     e_unpad <- read_epw(path_epw)
     unpad_env <- get_priv_env(e_unpad)$idf_env()
-    p_val <- get_idf_value(get_priv_env(e_unpad)$idd_env(), unpad_env, EPW_CLASS$period)
+    p_val <- get_idf_value(
+        get_priv_env(e_unpad)$idd_env(),
+        unpad_env,
+        EPW_CLASS$period
+    )
     start_vid <- p_val$value_id[p_val$field_index == 5L][[1L]]
     row_s <- idf_value_id_rows(unpad_env, start_vid)
     data.table::set(unpad_env$value, row_s, "value_chr", "1/1")
@@ -607,10 +841,16 @@ test_that("Epw$clone(deep = TRUE) CoW isolation on comment, period normalization
 
     e_unpad_cl <- e_unpad$clone(deep = TRUE)
     unpad_cl_env <- get_priv_env(e_unpad_cl)$idf_env()
-    expect_identical(data.table::address(unpad_cl_env$value), data.table::address(unpad_env$value))
+    expect_identical(
+        data.table::address(unpad_cl_env$value),
+        data.table::address(unpad_env$value)
+    )
 
     expect_s3_class(e_unpad_cl$period(), "data.table")
-    expect_false(identical(data.table::address(unpad_cl_env$value), data.table::address(unpad_env$value)))
+    expect_false(identical(
+        data.table::address(unpad_cl_env$value),
+        data.table::address(unpad_env$value)
+    ))
     expect_identical(unpad_cl_env$value$value_chr[[row_s]], " 1/ 1")
     expect_identical(unpad_env$value$value_chr[[row_s]], "1/1")
 
@@ -619,20 +859,47 @@ test_that("Epw$clone(deep = TRUE) CoW isolation on comment, period normalization
     num_env <- get_priv_env(e_num)$idf_env()
     num_idd <- get_priv_env(e_num)$idd_env()
     p_obj0 <- get_idf_object(num_idd, num_env, EPW_CLASS$period)
-    p_dt0 <- get_idf_value(num_idd, num_env, EPW_CLASS$period, property = "extensible_group")
+    p_dt0 <- get_idf_value(
+        num_idd,
+        num_env,
+        EPW_CLASS$period,
+        property = "extensible_group"
+    )
     row_n <- idf_value_id_rows(num_env, p_dt0$value_id[[1L]])
-    data.table::set(num_env$value, row_n, c("value_chr", "value_num"), list("99", 99))
+    data.table::set(
+        num_env$value,
+        row_n,
+        c("value_chr", "value_num"),
+        list("99", 99)
+    )
     idf_state_bump(num_env)
 
     num_cl <- e_num$clone(deep = TRUE)
     num_cl_env <- get_priv_env(num_cl)$idf_env()
-    expect_identical(data.table::address(num_cl_env$value), data.table::address(num_env$value))
-    p_dt_cl <- get_idf_value(num_idd, num_cl_env, EPW_CLASS$period, property = "extensible_group")
+    expect_identical(
+        data.table::address(num_cl_env$value),
+        data.table::address(num_env$value)
+    )
+    p_dt_cl <- get_idf_value(
+        num_idd,
+        num_cl_env,
+        EPW_CLASS$period,
+        property = "extensible_group"
+    )
     expect_warning(
-        update_epw_header_num_field(num_cl_env, p_obj0, p_dt_cl, i = 1L, strict = FALSE),
+        update_epw_header_num_field(
+            num_cl_env,
+            p_obj0,
+            p_dt_cl,
+            i = 1L,
+            strict = FALSE
+        ),
         class = "eplusr_warning_parse_epw_header_num_field"
     )
-    expect_false(identical(data.table::address(num_cl_env$value), data.table::address(num_env$value)))
+    expect_false(identical(
+        data.table::address(num_cl_env$value),
+        data.table::address(num_env$value)
+    ))
     expect_identical(num_cl_env$value$value_chr[[row_n]], "1")
     expect_identical(num_env$value$value_chr[[row_n]], "99")
 })
@@ -641,7 +908,10 @@ test_that("EPW header cache invalidation, clone isolation (data + units + cache)
     skip_on_cran()
     eplusr_option(verbose_info = FALSE)
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
     epw <- read_epw(path_epw)
 
     # Header cache is populated and returns isolated copies
@@ -659,7 +929,10 @@ test_that("EPW header cache invalidation, clone isolation (data + units + cache)
     expect_identical(epw$period()$name, "Renamed")
     expect_identical(epw$period()$start_day_of_week, "Monday")
 
-    epw$holiday(dst = c("3/10", "11/3"), holiday = list(name = "New Year", day = "1/1"))
+    epw$holiday(
+        dst = c("3/10", "11/3"),
+        holiday = list(name = "New Year", day = "1/1")
+    )
     h2 <- epw$holiday()
     expect_identical(nrow(h2$holiday), 1L)
     h2$holiday[, name := "TAMPERED"]
@@ -682,7 +955,10 @@ test_that("EPW header cache invalidation, clone isolation (data + units + cache)
     epw_u2$add_unit()
     expect_identical(epw_u1$data(), epw_u2$data())
     # Re-applying add_epw_data_unit on already-unitized data works cleanly
-    d_u <- add_epw_data_unit(get_priv_env(epw_u1)$idd_env(), copy(get_priv_env(epw_u1)$m_data))
+    d_u <- add_epw_data_unit(
+        get_priv_env(epw_u1)$idd_env(),
+        copy(get_priv_env(epw_u1)$m_data)
+    )
     expect_identical(d_u, get_priv_env(epw_u1)$m_data)
     epw_u1$drop_unit()
     expect_false(inherits(epw_u1$data()$dry_bulb_temperature, "units"))
@@ -707,5 +983,195 @@ test_that("EPW header cache invalidation, clone isolation (data + units + cache)
     expect_identical(epw_re$period(), epw_orig$period())
     expect_identical(nrow(epw_re$data()), nrow(epw_orig$data()))
 })
+
+# WEATHER_DB OFFLOAD & CACHE {{{
+describe("download_weather() weather_db cache and override", {
+    to_file_url <- function(path) {
+        norm <- normalizePath(path, winslash = "/", mustWork = TRUE)
+        paste0(if (startsWith(norm, "/")) "file://" else "file:///", norm)
+    }
+
+    write_weather_db <- function(path, titles, epw_urls, with_sha = TRUE) {
+        n <- length(titles)
+        dt <- data.table::data.table(
+            title = titles,
+            location = titles,
+            state_province = rep("CA", n),
+            country = rep("United States", n),
+            wmo_number = rep("724940", n),
+            source_type = rep("TMY3", n),
+            longitude = rep(-122.4, n),
+            latitude = rep(37.6, n),
+            epw_url = epw_urls,
+            ddy_url = epw_urls,
+            stat_url = epw_urls,
+            zip_url = epw_urls,
+            provider = rep("EnergyPlus.net", n)
+        )
+        con <- duckdb::dbConnect(
+            suppressMessages(duckdb::duckdb()),
+            dbdir = ":memory:"
+        )
+        on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+        duckdb::duckdb_register(con, "db", dt)
+        q <- duckdb::dbQuoteLiteral(
+            con,
+            normalizePath(path, winslash = "/", mustWork = FALSE)
+        )
+        duckdb::sql_exec(
+            sprintf("COPY db TO %s (FORMAT PARQUET)", q),
+            conn = con
+        )
+        sha_path <- paste0(path, ".sha256")
+        if (with_sha) {
+            sha <- if (
+                exists("sha256sum", asNamespace("tools"), inherits = FALSE)
+            ) {
+                unname(get("sha256sum", asNamespace("tools"))(path))
+            } else {
+                unname(cli::hash_file_sha256(path))
+            }
+            writeLines(sprintf("%s  %s", sha, basename(path)), sha_path)
+        }
+        invisible(sha_path)
+    }
+
+    test_that("remote cache, update = TRUE refresh, failure preservation, and self-heal", {
+        work <- withr::local_tempdir()
+        out <- file.path(work, "out")
+        dir.create(out, recursive = TRUE, showWarnings = FALSE)
+        epw_sf <- file.path(work, "sf.epw")
+        epw_tk <- file.path(work, "tk.epw")
+        writeLines("EPW-SF", epw_sf)
+        writeLines("EPW-TK", epw_tk)
+
+        db_path <- file.path(work, "weather_db.parquet")
+        write_weather_db(
+            db_path,
+            "USA_CA_San.Francisco_TMY3",
+            to_file_url(epw_sf)
+        )
+
+        withr::local_envvar(R_USER_CACHE_DIR = file.path(work, "cache"))
+        withr::local_options(eplusr.weather_db_url = to_file_url(db_path))
+
+        # Cold fetch + positional compatibility
+        dl <- download_weather("San.Francisco", "sf", out, "epw", FALSE, 3)
+        expect_identical(readLines(dl), "EPW-SF")
+        cache_db <- file.path(
+            tools::R_user_dir("eplusr", "cache"),
+            "weather_db.parquet"
+        )
+        expect_true(file.exists(cache_db))
+
+        # Offline cache hit and failed refresh preserving existing cache
+        withr::with_options(
+            list(
+                eplusr.weather_db_url = paste0(
+                    to_file_url(work),
+                    "/none.parquet"
+                )
+            ),
+            {
+                expect_identical(
+                    readLines(download_weather(
+                        "San.Francisco",
+                        "sf2",
+                        out,
+                        "epw",
+                        FALSE
+                    )),
+                    "EPW-SF"
+                )
+                expect_error(
+                    download_weather(
+                        "San.Francisco",
+                        ask = FALSE,
+                        update = TRUE
+                    ),
+                    class = "eplusr_error_weather_db_download"
+                )
+            }
+        )
+
+        # Refresh on update = TRUE and self-heal on corrupt cache
+        write_weather_db(
+            db_path,
+            c("USA_CA_San.Francisco_TMY3", "JPN_Tokyo_TMY3"),
+            c(to_file_url(epw_sf), to_file_url(epw_tk))
+        )
+        expect_null(download_weather("Tokyo", ask = FALSE, update = FALSE))
+        expect_identical(
+            readLines(download_weather(
+                "Tokyo",
+                "tk",
+                out,
+                "epw",
+                FALSE,
+                update = TRUE
+            )),
+            "EPW-TK"
+        )
+
+        writeLines("corrupt", cache_db)
+        expect_warning(
+            expect_null(download_weather("NO_MATCH", ask = FALSE)),
+            class = "eplusr_warning_weather_db_cache_corrupt"
+        )
+    })
+
+    test_that("local path override and validation errors", {
+        work <- withr::local_tempdir()
+        out <- file.path(work, "out")
+        dir.create(out, recursive = TRUE, showWarnings = FALSE)
+        epw <- file.path(work, "bj.epw")
+        writeLines("EPW-BJ", epw)
+
+        local_db <- file.path(work, "local_weather_db.parquet")
+        local_sha <- write_weather_db(
+            local_db,
+            "CHN_Beijing_CSWD",
+            to_file_url(epw)
+        )
+
+        withr::local_envvar(R_USER_CACHE_DIR = file.path(work, "cache"))
+        cache_db <- file.path(
+            tools::R_user_dir("eplusr", "cache"),
+            "weather_db.parquet"
+        )
+
+        withr::with_options(list(eplusr.weather_db_url = local_db), {
+            expect_identical(
+                readLines(download_weather("Beijing", "bj", out, "epw", FALSE)),
+                "EPW-BJ"
+            )
+            expect_false(file.exists(cache_db))
+
+            writeLines(strrep("0", 64L), local_sha)
+            expect_error(
+                download_weather("Beijing", ask = FALSE),
+                class = "eplusr_error_weather_db_checksum"
+            )
+        })
+
+        withr::with_options(
+            list(eplusr.weather_db_url = file.path(work, "missing.parquet")),
+            expect_error(
+                download_weather("Beijing", ask = FALSE),
+                class = "eplusr_error_weather_db_not_found"
+            )
+        )
+        bad_db <- file.path(work, "bad.parquet")
+        writeLines("not-parquet", bad_db)
+        withr::with_options(
+            list(eplusr.weather_db_url = bad_db),
+            expect_error(
+                download_weather("Beijing", ask = FALSE),
+                class = "eplusr_error_weather_db_invalid"
+            )
+        )
+    })
+})
+# }}}
 
 # vim: set fdm=marker:

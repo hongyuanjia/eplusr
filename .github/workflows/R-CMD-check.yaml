@@ -124,7 +124,15 @@ jobs:
       - name: Prepare EnergyPlus
         if: ${{ matrix.config.os == 'ubuntu-latest' && matrix.config.not_cran }}
         run: |
-          pkgload::load_all(".", quiet = TRUE, export_all = FALSE)
+          # Install into a temporary library instead of pkgload::load_all(), which can break on R-devel native registration changes.
+          lib <- file.path(Sys.getenv("RUNNER_TEMP", tempdir()), "eplusr-ci-lib")
+          dir.create(lib, recursive = TRUE, showWarnings = FALSE)
+          rc <- system2(
+            file.path(R.home("bin"), "R"),
+            c("CMD", "INSTALL", "--no-multiarch", "--no-docs", "--no-byte-compile", paste0("--library=", lib), ".")
+          )
+          if (!identical(rc, 0L)) stop("Temp install of eplusr failed (status ", rc, ").")
+          .libPaths(c(lib, .libPaths()))
           latest <- get("LATEST_EPLUS_VER", asNamespace("eplusr"))
           if (!eplusr::is_avail_eplus(latest)) eplusr::install_eplus(latest, local = TRUE)
           stopifnot(eplusr::is_avail_eplus(latest))
@@ -134,7 +142,8 @@ jobs:
       - name: Install DuckDB SQLite extension
         if: ${{ matrix.config.os == 'ubuntu-latest' && matrix.config.not_cran }}
         run: |
-          pkgload::load_all(".", quiet = TRUE, export_all = FALSE)
+          lib <- file.path(Sys.getenv("RUNNER_TEMP", tempdir()), "eplusr-ci-lib")
+          .libPaths(c(lib, .libPaths()))
           eplusr::install_duckdb_sqlite()
         shell: Rscript {0}
 

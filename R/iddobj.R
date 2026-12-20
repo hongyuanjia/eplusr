@@ -47,7 +47,9 @@ idd_object <- function(parent, class) {
 
 #' @export
 # IddObject {{{
-IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
+IddObject <- R6::R6Class(
+    classname = "IddObject",
+    cloneable = FALSE,
 
     public = list(
         # INITIALIZE {{{
@@ -71,7 +73,8 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #'
         initialize = function(class, parent) {
             if (missing(parent)) {
-                abort(paste("IddObject can only be created based on a parent Idd object.",
+                abort(paste(
+                    "IddObject can only be created based on a parent Idd object.",
                     "Please give 'parent', which should be either an IDD version or an 'Idd' object."
                 ))
             } else {
@@ -79,7 +82,11 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
             }
 
             assert_valid_type(class, len = 1L)
-            private$m_class_id <- get_idd_class(private$idd_env(), class, underscore = TRUE)$class_id
+            private$m_class_id <- get_idd_class(
+                private$idd_env(),
+                class,
+                underscore = TRUE
+            )$class_id
         },
         # }}}
 
@@ -102,8 +109,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$version()
         #' }
         #'
-        version = function()
-            iddobj_version(self, private),
+        version = function() {
+            iddobj_version(self, private)
+        },
         # }}}
 
         # parent {{{
@@ -120,8 +128,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$parent()
         #' }
         #'
-        parent = function()
-            iddobj_parent(self, private),
+        parent = function() {
+            iddobj_parent(self, private)
+        },
         # }}}
         # }}}
 
@@ -140,8 +149,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$group_name()
         #' }
         #'
-        group_name = function()
-            iddobj_group_name(self, private),
+        group_name = function() {
+            iddobj_group_name(self, private)
+        },
         # }}}
 
         # group_index {{{
@@ -160,8 +170,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$group_index()
         #' }
         #'
-        group_index = function()
-            iddobj_group_index(self, private),
+        group_index = function() {
+            iddobj_group_index(self, private)
+        },
         # }}}
 
         # class_name {{{
@@ -178,8 +189,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$class_name()
         #' }
         #'
-        class_name = function()
-            iddobj_class_name(self, private),
+        class_name = function() {
+            iddobj_class_name(self, private)
+        },
         # }}}
 
         # class_index {{{
@@ -198,8 +210,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$class_index()
         #' }
         #'
-        class_index = function()
-            iddobj_class_index(self, private),
+        class_index = function() {
+            iddobj_class_index(self, private)
+        },
         # }}}
 
         # class_foramt {{{
@@ -225,8 +238,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$class_format()
         #' }
         #'
-        class_format = function()
-            iddobj_class_format(self, private),
+        class_format = function() {
+            iddobj_class_format(self, private)
+        },
         # }}}
 
         # min_fields {{{
@@ -244,8 +258,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$min_fields()
         #' }
         #'
-        min_fields = function()
-            iddobj_min_fields(self, private),
+        min_fields = function() {
+            iddobj_min_fields(self, private)
+        },
         # }}}
 
         # num_fields {{{
@@ -267,8 +282,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$num_fields()
         #' }
         #'
-        num_fields = function()
-            iddobj_num_fields(self, private),
+        num_fields = function() {
+            iddobj_num_fields(self, private)
+        },
         # }}}
 
         # memo {{{
@@ -286,8 +302,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$memo()
         #' }
         #'
-        memo = function()
-            iddobj_memo(self, private),
+        memo = function() {
+            iddobj_memo(self, private)
+        },
         # }}}
 
         # num_extensible{{{
@@ -311,8 +328,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$num_extensible()
         #' }
         #'
-        num_extensible = function()
-            iddobj_num_extensible(self, private),
+        num_extensible = function() {
+            iddobj_num_extensible(self, private)
+        },
         # }}}
 
         # first_extensible_index {{{
@@ -336,8 +354,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$first_extensible_index()
         #' }
         #'
-        first_extensible_index = function()
-            iddobj_first_extensible_index(self, private),
+        first_extensible_index = function() {
+            iddobj_first_extensible_index(self, private)
+        },
         # }}}
 
         # extensible_group_num{{{
@@ -361,8 +380,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$extensible_group_num()
         #' }
         #'
-        extensible_group_num = function()
-            iddobj_extensible_group_num(self, private),
+        extensible_group_num = function() {
+            iddobj_extensible_group_num(self, private)
+        },
         # }}}
         # }}}
 
@@ -402,8 +422,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$extensible_group_num()
         #' }
         #'
-        add_extensible_group = function(num = 1L)
-            iddobj_add_extensible_group(self, private, num),
+        add_extensible_group = function(num = 1L) {
+            iddobj_add_extensible_group(self, private, num)
+        },
         # }}}
 
         # del_extensible_group {{{
@@ -441,8 +462,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$extensible_group_num()
         #' }
         #'
-        del_extensible_group = function(num = 1L)
-            iddobj_del_extensible_group(self, private, num),
+        del_extensible_group = function(num = 1L) {
+            iddobj_del_extensible_group(self, private, num)
+        },
         # }}}
         # }}}
 
@@ -465,8 +487,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$has_name()
         #' }
         #'
-        has_name = function()
-            iddobj_has_name(self, private),
+        has_name = function() {
+            iddobj_has_name(self, private)
+        },
         # }}}
 
         # is_required {{{
@@ -487,8 +510,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_required()
         #' }
         #'
-        is_required = function()
-            iddobj_is_required(self, private),
+        is_required = function() {
+            iddobj_is_required(self, private)
+        },
         # }}}
 
         # is_unique {{{
@@ -509,8 +533,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_unique()
         #' }
         #'
-        is_unique = function()
-            iddobj_is_unique(self, private),
+        is_unique = function() {
+            iddobj_is_unique(self, private)
+        },
         # }}}
 
         # is_extensible {{{
@@ -532,8 +557,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_extensible()
         #' }
         #'
-        is_extensible = function()
-            iddobj_is_extensible(self, private),
+        is_extensible = function() {
+            iddobj_is_extensible(self, private)
+        },
         # }}}
         # }}}
 
@@ -574,8 +600,13 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$field_name(unit = TRUE, in_ip = TRUE)
         #' }
         #'
-        field_name = function(index = NULL, unit = FALSE, in_ip = eplusr_option("view_in_ip"))
-            iddobj_field_name(self, private, index, unit, in_ip),
+        field_name = function(
+            index = NULL,
+            unit = FALSE,
+            in_ip = eplusr_option("view_in_ip")
+        ) {
+            iddobj_field_name(self, private, index, unit, in_ip)
+        },
         # }}}
 
         # field_index {{{
@@ -602,8 +633,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$field_index(c("number of vertices", "vertex 10 z-coordinate"))
         #' }
         #'
-        field_index = function(name = NULL)
-            iddobj_field_index(self, private, name),
+        field_index = function(name = NULL) {
+            iddobj_field_index(self, private, name)
+        },
         # }}}
 
         # field_type {{{
@@ -637,8 +669,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$field_type(c("name", "zone name", "vertex 10 z-coordinate"))
         #' }
         #'
-        field_type = function(which = NULL)
-            iddobj_field_type(self, private, which = which),
+        field_type = function(which = NULL) {
+            iddobj_field_type(self, private, which = which)
+        },
         # }}}
 
         # field_note {{{
@@ -666,8 +699,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$field_note(c("name", "zone name", "vertex 10 z-coordinate"))
         #' }
         #'
-        field_note = function(which = NULL)
-            iddobj_field_note(self, private, which),
+        field_note = function(which = NULL) {
+            iddobj_field_note(self, private, which)
+        },
         # }}}
 
         # field_unit {{{
@@ -697,8 +731,12 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$field_unit(c("name", "zone name", "vertex 10 z-coordinate"))
         #' }
         #'
-        field_unit = function(which = NULL, in_ip = eplusr_option("view_in_ip"))
-            iddobj_field_unit(self, private, which, in_ip),
+        field_unit = function(
+            which = NULL,
+            in_ip = eplusr_option("view_in_ip")
+        ) {
+            iddobj_field_unit(self, private, which, in_ip)
+        },
         # }}}
 
         # field_default {{{
@@ -734,8 +772,12 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$field_default(c("name", "zone name", "vertex 10 z-coordinate"))
         #' }
         #'
-        field_default = function(which = NULL, in_ip = eplusr_option("view_in_ip"))
-            iddobj_field_default(self, private, which, in_ip),
+        field_default = function(
+            which = NULL,
+            in_ip = eplusr_option("view_in_ip")
+        ) {
+            iddobj_field_default(self, private, which, in_ip)
+        },
         # }}}
 
         # field_choice {{{
@@ -762,8 +804,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$field_choice(c("name", "sun exposure", "wind exposure"))
         #' }
         #'
-        field_choice = function(which = NULL)
-            iddobj_field_choice(self, private, which),
+        field_choice = function(which = NULL) {
+            iddobj_field_choice(self, private, which)
+        },
         # }}}
 
         # field_range {{{
@@ -810,8 +853,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$field_range(c("name", "number of vertices", "vertex 10 z-coordinate"))
         #' }
         #'
-        field_range = function(which = NULL)
-            iddobj_field_range(self, private, which),
+        field_range = function(which = NULL) {
+            iddobj_field_range(self, private, which)
+        },
         # }}}
 
         # field_relation {{{
@@ -884,8 +928,25 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$field_relation(c("name", "zone name", "vertex 10 z-coordinate"))
         #' }
         #'
-        field_relation = function(which = NULL, direction = c("all", "ref_by", "ref_to"), class = NULL, group = NULL, depth = 0L, keep = FALSE)
-            iddobj_field_relation(self, private, which, match.arg(direction), class = class, group = group, depth = depth, keep = keep),
+        field_relation = function(
+            which = NULL,
+            direction = c("all", "ref_by", "ref_to"),
+            class = NULL,
+            group = NULL,
+            depth = 0L,
+            keep = FALSE
+        ) {
+            iddobj_field_relation(
+                self,
+                private,
+                which,
+                match.arg(direction),
+                class = class,
+                group = group,
+                depth = depth,
+                keep = keep
+            )
+        },
         # }}}
 
         # field_possible {{{
@@ -932,8 +993,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$field_possible(6:10)
         #' }
         #'
-        field_possible = function(which = NULL)
-            iddobj_field_possible(self, private, which),
+        field_possible = function(which = NULL) {
+            iddobj_field_possible(self, private, which)
+        },
         # }}}
         # }}}
 
@@ -961,8 +1023,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_valid_field_num(c(10, 14, 100))
         #' }
         #'
-        is_valid_field_num = function(num)
-            iddobj_is_valid_field_num(self, private, num),
+        is_valid_field_num = function(num) {
+            iddobj_is_valid_field_num(self, private, num)
+        },
         # }}}
 
         # is_extensible_index {{{
@@ -985,8 +1048,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_extensible_index(c(10, 14, 100))
         #' }
         #'
-        is_extensible_index = function(index)
-            iddobj_is_extensible_index(self, private, index),
+        is_extensible_index = function(index) {
+            iddobj_is_extensible_index(self, private, index)
+        },
         # }}}
 
         # is_valid_field_name {{{
@@ -1013,8 +1077,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_valid_field_name(c("Name", "Sun_Exposure"), strict = TRUE)
         #' }
         #'
-        is_valid_field_name = function(name, strict = FALSE)
-            iddobj_is_valid_field_name(self, private, name, strict),
+        is_valid_field_name = function(name, strict = FALSE) {
+            iddobj_is_valid_field_name(self, private, name, strict)
+        },
         # }}}
 
         # is_valid_field_index {{{
@@ -1034,8 +1099,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_valid_field_index(1:10)
         #' }
         #'
-        is_valid_field_index = function(index)
-            iddobj_is_valid_field_index(self, private, index),
+        is_valid_field_index = function(index) {
+            iddobj_is_valid_field_index(self, private, index)
+        },
         # }}}
 
         # is_autosizable_field {{{
@@ -1059,8 +1125,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_autosizable_field(c("name", "sun_exposure"))
         #' }
         #'
-        is_autosizable_field = function(which = NULL)
-            iddobj_is_autosizable_field(self, private, which),
+        is_autosizable_field = function(which = NULL) {
+            iddobj_is_autosizable_field(self, private, which)
+        },
         # }}}
 
         # is_autocalculatable_field {{{
@@ -1084,8 +1151,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_autocalculatable_field(c("name", "sun_exposure"))
         #' }
         #'
-        is_autocalculatable_field = function(which = NULL)
-            iddobj_is_autocalculatable_field(self, private, which),
+        is_autocalculatable_field = function(which = NULL) {
+            iddobj_is_autocalculatable_field(self, private, which)
+        },
         # }}}
 
         # is_numeric_field {{{
@@ -1109,8 +1177,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_numeric_field(c("name", "sun_exposure"))
         #' }
         #'
-        is_numeric_field = function(which = NULL)
-            iddobj_is_numeric_field(self, private, which),
+        is_numeric_field = function(which = NULL) {
+            iddobj_is_numeric_field(self, private, which)
+        },
         # }}}
 
         # is_real_field {{{
@@ -1134,8 +1203,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_real_field(c("name", "number of vertices"))
         #' }
         #'
-        is_real_field = function(which = NULL)
-            iddobj_is_real_field(self, private, which),
+        is_real_field = function(which = NULL) {
+            iddobj_is_real_field(self, private, which)
+        },
         # }}}
 
         # is_integer_field {{{
@@ -1159,8 +1229,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_integer_field(c("name", "number of vertices"))
         #' }
         #'
-        is_integer_field = function(which = NULL)
-            iddobj_is_integer_field(self, private, which),
+        is_integer_field = function(which = NULL) {
+            iddobj_is_integer_field(self, private, which)
+        },
         # }}}
 
         # is_required_field {{{
@@ -1183,8 +1254,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$is_required_field(c("name", "number of vertices"))
         #' }
         #'
-        is_required_field = function(which = NULL)
-            iddobj_is_required_field(self, private, which),
+        is_required_field = function(which = NULL) {
+            iddobj_is_required_field(self, private, which)
+        },
         # }}}
 
         # has_ref {{{
@@ -1220,8 +1292,21 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$has_ref(c("name", "zone name"))
         #' }
         #'
-        has_ref = function(which = NULL, class = NULL, group = NULL, depth = 0L)
-            iddobj_has_ref(self, private, which, class = class, group = group, depth = depth),
+        has_ref = function(
+            which = NULL,
+            class = NULL,
+            group = NULL,
+            depth = 0L
+        ) {
+            iddobj_has_ref(
+                self,
+                private,
+                which,
+                class = class,
+                group = group,
+                depth = depth
+            )
+        },
         # }}}
 
         # has_ref_to {{{
@@ -1257,8 +1342,21 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$has_ref_to(c("name", "zone name"))
         #' }
         #'
-        has_ref_to = function(which = NULL, class = NULL, group = NULL, depth = 0L)
-            iddobj_has_ref_to(self, private, which, class = class, group = group, depth = depth),
+        has_ref_to = function(
+            which = NULL,
+            class = NULL,
+            group = NULL,
+            depth = 0L
+        ) {
+            iddobj_has_ref_to(
+                self,
+                private,
+                which,
+                class = class,
+                group = group,
+                depth = depth
+            )
+        },
         # }}}
 
         # has_ref_by {{{
@@ -1294,8 +1392,21 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$has_ref_by(c("name", "zone name"))
         #' }
         #'
-        has_ref_by = function(which = NULL, class = NULL, group = NULL, depth = 0L)
-            iddobj_has_ref_by(self, private, which, class = class, group = group, depth = depth),
+        has_ref_by = function(
+            which = NULL,
+            class = NULL,
+            group = NULL,
+            depth = 0L
+        ) {
+            iddobj_has_ref_by(
+                self,
+                private,
+                which,
+                class = class,
+                group = group,
+                depth = depth
+            )
+        },
         # }}}
         # }}}
 
@@ -1339,8 +1450,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$outputs()
         #' }
         #'
-        outputs = function()
-            iddobj_outputs(self, private),
+        outputs = function() {
+            iddobj_outputs(self, private)
+        },
         # }}}
 
         # to_table {{{
@@ -1369,8 +1481,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$to_table(TRUE)
         #' }
         #'
-        to_table = function(all = FALSE)
-            iddobj_to_table(self, private, all),
+        to_table = function(all = FALSE) {
+            iddobj_to_table(self, private, all)
+        },
         # }}}
 
         # to_string {{{
@@ -1406,9 +1519,23 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$to_string(c("This", "will", "be", "comments"))
         #' }
         #'
-        to_string = function(comment = NULL, leading = 4L, sep_at = 29L, all = FALSE, field = TRUE)
-            iddobj_to_string(self, private, comment = comment, leading = leading,
-                sep_at = sep_at, all = all, field = field),
+        to_string = function(
+            comment = NULL,
+            leading = 4L,
+            sep_at = 29L,
+            all = FALSE,
+            field = TRUE
+        ) {
+            iddobj_to_string(
+                self,
+                private,
+                comment = comment,
+                leading = leading,
+                sep_at = sep_at,
+                all = all,
+                field = field
+            )
+        },
         # }}}
         # }}}
 
@@ -1447,8 +1574,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         #' surf$print(brief = TRUE)
         #' }
         #'
-        print = function(brief = FALSE)
+        print = function(brief = FALSE) {
             iddobj_print(self, private, brief)
+        }
         # }}}
     ),
 
@@ -1459,7 +1587,9 @@ IddObject <- R6::R6Class(classname = "IddObject", cloneable = FALSE,
         # }}}
 
         # PRIVATE FUNCTIONS {{{
-        idd_env = function() .subset2(get_priv_env(private$m_parent), "m_idd_env")
+        idd_env = function() {
+            .subset2(get_priv_env(private$m_parent), "m_idd_env")
+        }
         # }}}
     )
 )
@@ -1549,7 +1679,12 @@ iddobj_add_extensible_group <- function(self, private, num) {
     assert_count(num, positive = TRUE)
 
     iddenv <- get_priv_env(private$m_parent)$m_idd_env
-    iddenv <- add_idd_extensible_group(private$idd_env(), private$m_class_id, num, strict = TRUE)
+    iddenv <- add_idd_extensible_group(
+        private$idd_env(),
+        private$m_class_id,
+        num,
+        strict = TRUE
+    )
     get_priv_env(private$m_parent)$log_new_uuid()
 
     verbose_info(num, " extensible group(s) added")
@@ -1562,7 +1697,12 @@ iddobj_del_extensible_group <- function(self, private, num) {
     assert_count(num, positive = TRUE)
 
     iddenv <- get_priv_env(private$m_parent)$m_idd_env
-    iddenv <- del_idd_extensible_group(private$idd_env(), private$m_class_id, num, strict = TRUE)
+    iddenv <- del_idd_extensible_group(
+        private$idd_env(),
+        private$m_class_id,
+        num,
+        strict = TRUE
+    )
     get_priv_env(private$m_parent)$log_new_uuid()
 
     verbose_info(num, " extensible group(s) deleted")
@@ -1591,23 +1731,50 @@ iddobj_is_extensible <- function(self, private) {
 }
 # }}}
 # iddobj_field_data {{{
-iddobj_field_data <- function(self, private, which = NULL, property = NULL, underscore = FALSE) {
+iddobj_field_data <- function(
+    self,
+    private,
+    which = NULL,
+    property = NULL,
+    underscore = FALSE
+) {
     all <- if (is.null(which)) TRUE else FALSE
-    get_idd_field(private$idd_env(), private$m_class_id, which,
-        property, all = all, underscore = underscore, no_ext = TRUE
+    get_idd_field(
+        private$idd_env(),
+        private$m_class_id,
+        which,
+        property,
+        all = all,
+        underscore = underscore,
+        no_ext = TRUE
     )
 }
 # }}}
 # iddobj_field_name {{{
-iddobj_field_name <- function(self, private, index = NULL, unit = FALSE, in_ip = eplusr_option("view_in_ip")) {
-    index <- assert_integerish(index, lower = 1L, any.missing = FALSE, null.ok = TRUE, coerce = TRUE)
+iddobj_field_name <- function(
+    self,
+    private,
+    index = NULL,
+    unit = FALSE,
+    in_ip = eplusr_option("view_in_ip")
+) {
+    index <- assert_integerish(
+        index,
+        lower = 1L,
+        any.missing = FALSE,
+        null.ok = TRUE,
+        coerce = TRUE
+    )
 
     if (unit) {
         if (eplusr_option("view_in_ip") != in_ip) {
             eplusr_option(view_in_ip = in_ip)
             on.exit(eplusr_option(view_in_ip = !in_ip), add = TRUE)
         }
-        res <- format_name(iddobj_field_data(self, private, index, c("units", "ip_units")), prefix = FALSE)
+        res <- format_name(
+            iddobj_field_data(self, private, index, c("units", "ip_units")),
+            prefix = FALSE
+        )
     } else {
         res <- iddobj_field_data(self, private, index)$field_name
     }
@@ -1632,8 +1799,19 @@ iddobj_field_note <- function(self, private, which = NULL) {
 }
 # }}}
 # iddobj_field_unit {{{
-iddobj_field_unit <- function(self, private, which = NULL, in_ip = eplusr_option("view_in_ip")) {
-    fld <- iddobj_field_data(self, private, which, c("units", "ip_units"), underscore = TRUE)
+iddobj_field_unit <- function(
+    self,
+    private,
+    which = NULL,
+    in_ip = eplusr_option("view_in_ip")
+) {
+    fld <- iddobj_field_data(
+        self,
+        private,
+        which,
+        c("units", "ip_units"),
+        underscore = TRUE
+    )
 
     if (in_ip) {
         fld$ip_units
@@ -1643,12 +1821,23 @@ iddobj_field_unit <- function(self, private, which = NULL, in_ip = eplusr_option
 }
 # }}}
 # iddobj_field_default {{{
-iddobj_field_default <- function(self, private, which = NULL, in_ip = eplusr_option("view_in_ip")) {
-    fld <- iddobj_field_data(self, private, which, underscore = TRUE,
+iddobj_field_default <- function(
+    self,
+    private,
+    which = NULL,
+    in_ip = eplusr_option("view_in_ip")
+) {
+    fld <- iddobj_field_data(
+        self,
+        private,
+        which,
+        underscore = TRUE,
         c("default_chr", "default_num", "units", "ip_units", "type_enum")
     )
 
-    if (in_ip) fld <- field_default_to_unit(private$idd_env(), fld, "si", "ip")
+    if (in_ip) {
+        fld <- field_default_to_unit(private$idd_env(), fld, "si", "ip")
+    }
 
     setnames(fld, c("default_chr", "default_num"), c("value_chr", "value_num"))
     get_value_list(fld)
@@ -1661,45 +1850,109 @@ iddobj_field_choice <- function(self, private, which = NULL) {
 # }}}
 # iddobj_field_range {{{
 iddobj_field_range <- function(self, private, which = NULL) {
-    fld <- iddobj_field_data(self, private, which, c("type_enum", "has_range",
-            "minimum", "lower_incbounds", "maximum", "upper_incbounds"), underscore = TRUE)
+    fld <- iddobj_field_data(
+        self,
+        private,
+        which,
+        c(
+            "type_enum",
+            "has_range",
+            "minimum",
+            "lower_incbounds",
+            "maximum",
+            "upper_incbounds"
+        ),
+        underscore = TRUE
+    )
 
     # set limits to Inf for numeric values that do not have ranges
-    idx_inf <- collapse::whichv((fld$type_enum == IDDFIELD_TYPE$integer | fld$type_enum == IDDFIELD_TYPE$real) & !fld$has_range, TRUE)
-    if (length(idx_inf)) set(fld, idx_inf, c("maximum", "minimum"), list(Inf, -Inf))
+    idx_inf <- collapse::whichv(
+        (fld$type_enum == IDDFIELD_TYPE$integer |
+            fld$type_enum == IDDFIELD_TYPE$real) &
+            !fld$has_range,
+        TRUE
+    )
+    if (length(idx_inf)) {
+        set(fld, idx_inf, c("maximum", "minimum"), list(Inf, -Inf))
+    }
 
-    fld[, `:=`(range = list(ranger(minimum, lower_incbounds, maximum, upper_incbounds))), by = field_id]
+    fld[,
+        `:=`(
+            range = list(ranger(
+                minimum,
+                lower_incbounds,
+                maximum,
+                upper_incbounds
+            ))
+        ),
+        by = field_id
+    ]
 
     fld$range
 }
 # }}}
 # iddobj_field_relation {{{
-iddobj_field_relation <- function(self, private, which = NULL, direction = c("all", "ref_to", "ref_by"),
-                                   class = NULL, group = NULL, depth = 0L, keep = FALSE) {
+iddobj_field_relation <- function(
+    self,
+    private,
+    which = NULL,
+    direction = c("all", "ref_to", "ref_by"),
+    class = NULL,
+    group = NULL,
+    depth = 0L,
+    keep = FALSE
+) {
     direction <- match.arg(direction)
 
     if (is.null(which)) {
-        get_iddobj_relation(private$idd_env(), private$m_class_id, NULL, name = TRUE,
-            direction = direction, depth = depth, keep_all = keep,
-            class = class, group = group)
+        get_iddobj_relation(
+            private$idd_env(),
+            private$m_class_id,
+            NULL,
+            name = TRUE,
+            direction = direction,
+            depth = depth,
+            keep_all = keep,
+            class = class,
+            group = group
+        )
     } else {
         fld <- get_idd_field(private$idd_env(), private$m_class_id, which)
 
-        get_iddobj_relation(private$idd_env(), NULL, fld$field_id, name = TRUE,
-            direction = direction, depth = depth, keep_all = keep,
-            class = class, group = group)
+        get_iddobj_relation(
+            private$idd_env(),
+            NULL,
+            fld$field_id,
+            name = TRUE,
+            direction = direction,
+            depth = depth,
+            keep_all = keep,
+            class = class,
+            group = group
+        )
     }
 }
 # }}}
 # iddobj_field_possible {{{
 iddobj_field_possible <- function(self, private, which = NULL) {
-    fld <- iddobj_field_data(self, private, which, FIELD_COLS$property, underscore = TRUE)
+    fld <- iddobj_field_data(
+        self,
+        private,
+        which,
+        FIELD_COLS$property,
+        underscore = TRUE
+    )
     get_iddobj_possible(private$idd_env(), field_id = fld$field_id)
 }
 # }}}
 # iddobj_is_valid_field_num {{{
 iddobj_is_valid_field_num <- function(self, private, num) {
-    num <- assert_integerish(num, lower = 1L, any.missing = FALSE, coerce = TRUE)
+    num <- assert_integerish(
+        num,
+        lower = 1L,
+        any.missing = FALSE,
+        coerce = TRUE
+    )
 
     cls <- iddobj_class_data(self, private)
 
@@ -1707,23 +1960,29 @@ iddobj_is_valid_field_num <- function(self, private, num) {
         # it should be FALSE when num is
         # 1. less than min-fields OR
         cls$min_fields > num |
-        # 2. larger than num-fields but not extensible OR
-        (cls$num_extensible == 0L & num > cls$num_fields) |
-        # 3. larger than num-fields and is extensible but not have full
-        #    extensible groups
-        (cls$num_extensible >  0L &
-            ((num - cls$num_fields) %% cls$num_extensible) != 0L
-        )
+            # 2. larger than num-fields but not extensible OR
+            (cls$num_extensible == 0L & num > cls$num_fields) |
+            # 3. larger than num-fields and is extensible but not have full
+            #    extensible groups
+            (cls$num_extensible > 0L &
+                ((num - cls$num_fields) %% cls$num_extensible) != 0L)
     )
 }
 # }}}
 # iddobj_is_extensible_index {{{
 iddobj_is_extensible_index <- function(self, private, index) {
-    index <- assert_integerish(index, lower = 1L, any.missing = FALSE, coerce = TRUE)
+    index <- assert_integerish(
+        index,
+        lower = 1L,
+        any.missing = FALSE,
+        coerce = TRUE
+    )
 
     cls <- iddobj_class_data(self, private)
 
-    if (!cls$num_extensible) return(rep(FALSE, length(index)))
+    if (!cls$num_extensible) {
+        return(rep(FALSE, length(index)))
+    }
 
     index >= cls$first_extensible
 }
@@ -1743,18 +2002,35 @@ iddobj_is_valid_field_name <- function(self, private, name, strict = FALSE) {
 # }}}
 # iddobj_is_valid_field_index {{{
 iddobj_is_valid_field_index <- function(self, private, index) {
-    index <- assert_integerish(index, lower = 1L, any.missing = FALSE, coerce = TRUE)
+    index <- assert_integerish(
+        index,
+        lower = 1L,
+        any.missing = FALSE,
+        coerce = TRUE
+    )
     index <= private$idd_env()$class$num_fields[[iddobj_class_row(private)]]
 }
 # }}}
 # iddobj_is_autosizable_field {{{
 iddobj_is_autosizable_field <- function(self, private, which) {
-    iddobj_field_data(self, private, which, "autosizable", underscore = TRUE)$autosizable
+    iddobj_field_data(
+        self,
+        private,
+        which,
+        "autosizable",
+        underscore = TRUE
+    )$autosizable
 }
 # }}}
 # iddobj_is_autocalculatable_field {{{
 iddobj_is_autocalculatable_field <- function(self, private, which) {
-    iddobj_field_data(self, private, which, "autocalculatable", underscore = TRUE)$autocalculatable
+    iddobj_field_data(
+        self,
+        private,
+        which,
+        "autocalculatable",
+        underscore = TRUE
+    )$autocalculatable
 }
 # }}}
 # iddobj_is_numeric_field {{{
@@ -1774,61 +2050,147 @@ iddobj_is_real_field <- function(self, private, which) {
 # }}}
 # iddobj_is_required_field {{{
 iddobj_is_required_field <- function(self, private, which) {
-    iddobj_field_data(self, private, which, "required_field", underscore = TRUE)$required_field
+    iddobj_field_data(
+        self,
+        private,
+        which,
+        "required_field",
+        underscore = TRUE
+    )$required_field
 }
 # }}}
 # iddobj_has_ref {{{
-iddobj_has_ref <- function(self, private, which = NULL, class = NULL, group = NULL,
-                            depth = 0L, type = c("all", "ref_to", "ref_by")) {
+iddobj_has_ref <- function(
+    self,
+    private,
+    which = NULL,
+    class = NULL,
+    group = NULL,
+    depth = 0L,
+    type = c("all", "ref_to", "ref_by")
+) {
     type <- match.arg(type)
 
     if (is.null(which)) {
-        rel <- get_iddobj_relation(private$idd_env(), private$m_class_id,
-            class = class, group = group, depth = depth, direction = type,
+        rel <- get_iddobj_relation(
+            private$idd_env(),
+            private$m_class_id,
+            class = class,
+            group = group,
+            depth = depth,
+            direction = type,
             keep_all = TRUE
         )
     } else {
         fld <- get_idd_field(private$idd_env(), private$m_class_id, which)
 
-        rel <- get_iddobj_relation(private$idd_env(), NULL, fld$field_id,
-            class = class, group = group, depth = depth, direction = type,
+        rel <- get_iddobj_relation(
+            private$idd_env(),
+            NULL,
+            fld$field_id,
+            class = class,
+            group = group,
+            depth = depth,
+            direction = type,
             keep_all = TRUE
         )
     }
 
     if (type == "all") {
-        rel$ref_to[, list(.N > 0 && any(!is.na(src_field_id))), by = "field_id"]$V1 |
-        rel$ref_by[, list(.N > 0 && any(!is.na(field_id))), by = "src_field_id"]$V1
+        rel$ref_to[,
+            list(.N > 0 && any(!is.na(src_field_id))),
+            by = "field_id"
+        ]$V1 |
+            rel$ref_by[,
+                list(.N > 0 && any(!is.na(field_id))),
+                by = "src_field_id"
+            ]$V1
     } else if (type == "ref_to") {
-        rel$ref_to[, list(.N > 0 && any(!is.na(src_field_id))), by = "field_id"]$V1
+        rel$ref_to[,
+            list(.N > 0 && any(!is.na(src_field_id))),
+            by = "field_id"
+        ]$V1
     } else {
-        rel$ref_by[, list(.N > 0 && any(!is.na(field_id))), by = "src_field_id"]$V1
+        rel$ref_by[,
+            list(.N > 0 && any(!is.na(field_id))),
+            by = "src_field_id"
+        ]$V1
     }
 }
 # }}}
 # iddobj_has_ref_by {{{
-iddobj_has_ref_by <- function(self, private, which = NULL, class = NULL, group = NULL, depth = 0L) {
-    iddobj_has_ref(self, private, which, class = class, group = group, depth = depth, type = "ref_by")
+iddobj_has_ref_by <- function(
+    self,
+    private,
+    which = NULL,
+    class = NULL,
+    group = NULL,
+    depth = 0L
+) {
+    iddobj_has_ref(
+        self,
+        private,
+        which,
+        class = class,
+        group = group,
+        depth = depth,
+        type = "ref_by"
+    )
 }
 # }}}
 # iddobj_has_ref_to {{{
-iddobj_has_ref_to <- function(self, private, which = NULL, class = NULL, group = NULL, depth = 0L) {
-    iddobj_has_ref(self, private, which, class = class, group = group, depth = depth, type = "ref_to")
+iddobj_has_ref_to <- function(
+    self,
+    private,
+    which = NULL,
+    class = NULL,
+    group = NULL,
+    depth = 0L
+) {
+    iddobj_has_ref(
+        self,
+        private,
+        which,
+        class = class,
+        group = group,
+        depth = depth,
+        type = "ref_to"
+    )
 }
 # }}}
 # iddobj_outputs {{{
 iddobj_outputs <- function(self, private) {
-    vars <- OUTPUT_VARS[[as.character(private$m_parent$version())]]
+    path <- system.file("extdata/output_vars.parquet", package = "eplusr")
+    con <- duckdb::dbConnect(
+        suppressMessages(duckdb::duckdb()),
+        dbdir = ":memory:"
+    )
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
 
-    if (!NROW(vars)) {
-        res <- OUTPUT_VARS[[1]][0]
-        set(res, NULL, "index", integer())
-    } else {
-        res <- vars[J(iddobj_class_name(self, private)), on = "class_name", nomatch = NULL]
-        set(res, NULL, "index", seq_len(nrow(res)))
-    }
+    path_q <- duckdb::dbQuoteLiteral(
+        con,
+        normalizePath(path, winslash = "/", mustWork = TRUE)
+    )
+    ver_q <- duckdb::dbQuoteLiteral(
+        con,
+        as.character(private$m_parent$version())
+    )
+    cls_q <- duckdb::dbQuoteLiteral(con, iddobj_class_name(self, private))
 
-    setnames(res, "class_name", "class")
+    res <- duckdb::sql_query(
+        paste0(
+            "SELECT class_name AS class, reported_time_step, report_type, variable, units ",
+            "FROM read_parquet(",
+            path_q,
+            ") WHERE version = ",
+            ver_q,
+            " AND class_name = ",
+            cls_q
+        ),
+        conn = con
+    )
+    setDT(res)
+    set(res, NULL, "index", seq_len(nrow(res)))
     setcolorder(res, c("index", "class"))[]
 }
 # }}}
@@ -1838,9 +2200,23 @@ iddobj_to_table <- function(self, private, all = FALSE) {
 }
 # }}}
 # iddobj_to_string {{{
-iddobj_to_string <- function(self, private, comment = NULL, leading = 4L, sep_at = 29L, all = FALSE, field = TRUE) {
-    get_iddobj_string(private$idd_env(), private$m_class_id, comment = comment,
-        leading = leading, sep_at = sep_at, all = all, field = field
+iddobj_to_string <- function(
+    self,
+    private,
+    comment = NULL,
+    leading = 4L,
+    sep_at = 29L,
+    all = FALSE,
+    field = TRUE
+) {
+    get_iddobj_string(
+        private$idd_env(),
+        private$m_class_id,
+        comment = comment,
+        leading = leading,
+        sep_at = sep_at,
+        all = all,
+        field = field
     )
 }
 # }}}
@@ -1850,7 +2226,9 @@ iddobj_print <- function(self, private, brief = FALSE) {
     cls <- iddobj_class_data(self, private)
     cli::cat_line(paste0("<IddObject: ", surround(cls$class_name), ">"))
 
-    if (brief) return(invisible(self))
+    if (brief) {
+        return(invisible(self))
+    }
 
     # memo {{{
     cli::cat_rule("MEMO")
@@ -1866,12 +2244,15 @@ iddobj_print <- function(self, private, brief = FALSE) {
 
     grp_dt <- private$idd_env()$group
     grp <- grp_dt$group_name[[collapse::fmatch(cls$group_id, grp_dt$group_id)]]
-    cli::cat_line("  * ", c(
-        paste0("Group: ", surround(grp)),
-        paste0("Unique: ", cls$unique_object),
-        paste0("Required: ", cls$required_object),
-        paste0("Total fields: ", cls$num_fields)
-    ))
+    cli::cat_line(
+        "  * ",
+        c(
+            paste0("Group: ", surround(grp)),
+            paste0("Unique: ", cls$unique_object),
+            paste0("Required: ", cls$required_object),
+            paste0("Total fields: ", cls$num_fields)
+        )
+    )
     cli::cat_line()
     # }}}
     # }}}
@@ -1882,14 +2263,25 @@ iddobj_print <- function(self, private, brief = FALSE) {
     # calculate number of fields to print
     if (cls$num_extensible) {
         # only print the first extensible group
-        set(cls, NULL, "num_print",
-            pmax(cls$last_required, cls$first_extensible + cls$num_extensible - 1L)
+        set(
+            cls,
+            NULL,
+            "num_print",
+            pmax(
+                cls$last_required,
+                cls$first_extensible + cls$num_extensible - 1L
+            )
         )
     } else {
         set(cls, NULL, "num_print", cls$num_fields)
     }
 
-    fld <- iddobj_field_data(self, private, seq_len(cls$num_print), c("extensible_group", "required_field"))
+    fld <- iddobj_field_data(
+        self,
+        private,
+        seq_len(cls$num_print),
+        c("extensible_group", "required_field")
+    )
     set(fld, NULL, "name", format_name(fld, prefix = FALSE))
     set(fld, NULL, "index", format_index(fld, required = TRUE, pad_char = "0"))
 
@@ -1921,7 +2313,10 @@ iddobj_print <- function(self, private, brief = FALSE) {
 #' @export
 # format.IddObject {{{
 format.IddObject <- function(x, ver = TRUE, ...) {
-    nm <- get_idd_class(get_priv_env(x)$idd_env(), get_priv_env(x)$m_class_id)$class_name
+    nm <- get_idd_class(
+        get_priv_env(x)$idd_env(),
+        get_priv_env(x)$m_class_id
+    )$class_name
     if (isTRUE(ver)) {
         paste0("<IddObject: ", surround(nm), " v", x$version(), ">")
     } else {
@@ -1955,9 +2350,22 @@ format.IddObject <- function(x, ver = TRUE, ...) {
 #'
 #' @export
 # as.character.IddObject {{{
-as.character.IddObject <- function(x, comment = NULL, leading = 4L, sep_at = 29L, all = FALSE, field = TRUE, ...) {
-    x$to_string(comment = comment, leading = leading, sep_at = sep_at,
-        all = all, field = field)
+as.character.IddObject <- function(
+    x,
+    comment = NULL,
+    leading = 4L,
+    sep_at = 29L,
+    all = FALSE,
+    field = TRUE,
+    ...
+) {
+    x$to_string(
+        comment = comment,
+        leading = leading,
+        sep_at = sep_at,
+        all = all,
+        field = field
+    )
 }
 # }}}
 
@@ -1971,12 +2379,14 @@ str.IddObject <- function(object, brief = FALSE, ...) {
 #' @export
 # ==.IddObject {{{
 `==.IddObject` <- function(e1, e2) {
-    if (!is_iddobject(e2)) return(FALSE)
+    if (!is_iddobject(e2)) {
+        return(FALSE)
+    }
     identical(
         get_priv_env(get_priv_env(e1)$m_parent)$uuid(),
         get_priv_env(get_priv_env(e2)$m_parent)$uuid()
     ) &&
-    identical(get_priv_env(e1)$m_class_id, get_priv_env(e2)$m_class_id)
+        identical(get_priv_env(e1)$m_class_id, get_priv_env(e2)$m_class_id)
 }
 
 #' @export

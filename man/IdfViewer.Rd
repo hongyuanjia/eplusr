@@ -4,7 +4,7 @@
 \name{IdfViewer}
 \alias{IdfViewer}
 \alias{idf_viewer}
-\title{Visualize an EnergyPlus Model Geometry and Simulation Results}
+\title{Visualize an EnergyPlus Model Geometry and Simulation Results (Deprecated)}
 \usage{
 idf_viewer(geometry)
 }
@@ -17,8 +17,16 @@ path to an IDF file or an \link{Idf} object. In this case, an
 An \code{IdfViewer} object.
 }
 \description{
-\code{IdfViewer} is a class designed to view geometry of an \link{Idf} and map
-simulation results to the geometries.
+\strong{Deprecated}: \code{IdfViewer} and \code{idf_viewer()} (the legacy
+\href{https://cran.r-project.org/package=rgl}{rgl}-based 3D viewer) are
+deprecated and will be removed in eplusr 0.20.0. Interactive 3D Geometry
+Inspection, Result Mapping, and Results Explorer are moving to the
+standalone companion package \code{eplusviz}, and \code{Idf$view()} /
+\code{IdfGeometry$view()} will delegate to \code{eplusviz} in eplusr 0.20.0.
+}
+\details{
+In eplusr 0.19.0, \code{IdfViewer} remains available for backward compatibility
+to view geometry of an \link{Idf} and map simulation results to the geometries.
 }
 \examples{
 
@@ -211,7 +219,8 @@ Hongyuan Jia
 \if{html}{\out{<a id="method-IdfViewer-initialize"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfViewer-initialize}{}}}
 \subsection{\code{IdfViewer$new()}}{
-  Create an \code{IdfViewer} object
+  Create an \code{IdfViewer} object (deprecated; will be removed in eplusr
+0.20.0 in favor of the standalone companion package \code{eplusviz})
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{IdfViewer$new(geometry)}

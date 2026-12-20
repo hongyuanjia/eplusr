@@ -162,13 +162,13 @@
 #' metadata unavailable. Reset discards metadata; source edits after run entry do
 #' not change the captured object names.
 #'
-#' `rdyncall` is optional and is loaded only here. A build containing its native
-#' callback-boundary fix (PR 75), existing-handle dynport loading and signature
-#' metadata are required. A quarantined R process checks error,
-#' interrupt and return-conversion behavior; package version alone is insufficient
-#' until the fix has an official release. Start a fresh R process if rdyncall
-#' was already loaded by other code. EnergyPlus is loaded lazily and its
-#' version/API identity is checked. Do not serialize live API objects to workers.
+#' `rdyncall (>= 0.10.3)` from CRAN is optional and is loaded only here. Its
+#' native callback-boundary isolation, existing-handle dynport loading and
+#' signature metadata are required. A quarantined R process checks error,
+#' interrupt and return-conversion behavior before loading EnergyPlus. Start a
+#' fresh R process if `rdyncall` was already loaded by other code. EnergyPlus is
+#' loaded lazily and its version/API identity is checked. Do not serialize live
+#' API objects to workers.
 #'
 #' `close()` deletes states and resources before unloading the library (9.4 retains
 #' the library and callbacks until its worker exits). A
@@ -313,17 +313,17 @@ api__probe_bridge <- function() {
     )
 }
 
-# Cache capability proof by package location and PID, rather than an unreleased version label.
+# Cache capability proof by package location and PID so reloaded or swapped builds are re-verified.
 api__check_bridge <- function() {
     was_loaded <- isNamespaceLoaded("rdyncall")
     if (!requireNamespace("rdyncall", quietly = TRUE)) {
         api__error(
-            "Install a rdyncall build containing the PR #75 callback-boundary fix to use eplus_api()."
+            "Install rdyncall (>= 0.10.3) from CRAN to use eplus_api()."
         )
     }
     if (!"libhandle" %in% names(formals(rdyncall::dynport_load_into))) {
         api__error(
-            "Install a rdyncall build supporting existing-handle dynport loading."
+            "Install rdyncall (>= 0.10.3) from CRAN for existing-handle dynport loading."
         )
     }
     location <- normalizePath(system.file(package = "rdyncall"))
@@ -357,7 +357,7 @@ api__check_bridge <- function() {
     )
     if (!all(safe)) {
         api__error(
-            "This rdyncall build does not contain the complete callback-boundary fix (PR #75)."
+            "This rdyncall build failed the callback-boundary safety check; install rdyncall (>= 0.10.3) from CRAN."
         )
     }
     api__bridge_cache[[key]] <- list(namespace = namespace)
@@ -1755,7 +1755,13 @@ api__invoke <- function(
     if (spec$boolean) {
         return(isTRUE(result != 0L))
     }
-    if (if (is.null(returns_void)) endsWith(spec$signature, ")v") else isTRUE(returns_void)) {
+    if (
+        if (is.null(returns_void)) {
+            endsWith(spec$signature, ")v")
+        } else {
+            isTRUE(returns_void)
+        }
+    ) {
         return(invisible(NULL))
     }
     result
@@ -2424,7 +2430,11 @@ api_session__collect <- function(ctx) {
     # loopback terminal frame and peer EOF before closing out the completed worker.
     while (
         !is.null(ctx$connection) &&
-            isTRUE(socketSelect(list(ctx$connection), write = FALSE, timeout = 0.5))
+            isTRUE(socketSelect(
+                list(ctx$connection),
+                write = FALSE,
+                timeout = 0.5
+            ))
     ) {
         message <- api_session__receive(ctx$connection)
         if (is.null(message)) {

@@ -20,9 +20,10 @@ An \code{IdfGeometry} object.
 }
 \description{
 \code{IdfGeometry} is an abstraction of a collection of geometry in an \link{Idf}. It
-provides more detail methods to query geometry properties, update geometry
-vertices and visualize geometry in 3D using the
-\href{https://cran.r-project.org/package=rgl}{rgl} package.
+provides more detailed methods to query geometry properties and update
+geometry vertices. The legacy \href{https://cran.r-project.org/package=rgl}{rgl}-based
+3D \verb{$view()} method is deprecated and will delegate to the standalone
+companion package \code{eplusviz} in eplusr 0.20.0.
 }
 \examples{
 
@@ -58,6 +59,23 @@ geom$parent()
 
 \dontrun{
 geom$rules()
+}
+
+## ------------------------------------------------
+## Method `IdfGeometry$uuid()`
+## ------------------------------------------------
+
+\dontrun{
+geom$uuid()
+}
+
+## ------------------------------------------------
+## Method `IdfGeometry$as_list()`
+## ------------------------------------------------
+
+\dontrun{
+geom$as_list()
+geom$as_list(coord_system = "relative", type = c("wall", "window"))
 }
 
 ## ------------------------------------------------
@@ -138,6 +156,8 @@ Hongyuan Jia
     \item \href{#method-IdfGeometry-initialize}{\code{IdfGeometry$new()}}
     \item \href{#method-IdfGeometry-parent}{\code{IdfGeometry$parent()}}
     \item \href{#method-IdfGeometry-rules}{\code{IdfGeometry$rules()}}
+    \item \href{#method-IdfGeometry-uuid}{\code{IdfGeometry$uuid()}}
+    \item \href{#method-IdfGeometry-as_list}{\code{IdfGeometry$as_list()}}
     \item \href{#method-IdfGeometry-convert}{\code{IdfGeometry$convert()}}
     \item \href{#method-IdfGeometry-coord_system}{\code{IdfGeometry$coord_system()}}
     \item \href{#method-IdfGeometry-round_digits}{\code{IdfGeometry$round_digits()}}
@@ -233,6 +253,129 @@ object.
   \subsection{Examples}{
     \if{html}{\out{<div class="r example copy">}}
     \preformatted{geom$rules()
+}
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-IdfGeometry-uuid"></a>}}
+\if{latex}{\out{\hypertarget{method-IdfGeometry-uuid}{}}}
+\subsection{\code{IdfGeometry$uuid()}}{
+  Get geometry revision UUID
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfGeometry$uuid()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$uuid()} returns a single string identifying the current revision of
+extracted geometry data. Before returning, it checks whether geometry
+objects in the parent \link{Idf} have changed and synchronizes the cached
+geometry accordingly:
+\itemize{
+\item Adding, modifying, or deleting geometry-related objects in the
+parent \link{Idf} (including \code{Building}, \code{GlobalGeometryRules}, zones,
+spaces, surfaces, subsurfaces, shadings, and daylighting reference
+points) rotates \verb{$uuid()}.
+\item Editing non-geometry objects in the parent \link{Idf} (such as
+\code{Material}, \code{Schedule}, or \code{Output:Variable}) leaves \verb{$uuid()}
+unchanged without triggering geometry re-extraction.
+\item Calling geometry-mutating methods on \code{IdfGeometry} (\verb{$coord_system()},
+\verb{$convert()}, \verb{$round_digits()}) also rotates \verb{$uuid()}.
+}
+  }
+  \subsection{Returns}{
+    A single string.
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{geom$uuid()
+}
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-IdfGeometry-as_list"></a>}}
+\if{latex}{\out{\hypertarget{method-IdfGeometry-as_list}{}}}
+\subsection{\code{IdfGeometry$as_list()}}{
+  Export geometry data as a read-only named list
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{IdfGeometry$as_list(
+  coord_system = "world",
+  type = "all",
+  zone = NULL,
+  space = NULL,
+  surface = NULL
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{coord_system}}{A single string specifying the coordinate system
+for exported vertices and \code{rules}, or \code{NULL} to keep the
+model's current coordinate system unchanged. Possible values
+are \code{"world"} (default), \code{"absolute"} (normalized to
+\code{"world"}), \code{"relative"}, and \code{NULL}.}
+      \item{\code{type}}{A character vector specifying which geometry components
+to include. Possible values are \code{"all"} (default) or any
+subset of \code{"floor"}, \code{"wall"}, \code{"roof"}, \code{"window"},
+\code{"door"}, \code{"shading"}, and \code{"daylighting"} (including
+\code{character(0)}).}
+      \item{\code{zone}}{A character vector of zone names (case-insensitive) or an
+integer vector of zone IDs used to filter geometry. Default:
+\code{NULL} (no filtering).}
+      \item{\code{space}}{A character vector of space names (case-insensitive) or
+an integer vector of space IDs used to filter geometry.
+Default: \code{NULL} (no filtering).}
+      \item{\code{surface}}{A character vector of surface, subsurface, or shading
+names (case-insensitive) or an integer vector of their IDs
+used to filter geometry. Default: \code{NULL} (no filtering).}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    \verb{$as_list()} synchronizes with the parent \link{Idf} and returns an
+isolated deep copy of all extracted geometry tables and metadata,
+optionally transformed to a requested coordinate system and filtered
+by component type, zone, space, or surface.
+
+\verb{$as_list()} is strictly read-only: it never modifies the parent
+\link{Idf} (including \code{GlobalGeometryRules} or vertex fields) or internal
+\code{IdfGeometry} state, and mutating any returned \code{data.table} in place
+does not affect subsequent calls.
+  }
+  \subsection{Returns}{
+    A named \code{list} of 9 elements:
+\itemize{
+\item \code{rules}: A named list of 5 global geometry rules matching the
+exported coordinate system.
+\item \code{building}: A named list of 3 elements (\code{id}, \code{name}, \code{north_axis}).
+\item \code{zone}: A \code{\link[data.table:data.table]{data.table::data.table()}} of zone transformations
+(\code{id}, \code{name}, \code{x}, \code{y}, \code{z}, \code{dir_relative_north}).
+\item \code{space}: A \code{\link[data.table:data.table]{data.table::data.table()}} of spaces (\code{id}, \code{name},
+\code{type}, \code{zone}).
+\item \code{surface}: A \code{\link[data.table:data.table]{data.table::data.table()}} of building surfaces.
+\item \code{subsurface}: A \code{\link[data.table:data.table]{data.table::data.table()}} of fenestration
+subsurfaces, always including normalized \code{zone_name} and
+\code{space_name} columns.
+\item \code{shading}: A \code{\link[data.table:data.table]{data.table::data.table()}} of shading surfaces,
+always including normalized \code{zone_name} and \code{space_name} columns
+(\code{NA_character_} for standalone site or building shadings).
+\item \code{daylighting_point}: A \code{\link[data.table:data.table]{data.table::data.table()}} of daylighting
+reference points (\code{id}, \code{name}, \code{class}, \code{zone_name}).
+\item \code{vertices}: A \code{\link[data.table:data.table]{data.table::data.table()}} of vertices (\code{id},
+\code{index}, \code{x}, \code{y}, \code{z}) aligned to \code{coord_system} and filtered to
+the exported components.
+}
+  }
+  \subsection{Examples}{
+    \if{html}{\out{<div class="r example copy">}}
+    \preformatted{geom$as_list()
+geom$as_list(coord_system = "relative", type = c("wall", "window"))
 }
     \if{html}{\out{</div>}}
   }
@@ -497,7 +640,7 @@ Default: \code{NULL}.}
 \if{html}{\out{<a id="method-IdfGeometry-view"></a>}}
 \if{latex}{\out{\hypertarget{method-IdfGeometry-view}{}}}
 \subsection{\code{IdfGeometry$view()}}{
-  View 3D geometry
+  View 3D geometry (legacy \code{rgl} backend deprecated)
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{IdfGeometry$view(
@@ -541,17 +684,25 @@ global origin. Default: \code{TRUE}.}
     \if{html}{\out{</div>}}
   }
   \subsection{Details}{
-    \verb{$view()} uses the \href{https://cran.r-project.org/package=rgl}{rgl}
-package to visualize the IDF geometry in 3D in a similar way as
-\href{https://openstudio.net/}{OpenStudio}.
+    \strong{Deprecated legacy backend}: The current
+\href{https://cran.r-project.org/package=rgl}{rgl}-based 3D viewer and
+\link{IdfViewer} are deprecated and will be removed in eplusr 0.20.0.
+Interactive 3D Geometry Inspection, Result Mapping, and Results
+Explorer are moving to the standalone companion package \code{eplusviz},
+and \code{IdfGeometry$view()} will delegate to \code{eplusviz} in eplusr
+0.20.0.
 
-\verb{$view()} returns an \link{IdfViewer} object which can be used to further
-tweak the viewer scene.
+In eplusr 0.19.0, \verb{$view()} continues to use the
+\href{https://cran.r-project.org/package=rgl}{rgl} package to visualize
+the IDF geometry in 3D in a similar way as
+\href{https://openstudio.net/}{OpenStudio}, and returns an \link{IdfViewer}
+object which can be used to further tweak the viewer scene.
 
 In the rgl window, you can control the view using your mouse:
 \itemize{
 \item Left button: Trackball
 \item Right button: Pan
+\item Middle button: Field-of-view (FOV). '0' means orthographic
 projection.
 \item Wheel: Zoom
 }

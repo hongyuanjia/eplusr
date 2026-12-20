@@ -79,6 +79,8 @@ jobs:
       _EPLUSR_TEST_COVERAGE_LEGACY_: ${{ matrix.legacy }}
       # Weather archive transfers can outlast R's default 60-second network budget.
       R_DEFAULT_INTERNET_TIMEOUT: 180
+      # Headless Chrome snapshots under parallel CI load can exceed chromote's 10s default.
+      CHROMOTE_TIMEOUT: 60
       _EPLUSR_RUN_INTEGRATION_TESTS_: true
       _EPLUSR_RUN_API_TESTS_: true
       R_KEEP_PKG_SOURCE: true
@@ -95,7 +97,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::covr, any::pkgload, any::xml2, any::remotes${{ inputs.html_report && ', any::DT, any::htmltools' || '' }}
+          extra-packages: any::covr, any::pkgload, any::xml2${{ inputs.html_report && ', any::DT, any::htmltools' || '' }}
           needs: coverage
 
       - name: Locate DuckDB extension cache
@@ -157,11 +159,6 @@ jobs:
         with:
           path: ~/.local/EnergyPlus-*
           key: ${{ steps.cache-eplus.outputs.cache-primary-key }}
-
-      - name: Prepare merged API bridge
-        run: |
-          remotes::install_github("hongyuanjia/rdyncall@98aac679adf8ace0c85075c5f4928075289eebbd", upgrade = "never")
-        shell: Rscript {0}
 
       - name: Test coverage
         run: |

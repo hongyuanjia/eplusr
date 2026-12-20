@@ -2,10 +2,17 @@
 #' @include impl-idf.R
 NULL
 
-#' Visualize an EnergyPlus Model Geometry and Simulation Results
+#' Visualize an EnergyPlus Model Geometry and Simulation Results (Deprecated)
 #'
-#' `IdfViewer` is a class designed to view geometry of an [Idf] and map
-#' simulation results to the geometries.
+#' **Deprecated**: `IdfViewer` and `idf_viewer()` (the legacy
+#' [rgl](https://cran.r-project.org/package=rgl)-based 3D viewer) are
+#' deprecated and will be removed in eplusr 0.20.0. Interactive 3D Geometry
+#' Inspection, Result Mapping, and Results Explorer are moving to the
+#' standalone companion package `eplusviz`, and `Idf$view()` /
+#' `IdfGeometry$view()` will delegate to `eplusviz` in eplusr 0.20.0.
+#'
+#' In eplusr 0.19.0, `IdfViewer` remains available for backward compatibility
+#' to view geometry of an [Idf] and map simulation results to the geometries.
 #'
 #' @importFrom R6 R6Class
 #' @docType class
@@ -14,8 +21,49 @@ NULL
 #' @author Hongyuan Jia
 NULL
 
+# viewer_deprecation {{{
+.viewer_deprecation_state <- new.env(parent = emptyenv())
+.viewer_deprecation_state$active <- FALSE
+
+warn_deprecated_rgl_viewer <- function(what) {
+    msg <- if (what %in% c("Idf$view()", "IdfGeometry$view()")) {
+        paste0(
+            "The legacy 'rgl'-based 3D viewer used by `",
+            what,
+            "` is deprecated and will be removed in eplusr 0.20.0. ",
+            "In eplusr 0.20.0, `",
+            what,
+            "` will delegate to the standalone companion package 'eplusviz' ",
+            "for interactive 3D Geometry Inspection, Result Mapping, and ",
+            "Results Explorer."
+        )
+    } else {
+        paste0(
+            "`",
+            what,
+            "` (the legacy 'rgl'-based 3D viewer) is deprecated and will be ",
+            "removed in eplusr 0.20.0. Interactive 3D Geometry Inspection, ",
+            "Result Mapping, and Results Explorer are moving to the ",
+            "standalone companion package 'eplusviz'."
+        )
+    }
+
+    warn(msg, "deprecated_fun")
+}
+
+with_rgl_viewer_deprecation <- function(what, expr) {
+    if (isTRUE(.viewer_deprecation_state$active)) {
+        return(force(expr))
+    }
+    warn_deprecated_rgl_viewer(what)
+    .viewer_deprecation_state$active <- TRUE
+    on.exit(.viewer_deprecation_state$active <- FALSE, add = TRUE)
+    force(expr)
+}
+# }}}
+
 # idf_viewer {{{
-#' Create an `IdfViewer` object
+#' Create an `IdfViewer` object (Deprecated)
 #'
 #' @param geometry An [IdfGeometry] object. `geometry` can also be a
 #'        path to an IDF file or an [Idf] object. In this case, an
@@ -26,17 +74,22 @@ NULL
 #' @name IdfViewer
 #' @export
 idf_viewer <- function(geometry) {
-    IdfViewer$new(geometry)
+    with_rgl_viewer_deprecation("idf_viewer()", {
+        IdfViewer$new(geometry)
+    })
 }
 # }}}
 
 # IdfViewer {{{
 #' @export
-IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
+IdfViewer <- R6Class(
+    "IdfViewer",
+    cloneable = FALSE,
     public = list(
         # initialize {{{
         #' @description
-        #' Create an `IdfViewer` object
+        #' Create an `IdfViewer` object (deprecated; will be removed in eplusr
+        #' 0.20.0 in favor of the standalone companion package `eplusviz`)
         #'
         #' @param geometry An [IdfGeometry] object. `geometry` can also be a
         #'        path to an IDF file or an [Idf] object. In this case, an
@@ -59,35 +112,37 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' viewer <- IdfViewer$new(path_idf)
         #' }
         initialize = function(geometry) {
-            if (!requireNamespace("rgl", quietly = TRUE)) {
-                abort(paste0(
-                    "'eplusr' relies on the 'rgl' package to view 3D IDF geometry; ",
-                    "please add this to your library with 'install.packages(\"rgl\")' and try agian."
-                ))
-            }
-            if (!requireNamespace("decido", quietly = TRUE)) {
-                abort(paste0(
-                    "'eplusr' relies on the 'decido' package to view 3D IDF geometry; ",
-                    "please add this to your library with 'install.packages(\"decido\")' and try agian."
-                ))
-            }
+            with_rgl_viewer_deprecation("IdfViewer$new()", {
+                if (!requireNamespace("rgl", quietly = TRUE)) {
+                    abort(paste0(
+                        "'eplusr' relies on the 'rgl' package to view 3D IDF geometry; ",
+                        "please add this to your library with 'install.packages(\"rgl\")' and try agian."
+                    ))
+                }
+                if (!requireNamespace("decido", quietly = TRUE)) {
+                    abort(paste0(
+                        "'eplusr' relies on the 'decido' package to view 3D IDF geometry; ",
+                        "please add this to your library with 'install.packages(\"decido\")' and try agian."
+                    ))
+                }
 
-            if (inherits(geometry, "IdfGeometry")) {
-                private$m_geom <- geometry
-            } else if (is_idf(geometry)) {
-                private$m_geom <- geometry$geometry()
-            } else if (is.character(geometry)) {
-                private$m_geom <- read_idf(geometry)$geometry()
-            }
+                if (inherits(geometry, "IdfGeometry")) {
+                    private$m_geom <- geometry
+                } else if (is_idf(geometry)) {
+                    private$m_geom <- geometry$geometry()
+                } else if (is.character(geometry)) {
+                    private$m_geom <- read_idf(geometry)$geometry()
+                }
 
-            # init log env
-            private$m_log <- new.env(parent = emptyenv())
+                # init log env
+                private$m_log <- new.env(parent = emptyenv())
 
-            # add a uuid
-            private$m_log$uuid <- unique_id()
+                # add a uuid
+                private$m_log$uuid <- unique_id()
 
-            # log geomtry id
-            private$log_geom_uuid()
+                # log geomtry id
+                private$log_geom_uuid()
+            })
         },
         # }}}
 
@@ -105,8 +160,9 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$parent()
         #' }
-        parent = function()
-            idfviewer_parent(self, private),
+        parent = function() {
+            idfviewer_parent(self, private)
+        },
         # }}}
 
         # geometry {{{
@@ -122,8 +178,9 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$geometry()
         #' }
-        geometry = function()
-            idfviewer_geometry(self, private),
+        geometry = function() {
+            idfviewer_geometry(self, private)
+        },
         # }}}
 
         # device {{{
@@ -141,8 +198,9 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$device()
         #' }
-        device = function()
-            idfviewer_device(self, private),
+        device = function() {
+            idfviewer_device(self, private)
+        },
         # }}}
 
         # background {{{
@@ -156,8 +214,9 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$background("blue")
         #' }
-        background = function(color = "white")
-            idfviewer_background(self, private, color),
+        background = function(color = "white") {
+            idfviewer_background(self, private, color)
+        },
         # }}}
 
         # viewpoint {{{
@@ -191,8 +250,25 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$viewpoint()
         #' }
-        viewpoint = function(look_at = "iso", theta = NULL, phi = NULL, fov = NULL, zoom = NULL, scale = NULL)
-            idfviewer_viewpoint(self, private, look_at, theta, phi, fov, zoom, scale),
+        viewpoint = function(
+            look_at = "iso",
+            theta = NULL,
+            phi = NULL,
+            fov = NULL,
+            zoom = NULL,
+            scale = NULL
+        ) {
+            idfviewer_viewpoint(
+                self,
+                private,
+                look_at,
+                theta,
+                phi,
+                fov,
+                zoom,
+                scale
+            )
+        },
         # }}}
 
         # win_size {{{
@@ -207,8 +283,9 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$win_size(0, 0, 400, 500)
         #' }
-        win_size = function(left = 0, top = 0, right = 600, bottom = 600)
-            idfviewer_win_size(self, private, left, top, right, bottom),
+        win_size = function(left = 0, top = 0, right = 600, bottom = 600) {
+            idfviewer_win_size(self, private, left, top, right, bottom)
+        },
         # }}}
 
         # mouse_mode {{{
@@ -241,8 +318,14 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$mouse_mode()
         #' }
-        mouse_mode = function(left = "trackball", right = "pan", middle = "fov", wheel = "pull")
-            idfviewer_mouse_mode(self, private, left, right, middle, wheel),
+        mouse_mode = function(
+            left = "trackball",
+            right = "pan",
+            middle = "fov",
+            wheel = "pull"
+        ) {
+            idfviewer_mouse_mode(self, private, left, right, middle, wheel)
+        },
         # }}}
 
         # axis {{{
@@ -272,8 +355,15 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$axis()
         #' }
-        axis = function(add = TRUE, expand = 2.0, width = 1.5, color = c("red", "green", "blue", "orange"), alpha = 1.0)
-            idfviewer_axis(self, private, add, expand, width, color, alpha),
+        axis = function(
+            add = TRUE,
+            expand = 2.0,
+            width = 1.5,
+            color = c("red", "green", "blue", "orange"),
+            alpha = 1.0
+        ) {
+            idfviewer_axis(self, private, add, expand, width, color, alpha)
+        },
         # }}}
 
         # ground {{{
@@ -299,8 +389,14 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$ground()
         #' }
-        ground = function(add = TRUE, expand = 1.02, color = "#EDEDEB", alpha = 1.0)
-            idfviewer_ground(self, private, add, expand, color, alpha),
+        ground = function(
+            add = TRUE,
+            expand = 1.02,
+            color = "#EDEDEB",
+            alpha = 1.0
+        ) {
+            idfviewer_ground(self, private, add, expand, color, alpha)
+        },
         # }}}
 
         # wireframe {{{
@@ -326,8 +422,14 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$wireframe()
         #' }
-        wireframe = function(add = TRUE, width = 1.5, color = "black", alpha = 1.0)
-            idfviewer_wireframe(self, private, add, width, color, alpha),
+        wireframe = function(
+            add = TRUE,
+            width = 1.5,
+            color = "black",
+            alpha = 1.0
+        ) {
+            idfviewer_wireframe(self, private, add, width, color, alpha)
+        },
         # }}}
 
         # x_ray {{{
@@ -346,8 +448,9 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$x_ray()
         #' }
-        x_ray = function(on = TRUE)
-            idfviewer_x_ray(self, private, on),
+        x_ray = function(on = TRUE) {
+            idfviewer_x_ray(self, private, on)
+        },
         # }}}
 
         # render_by {{{
@@ -379,8 +482,9 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$render_by()
         #' }
-        render_by = function(type = "surface_type")
-            idfviewer_render_by(self, private, type),
+        render_by = function(type = "surface_type") {
+            idfviewer_render_by(self, private, type)
+        },
         # }}}
 
         # show {{{
@@ -425,8 +529,26 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$show()
         #' }
-        show = function(type = "all", zone = NULL, space = NULL, surface = NULL, width = 1.5, dayl_color = "red", dayl_size = 5)
-            idfviewer_show(self, private, type, zone, surface, width = 1.5, dayl_color, dayl_size),
+        show = function(
+            type = "all",
+            zone = NULL,
+            space = NULL,
+            surface = NULL,
+            width = 1.5,
+            dayl_color = "red",
+            dayl_size = 5
+        ) {
+            idfviewer_show(
+                self,
+                private,
+                type,
+                zone,
+                surface,
+                width = 1.5,
+                dayl_color,
+                dayl_size
+            )
+        },
         # }}}
 
         # focus {{{
@@ -437,8 +559,9 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$top()
         #' }
-        focus = function()
-            idfviewer_focus(self, private),
+        focus = function() {
+            idfviewer_focus(self, private)
+        },
         # }}}
 
         # close {{{
@@ -449,8 +572,9 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$close()
         #' }
-        close = function()
-            idfviewer_close(self, private),
+        close = function() {
+            idfviewer_close(self, private)
+        },
         # }}}
 
         # snapshot {{{
@@ -482,8 +606,9 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' viewer$snapshot(tempfile(fileext = ".png"))
         #' }
         #'
-        snapshot = function(filename, webshot = FALSE, ...)
-            idfviewer_snapshot(self, private, filename, webshot, ...),
+        snapshot = function(filename, webshot = FALSE, ...) {
+            idfviewer_snapshot(self, private, filename, webshot, ...)
+        },
         # }}}
 
         # print {{{
@@ -496,8 +621,9 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         #' \dontrun{
         #' viewer$print()
         #' }
-        print = function()
+        print = function() {
             idfviewer_print(self, private)
+        }
         # }}}
 
         # TODO: as.mesh3d
@@ -509,12 +635,22 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         m_device = NULL,
         m_background = "white",
         m_viewpoint = list(look_at = "iso", fov = 30),
-        m_mouse_mode = list(left = "trackball", right = "pan", middle = "fov", wheel = "pull"),
+        m_mouse_mode = list(
+            left = "trackball",
+            right = "pan",
+            middle = "fov",
+            wheel = "pull"
+        ),
         m_x_ray = FALSE,
         m_show_hidden = FALSE,
         m_render_by = "surface_type",
         m_win_size = c(0, 0, 600, 600),
-        m_axis = list(expand = 2.0, width = 1.5, color = c("red", "green", "blue", "orange"), alpha = 1.0),
+        m_axis = list(
+            expand = 2.0,
+            width = 1.5,
+            color = c("red", "green", "blue", "orange"),
+            alpha = 1.0
+        ),
         m_ground = list(add = FALSE),
         m_wireframe = list(width = 1.5, color = "black", alpha = 1.0),
         m_id_axis = NULL,
@@ -530,40 +666,64 @@ IdfViewer <- R6Class("IdfViewer", cloneable = FALSE,
         log_new_uuid = function() log_new_uuid(private$m_log),
 
         geom_uuid = function() get_priv_env(private$m_geom)$m_log$uuid,
-        log_geom_uuid = function() private$m_log$geom_uuid <- get_priv_env(private$m_geom)$m_log$uuid,
+        log_geom_uuid = function() {
+            private$m_log$geom_uuid <- get_priv_env(private$m_geom)$m_log$uuid
+        },
         cached_geom_uuid = function() private$m_log$geom_uuid,
 
         geoms = function(opengl = TRUE) {
-            if (private$geom_uuid() != private$cached_geom_uuid() || is.null(private$m_log$geoms)) {
-                private$m_log$geoms <- copy_list(get_priv_env(private$m_geom)$geoms())
+            if (
+                private$geom_uuid() != private$cached_geom_uuid() ||
+                    is.null(private$m_log$geoms)
+            ) {
+                private$m_log$geoms <- copy_list(get_priv_env(
+                    private$m_geom
+                )$geoms())
                 private$m_log$geoms$in_opengl <- FALSE
 
                 # change all vertices to world coordinate system
                 private$m_log$geoms <- align_coord_system(
-                    private$m_log$geoms, "world", "world", "world"
+                    private$m_log$geoms,
+                    "world",
+                    "world",
+                    "world"
                 )
 
                 # vertices2 for triangulation
-                private$m_log$geoms$vertices2 <- triangulate_geoms(private$m_log$geoms)
+                private$m_log$geoms$vertices2 <- triangulate_geoms(
+                    private$m_log$geoms
+                )
             }
 
             if (opengl) private$to_opengl_coord() else private$to_eplus_coord()
         },
 
         to_opengl_coord = function() {
-            if (private$m_log$geoms$in_opengl) return(private$m_log$geoms)
+            if (private$m_log$geoms$in_opengl) {
+                return(private$m_log$geoms)
+            }
 
-            private$m_log$geoms$vertices <- rgl_vertice_trans_to_opengl(private$m_log$geoms$vertices)
-            private$m_log$geoms$vertices2 <- rgl_vertice_trans_to_opengl(private$m_log$geoms$vertices2)
+            private$m_log$geoms$vertices <- rgl_vertice_trans_to_opengl(
+                private$m_log$geoms$vertices
+            )
+            private$m_log$geoms$vertices2 <- rgl_vertice_trans_to_opengl(
+                private$m_log$geoms$vertices2
+            )
             private$m_log$geoms$in_opengl <- TRUE
             private$m_log$geoms
         },
 
         to_eplus_coord = function() {
-            if (!private$m_log$geoms$in_opengl) return(private$m_log$geoms)
+            if (!private$m_log$geoms$in_opengl) {
+                return(private$m_log$geoms)
+            }
 
-            private$m_log$geoms$vertices <- rgl_vertice_trans_to_eplus(private$m_log$geoms$vertices)
-            private$m_log$geoms$vertices2 <- rgl_vertice_trans_to_eplus(private$m_log$geoms$vertices2)
+            private$m_log$geoms$vertices <- rgl_vertice_trans_to_eplus(
+                private$m_log$geoms$vertices
+            )
+            private$m_log$geoms$vertices2 <- rgl_vertice_trans_to_eplus(
+                private$m_log$geoms$vertices2
+            )
             private$m_log$geoms$in_opengl <- FALSE
             private$m_log$geoms
         }
@@ -585,7 +745,9 @@ idfviewer_geometry <- function(self, private) {
 # idfviewer_device {{{
 idfviewer_device <- function(self, private) {
     # in case the window has been killed accidentally
-    if (length(private$m_device) && !private$m_device %in% rgl::rgl.dev.list()) {
+    if (
+        length(private$m_device) && !private$m_device %in% rgl::rgl.dev.list()
+    ) {
         private$m_device <- NULL
     }
     private$m_device
@@ -595,26 +757,58 @@ idfviewer_device <- function(self, private) {
 idfviewer_background <- function(self, private, color = "white") {
     assert_string(color)
     private$m_background <- color
-    if (!is.null(self$device())) rgl::bg3d(color = color)
+    if (!is.null(self$device())) {
+        rgl::bg3d(color = color)
+    }
     invisible()
 }
 # }}}
 # idfviewer_viewpoint {{{
-idfviewer_viewpoint <- function(self, private, look_at = "iso", theta = NULL, phi = NULL, fov = NULL, zoom = NULL, scale = NULL) {
-    private$m_viewpoint <- list(look_at = look_at, theta = theta, phi = phi, fov = fov, zoom = zoom, scale = scale)
-    if (is.null(self$device())) return(invisible())
+idfviewer_viewpoint <- function(
+    self,
+    private,
+    look_at = "iso",
+    theta = NULL,
+    phi = NULL,
+    fov = NULL,
+    zoom = NULL,
+    scale = NULL
+) {
+    private$m_viewpoint <- list(
+        look_at = look_at,
+        theta = theta,
+        phi = phi,
+        fov = fov,
+        zoom = zoom,
+        scale = scale
+    )
+    if (is.null(self$device())) {
+        return(invisible())
+    }
     do.call(rgl_viewpoint, c(list(dev = private$m_device), private$m_viewpoint))
     invisible()
 }
 # }}}
 # idfviewer_win_size {{{
-idfviewer_win_size <- function(self, private, left = 0, top = 0, right = 600, bottom = 600) {
+idfviewer_win_size <- function(
+    self,
+    private,
+    left = 0,
+    top = 0,
+    right = 600,
+    bottom = 600
+) {
     assert_number(left, lower = 0, finite = TRUE)
     assert_number(top, lower = 0, finite = TRUE)
     assert_number(right, lower = 0, finite = TRUE)
     assert_number(bottom, lower = 0, finite = TRUE)
 
-    private$m_win_size <- c(left = left, top = top, right = right, bottom = bottom)
+    private$m_win_size <- c(
+        left = left,
+        top = top,
+        right = right,
+        bottom = bottom
+    )
     if (!is.null(self$device())) {
         rgl::par3d(dev = private$m_device, windowRect = private$m_win_size)
     }
@@ -622,8 +816,27 @@ idfviewer_win_size <- function(self, private, left = 0, top = 0, right = 600, bo
 }
 # }}}
 # idfviewer_mouse_mode {{{
-idfviewer_mouse_mode <- function(self, private, left = "trackball", right = "pan", middle = "fov", wheel = "pull") {
-    choices <- c("none", "trackball", "xAxis", "yAxis", "zAxis", "polar", "zoom", "fov", "pull", "push", "pan")
+idfviewer_mouse_mode <- function(
+    self,
+    private,
+    left = "trackball",
+    right = "pan",
+    middle = "fov",
+    wheel = "pull"
+) {
+    choices <- c(
+        "none",
+        "trackball",
+        "xAxis",
+        "yAxis",
+        "zAxis",
+        "polar",
+        "zoom",
+        "fov",
+        "pull",
+        "push",
+        "pan"
+    )
     assert_choice(left, choices)
     assert_choice(right, choices)
     assert_choice(middle, choices)
@@ -632,21 +845,46 @@ idfviewer_mouse_mode <- function(self, private, left = "trackball", right = "pan
     if (length(self$device())) {
         cur <- rgl::par3d(dev = private$m_device, "mouseMode")
         pan_but <- 0L
-        if (left == "pan") pan_but <- 1L else cur[["left"]] <- left
-        if (right == "pan") pan_but <- 2L else cur[["right"]] <- right
-        if (middle == "pan") pan_but <- 3L else cur[["middle"]] <- middle
+        if (left == "pan") {
+            pan_but <- 1L
+        } else {
+            cur[["left"]] <- left
+        }
+        if (right == "pan") {
+            pan_but <- 2L
+        } else {
+            cur[["right"]] <- right
+        }
+        if (middle == "pan") {
+            pan_but <- 3L
+        } else {
+            cur[["middle"]] <- middle
+        }
         cur[["wheel"]] <- wheel
 
         rgl::par3d(dev = private$m_device, mouseMode = cur)
         if (pan_but > 0L) pan3d(pan_but)
     }
 
-    private$m_mouse_mode <- list(left = left, right = right, middle = middle, wheel = wheel)
+    private$m_mouse_mode <- list(
+        left = left,
+        right = right,
+        middle = middle,
+        wheel = wheel
+    )
     invisible()
 }
 # }}}
 # idfviewer_axis {{{
-idfviewer_axis <- function(self, private, add = TRUE, expand = 2.0, width = 1.5, color = c("red", "green", "blue", "orange"), alpha = 1.0) {
+idfviewer_axis <- function(
+    self,
+    private,
+    add = TRUE,
+    expand = 2.0,
+    width = 1.5,
+    color = c("red", "green", "blue", "orange"),
+    alpha = 1.0
+) {
     assert_flag(add)
     assert_number(expand, lower = 1.0)
     assert_number(width, lower = 1E-5, finite = TRUE)
@@ -654,12 +892,24 @@ idfviewer_axis <- function(self, private, add = TRUE, expand = 2.0, width = 1.5,
     assert_number(alpha, lower = 0, upper = 1, finite = TRUE)
 
     if (add) {
-        private$m_axis <- list(expand = expand, width = width, color = color, alpha = alpha)
+        private$m_axis <- list(
+            expand = expand,
+            width = width,
+            color = color,
+            alpha = alpha
+        )
         if (length(self$device())) {
             # only extent when nothing else
-            if (length(private$m_id_wireframe) || length(private$m_id_surface) || length(private$m_id_dayl)) {
+            if (
+                length(private$m_id_wireframe) ||
+                    length(private$m_id_surface) ||
+                    length(private$m_id_dayl)
+            ) {
                 par <- rgl::par3d(dev = private$m_device, "ignoreExtent")
-                on.exit(rgl::par3d(dev = private$m_device, ignoreExtent = par), add = TRUE)
+                on.exit(
+                    rgl::par3d(dev = private$m_device, ignoreExtent = par),
+                    add = TRUE
+                )
                 rgl::par3d(dev = private$m_device, ignoreExtent = TRUE)
             }
 
@@ -667,13 +917,21 @@ idfviewer_axis <- function(self, private, add = TRUE, expand = 2.0, width = 1.5,
                 rgl_pop(id = private$m_id_axis)
             }
 
-            private$m_id_axis <- do.call(rgl_view_axis,
-                c(list(dev = private$m_device, geoms = private$geoms()), private$m_axis))
+            private$m_id_axis <- do.call(
+                rgl_view_axis,
+                c(
+                    list(dev = private$m_device, geoms = private$geoms()),
+                    private$m_axis
+                )
+            )
         }
     } else {
         if (length(self$device()) && length(private$m_id_axis)) {
             par <- rgl::par3d(dev = private$m_device, "ignoreExtent")
-            on.exit(rgl::par3d(dev = private$m_device, ignoreExtent = par), add = TRUE)
+            on.exit(
+                rgl::par3d(dev = private$m_device, ignoreExtent = par),
+                add = TRUE
+            )
             rgl::par3d(dev = private$m_device, ignoreExtent = TRUE)
 
             rgl_pop(id = private$m_id_axis)
@@ -685,7 +943,14 @@ idfviewer_axis <- function(self, private, add = TRUE, expand = 2.0, width = 1.5,
 }
 # }}}
 # idfviewer_ground {{{
-idfviewer_ground <- function(self, private, add = TRUE, expand = 1.02, color = "#EDEDEB", alpha = 1.0) {
+idfviewer_ground <- function(
+    self,
+    private,
+    add = TRUE,
+    expand = 1.02,
+    color = "#EDEDEB",
+    alpha = 1.0
+) {
     assert_flag(add)
     assert_number(expand, lower = 1.0)
     assert_string(color)
@@ -695,9 +960,16 @@ idfviewer_ground <- function(self, private, add = TRUE, expand = 1.02, color = "
         private$m_ground <- list(expand = expand, color = color, alpha = alpha)
         if (length(self$device())) {
             # only extent when nothing else
-            if (length(private$m_id_wireframe) || length(private$m_id_surface) || length(private$m_id_dayl)) {
+            if (
+                length(private$m_id_wireframe) ||
+                    length(private$m_id_surface) ||
+                    length(private$m_id_dayl)
+            ) {
                 par <- rgl::par3d(dev = private$m_device, "ignoreExtent")
-                on.exit(rgl::par3d(dev = private$m_device, ignoreExtent = par), add = TRUE)
+                on.exit(
+                    rgl::par3d(dev = private$m_device, ignoreExtent = par),
+                    add = TRUE
+                )
                 rgl::par3d(dev = private$m_device, ignoreExtent = TRUE)
             }
 
@@ -705,15 +977,27 @@ idfviewer_ground <- function(self, private, add = TRUE, expand = 1.02, color = "
                 rgl_pop(id = private$m_id_ground)
             }
 
-            private$m_id_ground <- do.call(rgl_view_ground,
-                c(list(dev = private$m_device, geoms = private$geoms()), private$m_ground))
+            private$m_id_ground <- do.call(
+                rgl_view_ground,
+                c(
+                    list(dev = private$m_device, geoms = private$geoms()),
+                    private$m_ground
+                )
+            )
         }
     } else {
         if (length(self$device()) && length(private$m_id_ground)) {
             # only extent when nothing else
-            if (length(private$m_id_wireframe) || length(private$m_id_surface) || length(private$m_id_dayl)) {
+            if (
+                length(private$m_id_wireframe) ||
+                    length(private$m_id_surface) ||
+                    length(private$m_id_dayl)
+            ) {
                 par <- rgl::par3d(dev = private$m_device, "ignoreExtent")
-                on.exit(rgl::par3d(dev = private$m_device, ignoreExtent = par), add = TRUE)
+                on.exit(
+                    rgl::par3d(dev = private$m_device, ignoreExtent = par),
+                    add = TRUE
+                )
                 rgl::par3d(dev = private$m_device, ignoreExtent = TRUE)
             }
             rgl_pop(id = private$m_id_ground)
@@ -725,7 +1009,14 @@ idfviewer_ground <- function(self, private, add = TRUE, expand = 1.02, color = "
 }
 # }}}
 # idfviewer_wireframe {{{
-idfviewer_wireframe <- function(self, private, add = TRUE, width = 1.5, color = "black", alpha = 1.0) {
+idfviewer_wireframe <- function(
+    self,
+    private,
+    add = TRUE,
+    width = 1.5,
+    color = "black",
+    alpha = 1.0
+) {
     assert_flag(add)
     assert_number(width, lower = 1E-5, finite = TRUE)
     assert_string(color)
@@ -739,8 +1030,13 @@ idfviewer_wireframe <- function(self, private, add = TRUE, width = 1.5, color = 
             }
 
             geoms <- private$geoms()
-            private$m_id_wireframe <- do.call(rgl_view_wireframe,
-                c(list(dev = private$m_device, geoms = geoms), private$m_wireframe))
+            private$m_id_wireframe <- do.call(
+                rgl_view_wireframe,
+                c(
+                    list(dev = private$m_device, geoms = geoms),
+                    private$m_wireframe
+                )
+            )
         }
     } else {
         if (length(self$device())) {
@@ -765,8 +1061,10 @@ idfviewer_x_ray <- function(self, private, on = TRUE) {
             rgl_pop(id = id)
         }
         private$m_id_surface <- rgl_view_surface(
-            private$m_device, private$m_log$geoms_show,
-            type = private$m_render_by, x_ray = private$m_x_ray
+            private$m_device,
+            private$m_log$geoms_show,
+            type = private$m_render_by,
+            x_ray = private$m_x_ray
         )
     }
 
@@ -774,8 +1072,22 @@ idfviewer_x_ray <- function(self, private, on = TRUE) {
 }
 # }}}
 # idfviewer_render_by {{{
-idfviewer_render_by <- function(self, private, style = c("surface_type", "boundary", "construction", "zone", "space", "normal")) {
-    assert_choice(style, c("surface_type", "boundary", "construction", "zone", "space", "normal"))
+idfviewer_render_by <- function(
+    self,
+    private,
+    style = c(
+        "surface_type",
+        "boundary",
+        "construction",
+        "zone",
+        "space",
+        "normal"
+    )
+) {
+    assert_choice(
+        style,
+        c("surface_type", "boundary", "construction", "zone", "space", "normal")
+    )
 
     private$m_render_by <- style
 
@@ -784,8 +1096,10 @@ idfviewer_render_by <- function(self, private, style = c("surface_type", "bounda
             rgl_pop(id = id)
         }
         private$m_id_surface <- rgl_view_surface(
-            private$m_device, private$m_log$geoms_show,
-            type = private$m_render_by, x_ray = private$m_x_ray
+            private$m_device,
+            private$m_log$geoms_show,
+            type = private$m_render_by,
+            x_ray = private$m_x_ray
         )
     }
 
@@ -793,9 +1107,22 @@ idfviewer_render_by <- function(self, private, style = c("surface_type", "bounda
 }
 # }}}
 # idfviewer_show {{{
-idfviewer_show <- function(self, private, type = "all", zone = NULL, surface = NULL,
-                            width = 1.5, dayl_color = "red", dayl_size = 5) {
-    geoms <- subset_geom(private$geoms(), type = type, zone = zone, surface = surface)
+idfviewer_show <- function(
+    self,
+    private,
+    type = "all",
+    zone = NULL,
+    surface = NULL,
+    width = 1.5,
+    dayl_color = "red",
+    dayl_size = 5
+) {
+    geoms <- subset_geom(
+        private$geoms(),
+        type = type,
+        zone = zone,
+        surface = surface
+    )
 
     # open a new device
     if (!length(self$device())) {
@@ -815,13 +1142,19 @@ idfviewer_show <- function(self, private, type = "all", zone = NULL, surface = N
         do.call(self$mouse_mode, private$m_mouse_mode)
 
         # add axis
-        if (length(private$m_axis)) do.call(self$axis, private$m_axis)
+        if (length(private$m_axis)) {
+            do.call(self$axis, private$m_axis)
+        }
 
         # add ground
-        if (length(private$m_ground)) do.call(self$ground, private$m_ground)
+        if (length(private$m_ground)) {
+            do.call(self$ground, private$m_ground)
+        }
 
         # add wireframe
-        if (length(private$m_wireframe)) do.call(self$wireframe, private$m_wireframe)
+        if (length(private$m_wireframe)) {
+            do.call(self$wireframe, private$m_wireframe)
+        }
 
         # make sure building is at roughly the center with default settings
         pan_view(private$m_device, 0.75, 0.5, 0.5)
@@ -833,8 +1166,12 @@ idfviewer_show <- function(self, private, type = "all", zone = NULL, surface = N
     }
 
     if (any(c("all", "daylighting") %chin% type)) {
-        private$m_id_dayl <- rgl_view_point(private$m_device, geoms,
-            color = dayl_color, size = dayl_size)
+        private$m_id_dayl <- rgl_view_point(
+            private$m_device,
+            geoms,
+            color = dayl_color,
+            size = dayl_size
+        )
     }
 
     if (length(private$m_id_surface)) {
@@ -844,8 +1181,11 @@ idfviewer_show <- function(self, private, type = "all", zone = NULL, surface = N
         private$m_id_surface <- NULL
     }
 
-    private$m_id_surface <- rgl_view_surface(private$m_device,
-        geoms, type = private$m_render_by, x_ray = private$m_x_ray,
+    private$m_id_surface <- rgl_view_surface(
+        private$m_device,
+        geoms,
+        type = private$m_render_by,
+        x_ray = private$m_x_ray,
         width = width
     )
 
@@ -899,7 +1239,12 @@ idfviewer_print <- function(self, private) {
 
     cli::cat_line(cli::ansi_strtrim(c(
         paste0(" ", cli::symbol$bullet, " Path: ", path),
-        paste0(" ", cli::symbol$bullet, " Version: ", surround(private$m_geom$parent()$version()))
+        paste0(
+            " ",
+            cli::symbol$bullet,
+            " Version: ",
+            surround(private$m_geom$parent()$version())
+        )
     )))
 }
 # }}}

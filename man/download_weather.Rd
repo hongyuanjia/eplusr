@@ -10,7 +10,8 @@ download_weather(
   dir = ".",
   type = c("all", "epw", "ddy", "stat"),
   ask = TRUE,
-  max_match = 3
+  max_match = 3,
+  update = FALSE
 )
 }
 \arguments{
@@ -31,6 +32,10 @@ which one to download. If \code{FALSE} and the number of returned results is
 less than \code{max_match}, files are downloaded automatically without asking.}
 
 \item{max_match}{The max results allowed to download when \code{ask} is \code{FALSE}.}
+
+\item{update}{If \code{TRUE}, force re-downloading the weather station database
+index into the local cache even if a cached copy already exists.
+Default: \code{FALSE}.}
 }
 \value{
 A character vector containing paths of downloaded files.
@@ -50,6 +55,21 @@ There are 2 data sources:
 
 EnergyPlus sources allow downloading EPW, STAT, and DDY files separately
 while OneBuilding sources can only download them all through a ZIP file.
+}
+
+\section{Weather station database cache}{
+
+
+The weather station index (\code{weather_db.parquet}) is downloaded on demand the
+first time \code{download_weather()} is called and cached locally in
+\code{tools::R_user_dir("eplusr", "cache")}. When a companion \code{.sha256} checksum
+file is available alongside the index, the downloaded and cached files are
+verified against it.
+
+You can refresh the cached index at any time by passing \code{update = TRUE}. For
+regional mirrors or offline environments, set
+\code{options(eplusr.weather_db_url = "<url-or-local-parquet-path>")} to point to
+a mirror URL or a local \code{weather_db.parquet} file.
 }
 
 \examples{
