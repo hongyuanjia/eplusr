@@ -5,9 +5,10 @@ NULL
 #' Modify and Visualize an EnergyPlus Model Geometry
 #'
 #' `IdfGeometry` is an abstraction of a collection of geometry in an [Idf]. It
-#' provides more detail methods to query geometry properties, update geometry
-#' vertices and visualize geometry in 3D using the
-#' [rgl](https://cran.r-project.org/package=rgl) package.
+#' provides more detailed methods to query geometry properties and update
+#' geometry vertices. The legacy [rgl](https://cran.r-project.org/package=rgl)-based
+#' 3D `$view()` method is deprecated and will delegate to the standalone
+#' companion package `eplusviz` in eplusr 0.20.0.
 #'
 #' @importFrom R6 R6Class
 #' @docType class
@@ -36,7 +37,9 @@ idf_geometry <- function(parent, object = NULL) {
 
 # IdfGeometry {{{
 #' @export
-IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
+IdfGeometry <- R6Class(
+    "IdfGeometry",
+    cloneable = FALSE,
     public = list(
         # initialize {{{
         #' @description
@@ -65,14 +68,24 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         #' geom <- IdfGeometry$new(path_idf)
         #' }
         initialize = function(parent, object = NULL) {
-            if (!is_idf(parent)) parent <- read_idf(parent)
+            if (!is_idf(parent)) {
+                parent <- read_idf(parent)
+            }
             private$m_parent <- parent
 
             # resolve geom_class once when subsetting objects
-            gc <- if (is.null(object)) NULL else get_geom_class(private$m_parent, object)
+            gc <- if (is.null(object)) {
+                NULL
+            } else {
+                get_geom_class(private$m_parent, object)
+            }
 
             # extract geometry surfaces
-            private$m_geoms <- extract_geom(private$m_parent, object, geom_class = gc)
+            private$m_geoms <- extract_geom(
+                private$m_parent,
+                object,
+                geom_class = gc
+            )
 
             # init log env
             private$m_log <- new.env(hash = FALSE, parent = emptyenv())
@@ -106,8 +119,9 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         #' \dontrun{
         #' geom$parent()
         #' }
-        parent = function()
-            idfgeom_parent(self, private),
+        parent = function() {
+            idfgeom_parent(self, private)
+        },
         # }}}
 
         # rules {{{
@@ -123,8 +137,9 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         #' \dontrun{
         #' geom$rules()
         #' }
-        rules = function()
-            idfgeom_rules(self, private),
+        rules = function() {
+            idfgeom_rules(self, private)
+        },
         # }}}
 
         # convert {{{
@@ -155,8 +170,9 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         #' \dontrun{
         #' geom$convert()
         #' }
-        convert = function(type = c("surface", "subsurface", "shading"))
-            idfgeom_convert(self, private, type),
+        convert = function(type = c("surface", "subsurface", "shading")) {
+            idfgeom_convert(self, private, type)
+        },
         # }}}
 
         # coord_system {{{
@@ -181,8 +197,13 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         #' \dontrun{
         #' geom$coord_system("world", "world", "world")
         #' }
-        coord_system = function(detailed = NULL, simple = NULL, daylighting = NULL)
-            idfgeom_coord_system(self, private, detailed, simple, daylighting),
+        coord_system = function(
+            detailed = NULL,
+            simple = NULL,
+            daylighting = NULL
+        ) {
+            idfgeom_coord_system(self, private, detailed, simple, daylighting)
+        },
         # }}}
 
         # round_digits {{{
@@ -207,8 +228,9 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         #' \dontrun{
         #' geom$round_digits()
         #' }
-        round_digits = function(digits = 4L)
-            idfgeom_round_digits(self, private, digits),
+        round_digits = function(digits = 4L) {
+            idfgeom_round_digits(self, private, digits)
+        },
         # }}}
 
         # area {{{
@@ -242,8 +264,9 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         #' \dontrun{
         #' geom$area()
         #' }
-        area = function(class = NULL, object = NULL, net = FALSE)
-            idfgeom_area(self, private, class, object, net),
+        area = function(class = NULL, object = NULL, net = FALSE) {
+            idfgeom_area(self, private, class, object, net)
+        },
         # }}}
 
         # azimuth {{{
@@ -274,8 +297,9 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         #' \dontrun{
         #' geom$azimuth()
         #' }
-        azimuth = function(class = NULL, object = NULL)
-            idfgeom_azimuth(self, private, class, object),
+        azimuth = function(class = NULL, object = NULL) {
+            idfgeom_azimuth(self, private, class, object)
+        },
         # }}}
 
         # tilt {{{
@@ -306,27 +330,35 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         #' \dontrun{
         #' geom$tilt()
         #' }
-        tilt = function(class = NULL, object = NULL)
-            idfgeom_tilt(self, private, class, object),
+        tilt = function(class = NULL, object = NULL) {
+            idfgeom_tilt(self, private, class, object)
+        },
         # }}}
 
         # view {{{
         #' @description
-        #' View 3D geometry
+        #' View 3D geometry (legacy `rgl` backend deprecated)
         #'
         #' @details
-        #' `$view()` uses the [rgl](https://cran.r-project.org/package=rgl)
-        #' package to visualize the IDF geometry in 3D in a similar way as
-        #' [OpenStudio](https://openstudio.net/).
+        #' **Deprecated legacy backend**: The current
+        #' [rgl](https://cran.r-project.org/package=rgl)-based 3D viewer and
+        #' [IdfViewer] are deprecated and will be removed in eplusr 0.20.0.
+        #' Interactive 3D Geometry Inspection, Result Mapping, and Results
+        #' Explorer are moving to the standalone companion package `eplusviz`,
+        #' and `IdfGeometry$view()` will delegate to `eplusviz` in eplusr
+        #' 0.20.0.
         #'
-        #' `$view()` returns an [IdfViewer] object which can be used to further
-        #' tweak the viewer scene.
+        #' In eplusr 0.19.0, `$view()` continues to use the
+        #' [rgl](https://cran.r-project.org/package=rgl) package to visualize
+        #' the IDF geometry in 3D in a similar way as
+        #' [OpenStudio](https://openstudio.net/), and returns an [IdfViewer]
+        #' object which can be used to further tweak the viewer scene.
         #'
         #' In the rgl window, you can control the view using your mouse:
         #'
         #' * Left button: Trackball
         #' * Right button: Pan
-        #` * Middle button: Field-of-view (FOV). `0' means orthographic
+        #' * Middle button: Field-of-view (FOV). '0' means orthographic
         #'   projection.
         #' * Wheel: Zoom
         #'
@@ -369,10 +401,23 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         #' idf$view(render_by = "zone")
         #' idf$view(new = TRUE, render_by = "construction")
         #' }
-        view = function(new = FALSE, render_by = "surface_type",
-                         wireframe = TRUE, x_ray = FALSE, axis = TRUE)
-            idfgeom_view(self, private, new = new, render_by = render_by,
-                axis = axis, wireframe = wireframe, x_ray = x_ray),
+        view = function(
+            new = FALSE,
+            render_by = "surface_type",
+            wireframe = TRUE,
+            x_ray = FALSE,
+            axis = TRUE
+        ) {
+            idfgeom_view(
+                self,
+                private,
+                new = new,
+                render_by = render_by,
+                axis = axis,
+                wireframe = wireframe,
+                x_ray = x_ray
+            )
+        },
         # }}}
 
         # print {{{
@@ -385,8 +430,9 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         #' \dontrun{
         #' geom$print()
         #' }
-        print = function()
+        print = function() {
             idfgeom_print(self, private)
+        }
         # }}}
 
         # TODO: set_wwr
@@ -414,11 +460,17 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
         log_new_uuid = function() log_new_uuid(private$m_log),
 
         parent_uuid = function() get_priv_env(private$m_parent)$uuid(),
-        log_parent_uuid = function() private$m_log$parent_uuid <- get_priv_env(private$m_parent)$uuid(),
+        log_parent_uuid = function() {
+            private$m_log$parent_uuid <- get_priv_env(private$m_parent)$uuid()
+        },
         cached_parent_uuid = function() private$m_log$parent_uuid,
 
         parent_order = function() get_priv_env(private$m_parent)$m_log$order,
-        log_parent_order = function() private$m_log$parent_order <- as_idf_order(get_priv_env(private$m_parent)$m_log$order),
+        log_parent_order = function() {
+            private$m_log$parent_order <- as_idf_order(
+                get_priv_env(private$m_parent)$m_log$order
+            )
+        },
         cached_parent_order = function() private$m_log$parent_order,
 
         geom_class = function() {
@@ -436,7 +488,9 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
                 .subset2(grp_dt, "group_name")
             )]
             gids <- gids[collapse::whichNA(gids, invert = TRUE)]
-            if (!length(gids)) return(data.table())
+            if (!length(gids)) {
+                return(data.table())
+            }
 
             c_gid <- .subset2(cls_dt, "group_id")
             c_cid <- .subset2(cls_dt, "class_id")
@@ -450,24 +504,53 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
                 return(data.table())
             }
 
-            extra_cids <- c_cid[collapse::fmatch(c("Building", "GlobalGeometryRules"), c_nm)]
-            extra_cids <- extra_cids[collapse::whichNA(extra_cids, invert = TRUE)]
-            cand_rows <- collapse::funique(c(which(c_cid %in% extra_cids), which(c_gid %in% gids)))
-            if (!length(cand_rows)) return(data.table())
+            extra_cids <- c_cid[collapse::fmatch(
+                c("Building", "GlobalGeometryRules"),
+                c_nm
+            )]
+            extra_cids <- extra_cids[collapse::whichNA(
+                extra_cids,
+                invert = TRUE
+            )]
+            cand_rows <- collapse::funique(c(
+                which(c_cid %in% extra_cids),
+                which(c_gid %in% gids)
+            ))
+            if (!length(cand_rows)) {
+                return(data.table())
+            }
 
             # pre-filter candidate class names by type before scanning objects
             cand_nm <- c_nm[cand_rows]
             parts <- stri_split_fixed(cand_nm, ":", n = 3L, simplify = TRUE)
             tp <- parts[, 1L]
-            keep_c <- tp %iin% c("Building", "GlobalGeometryRules",
-                "Zone", "Space", "BuildingSurface", "Wall", "RoofCeiling", "Floor",
-                "Roof", "Ceiling", "FenestrationSurface", "Window",
-                "Door", "GlazedDoor", "Shading", "Daylighting")
+            keep_c <- tp %iin%
+                c(
+                    "Building",
+                    "GlobalGeometryRules",
+                    "Zone",
+                    "Space",
+                    "BuildingSurface",
+                    "Wall",
+                    "RoofCeiling",
+                    "Floor",
+                    "Roof",
+                    "Ceiling",
+                    "FenestrationSurface",
+                    "Window",
+                    "Door",
+                    "GlazedDoor",
+                    "Shading",
+                    "Daylighting"
+                )
             if (!length(keep_c)) {
                 return(data.table(
-                    class_name = character(0L), object_id = integer(0L),
-                    object_name = character(0L), type = character(0L),
-                    subtype = character(0L), misc = character(0L)
+                    class_name = character(0L),
+                    object_id = integer(0L),
+                    object_name = character(0L),
+                    type = character(0L),
+                    subtype = character(0L),
+                    misc = character(0L)
                 ))
             }
 
@@ -475,9 +558,12 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
             o_rows <- obj_cids %iin% keep_cids
             if (!length(o_rows)) {
                 return(data.table(
-                    class_name = character(0L), object_id = integer(0L),
-                    object_name = character(0L), type = character(0L),
-                    subtype = character(0L), misc = character(0L)
+                    class_name = character(0L),
+                    object_id = integer(0L),
+                    object_name = character(0L),
+                    type = character(0L),
+                    subtype = character(0L),
+                    misc = character(0L)
                 ))
             }
 
@@ -496,7 +582,9 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
                 misc = parts[keep_c, 3L][m]
             )
         },
-        log_geom_class = function() private$m_log$geom_class <- private$geom_class(),
+        log_geom_class = function() {
+            private$m_log$geom_class <- private$geom_class()
+        },
         cached_geom_class = function() private$m_log$geom_class,
 
         # dynamic update data when parent IDF has been changed
@@ -506,11 +594,25 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
             }
 
             # find out objects that have been changed
-            changed_ids <- log_order_diff_ids(private$parent_order(), private$cached_parent_order())
+            changed_ids <- log_order_diff_ids(
+                private$parent_order(),
+                private$cached_parent_order()
+            )
 
             # should re-extract geometry
-            if (any(changed_ids %in% c(private$geom_class()$object_id, private$cached_geom_class()$object_id))) {
-                private$m_geoms <- extract_geom(private$m_parent, private$m_log$object)
+            if (
+                any(
+                    changed_ids %in%
+                        c(
+                            private$geom_class()$object_id,
+                            private$cached_geom_class()$object_id
+                        )
+                )
+            ) {
+                private$m_geoms <- extract_geom(
+                    private$m_parent,
+                    private$m_log$object
+                )
 
                 # log parent data
                 private$log_parent_uuid()
@@ -521,7 +623,6 @@ IdfGeometry <- R6Class("IdfGeometry", cloneable = FALSE,
             private$m_geoms
         }
         # }}}
-
     )
 )
 # }}}
@@ -537,26 +638,53 @@ idfgeom_rules <- function(self, private) {
 }
 # }}}
 # idfgeom_coord_system {{{
-idfgeom_coord_system <- function(self, private, detailed = NULL, simple = NULL, daylighting = NULL) {
-    if (is.null(detailed) && is.null(simple) && is.null(daylighting)) return(self)
+idfgeom_coord_system <- function(
+    self,
+    private,
+    detailed = NULL,
+    simple = NULL,
+    daylighting = NULL
+) {
+    if (is.null(detailed) && is.null(simple) && is.null(daylighting)) {
+        return(self)
+    }
 
     assert_choice(detailed, c("world", "absolute", "relative"), null.ok = TRUE)
     assert_choice(simple, c("world", "absolute", "relative"), null.ok = TRUE)
-    assert_choice(daylighting, c("world", "absolute", "relative"), null.ok = TRUE)
+    assert_choice(
+        daylighting,
+        c("world", "absolute", "relative"),
+        null.ok = TRUE
+    )
 
-    if (!is.null(detailed) && detailed == "absolute") detailed <- "world"
-    if (!is.null(simple) && simple == "absolute") simple <- "world"
-    if (!is.null(daylighting) && daylighting == "absolute") daylighting <- "world"
+    if (!is.null(detailed) && detailed == "absolute") {
+        detailed <- "world"
+    }
+    if (!is.null(simple) && simple == "absolute") {
+        simple <- "world"
+    }
+    if (!is.null(daylighting) && daylighting == "absolute") {
+        daylighting <- "world"
+    }
 
     rules <- private$geoms()$rules
 
-    private$m_geoms <- align_coord_system(private$geoms(), detailed, simple, daylighting)
+    private$m_geoms <- align_coord_system(
+        private$geoms(),
+        detailed,
+        simple,
+        daylighting
+    )
 
     # update the global geometry rules if exists, otherwise add one
     if (!private$m_parent$is_valid_class("GlobalGeometryRules")) {
-        ggr <- private$m_parent$add(GlobalGeometryRules = private$m_geoms$rules)[[1L]]
+        ggr <- private$m_parent$add(
+            GlobalGeometryRules = private$m_geoms$rules
+        )[[1L]]
     } else {
-        ggr <- private$m_parent$set(GlobalGeometryRules := private$m_geoms$rules)[[1L]]
+        ggr <- private$m_parent$set(
+            GlobalGeometryRules := private$m_geoms$rules
+        )[[1L]]
     }
     val <- standardize_idf_value(
         get_priv_env(private$m_parent)$idd_env(),
@@ -578,18 +706,30 @@ idfgeom_coord_system <- function(self, private, detailed = NULL, simple = NULL, 
     idf_state_commit(
         idf_env,
         log = get_priv_env(private$m_parent)$m_log,
-        action = "modify", modified = ggr$id(),
-        structural = FALSE, name_changed = FALSE, dirty_oids = ggr$id()
+        action = "modify",
+        modified = ggr$id(),
+        structural = FALSE,
+        name_changed = FALSE,
+        dirty_oids = ggr$id()
     )
 
     # update vertices of detailed geometries
     if (rules$coordinate_system != private$m_geoms$rules$coordinate_system) {
         meta <- rbindlist(list(
-            if (nrow(private$m_geoms$surface)) fast_subset(private$m_geoms$surface, c("id", "class")),
-            if (nrow(private$m_geoms$subsurface)) fast_subset(private$m_geoms$subsurface, c("id", "class")),
-            if (nrow(private$m_geoms$shading)) fast_subset(private$m_geoms$shading, c("id", "class"))
+            if (nrow(private$m_geoms$surface)) {
+                fast_subset(private$m_geoms$surface, c("id", "class"))
+            },
+            if (nrow(private$m_geoms$subsurface)) {
+                fast_subset(private$m_geoms$subsurface, c("id", "class"))
+            },
+            if (nrow(private$m_geoms$shading)) {
+                fast_subset(private$m_geoms$shading, c("id", "class"))
+            }
         ))
-        set_geom_vertices(private$m_parent, list(meta = meta, vertices = private$m_geoms$vertices))
+        set_geom_vertices(
+            private$m_parent,
+            list(meta = meta, vertices = private$m_geoms$vertices)
+        )
     }
 
     # add a uuid
@@ -604,7 +744,11 @@ idfgeom_coord_system <- function(self, private, detailed = NULL, simple = NULL, 
 }
 # }}}
 # idfgeom_convert {{{
-idfgeom_convert <- function(self, private, type = c("surface", "subsurface", "shading")) {
+idfgeom_convert <- function(
+    self,
+    private,
+    type = c("surface", "subsurface", "shading")
+) {
     conv <- convert_geom(private$m_parent, private$geoms(), type = type)
     private$m_parent <- conv$idf
 
@@ -612,10 +756,17 @@ idfgeom_convert <- function(self, private, type = c("surface", "subsurface", "sh
     # originally store whole IDF geometry data
     if (!length(private$m_log$object)) {
         private$m_geoms <- extract_geom(private$m_parent)
-    # originally store a subset of IDF geometry data
+        # originally store a subset of IDF geometry data
     } else {
-        id <- conv$map[J(private$m_log$object), on = "ori_id", nomatch = NULL, new_id]
-        if (!length(id)) id <- NULL
+        id <- conv$map[
+            J(private$m_log$object),
+            on = "ori_id",
+            nomatch = NULL,
+            new_id
+        ]
+        if (!length(id)) {
+            id <- NULL
+        }
         private$m_geoms <- extract_geom(private$m_parent, id)
         private$m_log$object <- id
     }
@@ -645,7 +796,8 @@ idfgeom_round_digits <- function(self, private, digits = 4L) {
     }
 
     check_empty <- function(dt) if (!nrow(dt)) data.table() else dt
-    meta <- rbindlist(list(zone,
+    meta <- rbindlist(list(
+        zone,
         check_empty(fast_subset(private$m_geoms$surface, c("id", "class"))),
         check_empty(fast_subset(private$m_geoms$subsurface, c("id", "class"))),
         check_empty(fast_subset(private$m_geoms$shading, c("id", "class")))
@@ -659,58 +811,94 @@ idfgeom_round_digits <- function(self, private, digits = 4L) {
     private$log_parent_order()
 
     vert <- rbindlist(list(private$m_geoms$vertices, origin), use.names = TRUE)
-    set_geom_vertices(private$m_parent, list(meta = meta, vertices = vert), digits = digits)
+    set_geom_vertices(
+        private$m_parent,
+        list(meta = meta, vertices = vert),
+        digits = digits
+    )
 
     invisible(private$m_parent)
 }
 # }}}
 # idfgeom_subset_vertices {{{
-idfgeom_subset_vertices <- function(self, private, class = NULL, object = NULL) {
+idfgeom_subset_vertices <- function(
+    self,
+    private,
+    class = NULL,
+    object = NULL
+) {
     geoms <- private$geoms()
     obj <- data.table()
 
-    if (is.null(class) && is.null(object)) return(list(geoms = geoms, object = obj))
+    if (is.null(class) && is.null(object)) {
+        return(list(geoms = geoms, object = obj))
+    }
 
     # match object
     obj <- get_idf_object_multi_scope(
         get_priv_env(private$m_parent)$idd_env(),
         get_priv_env(private$m_parent)$idf_env(),
-        class = class, object = object
+        class = class,
+        object = object
     )
     geom_class <- get_geom_class(private$m_parent, obj$object_id)
-    geoms$vertices <- geoms$vertices[J(geom_class$id), on = "id", nomatch = NULL]
+    geoms$vertices <- geoms$vertices[
+        J(geom_class$id),
+        on = "id",
+        nomatch = NULL
+    ]
 
     list(geoms = geoms, object = obj)
 }
 # }}}
 # idfgeom_cal_property {{{
-idfgeom_cal_property <- function(self, private, class = NULL, object = NULL, fun) {
+idfgeom_cal_property <- function(
+    self,
+    private,
+    class = NULL,
+    object = NULL,
+    fun
+) {
     l <- idfgeom_subset_vertices(self, private, class, object)
     geoms <- l$geoms
     obj <- l$object
 
     if (!nrow(geoms$vertices)) {
-        return(data.table(id = integer(), name = character(), class = character(),
-            zone = character(), space = character(), type = character(), property = double()
+        return(data.table(
+            id = integer(),
+            name = character(),
+            class = character(),
+            zone = character(),
+            space = character(),
+            type = character(),
+            property = double()
         ))
     }
 
     # remove daylighting points
     if (NROW(geoms$daylighting_point)) {
-        geoms$vertices <- geoms$vertices[!J(geoms$daylighting_point$id), on = "id"]
+        geoms$vertices <- geoms$vertices[
+            !J(geoms$daylighting_point$id),
+            on = "id"
+        ]
     }
     nv <- get_newall_vector(geoms$vertices)
     x <- .subset2(nv, "x")
     y <- .subset2(nv, "y")
     z <- .subset2(nv, "z")
     if (identical(fun, get_area)) {
-        prop <- data.table(id = .subset2(nv, "id"), property = sqrt(x * x + y * y + z * z) / 2.0)
+        prop <- data.table(
+            id = .subset2(nv, "id"),
+            property = sqrt(x * x + y * y + z * z) / 2.0
+        )
     } else if (identical(fun, get_azimuth) || identical(fun, get_tilt)) {
         mag <- sqrt(x * x + y * y + z * z)
         axis_val <- if (identical(fun, get_azimuth)) y else z
         d <- rad_to_deg(acos(axis_val / mag))
         neg <- collapse::whichv(x < 0, TRUE)
-        if (length(neg)) d[neg] <- d[neg] + 180
+        if (length(neg)) {
+            d[neg] <- d[neg] + 180
+        }
         prop <- data.table(id = .subset2(nv, "id"), property = d)
     } else {
         prop <- nv[, by = "id", list(property = fun(c(x, y, z)))]
@@ -734,17 +922,38 @@ idfgeom_cal_property <- function(self, private, class = NULL, object = NULL, fun
 }
 # }}}
 # idfgeom_area {{{
-idfgeom_area <- function(self, private, class = NULL, object = NULL, net = FALSE) {
+idfgeom_area <- function(
+    self,
+    private,
+    class = NULL,
+    object = NULL,
+    net = FALSE
+) {
     assert_flag(net)
     prop <- idfgeom_cal_property(self, private, class, object, get_area)
     setnames(prop, "property", "area")
 
-    if (!net) return(prop[])
+    if (!net) {
+        return(prop[])
+    }
 
-    hole <- prop[J(c("Window", "Door", "GlazedDoor")), on = "type", nomatch = NULL]
+    hole <- prop[
+        J(c("Window", "Door", "GlazedDoor")),
+        on = "type",
+        nomatch = NULL
+    ]
     if (nrow(hole)) {
-        add_joined_cols(private$geoms()$subsurface, hole, "id", "building_surface_name")
-        prop[hole, on = c("name" = "building_surface_name"), area := area - i.area]
+        add_joined_cols(
+            private$geoms()$subsurface,
+            hole,
+            "id",
+            "building_surface_name"
+        )
+        prop[
+            hole,
+            on = c("name" = "building_surface_name"),
+            area := area - i.area
+        ]
     }
 
     prop[]
@@ -763,53 +972,123 @@ idfgeom_tilt <- function(self, private, class = NULL, object = NULL) {
 }
 # }}}
 # idfgeom_view {{{
-idfgeom_view <- function(self, private, new = FALSE, render_by = "surface_type",
-                          wireframe = TRUE, x_ray = FALSE, axis = TRUE) {
-    assert_flag(new)
-    assert_flag(wireframe)
-    assert_flag(x_ray)
-    assert_flag(axis)
-    assert_string(render_by)
+idfgeom_view <- function(
+    self,
+    private,
+    new = FALSE,
+    render_by = "surface_type",
+    wireframe = TRUE,
+    x_ray = FALSE,
+    axis = TRUE
+) {
+    with_rgl_viewer_deprecation("IdfGeometry$view()", {
+        assert_flag(new)
+        assert_flag(wireframe)
+        assert_flag(x_ray)
+        assert_flag(axis)
+        assert_string(render_by)
 
-    if (new || is.null(private$m_viewer)) {
-        private$m_viewer <- idf_viewer(self)
-    }
+        if (new || is.null(private$m_viewer)) {
+            private$m_viewer <- idf_viewer(self)
+        }
 
-    private$m_viewer$render_by(render_by)
-    private$m_viewer$wireframe(wireframe)
-    private$m_viewer$x_ray(x_ray)
-    private$m_viewer$axis(axis)
+        private$m_viewer$render_by(render_by)
+        private$m_viewer$wireframe(wireframe)
+        private$m_viewer$x_ray(x_ray)
+        private$m_viewer$axis(axis)
 
-    if (is.null(private$m_viewer$device())) private$m_viewer$show()
+        if (is.null(private$m_viewer$device())) {
+            private$m_viewer$show()
+        }
 
-    invisible(private$m_viewer)
+        invisible(private$m_viewer)
+    })
 }
 # }}}
 # idfgeom_print {{{
 idfgeom_print <- function(self, private) {
     cli::cat_rule("EnergPlus IDF Geometry", line = 1)
 
-    if (is.null(private$m_parent$path())) path <- cli::style_bold(cli::bg_red("NOT LOCAL")) else path <- surround(private$m_parent$path())
+    if (is.null(private$m_parent$path())) {
+        path <- cli::style_bold(cli::bg_red("NOT LOCAL"))
+    } else {
+        path <- surround(private$m_parent$path())
+    }
 
     cli::cat_line(cli::ansi_strtrim(c(
         paste0(" ", cli::symbol$bullet, " Path: ", path),
-        paste0(" ", cli::symbol$bullet, " Version: ", surround(private$m_parent$version()))
+        paste0(
+            " ",
+            cli::symbol$bullet,
+            " Version: ",
+            surround(private$m_parent$version())
+        )
     )))
 
     geoms <- private$geoms()
 
-    cli::cat_line(sprintf(" %s Building: '%s'", cli::symbol$bullet, geoms$building$name))
-    cli::cat_line(sprintf(" %s North Axis: %s\u00B0", cli::symbol$bullet, geoms$building$north_axis))
-    cli::cat_line(sprintf(" %s Zone Num: %s", cli::symbol$bullet, NROW(geoms$zone)))
-    cli::cat_line(sprintf(" %s Surface Num: %s", cli::symbol$bullet, NROW(geoms$surface)))
-    cli::cat_line(sprintf(" %s SubSurface Num: %s", cli::symbol$bullet, NROW(geoms$subsurface)))
-    cli::cat_line(sprintf(" %s Shading Num: %s", cli::symbol$bullet, NROW(geoms$shading)))
-    cli::cat_line(sprintf(" %s Dayl Ref Pnt Num: %s", cli::symbol$bullet, NROW(geoms$daylighting_point)))
+    cli::cat_line(sprintf(
+        " %s Building: '%s'",
+        cli::symbol$bullet,
+        geoms$building$name
+    ))
+    cli::cat_line(sprintf(
+        " %s North Axis: %s\u00B0",
+        cli::symbol$bullet,
+        geoms$building$north_axis
+    ))
+    cli::cat_line(sprintf(
+        " %s Zone Num: %s",
+        cli::symbol$bullet,
+        NROW(geoms$zone)
+    ))
+    cli::cat_line(sprintf(
+        " %s Surface Num: %s",
+        cli::symbol$bullet,
+        NROW(geoms$surface)
+    ))
+    cli::cat_line(sprintf(
+        " %s SubSurface Num: %s",
+        cli::symbol$bullet,
+        NROW(geoms$subsurface)
+    ))
+    cli::cat_line(sprintf(
+        " %s Shading Num: %s",
+        cli::symbol$bullet,
+        NROW(geoms$shading)
+    ))
+    cli::cat_line(sprintf(
+        " %s Dayl Ref Pnt Num: %s",
+        cli::symbol$bullet,
+        NROW(geoms$daylighting_point)
+    ))
     cli::cat_line(sprintf(" %s Coordinate System:", cli::symbol$bullet))
     cli::cat_line(c(
-        sprintf("   - Detailed: '%s'", ifelse(geoms$rules$coordinate_system == "world", "World", "Relative")),
-        sprintf("   - Simple:   '%s'", ifelse(geoms$rules$rectangular_surface_coordinate_system == "world", "World", "Relative")),
-        sprintf("   - Daylighting: '%s'", ifelse(geoms$rules$daylighting_reference_point_coordinate_system == "world", "World", "Relative"))
+        sprintf(
+            "   - Detailed: '%s'",
+            ifelse(
+                geoms$rules$coordinate_system == "world",
+                "World",
+                "Relative"
+            )
+        ),
+        sprintf(
+            "   - Simple:   '%s'",
+            ifelse(
+                geoms$rules$rectangular_surface_coordinate_system == "world",
+                "World",
+                "Relative"
+            )
+        ),
+        sprintf(
+            "   - Daylighting: '%s'",
+            ifelse(
+                geoms$rules$daylighting_reference_point_coordinate_system ==
+                    "world",
+                "World",
+                "Relative"
+            )
+        )
     ))
 }
 # }}}

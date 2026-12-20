@@ -55,7 +55,9 @@ rm_global_cache <- function(type = c("idd", "epw", "eplus"), ver = NULL) {
 .options$save_format <- "asis"
 .options$cache_idd <- FALSE
 .options$num_parallel <- parallel::detectCores()
-if (is.na(.options$num_parallel)) .options$num_parallel <- 1L
+if (is.na(.options$num_parallel)) {
+    .options$num_parallel <- 1L
+}
 # }}}
 
 #' Get and Set eplusr options
@@ -97,7 +99,8 @@ if (is.na(.options$num_parallel)) .options$num_parallel <- 1L
 #'   When `FALSE`, no cache files are read or written. Default: `FALSE`.
 #'
 #' * `autocomplete`: **Deprecated**. Whether to turn on autocompletion on class
-#'   and field names. Now autocompletion is enabled all the time.
+#'   and field names. Autocompletion is now enabled all the time, and this
+#'   option will be removed in eplusr 0.20.0.
 #'
 #' @return If called directly, a named list of input option values. If input is
 #'     a single option name, a length-one vector whose type is determined by
@@ -118,7 +121,9 @@ if (is.na(.options$num_parallel)) .options$num_parallel <- 1L
 eplusr_option <- function(...) {
     opt <- list(...)
 
-    if (!length(opt)) return(as.list.environment(.options, sorted = TRUE))
+    if (!length(opt)) {
+        return(as.list.environment(.options, sorted = TRUE))
+    }
 
     nm <- names(opt)
 
@@ -130,7 +135,11 @@ eplusr_option <- function(...) {
 
     ori_nm <- nm
     if ("autocomplete" %chin% ori_nm) {
-        warn("Option 'autocomplete' is deprecated. Autocompletion is enabled all the time.",
+        warn(
+            paste(
+                "Option 'autocomplete' is deprecated and will be removed in eplusr 0.20.0.",
+                "Autocompletion is enabled all the time."
+            ),
             "deprecated_option"
         )
         nm <- setdiff(nm, "autocomplete")
@@ -172,9 +181,15 @@ eplusr_option <- function(...) {
     }
     # }}}
 
-    for (nm_opt in choice_opt) assign_choice_opt(opt, nm_opt)
-    for (nm_opt in onoff_opt) assign_onoff_opt(opt, nm_opt)
-    for (nm_opt in count_opt) assign_count_opt(opt, nm_opt)
+    for (nm_opt in choice_opt) {
+        assign_choice_opt(opt, nm_opt)
+    }
+    for (nm_opt in onoff_opt) {
+        assign_onoff_opt(opt, nm_opt)
+    }
+    for (nm_opt in count_opt) {
+        assign_count_opt(opt, nm_opt)
+    }
 
     # validate level
     if ("validate_level" %chin% nm) {
@@ -265,14 +280,25 @@ without_checking <- function(expr) {
 }
 # }}}
 
-#' Evaluates an expression without checking
+#' Evaluates an expression without checking (Deprecated)
+#'
+#' @description
+#' **Deprecated**. `with_speed()` has been deprecated and will be removed in
+#' eplusr 0.20.0. Please use [without_checking()] instead.
 #'
 #' @param expr An expression to be evaluated.
+#' @seealso [without_checking()]
 #' @keywords internal
 #' @export
 # with_speed {{{
 with_speed <- function(expr) {
-    .Deprecated("without_checking", "eplusr")
+    warn(
+        paste(
+            "'with_speed()' is deprecated and will be removed in eplusr 0.20.0.",
+            "Please use 'without_checking()' instead."
+        ),
+        "deprecated_fun"
+    )
     without_checking(expr)
 }
 # }}}

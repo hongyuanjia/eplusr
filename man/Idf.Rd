@@ -4170,7 +4170,7 @@ using the \href{https://cran.r-project.org/package=rgl}{rgl} package.
 \if{html}{\out{<a id="method-Idf-view"></a>}}
 \if{latex}{\out{\hypertarget{method-Idf-view}{}}}
 \subsection{\code{Idf$view()}}{
-  View 3D \code{Idf} geometry
+  View 3D \code{Idf} geometry (legacy \code{rgl} backend deprecated)
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Idf$view(
@@ -4213,12 +4213,18 @@ global origin. Default: \code{TRUE}.}
     \if{html}{\out{</div>}}
   }
   \subsection{Details}{
-    \verb{$view()} uses the \href{https://cran.r-project.org/package=rgl}{rgl}
-package to visualize the IDF geometry in 3D in a similar way as
-\href{https://openstudio.net/}{OpenStudio}.
+    \strong{Deprecated legacy backend}: The current
+\href{https://cran.r-project.org/package=rgl}{rgl}-based 3D viewer and
+\link{IdfViewer} are deprecated and will be removed in eplusr 0.20.0.
+Interactive 3D Geometry Inspection, Result Mapping, and Results
+Explorer are moving to the standalone companion package \code{eplusviz},
+and \code{Idf$view()} will delegate to \code{eplusviz} in eplusr 0.20.0.
 
-\verb{$view()} returns an \link{IdfViewer} object which can be used to further
-tweak the viewer scene.
+In eplusr 0.19.0, \verb{$view()} continues to use the
+\href{https://cran.r-project.org/package=rgl}{rgl} package to visualize
+the IDF geometry in 3D in a similar way as
+\href{https://openstudio.net/}{OpenStudio}, and returns an \link{IdfViewer}
+object which can be used to further tweak the viewer scene.
 
 In the rgl window, you can control the view using your mouse:
 \itemize{

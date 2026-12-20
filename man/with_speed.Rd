@@ -2,7 +2,7 @@
 % Please edit documentation in R/options.R
 \name{with_speed}
 \alias{with_speed}
-\title{Evaluates an expression without checking}
+\title{Evaluates an expression without checking (Deprecated)}
 \usage{
 with_speed(expr)
 }
@@ -10,6 +10,10 @@ with_speed(expr)
 \item{expr}{An expression to be evaluated.}
 }
 \description{
-Evaluates an expression without checking
+\strong{Deprecated}. \code{with_speed()} has been deprecated and will be removed in
+eplusr 0.20.0. Please use \code{\link[=without_checking]{without_checking()}} instead.
+}
+\seealso{
+\code{\link[=without_checking]{without_checking()}}
 }
 \keyword{internal}
