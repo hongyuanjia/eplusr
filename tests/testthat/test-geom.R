@@ -578,6 +578,40 @@ test_that("IdfGeometry$as_list() normalizes zone/space ownership and filters typ
         sort(unique(l_shd_only$shading$id))
     )
 
+    # Filtering Shading:Fin by its positive IDF ID retains both Left (+id) and Right (-id) fins
+    fin_id <- idf_shd$object_id("Shading:Fin", simplify = TRUE)[[1L]]
+    l_fin <- g_shd$as_list(surface = fin_id)
+    expect_identical(nrow(l_fin$surface), 0L)
+    expect_identical(nrow(l_fin$subsurface), 0L)
+    expect_identical(sort(l_fin$shading$id), c(-fin_id, fin_id))
+    expect_identical(sort(unique(l_fin$vertices$id)), c(-fin_id, fin_id))
+
+    # GlazedDoor is excluded when "door" is omitted (type = "wall") and included by type = "door"
+    win_const <- idf_shd$object(l_shd$subsurface[
+        surface_type == "Window"
+    ]$id[[1L]])$Construction_Name
+    wall_name <- l_shd$surface[surface_type == "Wall"]$name[[1L]]
+    gd_obj <- idf_shd$add(
+        GlazedDoor = list(
+            "Test_Glazed_Door",
+            win_const,
+            wall_name,
+            NULL,
+            1,
+            0.5,
+            0.0,
+            1.0,
+            2.0
+        )
+    )[[1L]]
+    gd_id <- gd_obj$id()
+    l_wall_only <- suppressWarnings(g_shd$as_list(type = "wall"))
+    expect_identical(nrow(l_wall_only$subsurface), 0L)
+    expect_false(gd_id %in% l_wall_only$vertices$id)
+    l_door_only <- g_shd$as_list(type = "door")
+    expect_true(gd_id %in% l_door_only$subsurface$id)
+    expect_true(gd_id %in% l_door_only$vertices$id)
+
     # Standalone site shading with 0 surfaces still carries NA zone_name/space_name
     idf_site <- empty_idf(LATEST_EPLUS_VER)
     idf_site$add(
@@ -799,6 +833,134 @@ test_that("IdfGeometry$as_list() normalizes zone/space ownership and filters typ
     expect_identical(nrow(l_none$vertices), 0L)
     expect_identical(names(l_none$subsurface), names(l_h$subsurface))
     expect_identical(names(l_none$shading), names(l_h$shading))
+})
+
+test_that("Rotated-zone coordinate conversion matches EnergyPlus convention and round-trips", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    idf <- empty_idf(LATEST_EPLUS_VER)
+    idf$add(
+        Building = list("RotatedBldg", 0),
+        GlobalGeometryRules = list(
+            "UpperLeftCorner",
+            "Counterclockwise",
+            "Relative",
+            "Relative",
+            "Relative"
+        ),
+        Material_NoMass = list("Mat1", "Smooth", 0.5),
+        Construction = list("Const1", "Mat1"),
+        Zone = list("RotZone90", 90, 10, 20, 5),
+        Zone = list("RotZone30", 30, -5, 12, 3),
+        Zone = list("EmptyRotZone", 45, 1, 2, 3),
+        BuildingSurface_Detailed = list(
+            "Wall90",
+            "Wall",
+            "Const1",
+            "RotZone90",
+            NULL,
+            "Outdoors",
+            NULL,
+            "SunExposed",
+            "WindExposed",
+            NULL,
+            4,
+            0,
+            0,
+            0,
+            3,
+            0,
+            0,
+            3,
+            4,
+            2,
+            0,
+            4,
+            2
+        ),
+        BuildingSurface_Detailed = list(
+            "Wall30",
+            "Wall",
+            "Const1",
+            "RotZone30",
+            NULL,
+            "Outdoors",
+            NULL,
+            "SunExposed",
+            "WindExposed",
+            NULL,
+            4,
+            0,
+            0,
+            0,
+            2,
+            6,
+            1,
+            2,
+            6,
+            4,
+            0,
+            0,
+            3
+        )
+    )
+
+    geom <- idf$geometry()
+    l_rel0 <- geom$as_list(coord_system = "relative")
+    l_world <- geom$as_list(coord_system = "world")
+
+    id90 <- l_rel0$surface[name == "Wall90"]$id
+    id30 <- l_rel0$surface[name == "Wall30"]$id
+
+    # Zone rotated 90 deg clockwise around Z then translated by (10, 20, 5):
+    # (x_w, y_w, z_w) = (y_r + 10, -x_r + 20, z_r + 5)
+    v90_world <- l_world$vertices[id == id90]
+    expect_equal(v90_world$x, c(10, 10, 14, 14), tolerance = 1e-12)
+    expect_equal(v90_world$y, c(20, 17, 17, 20), tolerance = 1e-12)
+    expect_equal(v90_world$z, c(5, 5, 7, 7), tolerance = 1e-12)
+
+    # Zone rotated 30 deg clockwise around Z then translated by (-5, 12, 3):
+    # (2, 6, 1) -> (2*sqrt(3)/2 + 6*0.5 - 5, -2*0.5 + 6*sqrt(3)/2 + 12, 4)
+    v30_world <- l_world$vertices[id == id30]
+    expect_equal(
+        v30_world$x,
+        c(-5, sqrt(3) - 2, sqrt(3) - 2, -5),
+        tolerance = 1e-12
+    )
+    expect_equal(
+        v30_world$y,
+        c(12, 3 * sqrt(3) + 11, 3 * sqrt(3) + 11, 12),
+        tolerance = 1e-12
+    )
+    expect_equal(v30_world$z, c(3, 4, 7, 6), tolerance = 1e-12)
+
+    # Round-trip: relative -> world -> relative -> world via $coord_system() and $as_list()
+    geom$coord_system("world", "world", "world")
+    expect_equal(
+        geom$as_list(coord_system = NULL)$vertices,
+        l_world$vertices,
+        tolerance = 1e-12
+    )
+    expect_equal(
+        geom$as_list(coord_system = "relative")$vertices,
+        l_rel0$vertices,
+        tolerance = 1e-12
+    )
+
+    geom$coord_system("relative", "relative", "relative")
+    expect_equal(
+        geom$as_list(coord_system = NULL)$vertices,
+        l_rel0$vertices,
+        tolerance = 1e-12
+    )
+
+    geom$coord_system("world", "world", "world")
+    expect_equal(
+        geom$as_list(coord_system = NULL)$vertices,
+        l_world$vertices,
+        tolerance = 1e-12
+    )
 })
 
 # vim: set fdm=marker:

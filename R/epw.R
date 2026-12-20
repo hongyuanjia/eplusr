@@ -2668,7 +2668,6 @@ WEATHER_DB_REQUIRED_COLS <- c(
     "location",
     "state_province",
     "country",
-    "wmo_region",
     "wmo_number",
     "source_type",
     "longitude",
@@ -2712,7 +2711,8 @@ weather_db__resolve_url <- function() {
                 "Invalid {.code options(eplusr.weather_db_url = ...)} setting.",
                 "i" = "Provide a non-empty character string pointing to a remote {.file weather_db.rds} URL or a local file path, or set it to {.code NULL} to use the default index."
             ),
-            class = condition_classes("error", "weather_db_url")
+            class = condition_classes("error", "weather_db_url"),
+            call = NULL
         )
     }
     trimws(url)
@@ -2769,7 +2769,8 @@ weather_db__verify_sha256 <- function(file_path, sha_path, source_label) {
                 "i" = "Expected a 64-character hexadecimal SHA-256 digest in {.path {sha_path}}.",
                 "i" = "Retry with {.code download_weather(..., update = TRUE)} or check {.code options(eplusr.weather_db_url = ...)}."
             ),
-            class = condition_classes("error", "weather_db_checksum")
+            class = condition_classes("error", "weather_db_checksum"),
+            call = NULL
         )
     }
     actual <- weather_db__file_sha256(file_path)
@@ -2788,13 +2789,14 @@ weather_db__verify_sha256 <- function(file_path, sha_path, source_label) {
                 "x" = "Actual:   {.val {actual}}",
                 "i" = "Retry with {.code download_weather(..., update = TRUE)} or verify your {.code options(eplusr.weather_db_url = ...)} source."
             ),
-            class = condition_classes("error", "weather_db_checksum")
+            class = condition_classes("error", "weather_db_checksum"),
+            call = NULL
         )
     }
     invisible(TRUE)
 }
 
-# Validate required schema columns and return an isolated data.table copy.
+# Validate required schema columns and return an isolated data.table.
 weather_db__validate <- function(obj, source_label) {
     if (!is.data.frame(obj)) {
         cli::cli_abort(
@@ -2802,7 +2804,8 @@ weather_db__validate <- function(obj, source_label) {
                 "Weather station database loaded from {.val {source_label}} is not a data frame.",
                 "i" = "Refresh the cache with {.code download_weather(..., update = TRUE)} or check {.code options(eplusr.weather_db_url = ...)}."
             ),
-            class = condition_classes("error", "weather_db_invalid")
+            class = condition_classes("error", "weather_db_invalid"),
+            call = NULL
         )
     }
     missing_cols <- setdiff(WEATHER_DB_REQUIRED_COLS, names(obj))
@@ -2822,10 +2825,12 @@ weather_db__validate <- function(obj, source_label) {
                 "x" = "{detail}",
                 "i" = "Refresh the cache with {.code download_weather(..., update = TRUE)} or check {.code options(eplusr.weather_db_url = ...)}."
             ),
-            class = condition_classes("error", "weather_db_invalid")
+            class = condition_classes("error", "weather_db_invalid"),
+            call = NULL
         )
     }
-    data.table::copy(data.table::as.data.table(obj))
+    # as.data.table() returns a fresh data.table with valid selfref without double-copying readRDS() output.
+    data.table::as.data.table(obj)
 }
 
 # Read and validate a weather_db.rds file from disk.
@@ -2839,7 +2844,8 @@ weather_db__read_rds <- function(path, source_label) {
                     "x" = "{conditionMessage(e)}",
                     "i" = "Refresh the cache with {.code download_weather(..., update = TRUE)} or check {.code options(eplusr.weather_db_url = ...)}."
                 ),
-                class = condition_classes("error", "weather_db_invalid")
+                class = condition_classes("error", "weather_db_invalid"),
+                call = NULL
             )
         }
     )
@@ -2854,7 +2860,8 @@ weather_db__read_local <- function(path) {
                 "Weather station database file not found at {.path {path}}.",
                 "i" = "Check {.code options(eplusr.weather_db_url = ...)} or set it to {.code NULL} to download the default remote index."
             ),
-            class = condition_classes("error", "weather_db_not_found")
+            class = condition_classes("error", "weather_db_not_found"),
+            call = NULL
         )
     }
     # Verify companion checksum file whenever present alongside the local RDS.
@@ -2908,7 +2915,8 @@ weather_db__move_file <- function(from, to) {
             "Failed to save weather station database cache to {.path {to}}.",
             "i" = "Ensure you have write permissions to {.path {dirname(to)}}."
         ),
-        class = condition_classes("error", "weather_db_cache_write")
+        class = condition_classes("error", "weather_db_cache_write"),
+        call = NULL
     )
 }
 
@@ -2942,7 +2950,8 @@ weather_db__fetch <- function(url, cache_path, cache_sha_path) {
                     "i" = "Your existing cached database at {.path {cache_path}} was left unchanged.",
                     "i" = "Retry with {.code download_weather(..., update = FALSE)} to use the cached copy, or configure {.code options(eplusr.weather_db_url = ...)}."
                 ),
-                class = condition_classes("error", "weather_db_download")
+                class = condition_classes("error", "weather_db_download"),
+                call = NULL
             )
         }
         cli::cli_abort(
@@ -2952,7 +2961,8 @@ weather_db__fetch <- function(url, cache_path, cache_sha_path) {
                 "i" = "Check your internet connection or proxy settings and try again.",
                 "i" = "For restricted networks or offline use, set {.code options(eplusr.weather_db_url = \"<mirror-url-or-local-path>\")} to a regional mirror URL or a local {.file weather_db.rds} file."
             ),
-            class = condition_classes("error", "weather_db_download")
+            class = condition_classes("error", "weather_db_download"),
+            call = NULL
         )
     }
 

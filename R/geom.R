@@ -816,6 +816,9 @@ idfgeom_as_list <- function(
 
     geoms <- copy_list(private$geoms())
 
+    # enrich subsurface/shading with zone_name & space_name once before coordinate alignment and subsetting
+    geoms <- normalize_geom_list(geoms, enrich = TRUE)
+
     if (!is.null(coord_system)) {
         geoms <- align_coord_system(
             geoms,
@@ -824,9 +827,6 @@ idfgeom_as_list <- function(
             coord_system
         )
     }
-
-    # enrich subsurface/shading with zone_name & space_name and enforce typed 0-row schemas before subsetting
-    geoms <- normalize_geom_list(geoms, enrich = TRUE)
 
     geoms <- subset_geom(
         geoms,

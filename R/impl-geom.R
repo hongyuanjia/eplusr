@@ -2868,6 +2868,41 @@ subset_geom <- function(
     )
     space <- assert_valid_type(unique(space), "Space ID|Name", null.ok = TRUE)
 
+    cascade_by_parent <- function(geoms, parent_names, surf_col) {
+        if (!length(parent_names)) {
+            geoms$surface <- geoms$surface[0L]
+            geoms$subsurface <- geoms$subsurface[0L]
+            geoms$shading <- geoms$shading[0L]
+            geoms$daylighting_point <- geoms$daylighting_point[0L]
+            return(geoms)
+        }
+        if (nrow(geoms$surface)) {
+            geoms$surface <- geoms$surface[
+                geoms$surface[[surf_col]] %iin% parent_names
+            ]
+        }
+        if (nrow(geoms$subsurface)) {
+            geoms$subsurface <- if (nrow(geoms$surface)) {
+                geoms$subsurface[
+                    geoms$subsurface$building_surface_name %iin%
+                        geoms$surface$name
+                ]
+            } else {
+                geoms$subsurface[0L]
+            }
+        }
+        if (nrow(geoms$shading)) {
+            geoms$shading <- if (nrow(geoms$surface)) {
+                geoms$shading[
+                    geoms$shading$base_surface_name %iin% geoms$surface$name
+                ]
+            } else {
+                geoms$shading[0L]
+            }
+        }
+        geoms
+    }
+
     # subset geoms by spaces {{{
     if (!is.null(space)) {
         if (nrow(geoms$space)) {
@@ -2887,38 +2922,7 @@ subset_geom <- function(
                 geoms$zone[0L]
             }
         }
-
-        if (!nrow(geoms$space)) {
-            geoms$surface <- geoms$surface[0L]
-            geoms$subsurface <- geoms$subsurface[0L]
-            geoms$shading <- geoms$shading[0L]
-            geoms$daylighting_point <- geoms$daylighting_point[0L]
-        } else {
-            if (nrow(geoms$surface)) {
-                geoms$surface <- geoms$surface[
-                    geoms$surface$space_name %iin% geoms$space$name
-                ]
-            }
-            if (nrow(geoms$subsurface)) {
-                geoms$subsurface <- if (nrow(geoms$surface)) {
-                    geoms$subsurface[
-                        geoms$subsurface$building_surface_name %iin%
-                            geoms$surface$name
-                    ]
-                } else {
-                    geoms$subsurface[0L]
-                }
-            }
-            if (nrow(geoms$shading)) {
-                geoms$shading <- if (nrow(geoms$surface)) {
-                    geoms$shading[
-                        geoms$shading$base_surface_name %iin% geoms$surface$name
-                    ]
-                } else {
-                    geoms$shading[0L]
-                }
-            }
-        }
+        geoms <- cascade_by_parent(geoms, geoms$space$name, "space_name")
     }
     # }}}
 
@@ -2940,38 +2944,7 @@ subset_geom <- function(
                 geoms$space[0L]
             }
         }
-
-        if (!nrow(geoms$zone)) {
-            geoms$surface <- geoms$surface[0L]
-            geoms$subsurface <- geoms$subsurface[0L]
-            geoms$shading <- geoms$shading[0L]
-            geoms$daylighting_point <- geoms$daylighting_point[0L]
-        } else {
-            if (nrow(geoms$surface)) {
-                geoms$surface <- geoms$surface[
-                    geoms$surface$zone_name %iin% geoms$zone$name
-                ]
-            }
-            if (nrow(geoms$subsurface)) {
-                geoms$subsurface <- if (nrow(geoms$surface)) {
-                    geoms$subsurface[
-                        geoms$subsurface$building_surface_name %iin%
-                            geoms$surface$name
-                    ]
-                } else {
-                    geoms$subsurface[0L]
-                }
-            }
-            if (nrow(geoms$shading)) {
-                geoms$shading <- if (nrow(geoms$surface)) {
-                    geoms$shading[
-                        geoms$shading$base_surface_name %iin% geoms$surface$name
-                    ]
-                } else {
-                    geoms$shading[0L]
-                }
-            }
-        }
+        geoms <- cascade_by_parent(geoms, geoms$zone$name, "zone_name")
     }
     # }}}
 
@@ -3000,7 +2973,7 @@ subset_geom <- function(
         }
         if (nrow(geoms$shading)) {
             keep <- if (is_int) {
-                geoms$shading$id %iin% surface
+                abs(geoms$shading$id) %iin% surface
             } else {
                 stri_trans_tolower(geoms$shading$name) %iin% surface
             }
@@ -3082,7 +3055,7 @@ subset_geom <- function(
 
         if (nrow(geoms$subsurface)) {
             if ("Door" %chin% dshow_subsurf) {
-                dshow_subsurf <- c(dshow_subsurf, "GlassDoor")
+                dshow_subsurf <- c(dshow_subsurf, "GlassDoor", "GlazedDoor")
             }
             if (length(dshow_subsurf)) {
                 drop <- geoms$subsurface$surface_type %iin% dshow_subsurf
@@ -3153,7 +3126,9 @@ align_coord_system <- function(
     has_shd_zone <- has_names(geoms$shading, "zone_name")
     has_shd_space <- has_names(geoms$shading, "space_name")
 
-    add_zone_space_name(geoms)
+    if (!(has_sub_zone && has_sub_space && has_shd_zone && has_shd_space)) {
+        add_zone_space_name(geoms)
+    }
     on.exit(
         {
             if (nrow(geoms$surface) && has_names(geoms$surface, "mult")) {
@@ -3350,20 +3325,34 @@ align_coord_system <- function(
             geoms$zone,
             on = c("zone_name" = "name"),
             c("x", "y", "z") := {
-                x <- x + mult * i.x
-                y <- y + mult * i.y
+                # world -> relative: translate by -origin before inverse rotation
+                to_rel <- which(mult == -1L)
+                if (length(to_rel)) {
+                    x[to_rel] <- x[to_rel] - i.x[to_rel]
+                    y[to_rel] <- y[to_rel] - i.y[to_rel]
+                }
+
+                # rotate by z-axis (clockwise for relative->world, counter-clockwise for world->relative)
+                deg <- mult * i.dir_relative_north
+                rot <- which(deg != 0.0)
+                if (length(rot)) {
+                    rad <- deg_to_rad(deg[rot])
+                    sina <- sin(rad)
+                    cosa <- cos(rad)
+                    x0 <- x[rot]
+                    y0 <- y[rot]
+                    x[rot] <- x0 * cosa + y0 * sina
+                    y[rot] <- -x0 * sina + y0 * cosa
+                }
+
+                # relative -> world: translate by +origin after rotation
+                to_world <- which(mult == 1L)
+                if (length(to_world)) {
+                    x[to_world] <- x[to_world] + i.x[to_world]
+                    y[to_world] <- y[to_world] + i.y[to_world]
+                }
+
                 z <- z + mult * i.z
-
-                deg <- mult * (i.dir_relative_north)
-
-                # rotate by z-axis
-                # NOTE: use formula specific for z-rotation, avoid grouping to speed up
-                rot <- deg != 0.0
-                sina <- sin(deg_to_rad(deg[rot]))
-                cosa <- cos(deg_to_rad(deg[rot]))
-
-                x[rot] <- x[rot] * cosa + y[rot] * sina
-                y[rot] <- x[rot] * -sina + y[rot] * cosa
                 list(x, y, z)
             }
         ]
