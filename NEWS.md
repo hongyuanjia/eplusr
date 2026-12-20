@@ -90,6 +90,14 @@
   `exact = FALSE` option to `is_eplus_ver()` to test for exact three-segment
   EnergyPlus versions (#699).
 
+* Offload the weather station index (`WEATHER_DB`) from `R/sysdata.rda` (~1.05
+  MB saved) to a scheduled GitHub Release artifact (`weather_db.rds` +
+  SHA-256 sidecar) downloaded on demand and cached in
+  `tools::R_user_dir("eplusr", "cache")` by `download_weather()`. Added
+  `download_weather(..., update = TRUE)` to force a cache refresh and
+  `options(eplusr.weather_db_url = ...)` to override the index with a mirror
+  URL or local `.rds` file (#593).
+
 ## Performance
 
 * Speed up `$report_data()` for single files and sequential batches by letting
