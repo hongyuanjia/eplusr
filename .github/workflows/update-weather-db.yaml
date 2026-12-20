@@ -8,7 +8,7 @@ on:
     inputs:
       dry_run:
         type: boolean
-        description: 'Build and validate weather_db.rds without publishing to the release'
+        description: 'Build and validate weather_db.parquet without publishing to the release'
         required: false
         default: false
       force_publish:
@@ -48,6 +48,7 @@ jobs:
           packages: |
             any::cli
             any::data.table
+            any::duckdb
             any::jsonlite
             any::rvest
             any::sf
@@ -55,14 +56,14 @@ jobs:
             any::stringr
             any::xml2
 
-      - name: Build and export weather_db.rds
+      - name: Build and export weather_db.parquet
         id: build
         shell: Rscript {0}
         run: |
           source("tools/R/weather_db.R")
           res <- build_and_export_weather_db(dir_out = "dist/weather-db")
           message(sprintf(
-            "Built weather_db.rds: %d rows, %d bytes, sha256=%s",
+            "Built weather_db.parquet: %d rows, %d bytes, sha256=%s",
             res$nrow, res$bytes, res$sha256
           ))
           out <- Sys.getenv("GITHUB_OUTPUT")
@@ -74,7 +75,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          (cd dist/weather-db && sha256sum -c weather_db.rds.sha256)
+          (cd dist/weather-db && sha256sum -c weather_db.parquet.sha256)
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -97,9 +98,9 @@ jobs:
             release_exists=true
             tmp_dir=$(mktemp -d)
             if gh release download "${RELEASE_TAG}" \
-              --pattern "weather_db.rds.sha256" \
+              --pattern "weather_db.parquet.sha256" \
               --dir "${tmp_dir}" >/dev/null 2>&1; then
-              current_sha=$(awk 'NR==1 {print tolower($1)}' "${tmp_dir}/weather_db.rds.sha256")
+              current_sha=$(awk 'NR==1 {print tolower($1)}' "${tmp_dir}/weather_db.parquet.sha256")
             fi
             rm -rf "${tmp_dir}"
           fi
@@ -113,7 +114,7 @@ jobs:
           echo "current_sha=${current_sha}" >> "${GITHUB_OUTPUT}"
           echo "should_publish=${should_publish}" >> "${GITHUB_OUTPUT}"
 
-      - name: Publish weather_db.rds to stable release
+      - name: Publish weather_db.parquet to stable release
         if: ${{ inputs.dry_run != true && steps.diff.outputs.should_publish == 'true' }}
         shell: bash
         env:
@@ -132,12 +133,12 @@ jobs:
             "- **Size:** ${BUILD_BYTES} bytes" \
             '- **SHA-256:** `'"${BUILD_SHA256}"'`' \
             '' \
-            '`eplusr::download_weather()` downloads `weather_db.rds` on demand and verifies `weather_db.rds.sha256` automatically.')
+            '`eplusr::download_weather()` downloads `weather_db.parquet` on demand and verifies `weather_db.parquet.sha256` automatically.')
 
           if [ "${RELEASE_EXISTS}" = "false" ]; then
             gh release create "${RELEASE_TAG}" \
-              dist/weather-db/weather_db.rds \
-              dist/weather-db/weather_db.rds.sha256 \
+              dist/weather-db/weather_db.parquet \
+              dist/weather-db/weather_db.parquet.sha256 \
               dist/weather-db/weather_db.manifest.json \
               --target "${GITHUB_REF_NAME}" \
               --title "Weather Station Database" \
@@ -145,8 +146,8 @@ jobs:
               --latest=false
           else
             gh release upload "${RELEASE_TAG}" \
-              dist/weather-db/weather_db.rds \
-              dist/weather-db/weather_db.rds.sha256 \
+              dist/weather-db/weather_db.parquet \
+              dist/weather-db/weather_db.parquet.sha256 \
               dist/weather-db/weather_db.manifest.json \
               --clobber
             gh release edit "${RELEASE_TAG}" \

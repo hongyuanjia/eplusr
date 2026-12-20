@@ -60,7 +60,7 @@ while OneBuilding sources can only download them all through a ZIP file.
 \section{Weather station database cache}{
 
 
-The weather station index (\code{weather_db.rds}) is downloaded on demand the
+The weather station index (\code{weather_db.parquet}) is downloaded on demand the
 first time \code{download_weather()} is called and cached locally in
 \code{tools::R_user_dir("eplusr", "cache")}. When a companion \code{.sha256} checksum
 file is available alongside the index, the downloaded and cached files are
@@ -68,8 +68,8 @@ verified against it.
 
 You can refresh the cached index at any time by passing \code{update = TRUE}. For
 regional mirrors or offline environments, set
-\code{options(eplusr.weather_db_url = "<url-or-local-rds-path>")} to point to a
-mirror URL or a local \code{weather_db.rds} file.
+\code{options(eplusr.weather_db_url = "<url-or-local-parquet-path>")} to point to
+a mirror URL or a local \code{weather_db.parquet} file.
 }
 
 \examples{

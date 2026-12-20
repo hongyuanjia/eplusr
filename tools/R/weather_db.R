@@ -307,12 +307,12 @@ compute_weather_db_sha256 <- function(path) {
     )
 }
 
-# Export standalone weather_db.rds, GNU sha256sum sidecar, and JSON manifest
+# Export standalone weather_db.parquet, GNU sha256sum sidecar, and JSON manifest
 export_weather_db <- function(
     db,
     dir = ".",
-    filename = "weather_db.rds",
-    compress = "xz"
+    filename = "weather_db.parquet",
+    compression = "zstd"
 ) {
     if (!is.data.frame(db) || !nrow(db)) {
         stop(
@@ -334,23 +334,40 @@ export_weather_db <- function(
     }
 
     dt <- data.table::as.data.table(db)[, WEATHER_DB_COLUMNS, with = FALSE]
-    path_rds <- file.path(dir, filename)
-    saveRDS(dt, file = path_rds, compress = compress, version = 2L)
+    path_parquet <- file.path(dir, filename)
+    con <- duckdb::dbConnect(
+        suppressMessages(duckdb::duckdb()),
+        dbdir = ":memory:"
+    )
+    on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+    duckdb::duckdb_register(con, "weather_db", dt)
+    path_q <- duckdb::dbQuoteLiteral(
+        con,
+        normalizePath(path_parquet, winslash = "/", mustWork = FALSE)
+    )
+    duckdb::sql_exec(
+        sprintf(
+            "COPY weather_db TO %s (FORMAT PARQUET, COMPRESSION %s)",
+            path_q,
+            toupper(compression)
+        ),
+        conn = con
+    )
 
-    sha256 <- compute_weather_db_sha256(path_rds)
-    path_sha <- paste0(path_rds, ".sha256")
+    sha256 <- compute_weather_db_sha256(path_parquet)
+    path_sha <- paste0(path_parquet, ".sha256")
     writeLines(
-        sprintf("%s  %s", sha256, basename(path_rds)),
+        sprintf("%s  %s", sha256, basename(path_parquet)),
         path_sha,
         useBytes = TRUE
     )
 
     provider_counts <- as.list(table(dt$provider))
     manifest <- list(
-        file = basename(path_rds),
+        file = basename(path_parquet),
         sha256 = sha256,
         sha256_file = basename(path_sha),
-        bytes = as.numeric(file.info(path_rds)$size),
+        bytes = as.numeric(file.info(path_parquet)$size),
         nrow = nrow(dt),
         providers = provider_counts,
         updated_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
@@ -364,7 +381,7 @@ export_weather_db <- function(
     )
 
     invisible(list(
-        rds = normalizePath(path_rds, mustWork = TRUE),
+        parquet = normalizePath(path_parquet, mustWork = TRUE),
         sha256_file = normalizePath(path_sha, mustWork = TRUE),
         manifest = normalizePath(path_manifest, mustWork = TRUE),
         sha256 = sha256,
@@ -420,13 +437,13 @@ build_weather_db <- function(
     db
 }
 
-# Build upstream weather catalog and export standalone RDS + SHA-256 + manifest
+# Build upstream weather catalog and export standalone Parquet + SHA-256 + manifest
 build_and_export_weather_db <- function(
     dir_out,
     eplus_src = NULL,
     dir_work = tempfile("weather_db_build_"),
-    filename = "weather_db.rds",
-    compress = "xz",
+    filename = "weather_db.parquet",
+    compression = "zstd",
     min_rows = 10000L
 ) {
     on.exit(
@@ -448,6 +465,6 @@ build_and_export_weather_db <- function(
         db,
         dir = dir_out,
         filename = filename,
-        compress = compress
+        compression = compression
     )
 }

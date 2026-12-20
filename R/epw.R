@@ -2660,7 +2660,7 @@ format.Epw <- function(x, ...) {
 # Weather station database cache & loader {{{
 WEATHER_DB_DEFAULT_URL <- paste0(
     "https://github.com/hongyuanjia/eplusr/releases/download/",
-    "weather-db/weather_db.rds"
+    "weather-db/weather_db.parquet"
 )
 
 WEATHER_DB_REQUIRED_COLS <- c(
@@ -2684,9 +2684,9 @@ weather_db__cache_dir <- function() {
     tools::R_user_dir("eplusr", "cache")
 }
 
-# Return the cached weather_db.rds file path.
+# Return the cached weather_db.parquet file path.
 weather_db__cache_path <- function() {
-    file.path(weather_db__cache_dir(), "weather_db.rds")
+    file.path(weather_db__cache_dir(), "weather_db.parquet")
 }
 
 # Return the cached companion SHA-256 sidecar path.
@@ -2709,7 +2709,7 @@ weather_db__resolve_url <- function() {
         cli::cli_abort(
             c(
                 "Invalid {.code options(eplusr.weather_db_url = ...)} setting.",
-                "i" = "Provide a non-empty character string pointing to a remote {.file weather_db.rds} URL or a local file path, or set it to {.code NULL} to use the default index."
+                "i" = "Provide a non-empty character string pointing to a remote {.file weather_db.parquet} URL or a local file path, or set it to {.code NULL} to use the default index."
             ),
             class = condition_classes("error", "weather_db_url"),
             call = NULL
@@ -2759,7 +2759,7 @@ weather_db__parse_sha256 <- function(path) {
     tolower(token)
 }
 
-# Verify a weather database RDS file against its companion SHA-256 checksum file.
+# Verify a weather database Parquet file against its companion SHA-256 checksum file.
 weather_db__verify_sha256 <- function(file_path, sha_path, source_label) {
     expected <- weather_db__parse_sha256(sha_path)
     if (is.na(expected)) {
@@ -2829,14 +2829,27 @@ weather_db__validate <- function(obj, source_label) {
             call = NULL
         )
     }
-    # as.data.table() returns a fresh data.table with valid selfref without double-copying readRDS() output.
-    data.table::as.data.table(obj)
+    data.table::setDT(obj)
 }
 
-# Read and validate a weather_db.rds file from disk.
-weather_db__read_rds <- function(path, source_label) {
+# Read and validate a weather_db.parquet file from disk via DuckDB.
+weather_db__read_parquet <- function(path, source_label) {
     obj <- tryCatch(
-        readRDS(path),
+        {
+            con <- duckdb::dbConnect(
+                suppressMessages(duckdb::duckdb()),
+                dbdir = ":memory:"
+            )
+            on.exit(duckdb::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+            path_q <- duckdb::dbQuoteLiteral(
+                con,
+                normalizePath(path, winslash = "/", mustWork = TRUE)
+            )
+            duckdb::sql_query(
+                paste0("SELECT * FROM read_parquet(", path_q, ")"),
+                conn = con
+            )
+        },
         error = function(e) {
             cli::cli_abort(
                 c(
@@ -2864,12 +2877,12 @@ weather_db__read_local <- function(path) {
             call = NULL
         )
     }
-    # Verify companion checksum file whenever present alongside the local RDS.
+    # Verify companion checksum file whenever present alongside the local Parquet file.
     sha_path <- paste0(path, ".sha256")
     if (file.exists(sha_path) && !dir.exists(sha_path)) {
         weather_db__verify_sha256(path, sha_path, path)
     }
-    weather_db__read_rds(path, path)
+    weather_db__read_parquet(path, path)
 }
 
 # Download a URL to a destination file while capturing warnings/errors cleanly.
@@ -2928,10 +2941,14 @@ weather_db__fetch <- function(url, cache_path, cache_sha_path) {
     }
 
     # Stage downloads in the cache directory so replacement stays atomic.
-    tmp_rds <- tempfile("weather_db_", tmpdir = cache_dir, fileext = ".rds")
-    tmp_sha <- paste0(tmp_rds, ".sha256")
+    tmp_db <- tempfile(
+        "weather_db_",
+        tmpdir = cache_dir,
+        fileext = ".parquet"
+    )
+    tmp_sha <- paste0(tmp_db, ".sha256")
     on.exit(
-        unlink(c(tmp_rds, tmp_sha), force = TRUE, expand = FALSE),
+        unlink(c(tmp_db, tmp_sha), force = TRUE, expand = FALSE),
         add = TRUE
     )
 
@@ -2940,7 +2957,7 @@ weather_db__fetch <- function(url, cache_path, cache_sha_path) {
         surround(url),
         "..."
     )
-    dl <- weather_db__download_file(url, tmp_rds, quiet = !in_verbose())
+    dl <- weather_db__download_file(url, tmp_db, quiet = !in_verbose())
     if (!dl$ok) {
         if (file.exists(cache_path)) {
             cli::cli_abort(
@@ -2959,7 +2976,7 @@ weather_db__fetch <- function(url, cache_path, cache_sha_path) {
                 "Failed to download the weather station database from {.url {url}}, and no cached copy exists at {.path {cache_path}}.",
                 "x" = "Download error: {dl$error}",
                 "i" = "Check your internet connection or proxy settings and try again.",
-                "i" = "For restricted networks or offline use, set {.code options(eplusr.weather_db_url = \"<mirror-url-or-local-path>\")} to a regional mirror URL or a local {.file weather_db.rds} file."
+                "i" = "For restricted networks or offline use, set {.code options(eplusr.weather_db_url = \"<mirror-url-or-local-path>\")} to a regional mirror URL or a local {.file weather_db.parquet} file."
             ),
             class = condition_classes("error", "weather_db_download"),
             call = NULL
@@ -2971,7 +2988,7 @@ weather_db__fetch <- function(url, cache_path, cache_sha_path) {
     sha_dl <- weather_db__download_file(sha_url, tmp_sha, quiet = TRUE)
     has_sha <- isTRUE(sha_dl$ok)
     if (has_sha) {
-        weather_db__verify_sha256(tmp_rds, tmp_sha, url)
+        weather_db__verify_sha256(tmp_db, tmp_sha, url)
     } else {
         verbose_info(
             "No SHA-256 checksum file found at ",
@@ -2980,10 +2997,10 @@ weather_db__fetch <- function(url, cache_path, cache_sha_path) {
         )
     }
 
-    # Validate the downloaded RDS structure before replacing any existing cache.
-    db <- weather_db__read_rds(tmp_rds, url)
+    # Validate the downloaded Parquet structure before replacing any existing cache.
+    db <- weather_db__read_parquet(tmp_db, url)
 
-    weather_db__move_file(tmp_rds, cache_path)
+    weather_db__move_file(tmp_db, cache_path)
     if (has_sha) {
         weather_db__move_file(tmp_sha, cache_sha_path)
     } else if (file.exists(cache_sha_path)) {
@@ -3016,7 +3033,7 @@ weather_db__load <- function(update = FALSE) {
                         cache_path
                     )
                 }
-                weather_db__read_rds(cache_path, cache_path)
+                weather_db__read_parquet(cache_path, cache_path)
             },
             error = function(e) {
                 warn(
@@ -3058,7 +3075,7 @@ weather_db__load <- function(update = FALSE) {
 #'
 #' @section Weather station database cache:
 #'
-#' The weather station index (`weather_db.rds`) is downloaded on demand the
+#' The weather station index (`weather_db.parquet`) is downloaded on demand the
 #' first time `download_weather()` is called and cached locally in
 #' `tools::R_user_dir("eplusr", "cache")`. When a companion `.sha256` checksum
 #' file is available alongside the index, the downloaded and cached files are
@@ -3066,8 +3083,8 @@ weather_db__load <- function(update = FALSE) {
 #'
 #' You can refresh the cached index at any time by passing `update = TRUE`. For
 #' regional mirrors or offline environments, set
-#' `options(eplusr.weather_db_url = "<url-or-local-rds-path>")` to point to a
-#' mirror URL or a local `weather_db.rds` file.
+#' `options(eplusr.weather_db_url = "<url-or-local-parquet-path>")` to point to
+#' a mirror URL or a local `weather_db.parquet` file.
 #'
 #' @param pattern A regular expression used to search locations, e.g. `"los
 #'     angeles.*tmy3"`. The search is case-insensitive.
