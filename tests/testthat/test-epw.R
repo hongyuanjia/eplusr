@@ -985,21 +985,7 @@ test_that("EPW header cache invalidation, clone isolation (data + units + cache)
 })
 
 # WEATHER_DB OFFLOAD & CACHE {{{
-test_that("WEATHER_DB is offloaded from sysdata.rda while OUTPUT_VARS and REPORTVAR_RULES remain", {
-    ns <- asNamespace("eplusr")
-    expect_false(exists("WEATHER_DB", envir = ns, inherits = FALSE))
-    expect_true(exists("OUTPUT_VARS", envir = ns, inherits = FALSE))
-    expect_true(exists("REPORTVAR_RULES", envir = ns, inherits = FALSE))
-})
-
-test_that("download_weather() caches remote weather_db.rds, verifies SHA-256, and refreshes on update = TRUE", {
-    work_dir <- withr::local_tempdir()
-    cache_root <- file.path(work_dir, "cache")
-    remote_dir <- file.path(work_dir, "remote")
-    out_dir <- file.path(work_dir, "out")
-    dir.create(remote_dir, recursive = TRUE, showWarnings = FALSE)
-    dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-
+describe("download_weather() weather station database offload and cache", {
     to_file_url <- function(path) {
         norm <- normalizePath(path, winslash = "/", mustWork = TRUE)
         if (startsWith(norm, "/")) {
@@ -1009,23 +995,32 @@ test_that("download_weather() caches remote weather_db.rds, verifies SHA-256, an
         }
     }
 
-    make_weather_db <- function(titles, epw_urls, zip_urls) {
-        data.table::data.table(
+    make_weather_db <- function(
+        titles,
+        epw_urls,
+        zip_urls = epw_urls,
+        include_wmo_region = TRUE
+    ) {
+        n <- length(titles)
+        dt <- data.table::data.table(
             title = titles,
             location = titles,
-            state_province = rep("CA", length(titles)),
-            country = rep("United States", length(titles)),
-            wmo_region = rep(4L, length(titles)),
-            wmo_number = rep("724940", length(titles)),
-            source_type = rep("TMY3", length(titles)),
-            longitude = rep(-122.4, length(titles)),
-            latitude = rep(37.6, length(titles)),
+            state_province = rep("CA", n),
+            country = rep("United States", n),
+            wmo_number = rep("724940", n),
+            source_type = rep("TMY3", n),
+            longitude = rep(-122.4, n),
+            latitude = rep(37.6, n),
             epw_url = epw_urls,
             ddy_url = epw_urls,
             stat_url = epw_urls,
             zip_url = zip_urls,
-            provider = rep("EnergyPlus.net", length(titles))
+            provider = rep("EnergyPlus.net", n)
         )
+        if (include_wmo_region) {
+            data.table::set(dt, NULL, "wmo_region", rep(4L, n))
+        }
+        dt
     }
 
     sha256_of <- function(path) {
@@ -1038,414 +1033,406 @@ test_that("download_weather() caches remote weather_db.rds, verifies SHA-256, an
         }
     }
 
-    # Prepare dummy EPW files and version-1 weather DB with valid SHA-256 sidecar
-    epw_sf <- file.path(remote_dir, "sf.epw")
-    epw_tokyo <- file.path(remote_dir, "tokyo.epw")
-    writeLines("EPW-SF-DATA", epw_sf)
-    writeLines("EPW-TOKYO-DATA", epw_tokyo)
+    test_that("WEATHER_DB is offloaded from sysdata.rda while OUTPUT_VARS and REPORTVAR_RULES remain", {
+        ns <- asNamespace("eplusr")
+        expect_false(exists("WEATHER_DB", envir = ns, inherits = FALSE))
+        expect_true(exists("OUTPUT_VARS", envir = ns, inherits = FALSE))
+        expect_true(exists("REPORTVAR_RULES", envir = ns, inherits = FALSE))
+    })
 
-    rds_path <- file.path(remote_dir, "weather_db.rds")
-    sha_path <- paste0(rds_path, ".sha256")
-    db_v1 <- make_weather_db(
-        "USA_CA_San.Francisco.Intl.AP.724940_TMY3",
-        to_file_url(epw_sf),
-        to_file_url(epw_sf)
-    )
-    saveRDS(db_v1, rds_path, compress = "xz", version = 2L)
-    writeLines(sprintf("%s  weather_db.rds", sha256_of(rds_path)), sha_path)
+    test_that("download_weather() caches remote weather_db.rds, verifies SHA-256, and refreshes on update = TRUE", {
+        work_dir <- withr::local_tempdir()
+        cache_root <- file.path(work_dir, "cache")
+        remote_dir <- file.path(work_dir, "remote")
+        out_dir <- file.path(work_dir, "out")
+        dir.create(remote_dir, recursive = TRUE, showWarnings = FALSE)
+        dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
-    withr::local_envvar(R_USER_CACHE_DIR = cache_root)
-    withr::local_options(eplusr.weather_db_url = to_file_url(rds_path))
+        # Prepare dummy EPW files and version-1 weather DB with valid SHA-256 sidecar
+        epw_sf <- file.path(remote_dir, "sf.epw")
+        epw_tokyo <- file.path(remote_dir, "tokyo.epw")
+        writeLines("EPW-SF-DATA", epw_sf)
+        writeLines("EPW-TOKYO-DATA", epw_tokyo)
 
-    # Cold cache downloads index, caches RDS + SHA-256, and downloads weather file
-    dl_sf <- download_weather(
-        "San.Francisco.*TMY3",
-        filename = "sf_local",
-        dir = out_dir,
-        type = "epw",
-        ask = FALSE
-    )
-    expect_identical(readLines(dl_sf), "EPW-SF-DATA")
+        rds_path <- file.path(remote_dir, "weather_db.rds")
+        sha_path <- paste0(rds_path, ".sha256")
+        db_v1 <- make_weather_db(
+            "USA_CA_San.Francisco.Intl.AP.724940_TMY3",
+            to_file_url(epw_sf)
+        )
+        saveRDS(db_v1, rds_path, compress = "xz", version = 2L)
+        writeLines(sprintf("%s  weather_db.rds", sha256_of(rds_path)), sha_path)
 
-    # Legacy 6-argument positional call remains backward compatible
-    dl_pos <- download_weather(
-        "San.Francisco.*TMY3",
-        "sf_pos",
-        out_dir,
-        "epw",
-        FALSE,
-        3
-    )
-    expect_identical(readLines(dl_pos), "EPW-SF-DATA")
+        withr::local_envvar(R_USER_CACHE_DIR = cache_root)
+        withr::local_options(eplusr.weather_db_url = to_file_url(rds_path))
 
-    cache_rds <- file.path(
-        tools::R_user_dir("eplusr", "cache"),
-        "weather_db.rds"
-    )
-    cache_sha <- paste0(cache_rds, ".sha256")
-    expect_true(file.exists(cache_rds))
-    expect_true(file.exists(cache_sha))
-
-    # Offline reuse: unreachable URL still succeeds from cache when update = FALSE
-    missing_url <- paste0(
-        to_file_url(remote_dir),
-        "/does-not-exist-weather_db.rds"
-    )
-    withr::with_options(list(eplusr.weather_db_url = missing_url), {
-        dl_cached <- download_weather(
+        # Cold cache downloads index, caches RDS + SHA-256, and downloads weather file
+        dl_sf <- download_weather(
             "San.Francisco.*TMY3",
-            filename = "sf_cached",
+            filename = "sf_local",
+            dir = out_dir,
+            type = "epw",
+            ask = FALSE
+        )
+        expect_identical(readLines(dl_sf), "EPW-SF-DATA")
+
+        # Legacy 6-argument positional call remains backward compatible
+        dl_pos <- download_weather(
+            "San.Francisco.*TMY3",
+            "sf_pos",
+            out_dir,
+            "epw",
+            FALSE,
+            3
+        )
+        expect_identical(readLines(dl_pos), "EPW-SF-DATA")
+
+        cache_rds <- file.path(
+            tools::R_user_dir("eplusr", "cache"),
+            "weather_db.rds"
+        )
+        cache_sha <- paste0(cache_rds, ".sha256")
+        expect_true(file.exists(cache_rds))
+        expect_true(file.exists(cache_sha))
+
+        # Offline reuse: unreachable URL still succeeds from cache when update = FALSE
+        missing_url <- paste0(
+            to_file_url(remote_dir),
+            "/does-not-exist-weather_db.rds"
+        )
+        withr::with_options(list(eplusr.weather_db_url = missing_url), {
+            dl_cached <- download_weather(
+                "San.Francisco.*TMY3",
+                filename = "sf_cached",
+                dir = out_dir,
+                type = "epw",
+                ask = FALSE,
+                update = FALSE
+            )
+            expect_identical(readLines(dl_cached), "EPW-SF-DATA")
+
+            # Explicit refresh failure leaves existing cache intact
+            err_dl <- expect_error(
+                download_weather(
+                    "San.Francisco.*TMY3",
+                    ask = FALSE,
+                    update = TRUE
+                ),
+                class = "eplusr_error_weather_db_download"
+            )
+            expect_null(conditionCall(err_dl))
+            expect_true(file.exists(cache_rds))
+        })
+
+        # Refresh failure on remote checksum or schema leaves existing v1 cache intact
+        bad_schema_rds <- file.path(remote_dir, "bad_schema_weather_db.rds")
+        bad_schema_sha <- paste0(bad_schema_rds, ".sha256")
+        saveRDS(db_v1[0L], bad_schema_rds, compress = "xz", version = 2L)
+        writeLines(
+            sprintf("%s  bad_schema_weather_db.rds", sha256_of(bad_schema_rds)),
+            bad_schema_sha
+        )
+
+        bad_sha_rds <- file.path(remote_dir, "bad_sha_weather_db.rds")
+        bad_sha_file <- paste0(bad_sha_rds, ".sha256")
+        saveRDS(db_v1, bad_sha_rds, compress = "xz", version = 2L)
+        writeLines(strrep("0", 64L), bad_sha_file)
+
+        withr::with_options(
+            list(eplusr.weather_db_url = to_file_url(bad_sha_rds)),
+            {
+                expect_error(
+                    download_weather(
+                        "San.Francisco.*TMY3",
+                        ask = FALSE,
+                        update = TRUE
+                    ),
+                    class = "eplusr_error_weather_db_checksum"
+                )
+                dl_after_bad_sha <- download_weather(
+                    "San.Francisco.*TMY3",
+                    filename = "sf_after_bad_sha",
+                    dir = out_dir,
+                    type = "epw",
+                    ask = FALSE,
+                    update = FALSE
+                )
+                expect_identical(readLines(dl_after_bad_sha), "EPW-SF-DATA")
+            }
+        )
+
+        withr::with_options(
+            list(eplusr.weather_db_url = to_file_url(bad_schema_rds)),
+            {
+                expect_error(
+                    download_weather(
+                        "San.Francisco.*TMY3",
+                        ask = FALSE,
+                        update = TRUE
+                    ),
+                    class = "eplusr_error_weather_db_invalid"
+                )
+                dl_after_bad_schema <- download_weather(
+                    "San.Francisco.*TMY3",
+                    filename = "sf_after_bad_schema",
+                    dir = out_dir,
+                    type = "epw",
+                    ask = FALSE,
+                    update = FALSE
+                )
+                expect_identical(readLines(dl_after_bad_schema), "EPW-SF-DATA")
+            }
+        )
+
+        # Publish version-2 index with plain 64-hex SHA-256 (no filename suffix);
+        # update = FALSE stays cached, update = TRUE refreshes
+        db_v2 <- make_weather_db(
+            c(
+                "USA_CA_San.Francisco.Intl.AP.724940_TMY3",
+                "JPN_Tokyo.476620_TMY3"
+            ),
+            c(to_file_url(epw_sf), to_file_url(epw_tokyo))
+        )
+        saveRDS(db_v2, rds_path, compress = "xz", version = 2L)
+        writeLines(toupper(sha256_of(rds_path)), sha_path)
+
+        expect_null(download_weather("JPN_Tokyo", ask = FALSE, update = FALSE))
+
+        dl_tokyo <- download_weather(
+            "JPN_Tokyo",
+            filename = "tokyo_local",
             dir = out_dir,
             type = "epw",
             ask = FALSE,
-            update = FALSE
-        )
-        expect_identical(readLines(dl_cached), "EPW-SF-DATA")
-
-        # Explicit refresh failure leaves existing cache intact
-        expect_error(
-            download_weather("San.Francisco.*TMY3", ask = FALSE, update = TRUE),
-            class = "eplusr_error_weather_db_download"
-        )
-        expect_true(file.exists(cache_rds))
-    })
-
-    # Refresh failure on remote checksum or schema leaves existing v1 cache intact
-    bad_schema_rds <- file.path(remote_dir, "bad_schema_weather_db.rds")
-    bad_schema_sha <- paste0(bad_schema_rds, ".sha256")
-    saveRDS(db_v1[0L], bad_schema_rds, compress = "xz", version = 2L)
-    writeLines(
-        sprintf("%s  bad_schema_weather_db.rds", sha256_of(bad_schema_rds)),
-        bad_schema_sha
-    )
-
-    bad_sha_rds <- file.path(remote_dir, "bad_sha_weather_db.rds")
-    bad_sha_file <- paste0(bad_sha_rds, ".sha256")
-    saveRDS(db_v1, bad_sha_rds, compress = "xz", version = 2L)
-    writeLines(strrep("0", 64L), bad_sha_file)
-
-    withr::with_options(
-        list(eplusr.weather_db_url = to_file_url(bad_sha_rds)),
-        {
-            expect_error(
-                download_weather(
-                    "San.Francisco.*TMY3",
-                    ask = FALSE,
-                    update = TRUE
-                ),
-                class = "eplusr_error_weather_db_checksum"
-            )
-            dl_after_bad_sha <- download_weather(
-                "San.Francisco.*TMY3",
-                filename = "sf_after_bad_sha",
-                dir = out_dir,
-                type = "epw",
-                ask = FALSE,
-                update = FALSE
-            )
-            expect_identical(readLines(dl_after_bad_sha), "EPW-SF-DATA")
-        }
-    )
-
-    withr::with_options(
-        list(eplusr.weather_db_url = to_file_url(bad_schema_rds)),
-        {
-            expect_error(
-                download_weather(
-                    "San.Francisco.*TMY3",
-                    ask = FALSE,
-                    update = TRUE
-                ),
-                class = "eplusr_error_weather_db_invalid"
-            )
-            dl_after_bad_schema <- download_weather(
-                "San.Francisco.*TMY3",
-                filename = "sf_after_bad_schema",
-                dir = out_dir,
-                type = "epw",
-                ask = FALSE,
-                update = FALSE
-            )
-            expect_identical(readLines(dl_after_bad_schema), "EPW-SF-DATA")
-        }
-    )
-
-    # Publish version-2 index with plain 64-hex SHA-256 (no filename suffix);
-    # update = FALSE stays cached, update = TRUE refreshes
-    db_v2 <- make_weather_db(
-        c("USA_CA_San.Francisco.Intl.AP.724940_TMY3", "JPN_Tokyo.476620_TMY3"),
-        c(to_file_url(epw_sf), to_file_url(epw_tokyo)),
-        c(to_file_url(epw_sf), to_file_url(epw_tokyo))
-    )
-    saveRDS(db_v2, rds_path, compress = "xz", version = 2L)
-    writeLines(toupper(sha256_of(rds_path)), sha_path)
-
-    expect_null(download_weather("JPN_Tokyo", ask = FALSE, update = FALSE))
-
-    dl_tokyo <- download_weather(
-        "JPN_Tokyo",
-        filename = "tokyo_local",
-        dir = out_dir,
-        type = "epw",
-        ask = FALSE,
-        update = TRUE
-    )
-    expect_identical(readLines(dl_tokyo), "EPW-TOKYO-DATA")
-    expect_true(file.exists(cache_sha))
-
-    # Refreshing from a remote source without a .sha256 removes the stale cached sidecar
-    unlink(sha_path, force = TRUE, expand = FALSE)
-    saveRDS(db_v1, rds_path, compress = "xz", version = 2L)
-    expect_null(download_weather("JPN_Tokyo", ask = FALSE, update = TRUE))
-    expect_false(file.exists(cache_sha))
-    expect_silent(expect_null(download_weather(
-        "JPN_Tokyo",
-        ask = FALSE,
-        update = FALSE
-    )))
-})
-
-test_that("download_weather() supports local weather_db.rds path overrides and enforces SHA-256", {
-    work_dir <- withr::local_tempdir()
-    cache_root <- file.path(work_dir, "cache")
-    out_dir <- file.path(work_dir, "out")
-    dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-
-    epw_path <- file.path(work_dir, "sample.epw")
-    writeLines("EPW-LOCAL-OVERRIDE", epw_path)
-    norm_epw <- normalizePath(epw_path, winslash = "/", mustWork = TRUE)
-    epw_url <- if (startsWith(norm_epw, "/")) {
-        paste0("file://", norm_epw)
-    } else {
-        paste0("file:///", norm_epw)
-    }
-
-    db <- data.table::data.table(
-        title = "CHN_Beijing.545110_CSWD",
-        location = "Beijing",
-        state_province = "Beijing",
-        country = "China",
-        wmo_region = 2L,
-        wmo_number = "545110",
-        source_type = "CSWD",
-        longitude = 116.47,
-        latitude = 39.8,
-        epw_url = epw_url,
-        ddy_url = epw_url,
-        stat_url = epw_url,
-        zip_url = epw_url,
-        provider = "EnergyPlus.net"
-    )
-
-    local_rds <- file.path(work_dir, "local_weather_db.rds")
-    saveRDS(db, local_rds, compress = "xz", version = 2L)
-
-    withr::local_envvar(R_USER_CACHE_DIR = cache_root)
-    withr::local_options(eplusr.weather_db_url = local_rds)
-
-    # Local file override works directly without populating remote cache
-    dl <- download_weather(
-        "Beijing.*CSWD",
-        filename = "bj",
-        dir = out_dir,
-        type = "epw",
-        ask = FALSE
-    )
-    expect_identical(readLines(dl), "EPW-LOCAL-OVERRIDE")
-    expect_false(file.exists(file.path(
-        tools::R_user_dir("eplusr", "cache"),
-        "weather_db.rds"
-    )))
-
-    sha256_of <- function(path) {
-        if (
-            exists("sha256sum", envir = asNamespace("tools"), inherits = FALSE)
-        ) {
-            unname(get("sha256sum", envir = asNamespace("tools"))(path))
-        } else {
-            unname(cli::hash_file_sha256(path))
-        }
-    }
-
-    # Companion plain 64-hex .sha256 verifies and reads directly without populating remote cache
-    local_sha <- paste0(local_rds, ".sha256")
-    writeLines(sha256_of(local_rds), local_sha)
-    dl_plain_sha <- download_weather(
-        "Beijing.*CSWD",
-        filename = "bj_sha",
-        dir = out_dir,
-        type = "epw",
-        ask = FALSE
-    )
-    expect_identical(readLines(dl_plain_sha), "EPW-LOCAL-OVERRIDE")
-    expect_false(file.exists(file.path(
-        tools::R_user_dir("eplusr", "cache"),
-        "weather_db.rds"
-    )))
-
-    # Companion .sha256 mismatch aborts cleanly
-    writeLines(paste0(strrep("0", 64L), "  local_weather_db.rds"), local_sha)
-    expect_error(
-        download_weather("Beijing.*CSWD", ask = FALSE),
-        class = "eplusr_error_weather_db_checksum"
-    )
-
-    # Missing local override path or directory gives an actionable error
-    withr::with_options(
-        list(eplusr.weather_db_url = file.path(work_dir, "missing.rds")),
-        {
-            expect_error(
-                download_weather("Beijing.*CSWD", ask = FALSE),
-                class = "eplusr_error_weather_db_not_found"
-            )
-        }
-    )
-    withr::with_options(
-        list(eplusr.weather_db_url = work_dir),
-        {
-            expect_error(
-                download_weather("Beijing.*CSWD", ask = FALSE),
-                class = "eplusr_error_weather_db_not_found"
-            )
-        }
-    )
-})
-
-test_that("download_weather() handles checksum errors, missing sidecars, corrupt caches, and offline cold misses", {
-    work_dir <- withr::local_tempdir()
-    cache_root <- file.path(work_dir, "cache")
-    remote_dir <- file.path(work_dir, "remote")
-    dir.create(remote_dir, recursive = TRUE, showWarnings = FALSE)
-
-    norm_remote <- normalizePath(remote_dir, winslash = "/", mustWork = TRUE)
-    remote_base <- if (startsWith(norm_remote, "/")) {
-        paste0("file://", norm_remote)
-    } else {
-        paste0("file:///", norm_remote)
-    }
-
-    db <- data.table::data.table(
-        title = "USA_NY_New.York.725033_TMY3",
-        location = "New York",
-        state_province = "NY",
-        country = "United States",
-        wmo_region = 4L,
-        wmo_number = "725033",
-        source_type = "TMY3",
-        longitude = -73.9,
-        latitude = 40.7,
-        epw_url = "https://example.invalid/ny.epw",
-        ddy_url = "https://example.invalid/ny.ddy",
-        stat_url = "https://example.invalid/ny.stat",
-        zip_url = "https://example.invalid/ny.zip",
-        provider = "EnergyPlus.net"
-    )
-
-    rds_path <- file.path(remote_dir, "weather_db.rds")
-    sha_path <- paste0(rds_path, ".sha256")
-    rds_url <- paste0(remote_base, "/weather_db.rds")
-    saveRDS(db, rds_path, compress = "xz", version = 2L)
-
-    withr::local_envvar(R_USER_CACHE_DIR = cache_root)
-
-    # Offline cold miss reports actionable error mentioning URL option and cache path
-    withr::with_options(
-        list(
-            eplusr.weather_db_url = paste0(remote_base, "/offline_missing.rds")
-        ),
-        {
-            expect_error(
-                download_weather("New.York", ask = FALSE),
-                regexp = "eplusr\\.weather_db_url",
-                class = "eplusr_error_weather_db_download"
-            )
-        }
-    )
-
-    # Invalid eplusr.weather_db_url option value aborts cleanly
-    withr::with_options(list(eplusr.weather_db_url = ""), {
-        expect_error(
-            download_weather("New.York", ask = FALSE),
-            class = "eplusr_error_weather_db_url"
-        )
-    })
-
-    # Remote mismatching SHA-256 aborts and does not poison the cache
-    writeLines(paste0(strrep("f", 64L), "  weather_db.rds"), sha_path)
-    cache_rds <- file.path(
-        tools::R_user_dir("eplusr", "cache"),
-        "weather_db.rds"
-    )
-    withr::with_options(list(eplusr.weather_db_url = rds_url), {
-        expect_error(
-            download_weather("New.York", ask = FALSE),
-            class = "eplusr_error_weather_db_checksum"
-        )
-        expect_false(file.exists(cache_rds))
-
-        # Malformed SHA-256 sidecar also aborts cleanly
-        writeLines("not-a-valid-sha256", sha_path)
-        expect_error(
-            download_weather("New.York", ask = FALSE),
-            class = "eplusr_error_weather_db_checksum"
-        )
-        expect_false(file.exists(cache_rds))
-
-        # Mirror without .sha256 sidecar succeeds gracefully and caches weather_db.rds
-        unlink(sha_path, force = TRUE, expand = FALSE)
-        expect_null(download_weather("NO_MATCH_STATION", ask = FALSE))
-        expect_true(file.exists(cache_rds))
-
-        # Corrupted cached RDS warns and self-heals by re-downloading from source URL
-        writeLines("corrupt-rds-bytes", cache_rds)
-        expect_warning(
-            expect_null(download_weather("NO_MATCH_STATION", ask = FALSE)),
-            class = "eplusr_warning_weather_db_cache_corrupt"
-        )
-        expect_identical(nrow(readRDS(cache_rds)), 1L)
-
-        # Corrupted cached .sha256 sidecar also warns and self-heals from valid remote source
-        sha256_of <- function(path) {
-            if (
-                exists(
-                    "sha256sum",
-                    envir = asNamespace("tools"),
-                    inherits = FALSE
-                )
-            ) {
-                unname(get("sha256sum", envir = asNamespace("tools"))(path))
-            } else {
-                unname(cli::hash_file_sha256(path))
-            }
-        }
-        writeLines(sprintf("%s  weather_db.rds", sha256_of(rds_path)), sha_path)
-        expect_null(download_weather(
-            "NO_MATCH_STATION",
-            ask = FALSE,
             update = TRUE
-        ))
-        cache_sha <- paste0(cache_rds, ".sha256")
+        )
+        expect_identical(readLines(dl_tokyo), "EPW-TOKYO-DATA")
         expect_true(file.exists(cache_sha))
 
-        writeLines("corrupt-sha256", cache_sha)
-        expect_warning(
-            expect_null(download_weather("NO_MATCH_STATION", ask = FALSE)),
-            class = "eplusr_warning_weather_db_cache_corrupt"
-        )
+        # Refreshing from a remote source without a .sha256 removes the stale cached sidecar
+        unlink(sha_path, force = TRUE, expand = FALSE)
+        saveRDS(db_v1, rds_path, compress = "xz", version = 2L)
+        expect_null(download_weather("JPN_Tokyo", ask = FALSE, update = TRUE))
+        expect_false(file.exists(cache_sha))
         expect_silent(expect_null(download_weather(
-            "NO_MATCH_STATION",
-            ask = FALSE
+            "JPN_Tokyo",
+            ask = FALSE,
+            update = FALSE
         )))
     })
 
-    # Invalid RDS schema aborts cleanly
-    bad_rds <- file.path(work_dir, "bad_schema.rds")
-    saveRDS(data.frame(title = "only_one_col"), bad_rds)
-    withr::with_options(list(eplusr.weather_db_url = bad_rds), {
-        expect_error(
-            download_weather("only_one_col", ask = FALSE),
-            class = "eplusr_error_weather_db_invalid"
+    test_that("download_weather() supports local weather_db.rds path overrides and enforces SHA-256", {
+        work_dir <- withr::local_tempdir()
+        cache_root <- file.path(work_dir, "cache")
+        out_dir <- file.path(work_dir, "out")
+        dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+
+        epw_path <- file.path(work_dir, "sample.epw")
+        writeLines("EPW-LOCAL-OVERRIDE", epw_path)
+        epw_url <- to_file_url(epw_path)
+
+        db <- make_weather_db("CHN_Beijing.545110_CSWD", epw_url)
+        local_rds <- file.path(work_dir, "local_weather_db.rds")
+        saveRDS(db, local_rds, compress = "xz", version = 2L)
+
+        withr::local_envvar(R_USER_CACHE_DIR = cache_root)
+        withr::local_options(eplusr.weather_db_url = local_rds)
+
+        # Local file override works directly without populating remote cache
+        dl <- download_weather(
+            "Beijing.*CSWD",
+            filename = "bj",
+            dir = out_dir,
+            type = "epw",
+            ask = FALSE
         )
+        expect_identical(readLines(dl), "EPW-LOCAL-OVERRIDE")
+        expect_false(file.exists(file.path(
+            tools::R_user_dir("eplusr", "cache"),
+            "weather_db.rds"
+        )))
+
+        # Custom 13-column local weather_db.rds (without optional wmo_region) succeeds cleanly
+        db_13 <- make_weather_db(
+            "CHN_Beijing.545110_CSWD",
+            epw_url,
+            include_wmo_region = FALSE
+        )
+        local_rds_13 <- file.path(work_dir, "local_weather_db_13.rds")
+        saveRDS(db_13, local_rds_13, compress = "xz", version = 2L)
+        withr::with_options(list(eplusr.weather_db_url = local_rds_13), {
+            dl_13 <- download_weather(
+                "Beijing.*CSWD",
+                filename = "bj_13",
+                dir = out_dir,
+                type = "epw",
+                ask = FALSE
+            )
+            expect_identical(readLines(dl_13), "EPW-LOCAL-OVERRIDE")
+        })
+
+        # Companion plain 64-hex .sha256 verifies and reads directly without populating remote cache
+        local_sha <- paste0(local_rds, ".sha256")
+        writeLines(sha256_of(local_rds), local_sha)
+        dl_plain_sha <- download_weather(
+            "Beijing.*CSWD",
+            filename = "bj_sha",
+            dir = out_dir,
+            type = "epw",
+            ask = FALSE
+        )
+        expect_identical(readLines(dl_plain_sha), "EPW-LOCAL-OVERRIDE")
+        expect_false(file.exists(file.path(
+            tools::R_user_dir("eplusr", "cache"),
+            "weather_db.rds"
+        )))
+
+        # Companion .sha256 mismatch aborts cleanly without leaking internal helper calls
+        writeLines(
+            paste0(strrep("0", 64L), "  local_weather_db.rds"),
+            local_sha
+        )
+        err_sha <- expect_error(
+            download_weather("Beijing.*CSWD", ask = FALSE),
+            class = "eplusr_error_weather_db_checksum"
+        )
+        expect_null(conditionCall(err_sha))
+
+        # Missing local override path or directory gives an actionable error
+        withr::with_options(
+            list(eplusr.weather_db_url = file.path(work_dir, "missing.rds")),
+            {
+                err_missing <- expect_error(
+                    download_weather("Beijing.*CSWD", ask = FALSE),
+                    class = "eplusr_error_weather_db_not_found"
+                )
+                expect_null(conditionCall(err_missing))
+            }
+        )
+        withr::with_options(
+            list(eplusr.weather_db_url = work_dir),
+            {
+                expect_error(
+                    download_weather("Beijing.*CSWD", ask = FALSE),
+                    class = "eplusr_error_weather_db_not_found"
+                )
+            }
+        )
+    })
+
+    test_that("download_weather() handles checksum errors, missing sidecars, corrupt caches, and offline cold misses", {
+        work_dir <- withr::local_tempdir()
+        cache_root <- file.path(work_dir, "cache")
+        remote_dir <- file.path(work_dir, "remote")
+        dir.create(remote_dir, recursive = TRUE, showWarnings = FALSE)
+        remote_base <- to_file_url(remote_dir)
+
+        db <- make_weather_db(
+            "USA_NY_New.York.725033_TMY3",
+            "https://example.invalid/ny.epw"
+        )
+
+        rds_path <- file.path(remote_dir, "weather_db.rds")
+        sha_path <- paste0(rds_path, ".sha256")
+        rds_url <- paste0(remote_base, "/weather_db.rds")
+        saveRDS(db, rds_path, compress = "xz", version = 2L)
+
+        withr::local_envvar(R_USER_CACHE_DIR = cache_root)
+
+        # Offline cold miss reports actionable error mentioning URL option and cache path
+        withr::with_options(
+            list(
+                eplusr.weather_db_url = paste0(
+                    remote_base,
+                    "/offline_missing.rds"
+                )
+            ),
+            {
+                expect_error(
+                    download_weather("New.York", ask = FALSE),
+                    regexp = "eplusr\\.weather_db_url",
+                    class = "eplusr_error_weather_db_download"
+                )
+            }
+        )
+
+        # Invalid eplusr.weather_db_url option value aborts cleanly
+        withr::with_options(list(eplusr.weather_db_url = ""), {
+            err_url <- expect_error(
+                download_weather("New.York", ask = FALSE),
+                class = "eplusr_error_weather_db_url"
+            )
+            expect_null(conditionCall(err_url))
+        })
+
+        # Remote mismatching SHA-256 aborts and does not poison the cache
+        writeLines(paste0(strrep("f", 64L), "  weather_db.rds"), sha_path)
+        cache_rds <- file.path(
+            tools::R_user_dir("eplusr", "cache"),
+            "weather_db.rds"
+        )
+        withr::with_options(list(eplusr.weather_db_url = rds_url), {
+            expect_error(
+                download_weather("New.York", ask = FALSE),
+                class = "eplusr_error_weather_db_checksum"
+            )
+            expect_false(file.exists(cache_rds))
+
+            # Malformed SHA-256 sidecar also aborts cleanly
+            writeLines("not-a-valid-sha256", sha_path)
+            expect_error(
+                download_weather("New.York", ask = FALSE),
+                class = "eplusr_error_weather_db_checksum"
+            )
+            expect_false(file.exists(cache_rds))
+
+            # Mirror without .sha256 sidecar succeeds gracefully and caches weather_db.rds
+            unlink(sha_path, force = TRUE, expand = FALSE)
+            expect_null(download_weather("NO_MATCH_STATION", ask = FALSE))
+            expect_true(file.exists(cache_rds))
+
+            # Corrupted cached RDS warns and self-heals by re-downloading from source URL
+            writeLines("corrupt-rds-bytes", cache_rds)
+            expect_warning(
+                expect_null(download_weather("NO_MATCH_STATION", ask = FALSE)),
+                class = "eplusr_warning_weather_db_cache_corrupt"
+            )
+            expect_identical(nrow(readRDS(cache_rds)), 1L)
+
+            # Corrupted cached .sha256 sidecar also warns and self-heals from valid remote source
+            writeLines(
+                sprintf("%s  weather_db.rds", sha256_of(rds_path)),
+                sha_path
+            )
+            expect_null(download_weather(
+                "NO_MATCH_STATION",
+                ask = FALSE,
+                update = TRUE
+            ))
+            cache_sha <- paste0(cache_rds, ".sha256")
+            expect_true(file.exists(cache_sha))
+
+            writeLines("corrupt-sha256", cache_sha)
+            expect_warning(
+                expect_null(download_weather("NO_MATCH_STATION", ask = FALSE)),
+                class = "eplusr_warning_weather_db_cache_corrupt"
+            )
+            expect_silent(expect_null(download_weather(
+                "NO_MATCH_STATION",
+                ask = FALSE
+            )))
+        })
+
+        # Invalid RDS schema aborts cleanly without leaking internal helper calls
+        bad_rds <- file.path(work_dir, "bad_schema.rds")
+        saveRDS(data.frame(title = "only_one_col"), bad_rds)
+        withr::with_options(list(eplusr.weather_db_url = bad_rds), {
+            err_invalid <- expect_error(
+                download_weather("only_one_col", ask = FALSE),
+                class = "eplusr_error_weather_db_invalid"
+            )
+            expect_null(conditionCall(err_invalid))
+        })
     })
 })
 # }}}
