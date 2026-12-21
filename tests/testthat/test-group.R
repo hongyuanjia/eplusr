@@ -978,3 +978,97 @@ test_that("EplusGroupJob$run() supports output profiles", {
         c("completed", "failed")
     )
 })
+
+test_that("EplusGroupJob$run() forwards env overrides in CLI runs", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-group-env-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
+    file.copy(
+        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
+        idf_path
+    )
+
+    grp <- group_job(idf_path, NULL)
+    grp$run(
+        dir = file.path(root, "run"),
+        echo = FALSE,
+        output = "bare",
+        env = c(
+            OMP_NUM_THREADS = "1",
+            EPLUSR_TEST_GRP_ENV = "grp_ok",
+            EPLUSR_TEST_GRP_UNSET = NA_character_
+        )
+    )
+    expect_true(grp$status()$successful)
+})
+
+test_that("EplusGroupJob$run(wait = FALSE) forwards env from orchestrator to child API workers", {
+    skip_on_cran()
+    fixture <- testrun__api_fixture()
+    on.exit(
+        unlink(fixture$directory, recursive = TRUE, expand = FALSE),
+        add = TRUE
+    )
+
+    old_drop <- Sys.getenv("EPLUSR_TEST_GRP_DROP", unset = NA_character_)
+    on.exit(
+        if (is.na(old_drop)) {
+            Sys.unsetenv("EPLUSR_TEST_GRP_DROP")
+        } else {
+            Sys.setenv(EPLUSR_TEST_GRP_DROP = old_drop)
+        },
+        add = TRUE
+    )
+    Sys.setenv(EPLUSR_TEST_GRP_DROP = "present")
+
+    rec <- file.path(fixture$directory, "grp-api-env.rds")
+    setup <- local({
+        out_file <- rec
+        function(api, state) {
+            saveRDS(
+                list(
+                    omp = Sys.getenv("OMP_NUM_THREADS", unset = NA_character_),
+                    drop = Sys.getenv(
+                        "EPLUSR_TEST_GRP_DROP",
+                        unset = NA_character_
+                    ),
+                    browser = Sys.getenv("R_BROWSER", unset = NA_character_)
+                ),
+                out_file
+            )
+        }
+    })
+
+    grp <- group_job(fixture$model, fixture$weather)
+    grp$run(
+        dir = file.path(fixture$directory, "grp_api"),
+        wait = FALSE,
+        echo = FALSE,
+        readvars = FALSE,
+        backend = setup,
+        output = "bare",
+        env = c(
+            OMP_NUM_THREADS = "1",
+            EPLUSR_TEST_GRP_DROP = NA_character_,
+            R_BROWSER = "grp_custom"
+        )
+    )
+    on.exit(if (grp$status()$alive) grp$kill(), add = TRUE)
+    deadline <- Sys.time() + 180
+    while (grp$status()$alive && Sys.time() < deadline) {
+        Sys.sleep(0.1)
+    }
+    expect_false(grp$status()$alive)
+    expect_true(grp$status()$successful)
+    got <- readRDS(rec)
+    expect_identical(got$omp, "1")
+    expect_identical(got$drop, NA_character_)
+    expect_identical(got$browser, "grp_custom")
+})

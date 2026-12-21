@@ -770,3 +770,103 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
         }
     }
 })
+
+test_that("Idf$run() and EplusJob$run() forward env overrides", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-job-env-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
+    file.copy(
+        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
+        idf_path
+    )
+    env_args <- c(
+        OMP_NUM_THREADS = "1",
+        EPLUSR_TEST_JOB_ENV = "job_ok",
+        EPLUSR_TEST_JOB_UNSET = NA_character_
+    )
+
+    idf <- read_idf(idf_path)
+    j1 <- idf$run(
+        NULL,
+        dir = file.path(root, "idf_run"),
+        echo = FALSE,
+        output = "bare",
+        env = env_args
+    )
+    expect_true(j1$status()$successful)
+
+    j2 <- eplus_job(idf_path, NULL)
+    j2$run(
+        NULL,
+        dir = file.path(root, "job_run"),
+        echo = FALSE,
+        output = "bare",
+        env = env_args
+    )
+    expect_true(j2$status()$successful)
+})
+
+test_that("EplusJob$run() forwards env into API engine worker in background mode", {
+    skip_on_cran()
+    fixture <- testrun__api_fixture()
+    on.exit(
+        unlink(fixture$directory, recursive = TRUE, expand = FALSE),
+        add = TRUE
+    )
+
+    old_drop <- Sys.getenv("EPLUSR_TEST_JOB_DROP", unset = NA_character_)
+    on.exit(
+        if (is.na(old_drop)) {
+            Sys.unsetenv("EPLUSR_TEST_JOB_DROP")
+        } else {
+            Sys.setenv(EPLUSR_TEST_JOB_DROP = old_drop)
+        },
+        add = TRUE
+    )
+    Sys.setenv(EPLUSR_TEST_JOB_DROP = "present")
+
+    rec <- file.path(fixture$directory, "job-api-env.rds")
+    setup <- local({
+        out_file <- rec
+        function(api, state) {
+            saveRDS(
+                list(
+                    omp = Sys.getenv("OMP_NUM_THREADS", unset = NA_character_),
+                    drop = Sys.getenv(
+                        "EPLUSR_TEST_JOB_DROP",
+                        unset = NA_character_
+                    )
+                ),
+                out_file
+            )
+        }
+    })
+
+    job <- eplus_job(fixture$model, fixture$weather)
+    job$run(
+        dir = file.path(fixture$directory, "job_api"),
+        wait = FALSE,
+        echo = FALSE,
+        readvars = FALSE,
+        backend = setup,
+        output = "bare",
+        env = c(OMP_NUM_THREADS = "1", EPLUSR_TEST_JOB_DROP = NA_character_)
+    )
+    on.exit(if (job$status()$alive) job$kill(), add = TRUE)
+    deadline <- Sys.time() + 180
+    while (job$status()$alive && Sys.time() < deadline) {
+        Sys.sleep(0.1)
+    }
+    expect_false(job$status()$alive)
+    expect_true(job$status()$successful)
+    got <- readRDS(rec)
+    expect_identical(got$omp, "1")
+    expect_identical(got$drop, NA_character_)
+})

@@ -234,7 +234,8 @@ EplusJob <- R6::R6Class(
             copy_external = FALSE,
             readvars = TRUE,
             backend = "cli",
-            output = "default"
+            output = "default",
+            env = NULL
         ) {
             if (!missing(readvars)) {
                 assert_flag(readvars)
@@ -243,14 +244,15 @@ EplusJob <- R6::R6Class(
                 self,
                 private,
                 epw,
-                dir,
-                wait,
-                force,
-                echo,
-                copy_external,
-                if (missing(readvars)) NULL else readvars,
-                backend,
-                output
+                dir = dir,
+                wait = wait,
+                force = force,
+                echo = echo,
+                copy_external = copy_external,
+                readvars = if (missing(readvars)) NULL else readvars,
+                backend = backend,
+                output = output,
+                env = env
             )
         },
         # }}}
@@ -1077,8 +1079,10 @@ job_run <- function(
     copy_external = FALSE,
     readvars = NULL,
     backend = "cli",
-    output = "default"
+    output = "default",
+    env = NULL
 ) {
+    env <- run__validate_env(env)
     configuration <- run__backend(backend)
     backend <- configuration$engine
     api_setup <- configuration$setup
@@ -1175,7 +1179,8 @@ job_run <- function(
             eplus = private$m_model_store$model_version(model_id),
             resources = resrc,
             backend = api_setup %||% backend,
-            output = profile
+            output = profile,
+            env = env
         )
     }
     # Record a caller-side pipeline failure with an empty output inventory

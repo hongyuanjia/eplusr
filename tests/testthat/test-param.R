@@ -1503,3 +1503,112 @@ test_that("ParametricJob$run() supports output profiles", {
         )
     }
 })
+
+test_that("ParametricJob$run() forwards env overrides in CLI runs", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-param-env-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
+    file.copy(
+        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
+        idf_path
+    )
+
+    param <- param_job(idf_path, NULL)
+    param$apply_measure(
+        function(idf, axis) {
+            idf$Building$North_Axis <- axis
+            idf
+        },
+        axis = c(0, 90),
+        .names = c("c0", "c90")
+    )
+    param$run(
+        dir = file.path(root, "run"),
+        echo = FALSE,
+        output = "bare",
+        env = c(
+            OMP_NUM_THREADS = "1",
+            EPLUSR_TEST_PARAM_ENV = "param_ok",
+            EPLUSR_TEST_PARAM_UNSET = NA_character_
+        )
+    )
+    expect_true(param$status()$successful)
+})
+
+test_that("ParametricJob$run(wait = FALSE) forwards env from orchestrator to child API workers", {
+    skip_on_cran()
+    fixture <- testrun__api_fixture()
+    on.exit(
+        unlink(fixture$directory, recursive = TRUE, expand = FALSE),
+        add = TRUE
+    )
+
+    old_drop <- Sys.getenv("EPLUSR_TEST_PARAM_DROP", unset = NA_character_)
+    on.exit(
+        if (is.na(old_drop)) {
+            Sys.unsetenv("EPLUSR_TEST_PARAM_DROP")
+        } else {
+            Sys.setenv(EPLUSR_TEST_PARAM_DROP = old_drop)
+        },
+        add = TRUE
+    )
+    Sys.setenv(EPLUSR_TEST_PARAM_DROP = "present")
+
+    rec_dir <- file.path(fixture$directory, "param-api-env")
+    dir.create(rec_dir)
+    setup <- local({
+        out_dir <- rec_dir
+        function(api, state) {
+            saveRDS(
+                list(
+                    omp = Sys.getenv("OMP_NUM_THREADS", unset = NA_character_),
+                    drop = Sys.getenv(
+                        "EPLUSR_TEST_PARAM_DROP",
+                        unset = NA_character_
+                    )
+                ),
+                file.path(out_dir, paste0(Sys.getpid(), ".rds"))
+            )
+        }
+    })
+
+    param <- param_job(fixture$model, fixture$weather)
+    param$apply_measure(
+        function(idf, axis) {
+            idf$Building$North_Axis <- axis
+            idf
+        },
+        axis = c(0, 90),
+        .names = c("p0", "p90")
+    )
+    param$run(
+        dir = file.path(fixture$directory, "param_api"),
+        wait = FALSE,
+        echo = FALSE,
+        readvars = FALSE,
+        backend = setup,
+        output = "bare",
+        env = c(OMP_NUM_THREADS = "1", EPLUSR_TEST_PARAM_DROP = NA_character_)
+    )
+    on.exit(if (param$status()$alive) param$kill(), add = TRUE)
+    deadline <- Sys.time() + 180
+    while (param$status()$alive && Sys.time() < deadline) {
+        Sys.sleep(0.1)
+    }
+    expect_false(param$status()$alive)
+    expect_true(param$status()$successful)
+    rec_files <- list.files(rec_dir, pattern = "[.]rds$", full.names = TRUE)
+    expect_length(rec_files, 2L)
+    for (rf in rec_files) {
+        got <- readRDS(rf)
+        expect_identical(got$omp, "1")
+        expect_identical(got$drop, NA_character_)
+    }
+})

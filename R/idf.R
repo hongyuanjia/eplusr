@@ -2940,7 +2940,8 @@ Idf <- R6::R6Class(
             echo = wait,
             readvars = TRUE,
             backend = "cli",
-            output = "default"
+            output = "default",
+            env = NULL
         ) {
             if (!missing(readvars)) {
                 assert_flag(readvars)
@@ -2956,7 +2957,8 @@ Idf <- R6::R6Class(
                 echo = echo,
                 readvars = if (missing(readvars)) NULL else readvars,
                 backend = backend,
-                output = output
+                output = output,
+                env = env
             )
         },
         # }}}
@@ -4432,8 +4434,10 @@ idf_run <- function(
     echo = wait,
     readvars = NULL,
     backend = "cli",
-    output = "default"
+    output = "default",
+    env = NULL
 ) {
+    env <- run__validate_env(env)
     profile <- run__output_profile(output, readvars = readvars)
     # check if the model is still running
     old <- private$m_log$job
@@ -4455,7 +4459,8 @@ idf_run <- function(
         copy_external = copy_external,
         readvars = profile$readvars,
         backend = backend,
-        output = profile
+        output = profile,
+        env = env
     )
 }
 # }}}
