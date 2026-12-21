@@ -162,7 +162,37 @@ jobs:
           path: ~/.local/EnergyPlus-*
           key: ${{ steps.cache-eplus.outputs.cache-primary-key }}
 
+      - name: Configure strict C compiler warnings
+        if: ${{ matrix.config.os == 'ubuntu-latest' }}
+        run: |
+          mkdir -p ~/.R
+          printf 'PKG_CFLAGS += -Wall -pedantic\n' >> ~/.R/Makevars
+        shell: bash
+
       - uses: r-lib/actions/check-r-package@v2
+
+      - name: Check CRAN Windows test runtime budget
+        if: ${{ matrix.config.os == 'windows-latest' && !matrix.config.not_cran }}
+        run: |
+          logs <- list.files(".", pattern = "^00check\\.log$", recursive = TRUE, full.names = TRUE)
+          if (!length(logs)) stop("Could not find 00check.log to inspect CRAN test runtime.", call. = FALSE)
+          txt <- readLines(logs[[1L]], warn = FALSE)
+          hit <- grep("Running ['‘]testthat\\.R['’]\\s+\\[", txt, value = TRUE)
+          if (!length(hit)) stop("Could not find testthat.R timing line in ", logs[[1L]], call. = FALSE)
+          m <- regexec("\\[(?:(\\d+)m\\s*)?(\\d+)s\\]", hit[[1L]], perl = TRUE)
+          parts <- regmatches(hit[[1L]], m)[[1L]]
+          mins <- if (length(parts) >= 2L && nzchar(parts[[2L]])) as.integer(parts[[2L]]) else 0L
+          secs <- if (length(parts) >= 3L && nzchar(parts[[3L]])) as.integer(parts[[3L]]) else NA_integer_
+          total_s <- mins * 60L + secs
+          message(sprintf("CRAN Windows testthat.R runtime: %ds (%s)", total_s, trimws(hit[[1L]])))
+          if (is.na(total_s)) stop("Failed to parse testthat.R runtime from: ", hit[[1L]], call. = FALSE)
+          if (total_s > 60L) {
+            stop(sprintf("CRAN Windows testthat.R took %ds (> 60s budget); add skip_on_cran() or trim heavy tests.", total_s), call. = FALSE)
+          }
+          if (total_s > 45L) {
+            cat(sprintf("::warning::CRAN Windows testthat.R took %ds (approaching 60s budget).\n", total_s))
+          }
+        shell: Rscript {0}
 
       # Enable tmate debugging of manually-triggered workflows if the input option was provided
       - name: Setup tmate session
