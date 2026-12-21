@@ -978,3 +978,121 @@ test_that("EplusGroupJob$run() supports output profiles", {
         c("completed", "failed")
     )
 })
+
+test_that("EplusGroupJob$run() materialization is content-idempotent and preserves symlink guards", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    eplusr_option(verbose_info = FALSE)
+
+    root <- tempfile("eplusr-group-idempotent-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    src_base <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    m1 <- file.path(root, "case_a.idf")
+    m2 <- file.path(root, "case_b.idf")
+    idf_a <- read_idf(src_base)
+    idf_a$Building$North_Axis <- 10
+    idf_a$save(m1, overwrite = TRUE, copy_external = FALSE)
+    idf_b <- read_idf(src_base)
+    idf_b$Building$North_Axis <- 20
+    idf_b$save(m2, overwrite = TRUE, copy_external = FALSE)
+
+    old_time <- as.POSIXct(trunc(Sys.time() - 3600, "secs"))
+
+    # 1. separate = TRUE: unchanged models preserve mtime; modified model overwrites
+    out_sep <- file.path(root, "out_sep")
+    grp <- group_job(c(m1, m2), NULL)
+    grp$run(dir = out_sep, separate = TRUE, echo = FALSE, output = "bare")
+    expect_true(grp$status()$successful)
+
+    sep_idfs <- grp$status()$job_status$idf
+    expect_true(all(file.exists(sep_idfs)))
+    expect_true(all(Sys.setFileTime(sep_idfs, old_time)))
+    expect_equal(
+        as.numeric(file.mtime(sep_idfs)),
+        rep(as.numeric(old_time), 2L)
+    )
+
+    grp$run(dir = out_sep, separate = TRUE, echo = FALSE, output = "bare")
+    expect_true(grp$status()$successful)
+    expect_equal(
+        as.numeric(file.mtime(sep_idfs)),
+        rep(as.numeric(old_time), 2L)
+    )
+
+    # Same-length numeric edit ("10" -> "45") ensures MD5 check catches equal-size change
+    idf_a$Building$North_Axis <- 45
+    idf_a$save(m1, overwrite = TRUE, copy_external = FALSE)
+    grp_mod <- group_job(c(m1, m2), NULL)
+    grp_mod$run(dir = out_sep, separate = TRUE, echo = FALSE, output = "bare")
+    expect_true(grp_mod$status()$successful)
+    expect_equal(read_idf(sep_idfs[[1L]])$Building$North_Axis, 45)
+    expect_gt(as.numeric(file.mtime(sep_idfs[[1L]])), as.numeric(old_time))
+    expect_equal(as.numeric(file.mtime(sep_idfs[[2L]])), as.numeric(old_time))
+
+    # 2. separate = FALSE: unchanged models preserve mtime; modified model overwrites
+    out_flat <- file.path(root, "out_flat")
+    grp_flat <- group_job(c(m1, m2), NULL)
+    grp_flat$run(
+        dir = out_flat,
+        separate = FALSE,
+        echo = FALSE,
+        output = "bare"
+    )
+    expect_true(grp_flat$status()$successful)
+
+    flat_idfs <- grp_flat$status()$job_status$idf
+    expect_true(all(Sys.setFileTime(flat_idfs, old_time)))
+
+    grp_flat$run(
+        dir = out_flat,
+        separate = FALSE,
+        echo = FALSE,
+        output = "bare"
+    )
+    expect_true(grp_flat$status()$successful)
+    expect_equal(
+        as.numeric(file.mtime(flat_idfs)),
+        rep(as.numeric(old_time), 2L)
+    )
+
+    idf_b$Building$North_Axis <- 60
+    idf_b$save(m2, overwrite = TRUE, copy_external = FALSE)
+    grp_flat_mod <- group_job(c(m1, m2), NULL)
+    grp_flat_mod$run(
+        dir = out_flat,
+        separate = FALSE,
+        echo = FALSE,
+        output = "bare"
+    )
+    expect_true(grp_flat_mod$status()$successful)
+    expect_equal(as.numeric(file.mtime(flat_idfs[[1L]])), as.numeric(old_time))
+    expect_equal(read_idf(flat_idfs[[2L]])$Building$North_Axis, 60)
+    expect_gt(as.numeric(file.mtime(flat_idfs[[2L]])), as.numeric(old_time))
+
+    # 3. Existing destination symlink guard still rejects mismatched symlink before comparison
+    if (!is_windows()) {
+        out_sym <- file.path(root, "out_sym")
+        dir.create(file.path(out_sym, "case_a"), recursive = TRUE)
+        target_file <- file.path(root, "external_target.idf")
+        file.copy(m1, target_file)
+        sym_dst <- file.path(out_sym, "case_a", "case_a.idf")
+        expect_true(file.symlink(target_file, sym_dst))
+
+        grp_sym <- group_job(m1, NULL)
+        expect_error(
+            grp_sym$run(
+                dir = out_sym,
+                separate = TRUE,
+                echo = FALSE,
+                output = "bare"
+            ),
+            class = "eplusr_error_output_file_collision"
+        )
+        expect_true(nzchar(Sys.readlink(sym_dst)))
+    }
+})

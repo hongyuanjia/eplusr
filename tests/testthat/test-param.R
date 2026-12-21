@@ -1503,3 +1503,182 @@ test_that("ParametricJob$run() supports output profiles", {
         )
     }
 })
+
+test_that("ParametricJob$save() and $run() materialization are content-idempotent with external dependencies", {
+    skip_on_cran()
+    eplusr_option(verbose_info = FALSE)
+
+    root <- tempfile("eplusr-param-idempotent-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    src_dir <- file.path(root, "src")
+    dir.create(src_dir, recursive = TRUE)
+    csv_a <- file.path(src_dir, "sched_a.csv")
+    csv_b <- file.path(src_dir, "sched_b.csv")
+    writeLines(c("Header", rep("1.0", 24L)), csv_a)
+    writeLines(c("Header", rep("0.5", 24L)), csv_b)
+
+    seed_path <- file.path(src_dir, "seed_ext.idf")
+    file.copy(
+        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
+        seed_path
+    )
+    idf_seed <- read_idf(seed_path)
+    idf_seed$add(
+        Schedule_File = list(
+            name = "ExtSched",
+            file_name = "sched_a.csv",
+            column_number = 1L,
+            rows_to_skip_at_top = 1L
+        )
+    )
+    idf_seed$save(seed_path, overwrite = TRUE, copy_external = FALSE)
+
+    old_time <- as.POSIXct(trunc(Sys.time() - 3600, "secs"))
+    measure_fn <- function(idf, axis, csv) {
+        idf$Building$North_Axis <- axis
+        if (!is.null(csv)) {
+            idf$set(ExtSched = list(file_name = csv))
+        }
+        idf
+    }
+
+    # 1. copy_external = TRUE via $save() covers both idf$save() (case 1) and block-cache write_lines() (cases 2..3)
+    param <- param_job(seed_path, NULL)
+    param$apply_measure(
+        measure_fn,
+        axis = c(10, 20, 30),
+        csv = list(NULL, NULL, NULL),
+        .names = c("c1", "c2", "c3")
+    )
+
+    out_save <- file.path(root, "save_ext")
+    saved_1 <- param$save(dir = out_save, separate = TRUE, copy_external = TRUE)
+    expect_true(all(file.exists(saved_1$model)))
+    expect_true(all(Sys.setFileTime(saved_1$model, old_time)))
+
+    saved_2 <- param$save(dir = out_save, separate = TRUE, copy_external = TRUE)
+    expect_equal(
+        as.numeric(file.mtime(saved_2$model)),
+        rep(as.numeric(old_time), 3L)
+    )
+    for (p in saved_2$model) {
+        expect_false(any(startsWith(
+            list.files(dirname(p), all.files = TRUE),
+            ".eplusr-mat-"
+        )))
+        expect_true(file.exists(file.path(dirname(p), "sched_a.csv")))
+    }
+
+    # Equal-length external dependency rename ("sched_a.csv" -> "sched_b.csv") on case 2 overwrites only case 2
+    param$apply_measure(
+        measure_fn,
+        axis = c(10, 20, 30),
+        csv = list(NULL, normalizePath(csv_b), NULL),
+        .names = c("c1", "c2", "c3")
+    )
+    saved_3 <- param$save(dir = out_save, separate = TRUE, copy_external = TRUE)
+    expect_equal(
+        as.numeric(file.mtime(saved_3$model[[1L]])),
+        as.numeric(old_time)
+    )
+    expect_gt(as.numeric(file.mtime(saved_3$model[[2L]])), as.numeric(old_time))
+    expect_equal(
+        as.numeric(file.mtime(saved_3$model[[3L]])),
+        as.numeric(old_time)
+    )
+    expect_identical(
+        read_idf(saved_3$model[[2L]])$object("ExtSched")$File_Name,
+        "sched_b.csv"
+    )
+    expect_true(file.exists(file.path(
+        dirname(saved_3$model[[2L]]),
+        "sched_b.csv"
+    )))
+
+    # 2. Public $run() with copy_external = TRUE (separate = TRUE) and restored rewrite_external_idf() (copy_external = FALSE)
+    if (is_avail_eplus(LATEST_EPLUS_VER)) {
+        out_run <- file.path(root, "run_ext")
+        param$run(
+            dir = out_run,
+            separate = TRUE,
+            copy_external = TRUE,
+            echo = FALSE,
+            output = "bare"
+        )
+        expect_true(param$status()$successful)
+        run_idfs <- param$status()$job_status$idf
+        expect_true(all(Sys.setFileTime(run_idfs, old_time)))
+
+        param$run(
+            dir = out_run,
+            separate = TRUE,
+            copy_external = TRUE,
+            echo = FALSE,
+            output = "bare"
+        )
+        expect_true(param$status()$successful)
+        expect_equal(
+            as.numeric(file.mtime(run_idfs)),
+            rep(as.numeric(old_time), 3L)
+        )
+
+        # Save snapshot manifest and reload so relative external deps trigger rewrite_external_idf() on copy_external = FALSE
+        manifest <- file.path(root, "param_manifest.json")
+        save_job(param, manifest, snapshot = TRUE)
+        restored <- read_job(manifest)
+
+        out_rew <- file.path(root, "run_rewrite")
+        restored$run(
+            dir = out_rew,
+            separate = FALSE,
+            copy_external = FALSE,
+            echo = FALSE,
+            output = "bare"
+        )
+        expect_true(restored$status()$successful)
+        rew_idfs <- restored$status()$job_status$idf
+        expect_true(all(Sys.setFileTime(rew_idfs, old_time)))
+
+        restored_2 <- read_job(manifest)
+        restored_2$run(
+            dir = out_rew,
+            separate = FALSE,
+            copy_external = FALSE,
+            echo = FALSE,
+            output = "bare"
+        )
+        expect_true(restored_2$status()$successful)
+        expect_equal(
+            as.numeric(file.mtime(rew_idfs)),
+            rep(as.numeric(old_time), 3L)
+        )
+
+        # Mutate destination case 1 with an equal-size change and confirm rewrite_external_idf() overwrites it
+        idf_tamper <- read_idf(rew_idfs[[1L]])
+        idf_tamper$Building$North_Axis <- 99
+        idf_tamper$save(rew_idfs[[1L]], overwrite = TRUE, copy_external = FALSE)
+        expect_true(Sys.setFileTime(rew_idfs[[1L]], old_time))
+
+        restored_3 <- read_job(manifest)
+        restored_3$run(
+            dir = out_rew,
+            separate = FALSE,
+            copy_external = FALSE,
+            echo = FALSE,
+            output = "bare"
+        )
+        expect_true(restored_3$status()$successful)
+        expect_equal(read_idf(rew_idfs[[1L]])$Building$North_Axis, 10)
+        expect_gt(as.numeric(file.mtime(rew_idfs[[1L]])), as.numeric(old_time))
+        expect_equal(
+            as.numeric(file.mtime(rew_idfs[[2L]])),
+            as.numeric(old_time)
+        )
+        expect_equal(
+            as.numeric(file.mtime(rew_idfs[[3L]])),
+            as.numeric(old_time)
+        )
+    }
+})
