@@ -7,6 +7,10 @@ RUN__OUTPUT_PRESETS <- c("default", "minimal", "bare")
 # `$locate_output(".idf")` (covered by test-sql.R).
 RUN__INPUT_FILE_KEYS <- c("imf", "epw", "resource")
 
+# Non-output input keys excluded from per-case `case$files` and post-hook resync
+# so user `unlink(unlist(case$files), expand = FALSE)` can never delete inputs.
+RUN__CASE_INPUT_FILE_KEYS <- c("idf", "epw", "imf", "resource")
+
 # Pure EnergyPlus simulation-only output extensions that cannot serve as user
 # external dependencies when falling back to directory snapshots under
 # uncertain IDF parsing.

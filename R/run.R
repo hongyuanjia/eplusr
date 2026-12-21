@@ -1161,7 +1161,7 @@ ExpandObjects <- function(
         }
         remove_eplus_in_files(cmd$model)
 
-        unlink(path_sim("Energy+.ini"))
+        unlink(path_sim("Energy+.ini"), expand = FALSE)
         if (wd != dirname(cmd$energyplus)) {
             unlink(path_sim("Energy+.idd"), expand = FALSE)
         }
@@ -1304,7 +1304,7 @@ Basement <- function(
         if (attr(idd, "copied")) {
             unlink(path_sim("BasementGHT.idd"), expand = FALSE)
         }
-        unlink(path_sim("Energy+.ini"))
+        unlink(path_sim("Energy+.ini"), expand = FALSE)
 
         file <- list()
         file$idf <- path_out(cmd$model)
@@ -1466,7 +1466,7 @@ Slab <- function(
         if (attr(idd, "copied")) {
             unlink(path_sim("SlabGHT.idd"), expand = FALSE)
         }
-        unlink(path_sim("Energy+.ini"))
+        unlink(path_sim("Energy+.ini"), expand = FALSE)
 
         file <- list()
         file$idf <- path_out(cmd$model)
@@ -1701,7 +1701,7 @@ run__energyplus_exec <- function(
             if (attr(idd, "copied")) {
                 unlink(file.path(wd, "Energy+.idd"), expand = FALSE)
             }
-            unlink(file.path(wd, "Energy+.ini"))
+            unlink(file.path(wd, "Energy+.ini"), expand = FALSE)
 
             # manually handle file renaming
             file <- lapply(seq_along(legacy_files), function(i) {
@@ -2129,7 +2129,7 @@ ReadVarsESO <- function(
             unlink(eso, expand = FALSE)
         }
 
-        unlink(inp)
+        unlink(inp, expand = FALSE)
 
         if (file.exists(path_sim(csv))) {
             csv <- file_rename(path_sim(csv), path_out(csv))
@@ -3981,6 +3981,9 @@ run_sim_event_loop <- function(state, adapter = NULL) {
             list()
         )
     )
+    if (is.function(state$options$on_finish)) {
+        set(state$jobs, NULL, "callback_error", NA_character_)
+    }
 
     state$adapter <- adapter %||%
         state$adapter %||%
@@ -4022,6 +4025,7 @@ run_sim_event_loop <- function(state, adapter = NULL) {
         state <- do_sim(state)
     }
 
+    state$options$on_finish <- NULL
     state$pipelines <- NULL
     state$claimed_outputs <- NULL
     state$shared_dir_groups <- NULL
@@ -4194,6 +4198,9 @@ ep_sim_record_completion <- function(state, idx, pipe) {
     set(state$jobs, idx, "end_time", current())
 
     state$pipelines[[idx]] <- NULL
+    if (is.function(state$options$on_finish)) {
+        run__invoke_on_finish(state, idx)
+    }
     invisible(state)
 }
 
@@ -4839,6 +4846,7 @@ run_multi <- function(
     eplus = NULL,
     backend = "cli",
     output = "default",
+    on_finish = NULL,
     env = NULL
 ) {
     env <- run__validate_env(env)
@@ -4850,6 +4858,7 @@ run_multi <- function(
     assert_flag(wait)
     assert_flag(echo)
     profile <- run__output_profile(output)
+    on_finish <- run__validate_on_finish(on_finish, wait = wait)
 
     jobs <- pre_job_inputs(
         model,
@@ -4868,6 +4877,7 @@ run_multi <- function(
         output = profile,
         backend = backend,
         api_setup = api_setup,
+        on_finish = on_finish,
         env = env
     )
     state <- list(jobs = jobs, options = options)
@@ -4964,6 +4974,9 @@ post_process_sim_state <- function(state) {
         set(jobs, NULL, "api", lapply(jobs$result, "[[", "api"))
         cols <- c(cols, "api")
     }
+    if ("callback_error" %in% names(jobs)) {
+        cols <- c(cols, "callback_error")
+    }
 
     set(jobs, NULL, setdiff(names(jobs), cols), NULL)
     setcolorder(jobs, cols)
@@ -4993,10 +5006,277 @@ run__backend <- function(backend) {
     list(engine = backend, setup = NULL)
 }
 
+# Validate per-case `on_finish` callback upfront and freeze lexical dependencies for wait = FALSE.
+run__validate_on_finish <- function(on_finish, wait = TRUE) {
+    if (is.null(on_finish)) {
+        return(NULL)
+    }
+    if (!is.function(on_finish)) {
+        abort(
+            "'on_finish' must be NULL or a function accepting at least one argument (case).",
+            "on_finish"
+        )
+    }
+    fmls <- if (is.primitive(on_finish)) {
+        formals(args(on_finish))
+    } else {
+        formals(on_finish)
+    }
+    if (length(fmls) < 1L) {
+        abort(
+            "'on_finish' must be a function accepting at least one argument (case).",
+            "on_finish"
+        )
+    }
+    if (!isTRUE(wait)) {
+        run__check_setup(
+            on_finish,
+            arg = "on_finish",
+            error_class = "on_finish"
+        )
+        on_finish <- run__prepare_setup(
+            on_finish,
+            arg = "on_finish",
+            error_class = "on_finish"
+        )
+    }
+    on_finish
+}
+
+# Build the output-only `case$files` map as normalized full paths keyed identically to `$list_files()$type`.
+run__case_output_files <- function(res) {
+    empty <- stats::setNames(list(), character(0L))
+    if (!is.list(res) || !is.list(res$file) || !length(res$file)) {
+        return(empty)
+    }
+    out_dir <- res$output_dir
+    if (is.null(out_dir) || !length(out_dir) || is.na(out_dir[[1L]])) {
+        return(empty)
+    }
+    nms <- names(res$file)
+    if (is.null(nms)) {
+        return(empty)
+    }
+
+    keep_keys <- nms[!(nms %chin% RUN__CASE_INPUT_FILE_KEYS)]
+    if (!length(keep_keys)) {
+        return(empty)
+    }
+
+    files <- vector("list", length(keep_keys))
+    names(files) <- keep_keys
+    has_any <- logical(length(keep_keys))
+
+    for (k in seq_along(keep_keys)) {
+        vals <- res$file[[keep_keys[[k]]]]
+        if (is.null(vals) || !length(vals)) {
+            next
+        }
+        vals <- as.character(vals)
+        vals <- vals[!is.na(vals) & nzchar(vals)]
+        if (!length(vals)) {
+            next
+        }
+        full <- normalizePath(file.path(out_dir, vals), mustWork = FALSE)
+        exists_mask <- file.exists(full)
+        if (any(exists_mask)) {
+            files[[k]] <- full[exists_mask]
+            has_any[[k]] <- TRUE
+        }
+    }
+
+    files[has_any]
+}
+
+# Assemble the plain named list passed to `on_finish(case)` for a finalized case row.
+run__build_case_payload <- function(state, idx) {
+    jobs <- state$jobs
+    res <- jobs$result[[idx]]
+    model_path <- jobs$model[[idx]]
+    case_name <- if (
+        "case_name" %in%
+            names(jobs) &&
+            !is.na(jobs$case_name[[idx]]) &&
+            nzchar(jobs$case_name[[idx]])
+    ) {
+        as.character(jobs$case_name[[idx]])
+    } else {
+        tools::file_path_sans_ext(basename(model_path))
+    }
+
+    weather_val <- jobs$weather[[idx]]
+    epw_val <- if (
+        is.null(res$file$epw) ||
+            is.na(res$file$epw) ||
+            is.null(weather_val) ||
+            !length(weather_val) ||
+            is.na(weather_val[[1L]])
+    ) {
+        NA_character_
+    } else {
+        normalizePath(as.character(weather_val[[1L]]), mustWork = FALSE)
+    }
+
+    out_dir <- res$output_dir %||% jobs$output_dir[[idx]]
+    out_dir_val <- if (is.null(out_dir) || is.na(out_dir[[1L]])) {
+        NA_character_
+    } else {
+        normalizePath(as.character(out_dir[[1L]]), mustWork = FALSE)
+    }
+
+    ver_val <- if (
+        !is.null(res$version) &&
+            length(res$version) &&
+            !is.na(res$version[[1L]])
+    ) {
+        as.character(res$version[[1L]])
+    } else {
+        NA_character_
+    }
+
+    ep_exe <- if ("energyplus_exe" %in% names(jobs)) {
+        jobs$energyplus_exe[[idx]]
+    } else {
+        NULL
+    }
+    ep_val <- if (!is.null(ep_exe) && length(ep_exe) && !is.na(ep_exe[[1L]])) {
+        as.character(ep_exe[[1L]])
+    } else if (
+        !is.null(res$energyplus) &&
+            length(res$energyplus) &&
+            !is.na(res$energyplus[[1L]])
+    ) {
+        as.character(res$energyplus[[1L]])
+    } else {
+        NA_character_
+    }
+
+    backend_val <- as.character(
+        res$backend %||% state$options$backend %||% "cli"
+    )[[1L]]
+
+    payload <- list(
+        index = as.integer(jobs$index[[idx]]),
+        name = case_name,
+        status = as.character(jobs$status[[idx]])[[1L]],
+        exit_status = as.integer(jobs$exit_status[[idx]]),
+        idf = normalizePath(model_path, mustWork = FALSE),
+        epw = epw_val,
+        output_dir = out_dir_val,
+        files = run__case_output_files(res),
+        version = ver_val,
+        energyplus = ep_val,
+        start_time = jobs$start_time[[idx]],
+        end_time = jobs$end_time[[idx]],
+        stdout = jobs$stdout[[idx]],
+        stderr = jobs$stderr[[idx]],
+        backend = backend_val
+    )
+    if (identical(backend_val, "api")) {
+        payload$api <- res$api
+    }
+    payload
+}
+
+# Reconcile `res$file` output entries against current disk existence after `on_finish(case)`.
+run__resync_result_files <- function(res) {
+    if (!is.list(res) || !is.list(res$file) || !length(res$file)) {
+        return(res)
+    }
+    out_dir <- res$output_dir
+    if (is.null(out_dir) || !length(out_dir) || is.na(out_dir[[1L]])) {
+        return(res)
+    }
+    nms <- names(res$file)
+    if (is.null(nms)) {
+        return(res)
+    }
+
+    for (key in nms[!(nms %chin% RUN__CASE_INPUT_FILE_KEYS)]) {
+        vals <- res$file[[key]]
+        if (is.null(vals) || !length(vals) || collapse::allNA(vals)) {
+            next
+        }
+        vals_chr <- as.character(vals)
+        valid <- !is.na(vals_chr) & nzchar(vals_chr)
+        if (!any(valid)) {
+            res$file[[key]] <- NA_character_
+            next
+        }
+        kept <- vals_chr[valid]
+        exists_mask <- file.exists(file.path(out_dir, kept))
+        if (all(exists_mask)) {
+            next
+        }
+        res$file[[key]] <- if (any(exists_mask)) {
+            kept[exists_mask]
+        } else {
+            NA_character_
+        }
+    }
+
+    res
+}
+
+# Run `on_finish(case)` synchronously with return discard, error isolation, and post-hook resync.
+run__invoke_on_finish <- function(state, idx) {
+    on_finish <- state$options$on_finish
+    case_obj <- run__build_case_payload(state, idx)
+
+    cb_err <- NULL
+    tryCatch(
+        {
+            on_finish(case_obj)
+            NULL
+        },
+        error = function(e) {
+            msg <- conditionMessage(e)
+            if (!length(msg) || !nzchar(msg[[1L]])) {
+                msg <- "Unknown error in 'on_finish' callback."
+            }
+            cb_err <<- msg[[1L]]
+            NULL
+        }
+    )
+
+    # Resync disk inventory unconditionally (even if callback errored after partial pruning).
+    res <- state$jobs$result[[idx]]
+    if (!is.null(res)) {
+        res <- run__resync_result_files(res)
+        set(state$jobs, idx, "result", list(list(res)))
+    }
+
+    if (!is.null(cb_err)) {
+        if (!"callback_error" %in% names(state$jobs)) {
+            set(state$jobs, NULL, "callback_error", NA_character_)
+        }
+        set(state$jobs, idx, "callback_error", cb_err)
+        warn(
+            sprintf(
+                "'on_finish' callback failed for case %d (%s): %s",
+                case_obj$index,
+                case_obj$name,
+                cb_err
+            ),
+            "on_finish_error"
+        )
+    }
+
+    invisible(NULL)
+}
+
 # Inspect captured configuration while leaving namespace references and data.table selfrefs portable.
-run__check_setup <- function(setup) {
+run__check_setup <- function(setup, arg = "backend", error_class = arg) {
     seen <- list()
     functions <- list()
+    err_msg <- if (identical(arg, "backend")) {
+        "Create API objects and native handles inside the 'backend' initialization function; live objects cannot be transferred to a worker."
+    } else {
+        sprintf(
+            "Cannot capture live connections, external pointers, or EnergyPlus handles in '%s' when 'wait = FALSE'.",
+            arg
+        )
+    }
     # Follow the serialized object graph, recording cycles before visiting dependencies.
     inspect <- function(object) {
         if (
@@ -5014,10 +5294,7 @@ run__check_setup <- function(setup) {
             ) ||
                 typeof(object) %in% c("externalptr", "weakref")
         ) {
-            abort(
-                "Create API objects and native handles inside the 'backend' initialization function; live objects cannot be transferred to a worker.",
-                "backend"
-            )
+            abort(err_msg, error_class)
         }
         if (is.function(object)) {
             if (any(vlapply(functions, function(x) identical(x, object)))) {
@@ -5306,7 +5583,7 @@ run__setup_globals <- function(fun) {
 }
 
 # Freeze each controller's lexical dependencies so callr does not serialize its entire caller frame.
-run__prepare_setup <- function(setup) {
+run__prepare_setup <- function(setup, arg = "backend", error_class = arg) {
     if (is.null(setup)) {
         return(NULL)
     }
@@ -5432,7 +5709,7 @@ run__prepare_setup <- function(setup) {
         }
         if (bindingIsActive(binding$name, binding$owner)) {
             fun <- activeBindingFunction(binding$name, binding$owner)
-            run__check_setup(fun)
+            run__check_setup(fun, arg = arg, error_class = error_class)
             makeActiveBinding(binding$name, freeze(fun), binding$target)
         } else {
             assign(
@@ -5449,7 +5726,7 @@ run__prepare_setup <- function(setup) {
         for (name in ls(value, all.names = TRUE)) {
             if (bindingIsActive(name, value)) {
                 binding <- activeBindingFunction(name, value)
-                run__check_setup(binding)
+                run__check_setup(binding, arg = arg, error_class = error_class)
                 if (!exists(name, copy, inherits = FALSE)) {
                     makeActiveBinding(name, freeze(binding), copy)
                 }
@@ -5636,6 +5913,13 @@ run__failed_state <- function(
         set(jobs, update_idx, "end_time", current())
     }
 
+    if (
+        is.function(state$options$on_finish) &&
+            !"callback_error" %in% names(jobs)
+    ) {
+        set(jobs, NULL, "callback_error", NA_character_)
+    }
+    state$options$on_finish <- NULL
     state$jobs <- jobs
     state$pipelines <- NULL
     state$claimed_outputs <- NULL

@@ -598,6 +598,7 @@ ParametricJob <- R6::R6Class(
             readvars = TRUE,
             backend = "cli",
             output = "default",
+            on_finish = NULL,
             env = NULL
         ) {
             if (!missing(readvars)) {
@@ -615,6 +616,7 @@ ParametricJob <- R6::R6Class(
                 readvars = if (missing(readvars)) NULL else readvars,
                 backend = backend,
                 output = output,
+                on_finish = on_finish,
                 env = env
             )
         },
@@ -1504,6 +1506,7 @@ param_run <- function(
     readvars = NULL,
     backend = "cli",
     output = "default",
+    on_finish = NULL,
     env = NULL
 ) {
     if (!private$m_model_store$has_cases()) {
@@ -1527,6 +1530,7 @@ param_run <- function(
         readvars = readvars,
         backend = backend,
         output = output,
+        on_finish = on_finish,
         env = env
     )
 }

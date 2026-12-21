@@ -1073,6 +1073,180 @@ test_that("EplusGroupJob$run(wait = FALSE) forwards env from orchestrator to chi
     expect_identical(got$browser, "grp_custom")
 })
 
+test_that("EplusGroupJob$run() supports on_finish streaming extraction, pruning, resync, wait = FALSE, and error isolation", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-group-on-finish-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_src <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    m1 <- file.path(root, "m1.idf")
+    m2 <- file.path(root, "m2.idf")
+    file.copy(idf_src, m1)
+    file.copy(idf_src, m2)
+
+    # 1. separate = TRUE: extract from sqlite and unlink(case$files$sqlite),
+    # then verify $list_files(), $locate_output(), $report_data(), and save_job()/read_job()
+    dir_sep <- file.path(root, "sep")
+    extracted <- list()
+    grp <- group_job(c(m1, m2), NULL)
+    grp$run(
+        dir = dir_sep,
+        separate = TRUE,
+        echo = FALSE,
+        on_finish = function(case) {
+            sql <- eplus_sql(case$files$sqlite)
+            extracted[[case$name]] <<- nrow(sql$report_data())
+            unlink(case$files$sqlite, expand = FALSE)
+        }
+    )
+
+    st <- grp$status()
+    expect_true(st$successful)
+    expect_identical(tail(names(st$job_status), 1L), "callback_error")
+    expect_identical(
+        st$job_status$callback_error,
+        c(NA_character_, NA_character_)
+    )
+    expect_gt(extracted[["m1"]], 0L)
+    expect_gt(extracted[["m2"]], 0L)
+
+    # Resynced inventory no longer lists pruned sqlite files
+    files_tbl <- grp$list_files(simplify = FALSE)
+    expect_true(all(is.na(files_tbl[type == "sqlite", file])))
+    expect_false(any(grepl("\\.sql$", unlist(grp$list_files(simplify = TRUE)))))
+    expect_error(
+        grp$locate_output(1L, ".sql", strict = TRUE),
+        "Path does not exist"
+    )
+    expect_identical(
+        basename(grp$locate_output(1L, ".sql", strict = FALSE)),
+        "m1.sql"
+    )
+    expect_error(grp$report_data(1L), "Path does not exist")
+    # Remaining outputs (e.g. .err) remain accessible
+    expect_s3_class(grp$errors(1L)[[1L]], "ErrFile")
+
+    # save_job() / read_job(verify = "error") succeeds with pruned outputs
+    manifest <- file.path(root, "grp_pruned.json")
+    save_job(grp, manifest)
+    restored <- read_job(manifest, validate = TRUE, verify = "error")
+    expect_true(restored$status()$successful)
+
+    # 2. separate = FALSE: unlink(unlist(case$files)) never deletes inputs or sibling outputs
+    dir_shared <- file.path(root, "shared")
+    grp_sh <- group_job(c(m1, m2), NULL)
+    grp_sh$run(
+        dir = dir_shared,
+        separate = FALSE,
+        echo = FALSE,
+        on_finish = function(case) {
+            if (identical(case$name, "m1")) {
+                unlink(unlist(case$files), expand = FALSE)
+            }
+        }
+    )
+    expect_true(grp_sh$status()$successful)
+    expect_true(file.exists(file.path(dir_shared, "m1.idf")))
+    expect_true(file.exists(file.path(dir_shared, "m2.idf")))
+    expect_false(file.exists(file.path(dir_shared, "m1.sql")))
+    expect_true(file.exists(file.path(dir_shared, "m2.sql")))
+    expect_gt(nrow(grp_sh$report_data(2L)), 0L)
+
+    # 3. Callback error isolation: case 1 fails callback, case 2 succeeds,
+    # status()$successful is FALSE, outputs stay preserved & readable
+    dir_err <- file.path(root, "cb_err")
+    grp_err <- group_job(c(m1, m2), NULL)
+    expect_warning(
+        grp_err$run(
+            dir = dir_err,
+            separate = TRUE,
+            echo = FALSE,
+            on_finish = function(case) {
+                if (case$index == 1L) stop("extract failed on case 1")
+            }
+        ),
+        regexp = "extract failed on case 1",
+        class = "eplusr_warning_on_finish_error"
+    )
+    st_err <- grp_err$status()
+    expect_false(st_err$successful)
+    expect_identical(st_err$job_status$status, c("completed", "completed"))
+    expect_identical(st_err$job_status$exit_status, c(0L, 0L))
+    expect_identical(
+        st_err$job_status$callback_error,
+        c("extract failed on case 1", NA_character_)
+    )
+    expect_gt(nrow(grp_err$report_data(which = 1L)), 0L)
+    expect_s3_class(grp_err$errors(which = 1L)[[1L]], "ErrFile")
+
+    # 4. wait = FALSE upfront closure check and background streaming execution
+    con <- textConnection("x")
+    on.exit(close(con), add = TRUE)
+    expect_error(
+        grp$run(
+            dir = file.path(root, "bg_bad"),
+            wait = FALSE,
+            echo = FALSE,
+            on_finish = local({
+                c_ref <- con
+                function(case) readLines(c_ref)
+            })
+        ),
+        regexp = "on_finish",
+        class = "eplusr_error_on_finish"
+    )
+
+    if (eplus_bg_has_on_finish()) {
+        dir_bg <- file.path(root, "bg_ok")
+        summary_dir <- file.path(root, "bg_summaries")
+        dir.create(summary_dir, recursive = TRUE)
+        grp_bg <- group_job(c(m1, m2), NULL)
+        grp_bg$run(
+            dir = dir_bg,
+            separate = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            on_finish = local({
+                out_root <- summary_dir
+                function(case) {
+                    n_rows <- nrow(eplusr::eplus_sql(
+                        case$files$sqlite
+                    )$report_data())
+                    writeLines(
+                        as.character(n_rows),
+                        file.path(out_root, paste0(case$name, ".txt"))
+                    )
+                    unlink(case$files$sqlite, expand = FALSE)
+                }
+            })
+        )
+        on.exit(if (grp_bg$status()$alive) grp_bg$kill(), add = TRUE)
+        deadline <- Sys.time() + 120
+        while (grp_bg$status()$alive && Sys.time() < deadline) {
+            Sys.sleep(0.2)
+        }
+        expect_false(grp_bg$status()$alive)
+        expect_true(grp_bg$status()$successful)
+        expect_true(all(file.exists(file.path(
+            summary_dir,
+            c("m1.txt", "m2.txt")
+        ))))
+        expect_gt(
+            as.integer(readLines(file.path(summary_dir, "m1.txt"))[[1L]]),
+            0L
+        )
+        expect_false(any(grepl(
+            "\\.sql$",
+            unlist(grp_bg$list_files(simplify = TRUE))
+        )))
+    }
+})
+
 test_that("EplusGroupJob$run() materialization is content-idempotent and preserves symlink guards", {
     skip_on_cran()
     if (!is_avail_eplus(LATEST_EPLUS_VER)) {

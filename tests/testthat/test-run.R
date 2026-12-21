@@ -5792,3 +5792,700 @@ test_that("API runners forward env overrides and NA_character_ unsets into engin
         assert_worker_env(rec, label)
     }
 })
+
+test_that("on_finish formal and upfront validation work across multi-case runners", {
+    for (runner in list(
+        run_multi,
+        EplusGroupJob$public_methods$run,
+        ParametricJob$public_methods$run
+    )) {
+        fmls <- names(formals(runner))
+        expect_true("on_finish" %in% fmls)
+        expect_identical(tail(fmls, 2L), c("on_finish", "env"))
+        expect_null(formals(runner)$on_finish)
+    }
+
+    # Invalid types and zero-argument functions fail upfront before file I/O
+    expect_error(
+        run_multi("unused.idf", NULL, tempdir(), on_finish = 123),
+        class = "eplusr_error_on_finish"
+    )
+    expect_error(
+        run_multi("unused.idf", NULL, tempdir(), on_finish = function() NULL),
+        class = "eplusr_error_on_finish"
+    )
+
+    # Under wait = FALSE, captured connections fail upfront with an on_finish-specific error
+    con <- textConnection("hello")
+    on.exit(close(con), add = TRUE)
+    bad_cb <- local({
+        conn <- con
+        function(case) readLines(conn)
+    })
+    expect_error(
+        run_multi(
+            "unused.idf",
+            NULL,
+            tempdir(),
+            wait = FALSE,
+            on_finish = bad_cb
+        ),
+        regexp = "on_finish",
+        class = "eplusr_error_on_finish"
+    )
+
+    # Under wait = FALSE, captured bare external pointers fail upfront too
+    raw_ptr <- attr(data.table::data.table(x = 1L), ".internal.selfref")
+    bad_ptr <- local({
+        p <- raw_ptr
+        function(case) p
+    })
+    expect_error(
+        run_multi(
+            "unused.idf",
+            NULL,
+            tempdir(),
+            wait = FALSE,
+            on_finish = bad_ptr
+        ),
+        regexp = "on_finish",
+        class = "eplusr_error_on_finish"
+    )
+
+    # Recursive run__prepare_setup() active-binding checks also report on_finish
+    bad_active <- local({
+        env <- new.env(parent = emptyenv())
+        makeActiveBinding("c_active", function() con, env)
+        function(case) env$c_active
+    })
+    expect_error(
+        run_multi(
+            "unused.idf",
+            NULL,
+            tempdir(),
+            wait = FALSE,
+            on_finish = bad_active
+        ),
+        regexp = "on_finish",
+        class = "eplusr_error_on_finish"
+    )
+})
+
+test_that("run_sim_event_loop() on_finish contract, output-only files, disk resync, and error isolation", {
+    make_on_finish_adapter <- function(
+        exit_map = list(),
+        api_phase_map = list(),
+        interrupt_on_poll = FALSE
+    ) {
+        poll_count <- 0L
+        make_proc <- function(
+            exit_status = 0L,
+            post_fn = NULL,
+            stdout = NULL,
+            stderr = NULL,
+            api_meta = NULL
+        ) {
+            env <- new.env(parent = emptyenv())
+            env$alive <- TRUE
+            env$exit_status <- as.integer(exit_status)
+            env$done <- FALSE
+            env$res <- NULL
+            env$is_alive <- function() env$alive
+            env$wait <- function() {
+                env$alive <- FALSE
+                invisible(env)
+            }
+            env$get_exit_status <- function() env$exit_status
+            env$get_result <- function() {
+                if (!env$done) {
+                    env$done <- TRUE
+                    f <- if (is.function(post_fn)) post_fn() else NULL
+                    run_info <- list(
+                        stdout = stdout,
+                        stderr = stderr,
+                        end_time = current()
+                    )
+                    if (!is.null(api_meta)) {
+                        run_info$api <- api_meta
+                        run_info$exit_status <- as.integer(exit_status)
+                    }
+                    env$res <- list(file = f, run = run_info)
+                }
+                env$res
+            }
+            env$kill <- function() {
+                env$alive <- FALSE
+                TRUE
+            }
+            env$kill_tree <- function() {
+                env$alive <- FALSE
+                TRUE
+            }
+            env$read_all_output_lines <- function() stdout %||% character()
+            env$read_all_error_lines <- function() stderr %||% character()
+            env
+        }
+
+        list(
+            pre_command = function(
+                model,
+                weather,
+                output_dir,
+                output_prefix,
+                echo,
+                eplus
+            ) {
+                model <- normalizePath(model, mustWork = TRUE)
+                output_dir <- normalizePath(
+                    output_dir %||% dirname(model),
+                    mustWork = FALSE
+                )
+                if (!dir.exists(output_dir)) {
+                    dir.create(
+                        output_dir,
+                        recursive = TRUE,
+                        showWarnings = FALSE
+                    )
+                }
+                if (output_dir != normalizePath(dirname(model))) {
+                    file.copy(
+                        model,
+                        file.path(output_dir, basename(model)),
+                        overwrite = TRUE
+                    )
+                }
+                if (!is.null(weather)) {
+                    weather <- normalizePath(weather, mustWork = TRUE)
+                    if (output_dir != normalizePath(dirname(weather))) {
+                        file.copy(
+                            weather,
+                            file.path(output_dir, basename(weather)),
+                            overwrite = TRUE
+                        )
+                    }
+                }
+                list(
+                    energyplus = eplus,
+                    exectuable = eplus,
+                    model = model,
+                    weather = weather,
+                    idf = NULL,
+                    epw = NULL,
+                    output_dir = output_dir,
+                    output_prefix = output_prefix %||%
+                        tools::file_path_sans_ext(basename(model))
+                )
+            },
+            eplus_version = function(energyplus_exe) numeric_version("25.1.0"),
+            EnergyPlus = function(
+                model,
+                weather,
+                output_dir,
+                output_prefix,
+                output_suffix,
+                wait,
+                echo,
+                annual,
+                design_day,
+                idd,
+                eplus,
+                backend = "cli"
+            ) {
+                es <- exit_map[[output_prefix]] %||% 0L
+                api_phase <- api_phase_map[[output_prefix]]
+                api_meta <- if (!is.null(api_phase)) {
+                    list(phase = api_phase, pid = 12345L)
+                } else {
+                    NULL
+                }
+                proc <- make_proc(
+                    exit_status = es,
+                    stdout = paste("out", output_prefix),
+                    stderr = paste("err", output_prefix),
+                    api_meta = api_meta,
+                    post_fn = function() {
+                        out_names <- get_eplus_output_name(
+                            output_prefix,
+                            output_suffix
+                        )
+                        out_names <- out_names[
+                            !names(out_names) %in%
+                                c("epmidf", "epmdet", "expidf", "experr")
+                        ]
+                        files <- lapply(out_names, function(x) NA_character_)
+                        f_err <- normalizePath(
+                            file.path(
+                                output_dir,
+                                paste0(output_prefix, ".err")
+                            ),
+                            mustWork = FALSE
+                        )
+                        writeLines(
+                            "Program Version,EnergyPlus, Version 25.1.0-abc",
+                            f_err
+                        )
+                        files$err <- f_err
+                        f_sql <- normalizePath(
+                            file.path(
+                                output_dir,
+                                paste0(output_prefix, ".sql")
+                            ),
+                            mustWork = FALSE
+                        )
+                        writeLines("sqlite payload", f_sql)
+                        files$sqlite <- f_sql
+                        if (es == 0L) {
+                            f_rdd <- normalizePath(
+                                file.path(
+                                    output_dir,
+                                    paste0(output_prefix, ".rdd")
+                                ),
+                                mustWork = FALSE
+                            )
+                            writeLines("rdd data", f_rdd)
+                            files$rdd <- f_rdd
+                        }
+                        files
+                    }
+                )
+                list(
+                    file = NULL,
+                    run = list(
+                        process = proc,
+                        exit_status = NULL,
+                        stdout = NULL,
+                        stderr = NULL,
+                        start_time = current(),
+                        end_time = NULL
+                    )
+                )
+            },
+            poll = function(procs, timeout) {
+                poll_count <<- poll_count + 1L
+                if (isTRUE(interrupt_on_poll)) {
+                    stop(structure(
+                        list(message = "simulated interrupt"),
+                        class = c("interrupt", "condition")
+                    ))
+                }
+                if (length(procs)) {
+                    procs[[1L]]$alive <- FALSE
+                }
+                invisible(NULL)
+            }
+        )
+    }
+
+    root <- tempfile("eplusr-on-finish-loop-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    # Shared output_dir with 2 cases + weather + external resource:
+    # Case 1 succeeds, Case 2 fails (exit_status = 1L).
+    shared_dir <- file.path(root, "shared")
+    dir.create(shared_dir, recursive = TRUE)
+    m1 <- file.path(shared_dir, "case_a.idf")
+    m2 <- file.path(shared_dir, "case_b.idf")
+    epw <- file.path(shared_dir, "weather.epw")
+    res_file <- file.path(shared_dir, "sched.csv")
+    writeLines("Version,25.1;", m1)
+    writeLines("Version,25.1;", m2)
+    writeLines("LOCATION,Test;", epw)
+    writeLines("0.5", res_file)
+
+    fake_exe <- file.path(root, "fake_energyplus")
+    file.create(fake_exe)
+
+    build_state <- function(
+        models,
+        weathers,
+        out_dirs,
+        case_names = NULL,
+        resources = list(NULL, NULL),
+        backend = "cli",
+        on_finish = NULL
+    ) {
+        n <- length(models)
+        jobs <- data.table::data.table(
+            index = seq_len(n),
+            model = normalizePath(models, mustWork = TRUE),
+            output_dir = normalizePath(out_dirs, mustWork = FALSE),
+            weather = weathers,
+            energyplus_exe = rep(normalizePath(fake_exe, mustWork = FALSE), n),
+            design_day = rep(FALSE, n),
+            annual = rep(FALSE, n),
+            resources = resources
+        )
+        if (!is.null(case_names)) {
+            data.table::set(jobs, NULL, "case_name", case_names)
+        }
+        list(
+            jobs = jobs,
+            options = list(
+                num_parallel = 2L,
+                echo = FALSE,
+                epmacro = FALSE,
+                expand_obj = FALSE,
+                eso_to_ip = FALSE,
+                readvars = FALSE,
+                output = run__output_profile("default"),
+                backend = backend,
+                on_finish = on_finish,
+                poll_ms = 1L
+            )
+        )
+    }
+
+    # 1. Control run with on_finish = NULL has no callback_error column
+    st_null <- run_sim_event_loop(
+        build_state(
+            c(m1, m2),
+            list(epw, NULL),
+            c(shared_dir, shared_dir),
+            resources = list(res_file, NULL),
+            on_finish = NULL
+        ),
+        adapter = make_on_finish_adapter(
+            exit_map = list(case_a = 0L, case_b = 1L)
+        )
+    )
+    dt_null <- post_process_sim_state(st_null)
+    expect_false("callback_error" %in% names(dt_null))
+
+    # 2. Streaming run: payload contract, output-only case$files (safe unlink in shared dir),
+    # return value discard, post-hook resync, and options$on_finish cleared.
+    seen <- list()
+    st_ok <- run_sim_event_loop(
+        build_state(
+            c(m1, m2),
+            list(epw, NULL),
+            c(shared_dir, shared_dir),
+            case_names = c("alpha", "beta"),
+            resources = list(res_file, NULL),
+            on_finish = function(case) {
+                seen[[length(seen) + 1L]] <<- case
+                # Deleting unlist(case$files) must NOT touch inputs or sibling outputs
+                if (identical(case$name, "alpha")) {
+                    unlink(case$files$sqlite, expand = FALSE)
+                } else {
+                    unlink(unlist(case$files), expand = FALSE)
+                }
+                # Return a large sentinel object that must be discarded
+                list(sentinel = rep.int(99L, 1000L))
+            }
+        ),
+        adapter = make_on_finish_adapter(
+            exit_map = list(case_a = 0L, case_b = 1L)
+        )
+    )
+
+    expect_null(st_ok$options$on_finish)
+    expect_length(seen, 2L)
+    expect_identical(
+        vapply(seen, `[[`, character(1L), "name"),
+        c("alpha", "beta")
+    )
+    expect_identical(
+        vapply(seen, `[[`, character(1L), "status"),
+        c("completed", "failed")
+    )
+    expect_identical(vapply(seen, `[[`, integer(1L), "exit_status"), c(0L, 1L))
+
+    c1 <- seen[[1L]]
+    expect_true(is.list(c1) && !is.object(c1))
+    expect_identical(
+        names(c1),
+        c(
+            "index",
+            "name",
+            "status",
+            "exit_status",
+            "idf",
+            "epw",
+            "output_dir",
+            "files",
+            "version",
+            "energyplus",
+            "start_time",
+            "end_time",
+            "stdout",
+            "stderr",
+            "backend"
+        )
+    )
+    expect_identical(c1$index, 1L)
+    expect_identical(c1$idf, normalizePath(m1, mustWork = FALSE))
+    expect_identical(c1$epw, normalizePath(epw, mustWork = FALSE))
+    expect_identical(c1$output_dir, normalizePath(shared_dir, mustWork = FALSE))
+    expect_identical(c1$version, "25.1.0")
+    expect_identical(c1$energyplus, normalizePath(fake_exe, mustWork = FALSE))
+    expect_s3_class(c1$start_time, "POSIXct")
+    expect_s3_class(c1$end_time, "POSIXct")
+    expect_identical(c1$stdout, "out case_a")
+    expect_identical(c1$stderr, "err case_a")
+    expect_identical(c1$backend, "cli")
+    # case$files has strictly output keys (no idf, epw, imf, resource)
+    expect_false(any(c("idf", "epw", "imf", "resource") %in% names(c1$files)))
+    expect_setequal(names(c1$files), c("err", "rdd", "sqlite"))
+    expect_identical(
+        c1$files$sqlite,
+        normalizePath(file.path(c1$output_dir, "case_a.sql"), mustWork = FALSE)
+    )
+
+    c2 <- seen[[2L]]
+    expect_true(is.na(c2$epw))
+    expect_setequal(names(c2$files), c("err", "sqlite"))
+
+    # Inputs and alpha's surviving outputs remain intact even after beta unlinked all case$files
+    expect_true(file.exists(m1))
+    expect_true(file.exists(m2))
+    expect_true(file.exists(epw))
+    expect_true(file.exists(res_file))
+    expect_true(file.exists(file.path(shared_dir, "case_a.err")))
+    expect_true(file.exists(file.path(shared_dir, "case_a.rdd")))
+    expect_false(file.exists(file.path(shared_dir, "case_a.sql")))
+    expect_false(file.exists(file.path(shared_dir, "case_b.sql")))
+    expect_false(file.exists(file.path(shared_dir, "case_b.err")))
+
+    # Post-hook disk resync updated result$file accurately while keeping input keys
+    expect_true(is.na(st_ok$jobs$result[[1L]]$file$sqlite))
+    expect_identical(st_ok$jobs$result[[1L]]$file$err, "case_a.err")
+    expect_identical(st_ok$jobs$result[[1L]]$file$idf, "case_a.idf")
+    expect_identical(st_ok$jobs$result[[1L]]$file$epw, "weather.epw")
+    expect_identical(st_ok$jobs$result[[1L]]$file$resource, "sched.csv")
+    expect_true(is.na(st_ok$jobs$result[[2L]]$file$sqlite))
+    expect_true(is.na(st_ok$jobs$result[[2L]]$file$err))
+
+    dt_ok <- post_process_sim_state(st_ok)
+    expect_identical(tail(names(dt_ok), 1L), "callback_error")
+    expect_identical(dt_ok$callback_error, c(NA_character_, NA_character_))
+
+    # 3. API backend includes case$api and fires on "stopped" status
+    seen_api <- list()
+    st_api <- run_sim_event_loop(
+        build_state(
+            c(m1, m2),
+            list(NULL, NULL),
+            c(shared_dir, shared_dir),
+            backend = "api",
+            on_finish = function(case) {
+                seen_api[[length(seen_api) + 1L]] <<- case
+            }
+        ),
+        adapter = make_on_finish_adapter(
+            exit_map = list(case_a = 0L, case_b = 0L),
+            api_phase_map = list(case_a = "completed", case_b = "stopped")
+        )
+    )
+    expect_length(seen_api, 2L)
+    expect_identical(
+        vapply(seen_api, `[[`, character(1L), "status"),
+        c("completed", "stopped")
+    )
+    expect_identical(seen_api[[2L]]$backend, "api")
+    expect_identical(seen_api[[2L]]$api$phase, "stopped")
+    # Default name falls back to filename stem when case_name column is absent
+    expect_identical(
+        vapply(seen_api, `[[`, character(1L), "name"),
+        c("case_a", "case_b")
+    )
+    dt_api <- post_process_sim_state(st_api)
+    expect_identical(tail(names(dt_api), 2L), c("api", "callback_error"))
+
+    # 4. Callback error isolation: case 1 throws after partial prune, case 2 still finishes
+    seen_err <- character()
+    expect_warning(
+        st_err <- run_sim_event_loop(
+            build_state(
+                c(m1, m2),
+                list(NULL, NULL),
+                c(shared_dir, shared_dir),
+                case_names = c("boom_case", "ok_case"),
+                on_finish = function(case) {
+                    seen_err <<- c(seen_err, case$name)
+                    if (identical(case$name, "boom_case")) {
+                        unlink(case$files$rdd, expand = FALSE)
+                        stop("custom callback boom")
+                    }
+                }
+            ),
+            adapter = make_on_finish_adapter()
+        ),
+        regexp = "custom callback boom",
+        class = "eplusr_warning_on_finish_error"
+    )
+    expect_identical(seen_err, c("boom_case", "ok_case"))
+    dt_err <- post_process_sim_state(st_err)
+    expect_identical(dt_err$status, c("completed", "completed"))
+    expect_identical(dt_err$exit_status, c(0L, 0L))
+    expect_identical(
+        dt_err$callback_error,
+        c("custom callback boom", NA_character_)
+    )
+    # Partial prune before callback error was still resynced; untouched sqlite stays recorded
+    expect_true(is.na(st_err$jobs$result[[1L]]$file$rdd))
+    expect_identical(st_err$jobs$result[[1L]]$file$sqlite, "case_a.sql")
+
+    # 5. Interrupt-induced terminated / cancelled cases never invoke on_finish
+    called_int <- 0L
+    st_int_in <- build_state(
+        c(m1, m2),
+        list(NULL, NULL),
+        c(shared_dir, shared_dir),
+        on_finish = function(case) {
+            called_int <<- called_int + 1L
+        }
+    )
+    st_int_in$options$num_parallel <- 1L
+    tryCatch(
+        run_sim_event_loop(
+            st_int_in,
+            adapter = make_on_finish_adapter(interrupt_on_poll = TRUE)
+        ),
+        interrupt = function(e) NULL
+    )
+    expect_identical(called_int, 0L)
+    expect_identical(st_int_in$jobs$status, c("terminated", "cancelled"))
+
+    # 6. run__failed_state() clears state$options$on_finish
+    st_fail <- run__failed_state(
+        build_state(
+            c(m1),
+            list(NULL),
+            c(shared_dir),
+            on_finish = function(case) NULL
+        ),
+        simpleError("early failure"),
+        function(cond, dir, weather, term, ep_exe = NULL) {
+            run__cli_failure(cond, dir, weather, term, eplus = ep_exe)
+        }
+    )
+    expect_null(st_fail$options$on_finish)
+})
+
+test_that("run_multi() supports on_finish with wait = TRUE/FALSE and API stopped cases", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-run-multi-on-finish-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_src <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    m1 <- file.path(root, "r1.idf")
+    m2 <- file.path(root, "r2.idf")
+    file.copy(idf_src, m1)
+    file.copy(idf_src, m2)
+
+    # 1. wait = TRUE streaming extraction + sqlite pruning + callback_error column
+    seen_names <- character()
+    res_sync <- run_multi(
+        c(m1, m2),
+        NULL,
+        file.path(root, c("sync_1", "sync_2")),
+        design_day = TRUE,
+        echo = FALSE,
+        output = "minimal",
+        on_finish = function(case) {
+            seen_names <<- c(seen_names, case$name)
+            expect_true(file.exists(case$files$sqlite))
+            unlink(case$files$sqlite, expand = FALSE)
+        }
+    )
+    expect_setequal(seen_names, c("r1", "r2"))
+    expect_identical(tail(names(res_sync), 1L), "callback_error")
+    expect_identical(res_sync$callback_error, c(NA_character_, NA_character_))
+    expect_false(file.exists(file.path(root, "sync_1", "r1.sql")))
+    expect_false(file.exists(file.path(root, "sync_2", "r2.sql")))
+    expect_true(file.exists(file.path(root, "sync_1", "r1.err")))
+
+    # 2. wait = FALSE background streaming execution
+    if (eplus_bg_has_on_finish()) {
+        marker_dir <- file.path(root, "bg_markers")
+        dir.create(marker_dir, recursive = TRUE)
+        proc <- run_multi(
+            c(m1, m2),
+            NULL,
+            file.path(root, c("bg_1", "bg_2")),
+            design_day = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            output = "minimal",
+            on_finish = local({
+                mdir <- marker_dir
+                function(case) {
+                    writeLines(
+                        c(
+                            case$status,
+                            as.character(file.exists(case$files$sqlite))
+                        ),
+                        file.path(mdir, paste0(case$name, ".done"))
+                    )
+                    unlink(case$files$sqlite, expand = FALSE)
+                }
+            })
+        )
+        on.exit(if (proc$is_alive()) proc$kill_tree(), add = TRUE)
+        proc$wait(120000)
+        expect_false(proc$is_alive())
+        res_bg <- proc$get_result()
+        expect_identical(res_bg$status, c("completed", "completed"))
+        expect_identical(res_bg$callback_error, c(NA_character_, NA_character_))
+        expect_true(all(file.exists(file.path(
+            marker_dir,
+            c("r1.done", "r2.done")
+        ))))
+        expect_identical(
+            readLines(file.path(marker_dir, "r1.done")),
+            c("completed", "TRUE")
+        )
+        expect_false(file.exists(file.path(root, "bg_1", "r1.sql")))
+        expect_false(file.exists(file.path(root, "bg_2", "r2.sql")))
+    }
+
+    # 3. backend = "api" with controller stop invokes on_finish with status = "stopped" and case$api
+    if (identical(Sys.getenv("_EPLUSR_RUN_API_TESTS_"), "true")) {
+        fixture <- testrun__api_fixture()
+        on.exit(
+            unlink(fixture$directory, recursive = TRUE, expand = FALSE),
+            add = TRUE
+        )
+        stop_setup <- function(api, state) {
+            api$runtime$callback_begin_zone_timestep_after_init_heat_balance(
+                state,
+                function(s) {
+                    api$runtime$stop_simulation(s)
+                }
+            )
+        }
+        seen_api <- list()
+        res_api <- run_multi(
+            rep(fixture$model, 2L),
+            fixture$weather,
+            output_dir = file.path(fixture$directory, c("api-1", "api-2")),
+            backend = stop_setup,
+            echo = FALSE,
+            on_finish = function(case) {
+                seen_api[[length(seen_api) + 1L]] <<- case
+            }
+        )
+        expect_length(seen_api, 2L)
+        expect_identical(
+            vapply(seen_api, `[[`, character(1L), "status"),
+            c("stopped", "stopped")
+        )
+        expect_identical(
+            vapply(seen_api, `[[`, character(1L), "backend"),
+            c("api", "api")
+        )
+        expect_identical(seen_api[[1L]]$api$phase, "stopped")
+        expect_identical(seen_api[[2L]]$api$phase, "stopped")
+        expect_identical(tail(names(res_api), 2L), c("api", "callback_error"))
+        expect_identical(
+            res_api$callback_error,
+            c(NA_character_, NA_character_)
+        )
+    }
+})

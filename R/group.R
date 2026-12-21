@@ -180,6 +180,7 @@ EplusGroupJob <- R6::R6Class(
             readvars = TRUE,
             backend = "cli",
             output = "default",
+            on_finish = NULL,
             env = NULL
         ) {
             if (!missing(readvars)) {
@@ -197,6 +198,7 @@ EplusGroupJob <- R6::R6Class(
                 readvars = if (missing(readvars)) NULL else readvars,
                 backend = backend,
                 output = output,
+                on_finish = on_finish,
                 env = env
             )
         },
@@ -1045,6 +1047,7 @@ epgroup_run <- function(
     readvars = NULL,
     backend = "cli",
     output = "default",
+    on_finish = NULL,
     env = NULL
 ) {
     private$m_model_store$assert_cases_valid()
@@ -1062,6 +1065,7 @@ epgroup_run <- function(
         readvars = readvars,
         backend = backend,
         output = output,
+        on_finish = on_finish,
         env = env
     )
 }
@@ -1080,6 +1084,7 @@ epgroup_run_models <- function(
     readvars = NULL,
     backend = "cli",
     output = "default",
+    on_finish = NULL,
     env = NULL
 ) {
     env <- run__validate_env(env)
@@ -1091,6 +1096,7 @@ epgroup_run_models <- function(
     assert_flag(separate)
     assert_flag(readvars, null.ok = TRUE)
     profile <- run__output_profile(output, readvars = readvars)
+    on_finish <- run__validate_on_finish(on_finish, wait = wait)
 
     store <- private$m_model_store
     store$assert_cases_valid()
@@ -1206,6 +1212,7 @@ epgroup_run_models <- function(
 
     # init job table
     jobs <- pre_job_inputs(path_group, path_epw, NULL, design_day, FALSE, ver)
+    set(jobs, NULL, "case_name", store$case_names())
     if (!copy_external) {
         set(jobs, NULL, "resources", list())
     } else {
@@ -1221,6 +1228,7 @@ epgroup_run_models <- function(
         output = profile,
         backend = backend,
         api_setup = api_setup,
+        on_finish = on_finish,
         env = env
     )
     state <- list(jobs = jobs, options = options)
@@ -1500,7 +1508,7 @@ epgroup_status <- function(self, private, include_job_status = TRUE) {
                 !is.na(exit_status) &&
                     exit_status == 0L &&
                     has_jobs &&
-                    all(res$jobs$exit_status == 0L)
+                    epgroup_jobs_successful(res$jobs)
             ) {
                 status$successful <- TRUE
             } else {
@@ -1521,13 +1529,32 @@ epgroup_status <- function(self, private, include_job_status = TRUE) {
         }
     } else {
         status$alive <- FALSE
-        status$successful <- all(proc$jobs$exit_status == 0L)
+        status$successful <- epgroup_jobs_successful(proc$jobs)
         if (include_job_status) {
             status$job_status <- post_process_sim_state(proc)
         }
     }
 
     status
+}
+# }}}
+# epgroup_jobs_successful {{{
+epgroup_jobs_successful <- function(jobs) {
+    if (!inherits(jobs, "data.table") || !nrow(jobs)) {
+        return(FALSE)
+    }
+    ok <- !is.na(jobs$exit_status) & jobs$exit_status == 0L
+    if (!all(ok)) {
+        return(FALSE)
+    }
+    if (
+        "callback_error" %in%
+            names(jobs) &&
+            !collapse::allNA(jobs$callback_error)
+    ) {
+        return(FALSE)
+    }
+    TRUE
 }
 # }}}
 # epgroup_output_dir {{{
