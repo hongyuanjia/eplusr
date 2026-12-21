@@ -297,3 +297,30 @@ testapi__session_context <- function() {
     )
     ctx
 }
+
+testapi__callback_thread_cache <- new.env(parent = emptyenv())
+
+# Compile the native callback-thread fixture at most once per test process.
+testapi__callback_thread_lib <- function() {
+    path <- testapi__callback_thread_cache$lib
+    if (!is.null(path) && file.exists(path)) {
+        return(path)
+    }
+    directory <- tempfile("eplusr-callback-fixture-")
+    dir.create(directory)
+    file.copy(test_path("fixtures", "callback-thread.c"), directory)
+    compile <- callr::rcmd(
+        "SHLIB",
+        "callback-thread.c",
+        wd = directory,
+        fail_on_status = FALSE,
+        echo = FALSE
+    )
+    expect_identical(compile$status, 0L, info = compile$stderr)
+    path <- file.path(
+        directory,
+        paste0("callback-thread", .Platform$dynlib.ext)
+    )
+    testapi__callback_thread_cache$lib <- path
+    path
+}

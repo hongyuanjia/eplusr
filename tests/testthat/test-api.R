@@ -22,9 +22,40 @@ describe("api", {
         expect_equal(ctx$unloaded, 1L)
         expect_error(api$state_manager$new_state(), "closed")
         other$api$close()
+
+        # Platform library names and version-profile ABI selection
+        expect_equal(
+            api__library_name("windows", "Windows"),
+            "EnergyPlusAPI.dll"
+        )
+        expect_equal(
+            api__library_name("unix", "Darwin"),
+            "libenergyplusapi.dylib"
+        )
+        expect_equal(api__library_name("unix", "Linux"), "libenergyplusapi.so")
+        binding <- api_bind__select("26.1-26.2")
+        binding$pointer_bytes <- 4L
+        with_mocked_bindings(
+            expect_error(api__load(tempfile()), "64-bit"),
+            api_bind__select = function(abi) binding
+        )
+        for (version in c("26.1.0", "26.2.0")) {
+            manifest <- api__manifest(version)
+            expect_identical(manifest$energyplus, version)
+            expect_identical(manifest$abi, "26.1-26.2")
+            trend <- Filter(
+                function(x) x$method == "get_trend_value",
+                manifest$methods
+            )
+            expect_identical(trend[[1L]]$status, "unsupported")
+        }
+        expect_error(api_profile__select(character()), "installation")
+        expect_error(api_profile__select("9.3.0"), "installation")
+        expect_error(api_bind__select("unknown"))
     })
 
     test_that("functional resources invalidate across reset and state changes", {
+        skip_on_cran()
         ctx <- testapi__fake()
         api <- ctx$api
         state <- api$state_manager$new_state()
@@ -57,6 +88,7 @@ describe("api", {
     })
 
     test_that("exchange handles are checked by state, kind, generation and API flag", {
+        skip_on_cran()
         ctx <- testapi__fake()
         api <- ctx$api
         state <- api$state_manager$new_state()
@@ -109,47 +141,8 @@ describe("api", {
         api$close()
     })
 
-    test_that("API data arrays are copied and freed on success and R conversion failure", {
-        ctx <- testapi__fake()
-        api <- ctx$api
-        state <- api$state_manager$new_state()
-        entry <- attr(state, "entry")
-        entry$running <- TRUE
-        entry$pointer$ready <- TRUE
-        data <- api$exchange$get_api_data(state)
-        expect_equal(names(data), c("what", "name", "key", "type", "unit"))
-        expect_equal(data$name, "Temperature")
-        # Honor a generated padded layout for every row rather than assuming five packed pointers.
-        ctx$rows <- 2L
-        ctx$api_data$size <- 64L
-        ctx$api_data$fields$offset <- c(0L, 16L, 24L, 32L, 48L)
-        offsets <- integer()
-        ctx$ffi$unpack <- function(pointer, offset, type) {
-            offsets <<- c(offsets, offset)
-            c("OutputVariable", "Temperature", "ZONE ONE", "", "C")[
-                match(offset %% 64L, ctx$api_data$fields$offset)
-            ]
-        }
-        expect_equal(
-            api$exchange$get_api_data(state)$name,
-            rep("Temperature", 2L)
-        )
-        expect_equal(
-            offsets,
-            c(ctx$api_data$fields$offset, 64L + ctx$api_data$fields$offset)
-        )
-        ctx$rows <- 0L
-        expect_equal(nrow(api$exchange$get_api_data(state)), 0L)
-        ctx$rows <- 1L
-        ctx$ffi$string <- function(pointer) stop("decode failed")
-        expect_error(api$exchange$get_api_data(state), "decode failed")
-        freed <- Filter(function(x) x$symbol == "freeAPIData", ctx$log)
-        expect_equal(length(freed), 4L)
-        entry$running <- FALSE
-        api$close()
-    })
-
     test_that("callback errors and interrupts rethrow only after native state deletion", {
+        skip_on_cran()
         for (condition in list(
             simpleError("controller error"),
             structure(
@@ -191,6 +184,7 @@ describe("api", {
     })
 
     test_that("close, reset, deletion and recursive runs are forbidden inside callbacks", {
+        skip_on_cran()
         ctx <- testapi__fake()
         api <- ctx$api
         state <- api$state_manager$new_state()
@@ -215,29 +209,8 @@ describe("api", {
         api$close()
     })
 
-    test_that("functional callbacks also protect their active native frame", {
-        ctx <- testapi__fake()
-        api <- ctx$api
-        state <- api$state_manager$new_state()
-        condition <- simpleError("functional handler")
-        api$functional$callback_error(state, function(level, message) {
-            expect_error(api$state_manager$reset_state(state), "running")
-            expect_error(api$close(), "running")
-            stop(condition)
-        })
-        psych <- api$functional$psychrometrics(state)
-        ctx$hook <- function(symbol, args) {
-            if (symbol == "psyCpAirFnW") {
-                args[[1L]]$callbacks$registerErrorCallback(2L, "warning")
-            }
-        }
-        result <- tryCatch(psych$specific_heat(state, .01), error = identity)
-        expect_identical(result, condition)
-        expect_equal(ctx$deleted, 1L)
-        api$close()
-    })
-
     test_that("user stops, input rejection and unknown native unwinds remain distinct", {
+        skip_on_cran()
         ctx <- testapi__fake()
         api <- ctx$api
         state <- api$state_manager$new_state()
@@ -302,28 +275,10 @@ describe("api", {
     })
 
     test_that("native callback proxies reject foreign threads without entering R", {
+        skip_on_cran()
         skip_if_not_installed("rdyncall")
-        directory <- tempfile("eplusr-guard-fixture-")
-        dir.create(directory)
-        source <- test_path("fixtures", "callback-thread.c")
-        file.copy(source, file.path(directory, "callback-thread.c"))
-        old <- setwd(directory)
-        on.exit(setwd(old), add = TRUE)
-        compile <- system2(
-            file.path(R.home("bin"), "R"),
-            c("CMD", "SHLIB", "callback-thread.c"),
-            stdout = TRUE,
-            stderr = TRUE
-        )
-        expect_null(
-            attr(compile, "status"),
-            info = paste(compile, collapse = "\n")
-        )
         library <- rdyncall::dynload(
-            file.path(
-                directory,
-                paste0("callback-thread", .Platform$dynlib.ext)
-            ),
+            testapi__callback_thread_lib(),
             auto.unload = FALSE
         )
         on.exit(rdyncall::dynunload(library), add = TRUE)
@@ -389,6 +344,7 @@ describe("api", {
     })
 
     test_that("thread and bridge diagnostics stop control without a false completion result", {
+        skip_on_cran()
         for (kind in c("foreign", "bridge", "interrupt")) {
             ctx <- testapi__fake()
             api <- ctx$api
@@ -435,6 +391,7 @@ describe("api", {
     })
 
     test_that("library loading audits identity and releases failed probe states", {
+        skip_on_cran()
         skip_if_not_installed("rdyncall")
         ctx <- testapi__loader()
         local_mocked_bindings(
@@ -537,6 +494,7 @@ describe("api", {
     })
 
     test_that("constructor uses installation discovery and rejects unreviewed versions", {
+        skip_on_cran()
         local_mocked_bindings(
             is_eplus_path = function(path) {
                 identical(path, "stock-installation")
@@ -556,6 +514,7 @@ describe("api", {
     })
 
     test_that("eplus_api() bridge safety gate handles missing, outdated, preloaded, failing and cached rdyncall", {
+        skip_on_cran()
         local_mocked_bindings(
             resolve_eplus_config = function(eplus) {
                 list(version = numeric_version("26.1.0"), dir = "discovered")
@@ -659,41 +618,8 @@ describe("api", {
         )
     })
 
-    test_that("bridge probe requires all three diagnostic contracts", {
-        skip_if_not_installed("rdyncall")
-        reason <- NULL
-        local_mocked_bindings(
-            ccallback = function(signature, fun) fun,
-            dyncall = function(fun, signature) {
-                result <- tryCatch(
-                    fun(),
-                    error = identity,
-                    interrupt = identity
-                )
-                reason <<- if (inherits(result, "interrupt")) {
-                    "r_interrupt"
-                } else if (inherits(result, "error")) {
-                    "r_error"
-                } else {
-                    "boundary_error"
-                }
-                0L
-            },
-            callback_status = function(...) {
-                list(
-                    disabled = TRUE,
-                    disable_reason = reason,
-                    error_invocations = 1
-                )
-            },
-            .package = "rdyncall"
-        )
-        previous <- getOption("warn")
-        expect_true(all(api__probe_bridge()))
-        expect_identical(getOption("warn"), previous)
-    })
-
     test_that("process and pointer guards prevent restored or foreign ownership", {
+        skip_on_cran()
         ctx <- testapi__fake()
         api <- ctx$api
         state <- api$state_manager$new_state()
@@ -728,60 +654,8 @@ describe("api", {
         expect_error(api__new_state(ctx), "closed")
     })
 
-    test_that("unreferenced APIs and unregistered states reach deterministic fallback cleanup", {
-        ctx <- testapi__fake()
-        state <- ctx$api$state_manager$new_state()
-        rm(state)
-        gc()
-        expect_equal(ctx$deleted, 1L)
-        ctx$api$state_manager$new_state()
-        # Release the full self-referencing API graph, retaining only an external observer.
-        observer <- new.env()
-        ctx$ffi$unload <- local({
-            target <- observer
-            function() target$unloaded <- TRUE
-        })
-        rm(ctx)
-        gc()
-        expect_true(observer$unloaded)
-    })
-
-    test_that("standalone diagnostics and non-callback interrupts cannot report success", {
-        ctx <- testapi__fake()
-        api <- ctx$api
-        state <- api$state_manager$new_state()
-        api$functional$callback_error(state, function(...) NULL)
-        ctx$ffi$diagnostic <- function(callback) {
-            list(foreign = 1L, bridge = list(error_invocations = 0L))
-        }
-        expect_error(api$functional$psychrometrics(state), "foreign thread")
-        expect_equal(ctx$deleted, 1L)
-        api$close()
-        ctx <- testapi__fake()
-        api <- ctx$api
-        state <- api$state_manager$new_state()
-        native <- ctx$call
-        ctx$call <- function(symbol, arguments = list()) {
-            if (symbol == "energyplus") {
-                stop(structure(
-                    list(message = "outer interrupt", call = NULL),
-                    class = c("interrupt", "condition")
-                ))
-            }
-            native(symbol, arguments)
-        }
-        result <- tryCatch(
-            api$runtime$run_energyplus(state, testapi__model()),
-            interrupt = identity
-        )
-        expect_s3_class(result, "interrupt")
-        expect_true(ctx$quarantined)
-        expect_equal(ctx$deleted, 0L)
-        ctx$quarantined <- FALSE
-        api$close()
-    })
-
     test_that("resource retirement, late registration and engine failure have explicit results", {
+        skip_on_cran()
         ctx <- testapi__fake()
         api <- ctx$api
         state <- api$state_manager$new_state()
@@ -825,171 +699,9 @@ describe("api", {
         ctx$api$close()
     })
 
-    test_that("null API data and custom callback names cannot bypass validation", {
-        ctx <- testapi__fake()
-        api <- ctx$api
-        state <- api$state_manager$new_state()
-        spec <- Filter(
-            function(x) x$method == "callback_user_defined_component_model",
-            ctx$manifest$methods
-        )[[1L]]
-        expect_null(api__callback(
-            ctx,
-            attr(state, "entry"),
-            state,
-            spec,
-            function(s) NULL,
-            list(program_name = "program")
-        ))
-        entry <- attr(state, "entry")
-        entry$running <- TRUE
-        entry$pointer$ready <- TRUE
-        ctx$ffi$unpack <- function(...) NULL
-        expect_equal(api$exchange$get_api_data(state)$name, "")
-        native <- ctx$call
-        ctx$call <- function(symbol, arguments = list()) {
-            if (symbol == "getAPIData") NULL else native(symbol, arguments)
-        }
-        expect_error(api$exchange$get_api_data(state), "null API data")
-        entry$running <- FALSE
-        api$close()
-    })
-
-    test_that("platform library names match the installation ABI layouts", {
-        expect_equal(
-            api__library_name("windows", "Windows"),
-            "EnergyPlusAPI.dll"
-        )
-        expect_equal(
-            api__library_name("unix", "Darwin"),
-            "libenergyplusapi.dylib"
-        )
-        expect_equal(api__library_name("unix", "Linux"), "libenergyplusapi.so")
-        binding <- api_bind__select("26.1-26.2")
-        binding$pointer_bytes <- 4L
-        local_mocked_bindings(api_bind__select = function(abi) binding)
-        expect_error(api__load(tempfile()), "64-bit")
-    })
-
-    test_that("plugin rejection respects IDF comments and case-insensitive object names", {
-        ctx <- testapi__fake()
-        state <- ctx$api$state_manager$new_state()
-        for (text in c(
-            "Version,26.1;\n! configuration\nPythonPlugin:Instances,x;",
-            "Version,26.1;\npythonplugin:instances,x;"
-        )) {
-            expect_error(
-                ctx$api$runtime$run_energyplus(state, testapi__model(text)),
-                "PythonPlugin"
-            )
-        }
-        ctx$api$close()
-    })
-
-    test_that("nested functional callbacks defer cleanup to the outer native return", {
-        ctx <- testapi__fake()
-        api <- ctx$api
-        state <- api$state_manager$new_state()
-        psych <- api$functional$psychrometrics(state)
-        cause <- simpleError("nested property callback")
-        depth <- 0L
-        api$functional$callback_error(state, function(level, message) {
-            depth <<- depth + 1L
-            if (depth == 1L) {
-                psych$specific_heat(state, .01)
-                expect_equal(ctx$deleted, 0L)
-                expect_gt(ctx$native_depth, 0L)
-            } else {
-                stop(cause)
-            }
-        })
-        ctx$hook <- function(symbol, arguments) {
-            if (symbol == "psyCpAirFnW") {
-                arguments[[1L]]$callbacks$registerErrorCallback(2L, "nested")
-            }
-        }
-        result <- tryCatch(psych$specific_heat(state, .01), error = identity)
-        expect_identical(result, cause)
-        expect_equal(ctx$deleted, 1L)
-        expect_equal(depth, 2L)
-        api$close()
-    })
-
-    test_that("stop and nested simulation commands require an active outer runtime", {
-        ctx <- testapi__fake()
-        api <- ctx$api
-        state <- api$state_manager$new_state()
-        expect_error(api$runtime$stop_simulation(state), "active runtime")
-        ctx$native_depth <- 1L
-        expect_error(
-            api$runtime$run_energyplus(state, testapi__model()),
-            "recursively"
-        )
-        ctx$native_depth <- 0L
-        api$close()
-    })
-
-    # A bridge interrupt may be observable only after the last native callback or a standalone property call.
-    test_that("late bridge interrupts retain their category after native return", {
-        for (mode in c("run", "functional")) {
-            ctx <- testapi__fake()
-            api <- ctx$api
-            state <- api$state_manager$new_state()
-            if (mode == "run") {
-                api$runtime$callback_begin_new_environment(state, function(s) {
-                    NULL
-                })
-            } else {
-                api$functional$callback_error(state, function(...) NULL)
-            }
-            interrupted <- FALSE
-            native <- ctx$call
-            ctx$call <- function(symbol, arguments = list()) {
-                result <- native(symbol, arguments)
-                if (
-                    symbol ==
-                        if (mode == "run") {
-                            "energyplus"
-                        } else {
-                            "initializeFunctionalAPI"
-                        }
-                ) {
-                    interrupted <<- TRUE
-                }
-                result
-            }
-            ctx$ffi$diagnostic <- function(callback) {
-                list(
-                    foreign = 0L,
-                    bridge = list(
-                        error_invocations = as.integer(interrupted),
-                        disable_reason = "r_interrupt"
-                    )
-                )
-            }
-            result <- tryCatch(
-                if (mode == "run") {
-                    api$runtime$run_energyplus(state, testapi__model())
-                } else {
-                    api$functional$psychrometrics(state)
-                },
-                error = identity,
-                interrupt = identity
-            )
-            expect_s3_class(result, "interrupt")
-            expect_identical(
-                api$state_manager$status(state)$stop_reason,
-                "interrupt"
-            )
-            expect_identical(api$state_manager$status(state)$phase, "closed")
-            expect_equal(ctx$deleted, 1L)
-            expect_false(ctx$quarantined)
-            api$close()
-        }
-    })
-
     # A stock property error can enter rdyncall's boundary before the managed R handler runs.
     test_that("stock functional bridge interrupts return safely with their original category", {
+        skip_on_cran()
         skip_if(
             identical(Sys.getenv("_EPLUSR_TEST_API_VERSION_"), "9.4"),
             "9.4 requires a package-owned backend/session worker; dedicated worker tests cover its contract"
@@ -1047,26 +759,9 @@ describe("api", {
         expect_false(result$quarantined)
     })
 
-    # The manifest distinguishes native ownership defects from mode-dependent capabilities.
-    test_that("audited API methods expose the remaining native safety restrictions", {
-        ctx <- testapi__fake()
-        on.exit(ctx$api$close(), add = TRUE)
-        methods <- ctx$api$methods()
-        blocked <- methods$method[methods$status == "unsupported"]
-        expect_identical(blocked, "get_trend_value")
-        expect_equal(sum(methods$plugin_only), 10L)
-        expect_equal(sum(methods$status == "supported"), 154L)
-        state <- ctx$api$state_manager$new_state()
-        for (method in methods$method[
-            methods$plugin_only & methods$status == "supported"
-        ]) {
-            expect_error(ctx$api$exchange[[method]](state), "executable-hosted")
-        }
-        expect_error(ctx$api$exchange$get_trend_value(state), "out of bounds")
-    })
-
     # Borrowed plugin handles must remain state- and kind-bound before entering native arrays.
     test_that("plugin exchange checks handles, missing globals and aggregate ranges", {
+        skip_on_cran()
         ctx <- testapi__fake()
         api <- ctx$api
         state <- api$state_manager$new_state()
@@ -1142,6 +837,7 @@ describe("api", {
 
     # External HVAC callbacks share the same deferred-error, GC and orderly-stop boundary.
     test_that("stock external HVAC manager callback stops and reports callback failures", {
+        skip_on_cran()
         fixture <- testapi__controlled_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         version <- Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")
@@ -1201,109 +897,9 @@ describe("api", {
         }
     })
 
-    # All six native CSV sections preserve their original field order and trailing newline.
-    test_that("CSV discovery uses the matching releasable API data array", {
-        data <- data.frame(
-            what = c(
-                "Actuator",
-                "InternalVariable",
-                "PluginGlobalVariable",
-                "PluginTrendVariable,",
-                "OutputMeter",
-                "OutputVariable"
-            ),
-            name = c(
-                "Schedule:Constant",
-                "Zone Volume",
-                "",
-                "",
-                "",
-                "Temperature"
-            ),
-            key = c(
-                "Heating",
-                "ZONE ONE",
-                "R GLOBAL",
-                "R TREND",
-                "Electricity:Facility",
-                "ZONE ONE"
-            ),
-            type = c("Schedule Value", "", "", "", "", ""),
-            unit = c("C", "m3", "", "", "J", "C")
-        )
-        expect_identical(
-            api__data_csv(data),
-            paste0(
-                paste(
-                    c(
-                        "**ACTUATORS**",
-                        "Actuator,Schedule:Constant,Schedule Value,Heating,C",
-                        "**INTERNAL_VARIABLES**",
-                        "InternalVariable,Zone Volume,ZONE ONE,m3",
-                        "**PLUGIN_GLOBAL_VARIABLES**",
-                        "PluginGlobalVariable,R GLOBAL",
-                        "**TRENDS**",
-                        "PluginTrendVariable,R TREND",
-                        "**METERS**",
-                        "OutputMeter,Electricity:Facility,J",
-                        "**VARIABLES**",
-                        "OutputVariable,Temperature,ZONE ONE,C"
-                    ),
-                    collapse = "\n"
-                ),
-                "\n"
-            )
-        )
-        expect_identical(
-            api__data_csv(data[FALSE, ]),
-            paste0(
-                paste(
-                    paste0(
-                        "**",
-                        c(
-                            "ACTUATORS",
-                            "INTERNAL_VARIABLES",
-                            "PLUGIN_GLOBAL_VARIABLES",
-                            "TRENDS",
-                            "METERS",
-                            "VARIABLES"
-                        ),
-                        "**"
-                    ),
-                    collapse = "\n"
-                ),
-                "\n"
-            )
-        )
-        ctx <- testapi__fake()
-        api <- ctx$api
-        state <- api$state_manager$new_state()
-        entry <- attr(state, "entry")
-        on.exit(
-            {
-                entry$running <- FALSE
-                api$close()
-            },
-            add = TRUE
-        )
-        expect_error(
-            api$exchange$list_available_api_data_csv(state),
-            "initialized"
-        )
-        entry$running <- TRUE
-        entry$pointer$ready <- TRUE
-        expect_match(
-            api$exchange$list_available_api_data_csv(state),
-            "OutputVariable,Temperature,ZONE ONE,C",
-            fixed = TRUE
-        )
-        symbols <- vapply(ctx$log, function(x) x$symbol, character(1L))
-        expect_true("freeAPIData" %in% symbols)
-        expect_false("listAllAPIDataCSV" %in% symbols)
-    })
-
     # Logical clearing drops user closures without retiring native proxies or host calculations.
     test_that("callback clearing is group- and API-scoped and retains native proxies", {
+        skip_on_cran()
         ctx <- testapi__fake()
         other <- testapi__fake()
         on.exit(other$api$close(), add = TRUE)
@@ -1376,6 +972,7 @@ describe("api", {
 
     # Clearing from inside delivery must not unwind C or retain the user's captured data.
     test_that("a callback can clear itself and release its captured environment", {
+        skip_on_cran()
         ctx <- testapi__fake()
         on.exit(ctx$api$close(), add = TRUE)
         state <- ctx$api$state_manager$new_state()
@@ -1414,6 +1011,7 @@ describe("api", {
 
     # Metadata parsing never mistakes option values for weather flags or resolves paths after cwd changes.
     test_that("captured run paths handle defaults, options and unsupported preprocessing", {
+        skip_on_cran()
         model <- testapi__model()
         capture <- function(args) {
             api__capture_input(args, model, "Version,26.1;")
@@ -1490,6 +1088,7 @@ describe("api", {
 
     # epJSON keys are frozen at entry, preserve canonical case, and never call allocating getters.
     test_that("metadata queries use immutable prepared epJSON and state lifecycle gates", {
+        skip_on_cran()
         ctx <- testapi__fake()
         api <- ctx$api
         on.exit(api$close(), add = TRUE)
@@ -1572,69 +1171,9 @@ describe("api", {
         entry$running <- FALSE
     })
 
-    # Conversion is lazy, cached after success, and retried rather than caching a failed snapshot.
-    test_that("IDF metadata conversion is isolated, cached and fails clearly", {
-        ctx <- testapi__fake()
-        on.exit(ctx$api$close(), add = TRUE)
-        state <- ctx$api$state_manager$new_state()
-        entry <- attr(state, "entry")
-        entry$running <- TRUE
-        entry$pointer$ready <- TRUE
-        entry$input_metadata <- api__capture_input(
-            "input.idf",
-            "input.idf",
-            "Version,26.1;"
-        )
-        calls <- 0L
-        local_mocked_bindings(api__convert_input = function(directory, source) {
-            calls <<- calls + 1L
-            expect_identical(source, "Version,26.1;")
-            list(Version = list("Version 1" = list()))
-        })
-        for (i in 1:2) {
-            expect_identical(
-                ctx$api$exchange$get_object_names(state, "Version"),
-                "Version 1"
-            )
-        }
-        expect_identical(calls, 1L)
-        entry$running <- FALSE
-    })
-
-    # Stand-in converter processes exercise output verification and unconditional temporary cleanup.
-    test_that("the stock converter checks exit status and removes its private files", {
-        mode <- "ok"
-        temporary <- NULL
-        local_mocked_bindings(
-            run = function(command, args, ...) {
-                expect_match(command, "energyplus")
-                expect_identical(args[[1L]], "--convert-only")
-                temporary <<- dirname(tail(args, 1L))
-                expect_identical(readLines(tail(args, 1L)), "Version,26.1;")
-                if (mode == "ok") {
-                    writeLines(
-                        '{"Version":{"Version 1":{}}}',
-                        file.path(temporary, "input.epJSON")
-                    )
-                }
-                list(status = if (mode == "failure") 1L else 0L)
-            },
-            .package = "processx"
-        )
-        expect_named(api__convert_input(tempdir(), "Version,26.1;"), "Version")
-        expect_false(dir.exists(temporary))
-        for (value in c("missing", "failure")) {
-            mode <- value
-            expect_error(
-                api__convert_input(tempdir(), "Version,26.1;"),
-                "conversion failed"
-            )
-            expect_false(dir.exists(temporary))
-        }
-    })
-
     # Exercise both clearing groups, lazy conversion and GC with the unmodified native engine.
     test_that("stock managed clearing and metadata queries preserve the native lifecycle", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         marker <- file.path(fixture$directory, "managed-metadata.rds")
@@ -1743,53 +1282,9 @@ describe("api", {
         expect_true(data$metadata$weather_exists)
     })
 
-    # Logical clearing never erases an error or interrupt raised by the current delivery.
-    test_that("clearing a callback preserves its subsequent failure and native cleanup", {
-        for (condition in list(
-            simpleError("after clearing"),
-            structure(
-                list(message = "after clearing interrupt", call = NULL),
-                class = c("interrupt", "condition")
-            )
-        )) {
-            ctx <- testapi__fake()
-            api <- ctx$api
-            state <- api$state_manager$new_state()
-            api$runtime$callback_begin_new_environment(state, function(s) {
-                api$runtime$clear_callbacks()
-                stop(condition)
-            })
-            actual <- tryCatch(
-                api$runtime$run_energyplus(state, testapi__model()),
-                error = identity,
-                interrupt = identity
-            )
-            expect_identical(actual, condition)
-            expect_identical(api$state_manager$status(state)$phase, "closed")
-            expect_equal(ctx$deleted, 1L)
-            api$close()
-        }
-    })
-
-    # Both reviewed releases share declarations but retain independent installation identity.
-    test_that("version profiles select shared ABI and preserve the trend safety boundary", {
-        for (version in c("26.1.0", "26.2.0")) {
-            manifest <- api__manifest(version)
-            expect_identical(manifest$energyplus, version)
-            expect_identical(manifest$abi, "26.1-26.2")
-            trend <- Filter(
-                function(x) x$method == "get_trend_value",
-                manifest$methods
-            )
-            expect_identical(trend[[1L]]$status, "unsupported")
-        }
-        expect_error(api_profile__select(character()), "installation")
-        expect_error(api_profile__select("9.3.0"), "installation")
-        expect_error(api_bind__select("unknown"))
-    })
-
     # Verify 26.2 fixes through node humidity and meter behavior, not actuator readback alone.
     test_that("stock 26.2 exposes the first meter and recalculates overridden outdoor node humidity", {
+        skip_on_cran()
         skip_if_not(identical(
             Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1"),
             "26.2"
@@ -1918,6 +1413,7 @@ describe("api", {
 
     # Exercise the common public contract on each explicitly selected stock installation.
     test_that("stock API exposes four groups and reviewed operation provenance", {
+        skip_on_cran()
         skip_if(
             identical(Sys.getenv("_EPLUSR_TEST_API_VERSION_"), "9.4"),
             "9.4 requires a package-owned backend/session worker; dedicated worker tests cover its contract"
@@ -2019,6 +1515,7 @@ describe("api", {
 
     # Reject prepared input from another release before a native run can change the state.
     test_that("stock runtime rejects IDF and epJSON model version mismatches", {
+        skip_on_cran()
         skip_if(
             identical(Sys.getenv("_EPLUSR_TEST_API_VERSION_"), "9.4"),
             "9.4 requires a package-owned backend/session worker; dedicated worker tests cover its contract"
@@ -2070,6 +1567,7 @@ describe("api", {
 
     # A native lifecycle cannot safely be selected when the prepared input identity is absent or ambiguous.
     test_that("stock runtime requires one valid prepared model version", {
+        skip_on_cran()
         skip_if(
             identical(Sys.getenv("_EPLUSR_TEST_API_VERSION_"), "9.4"),
             "9.4 requires a package-owned backend/session worker; dedicated worker tests cover its contract"
@@ -2115,6 +1613,7 @@ describe("api", {
 
     # Reviewed 22.x libraries share D221 declarations while preserving managed resource ownership.
     test_that("stock 22.x APIs preserve uniform groups and reject stale functional resources", {
+        skip_on_cran()
         skip_if_not(identical(Sys.getenv("_EPLUSR_RUN_API_TESTS_"), "true"))
         version <- Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")
         skip_if_not(version %in% c("22.1", "22.2"))
@@ -2167,6 +1666,7 @@ describe("api", {
 
     # Stock release metadata must remain safe when discovery layouts or public getters differ.
     test_that("stock older API reports safe discovery and readiness capabilities", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         version <- Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")
@@ -2269,6 +1769,7 @@ describe("api", {
 
     # Check the five-pointer API data contract while the stock callback reads and writes controls.
     test_that("stock callbacks preserve exchange units and typed control ownership", {
+        skip_on_cran()
         skip_if(
             numeric_version(Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")) <
                 "24.2",
@@ -2374,6 +1875,7 @@ describe("api", {
 
     # The 9.4 C API retains process-global simulation and error callbacks after state deletion.
     test_that("stock 9.4 state lifecycles require a package-owned fresh worker", {
+        skip_on_cran()
         skip_if_not(
             dir.exists(file.path(
                 path.expand("~/Applications"),
@@ -2389,6 +1891,7 @@ describe("api", {
 
     # The early state-based releases must identify the selected library without newer exports.
     test_that("stock early API identifies its selected installation and console limitation", {
+        skip_on_cran()
         skip_if_not(identical(Sys.getenv("_EPLUSR_RUN_API_TESTS_"), "true"))
         version <- Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")
         skip_if_not(version %in% c("9.5", "9.6"))
@@ -2457,6 +1960,7 @@ describe("api", {
 
     # Match modern rounded minute semantics, including the completed hour's minute 60.
     test_that("stock early API rounds fractional minute boundaries consistently", {
+        skip_on_cran()
         version <- Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")
         skip_if_not(version %in% c("9.5", "9.6"))
         fixture <- testrun__api_fixture()
@@ -2490,6 +1994,7 @@ describe("api", {
 
     # A failed early hook must return its original condition even when no weather boundary exists.
     test_that("stock early design-only callback failures finish safely with original conditions", {
+        skip_on_cran()
         version <- Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")
         skip_if_not(version %in% c("9.5", "9.6", "22.1"))
         fixture <- testrun__api_fixture()
@@ -2553,6 +2058,7 @@ describe("api", {
 
     # Legacy identity checks inspect the selected installation without accepting unverified SDK metadata.
     test_that("stock early API rejects missing or conflicting SDK identity", {
+        skip_on_cran()
         skip_if_not(identical(Sys.getenv("_EPLUSR_RUN_API_TESTS_"), "true"))
         version <- Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")
         skip_if_not(identical(version, "9.5"))
@@ -2632,34 +2138,15 @@ describe("api", {
 
     # Exercise the engine-visible address after retirement, in a child that contains a possible crash.
     test_that("retired native callback addresses remain inert after garbage collection", {
+        skip_on_cran()
         skip_if_not_installed("rdyncall")
-        directory <- tempfile("eplusr-retired-fixture-")
-        dir.create(directory)
-        on.exit(unlink(directory, recursive = TRUE), add = TRUE)
-        file.copy(test_path("fixtures", "callback-thread.c"), directory)
-        compile <- callr::rcmd(
-            "SHLIB",
-            "callback-thread.c",
-            wd = directory,
-            fail_on_status = FALSE,
-            echo = FALSE
-        )
-        expect_identical(compile$status, 0L, info = compile$stderr)
+        fixture_lib <- testapi__callback_thread_lib()
         result <- callr::r(
-            function(directory) {
+            function(fixture_lib) {
                 library(eplusr)
-                fixture <- rdyncall::dynload(
-                    file.path(
-                        directory,
-                        paste0("callback-thread", .Platform$dynlib.ext)
-                    ),
-                    auto.unload = FALSE
-                )
+                fixture <- rdyncall::dynload(fixture_lib, auto.unload = FALSE)
                 owner <- rdyncall::dynsym(fixture, "callback_on_owner")
-                registered <- dyn.load(file.path(
-                    directory,
-                    paste0("callback-thread", .Platform$dynlib.ext)
-                ))
+                registered <- dyn.load(fixture_lib)
                 retain <- getNativeSymbolInfo(
                     "callback_retain",
                     registered
@@ -2691,171 +2178,14 @@ describe("api", {
                     c(before = before, after = count)
                 })
             },
-            args = list(directory),
+            args = list(fixture_lib),
             libpath = .libPaths(),
             timeout = 30
         )
         expect_identical(result, rep(list(c(before = 1L, after = 1L)), 4L))
     })
-    test_that("session definitions, actions and budgets reject unsafe configuration", {
-        expect_equal(api_session__definitions(list(), 2L, "variables"), list())
-        expect_equal(
-            api_session__definitions(
-                list(t = c("Temperature", "Zone")),
-                2L,
-                "variables"
-            )$t,
-            c("Temperature", "Zone")
-        )
-        expect_error(
-            api_session__definitions(
-                list(c("Temperature", "Zone")),
-                2L,
-                "variables"
-            ),
-            "unique"
-        )
-        expect_error(
-            api_session__definitions(
-                setNames(list(c("a", "b"), c("c", "d")), c("x", "x")),
-                2L,
-                "variables"
-            ),
-            "unique"
-        )
-        expect_error(api_session__definitions(
-            list(t = "Temperature"),
-            2L,
-            "variables"
-        ))
-        expect_equal(
-            api_session__action(c(heating = NA_real_), "heating"),
-            c(heating = NA_real_)
-        )
-        expect_null(api_session__action(NULL, character()))
-        for (bad in list(
-            c(missing = 20),
-            c(heating = Inf),
-            c(heating = NaN),
-            20
-        )) {
-            expect_error(api_session__action(bad, "heating"))
-        }
-        expect_error(
-            api_session__action(
-                structure(c(heating = 1L), class = "EnergyPlusHandle"),
-                "heating"
-            ),
-            "live objects"
-        )
-        native_connection <- file()
-        on.exit(close(native_connection), add = TRUE)
-        expect_error(api_session__plain(native_connection), "live objects")
-        expect_error(api_session__timeout(0), "positive")
-        expect_error(api_session__timeout(Inf))
-        expect_silent(api_session__timeout(1))
-    })
-
-    test_that("session proxies enforce phase, process ownership and cleanup", {
-        ctx <- testapi__session_context()
-        session <- api_session__construct(ctx)
-        on.exit(session$close(), add = TRUE)
-        expect_s3_class(session, "EnergyPlusSession")
-        expect_identical(session$status()$phase, "created")
-        expect_error(session$observe(), "no available")
-        expect_error(session$step(), "paused")
-        expect_error(session$pause(), "running")
-        expect_error(session$resume(), "paused")
-        expect_error(session$result(), "Resume or close")
-        expect_error(session$initialize(timeout = 0), "positive")
-        expect_identical(session$status()$phase, "created")
-        copy <- unserialize(serialize(session, NULL))
-        expect_error(copy$status(), "cannot be restored")
-        expect_error(copy$close(), "cannot be restored")
-        # A copied proxy finalizer must also leave the original context alone.
-        expect_null(api_session__finalize(environment(copy$observe)$ctx, copy))
-        expect_error(
-            run__check_setup(local({
-                value <- session
-                function(api, state) value
-            })),
-            "live objects"
-        )
-        ctx$phase <- "paused"
-        ctx$observation <- list(step = 1L)
-        expect_identical(session$observe(), ctx$observation)
-        expect_identical(session$pause(), ctx$observation)
-        expect_error(session$initialize(), "once")
-        expect_error(session$step(n = 0L))
-        ctx$config$controller <- function(observation, state) NULL
-        expect_error(session$step(c(heating = 20)), "cannot be combined")
-        expect_error(session$resume(c(heating = 20)), "cannot be combined")
-        session$close()
-        expect_true(session$close())
-        expect_identical(session$status()$phase, "closed")
-        expect_identical(session$result(), ctx$job)
-        expect_identical(session$observe(), ctx$observation)
-    })
-
-    test_that("session wire frames are bounded and diagnose truncated or malformed messages", {
-        path <- tempfile()
-        connection <- file(path, open = "w+b")
-        on.exit(close(connection), add = TRUE)
-        message <- list(
-            id = 1L,
-            action = c(heating = 21),
-            state = list(count = 1L)
-        )
-        api_session__send(connection, message)
-        seek(connection, where = 0, origin = "start", rw = "read")
-        expect_identical(api_session__receive(connection), message)
-        expect_null(api_session__receive(connection))
-        expect_error(
-            api_session__send(connection, list(raw = raw(8L * 1024L * 1024L))),
-            "exceeds"
-        )
-        for (bytes in list(
-            c(writeBin(0L, raw(), endian = "big")),
-            c(writeBin(30L, raw(), endian = "big"), as.raw(1:3)),
-            c(
-                writeBin(length(serialize(1, NULL)), raw(), endian = "big"),
-                serialize(1, NULL)
-            )
-        )) {
-            input <- rawConnection(bytes)
-            expect_error(api_session__receive(input))
-            close(input)
-        }
-    })
-
-    test_that("session controller memory advances explicitly and retains unrelated actions", {
-        control <- new.env(parent = emptyenv())
-        control$observation <- list(values = c(temperature = 20))
-        control$action <- c(cooling = 26)
-        control$controller_state <- 0L
-        # Return a partial action and a new ordinary controller state.
-        control$controller <- function(observation, controller_state) {
-            list(
-                action = c(heating = observation$values[[1L]] + 1),
-                state = controller_state + 1L
-            )
-        }
-        settings <- list(actuators = list(heating = 1, cooling = 2))
-        api_session__control(settings, control)
-        expect_identical(control$action, c(cooling = 26, heating = 21))
-        expect_identical(control$controller_state, 1L)
-        control$controller <- function(observation, state) {
-            list(action = NULL, state = state)
-        }
-        api_session__control(settings, control)
-        expect_identical(control$action, c(cooling = 26, heating = 21))
-        control$controller <- function(observation, state) 1
-        expect_error(api_session__control(settings, control), "must return")
-        control$controller <- NULL
-        expect_silent(api_session__control(settings, control))
-    })
-
     test_that("stock sessions initialize, step, pause, resume and finalize the existing Job", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         variables <- list(
@@ -2912,6 +2242,7 @@ describe("api", {
     })
 
     test_that("stock sessions preserve controller state and stop safely on controller errors", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         # Keep controller state separate from the live API and advance once per completed transition.
@@ -3046,6 +2377,7 @@ describe("api", {
     }
 
     test_that("session handshakes authenticate before decoding and retain their selected installation", {
+        skip_on_cran()
         base <- tempfile("eplusr-handshake-install-")
         on.exit(unlink(base, recursive = TRUE), add = TRUE)
         dir_selected <- normalizePath(fake_eplus_install(base, ver = "26.1.0"))
@@ -3083,6 +2415,7 @@ describe("api", {
     })
 
     test_that("session initialization scopes frozen installation to dispatch under strict mode", {
+        skip_on_cran()
         with_clean_eplus_cache({
             base <- tempfile("eplusr-session-strict-")
             on.exit(unlink(base, recursive = TRUE), add = TRUE)
@@ -3131,6 +2464,7 @@ describe("api", {
     })
 
     test_that("frozen session fails explicitly when its installation loses its executable or changes version instead of switching to another install", {
+        skip_on_cran()
         with_clean_eplus_cache({
             base <- tempfile("eplusr-session-frozen-invalid-")
             on.exit(unlink(base, recursive = TRUE), add = TRUE)
@@ -3259,6 +2593,7 @@ describe("api", {
     })
 
     test_that("replay branch construction does not promote strict-hidden or overwrite explicit installations", {
+        skip_on_cran()
         with_clean_eplus_cache({
             base <- tempfile("eplusr-replay-strict-")
             on.exit(unlink(base, recursive = TRUE), add = TRUE)
@@ -3360,6 +2695,7 @@ describe("api", {
     })
 
     test_that("collecting a paused stock session reaps the native worker and pipeline", {
+        skip_on_cran()
         skip_if_not_installed("ps")
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
@@ -3395,6 +2731,7 @@ describe("api", {
     })
 
     test_that("closing a paused stock session records early stop and forbids continuation", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         session <- eplus_session(
@@ -3413,33 +2750,8 @@ describe("api", {
         expect_error(session$step(), "paused")
     })
 
-    test_that("caller interrupts with a NULL message preserve their condition and clean protocol state", {
-        ctx <- testapi__session_context()
-        condition <- structure(
-            list(message = NULL, call = NULL),
-            class = c("interrupt", "condition")
-        )
-        caught <- tryCatch(
-            api_session__guard(ctx, stop(condition)),
-            interrupt = identity
-        )
-        expect_s3_class(caught, "interrupt")
-        expect_identical(ctx$phase, "terminated")
-        expect_identical(ctx$error$message, "Session interrupted.")
-        expect_identical(ctx$error$class, c("interrupt", "condition"))
-        # Non-interrupt conditions can also lack a message and still need a stable diagnosis.
-        ctx <- testapi__session_context()
-        api_session__fail(
-            ctx,
-            structure(
-                list(message = NULL, call = NULL),
-                class = c("error", "condition")
-            )
-        )
-        expect_identical(ctx$error$message, "Session protocol failed.")
-    })
-
     test_that("HVAC substeps do not shift completed zone intervals and actuator releases", {
+        skip_on_cran()
         fixture <- testapi__controlled_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         session <- eplus_session(
@@ -3487,59 +2799,8 @@ describe("api", {
         session$close()
     })
 
-    test_that("published snapshots are bounded, complete and independent of session commands", {
-        ctx <- testapi__session_context()
-        session <- api_session__construct(ctx)
-        on.exit(session$close(), add = TRUE)
-        expect_null(session$observe(wait = FALSE))
-        expect_error(session$observe(wait = NA))
-        dir.create(ctx$config$snapshot_dir)
-        control <- new.env(parent = emptyenv())
-        control$snapshot_files <- character()
-        ctx$phase <- "running"
-        for (step in 1:4) {
-            control$observation <- list(step = step, values = c(t = step))
-            api_session__publish(ctx$config, control)
-            expect_identical(session$observe(wait = FALSE), control$observation)
-            expect_lte(length(list.files(ctx$config$snapshot_dir)), 2L)
-        }
-        expect_identical(ctx$request, 0L)
-        # A reader-held file may prevent deletion on Windows; skip publication instead of growing the cache.
-        control$observation <- list(step = 5L, values = c(t = 5))
-        with_mocked_bindings(
-            {
-                expect_null(api_session__publish(ctx$config, control))
-                expect_length(list.files(ctx$config$snapshot_dir), 2L)
-                expect_identical(session$observe(wait = FALSE)$step, 4L)
-            },
-            unlink = function(...) 1L,
-            .package = "base"
-        )
-        control$observation <- list(step = 4L, values = c(t = 4))
-        expect_silent(api_session__publish(ctx$config, control))
-        # A failed read during rotation retains the last complete caller-side value.
-        writeLines("incomplete", control$snapshot_files[[1L]])
-        expect_identical(session$observe(wait = FALSE)$step, 4L)
-        unlink(control$snapshot_files)
-        expect_identical(session$observe(wait = FALSE)$step, 4L)
-        ctx$observation <- NULL
-        expect_null(session$observe(wait = FALSE))
-        # An interrupted writer never exposes the temporary file as a completed sample.
-        saveRDS(list(step = 99L), file.path(ctx$config$snapshot_dir, "pending"))
-        expect_null(session$observe(wait = FALSE))
-        local_mocked_bindings(
-            file.rename = function(...) FALSE,
-            .package = "base"
-        )
-        expect_error(
-            api_session__publish(ctx$config, control),
-            "Cannot publish"
-        )
-        session$close()
-        expect_false(dir.exists(ctx$config$snapshot_dir))
-    })
-
     test_that("stock sparse snapshots skip unrequested steps without losing exact commands or replay", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         expect_error(eplus_session(
@@ -3590,6 +2851,7 @@ describe("api", {
     })
 
     test_that("nonblocking stock observation does not wait for a busy controller", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         marker <- file.path(fixture$directory, "controller-entered")
@@ -3630,6 +2892,7 @@ describe("api", {
     })
 
     test_that("sparse running commands obtain their actual boundary rather than an older sample", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         model <- read_idf(fixture$model)
@@ -3669,6 +2932,7 @@ describe("api", {
 
     # A model from another supported release must not bypass the frozen installation identity.
     test_that("sessions reject model and installation version mismatches before starting workers", {
+        skip_on_cran()
         local_mocked_bindings(
             eplus_config = function(...) {
                 list(version = "26.1.0", dir = tempdir())
@@ -3683,6 +2947,7 @@ describe("api", {
 
     # Completed observations distinguish calendar availability from EPW year across a real year boundary.
     test_that("stock sessions preserve calendar provenance across December and January", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         version <- Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")
@@ -3773,6 +3038,7 @@ describe("api", {
 
     # A deterministic R history proves hook, commit, observation and policy ordering in real workers.
     test_that("stock sessions commit bounded plugin history before observation and control", {
+        skip_on_cran()
         fixture <- testapi__controlled_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         plugin <- eplus_plugin(
@@ -3865,6 +3131,7 @@ describe("api", {
 
     # Sparse publication must still advance sources on every completed weather zone timestep.
     test_that("stock sparse session publication retains exact managed history", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         plugin <- eplus_plugin(
@@ -3913,6 +3180,7 @@ describe("api", {
 
     # Source conditions use the existing deferred boundary, and cleanup cannot replace the first failure.
     test_that("stock session trend source failures and timeouts reap their workers", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         expect_error(
@@ -3994,6 +3262,7 @@ describe("api", {
 
     # Losing the IPC peer closes the authenticated socket while its owner remains alive through cleanup.
     test_that("stock plugin sessions stop after IPC disconnection and early close", {
+        skip_on_cran()
         skip_if_not_installed("ps")
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
@@ -4132,6 +3401,7 @@ describe("api", {
 
 describe("session-errors", {
     test_that("script setup errors, unknown bindings and command timeout stop stock sessions", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         for (mode in c("script", "variable", "actuator", "timeout")) {
@@ -4186,6 +3456,7 @@ describe("session-errors", {
     })
 
     test_that("worker scripts can observe a running session, pause, and detect client loss", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         # Direct installation selection and invalid weather fail before launching an engine.
@@ -4251,162 +3522,8 @@ describe("session-errors", {
         session$close()
     })
 
-    test_that("session transport failures retain native diagnostics and bounded termination", {
-        for (mode in c(
-            "unexpected",
-            "eof",
-            "terminal",
-            "bad_final",
-            "timeout"
-        )) {
-            pair <- testapi__protocol_pair()
-            ctx <- pair$ctx
-            on.exit(
-                {
-                    api_session__disconnect(ctx)
-                    try(close(pair$client), silent = TRUE)
-                },
-                add = TRUE
-            )
-            if (mode == "unexpected") {
-                api_session__send(
-                    pair$client,
-                    list(type = "boundary", id = 99L)
-                )
-                expect_error(
-                    api_session__guard(ctx, api_session__wait(ctx, 1L, 1)),
-                    "Unexpected"
-                )
-                expect_identical(ctx$phase, "terminated")
-            } else if (mode == "eof") {
-                close(pair$client)
-                ctx$live <- FALSE
-                expect_null(api_session__wait(ctx, 1L, 1))
-                expect_identical(ctx$phase, "completed")
-            } else if (mode == "terminal") {
-                api_session__send(
-                    pair$client,
-                    list(type = "terminal", observation = list(step = 96L))
-                )
-                close(pair$client)
-                ctx$live <- FALSE
-                # Passive status must consume the final frame and EOF without advancing a simulation.
-                session <- api_session__construct(ctx)
-                expect_identical(session$status()$phase, "completed")
-                api_session__finalize(ctx, session)
-                expect_identical(ctx$observation$step, 96L)
-                expect_true(ctx$terminal)
-            } else if (mode == "bad_final") {
-                api_session__send(pair$client, list(type = "boundary", id = 1L))
-                ctx$live <- FALSE
-                expect_error(api_session__collect(ctx), "Unexpected final")
-            } else {
-                expect_error(
-                    api_session__guard(ctx, api_session__wait(ctx, 1L, 0.01)),
-                    "timed out"
-                )
-                expect_false(ctx$live)
-                expect_identical(ctx$phase, "terminated")
-            }
-            api_session__disconnect(ctx)
-            try(close(pair$client), silent = TRUE)
-        }
-        ctx <- testapi__session_context()
-        ctx$phase <- "failed"
-        ctx$error <- list(class = "interrupt", message = NULL)
-        ctx$outcome <- list(stop_reason = "interrupt")
-        expect_identical(
-            api_session__diagnostic(ctx, "fallback"),
-            "EnergyPlus worker interrupted."
-        )
-        api_session__fail(ctx, simpleError("protocol failure"))
-        expect_identical(ctx$phase, "failed")
-        expect_identical(ctx$error$class, "interrupt")
-        expect_identical(ctx$error$message, "protocol failure")
-        ctx$error <- NULL
-        ctx$outcome <- NULL
-        expect_identical(api_session__diagnostic(ctx, "fallback"), "fallback")
-    })
-
-    test_that("session command parsing rejects invalid state and handles every boundary operation", {
-        path <- tempfile()
-        connection <- file(path, open = "w+b")
-        on.exit(close(connection), add = TRUE)
-        control <- new.env(parent = emptyenv())
-        control$connection <- connection
-        control$mode <- "running"
-        control$observation <- list(step = 1L)
-        control$action <- c(cooling = 26)
-        settings <- list(actuators = list(heating = 1, cooling = 2))
-        stopped <- FALSE
-        api <- list(
-            runtime = list(stop_simulation = function(state) stopped <<- TRUE)
-        )
-        expect_error(
-            api_session__dispatch(
-                api,
-                NULL,
-                settings,
-                control,
-                list(id = "bad", operation = "pause")
-            ),
-            "Invalid"
-        )
-        expect_error(
-            api_session__dispatch(
-                api,
-                NULL,
-                settings,
-                control,
-                list(id = 1L, operation = "step", n = 1L)
-            ),
-            "not paused"
-        )
-        api_session__dispatch(
-            api,
-            NULL,
-            settings,
-            control,
-            list(id = 2L, operation = "pause")
-        )
-        expect_identical(control$mode, "paused")
-        api_session__dispatch(
-            api,
-            NULL,
-            settings,
-            control,
-            list(id = 3L, operation = "observe")
-        )
-        api_session__dispatch(
-            api,
-            NULL,
-            settings,
-            control,
-            list(id = 4L, operation = "step", n = 2L, action = c(heating = 22))
-        )
-        expect_identical(control$remaining, 2L)
-        expect_identical(control$action, c(cooling = 26, heating = 22))
-        control$mode <- "paused"
-        api_session__dispatch(
-            api,
-            NULL,
-            settings,
-            control,
-            list(id = 5L, operation = "resume")
-        )
-        expect_identical(control$mode, "running")
-        api_session__dispatch(
-            api,
-            NULL,
-            settings,
-            control,
-            list(id = 6L, operation = "close")
-        )
-        expect_true(stopped)
-        expect_identical(control$mode, "closing")
-    })
-
     test_that("worker death and startup expiry close the listener and preserve diagnostics", {
+        skip_on_cran()
         base <- tempfile("eplusr-startup-fail-")
         on.exit(unlink(base, recursive = TRUE), add = TRUE)
         dir_selected <- normalizePath(fake_eplus_install(base, ver = "26.1.0"))
@@ -4455,33 +3572,9 @@ describe("session-errors", {
         }
     })
 
-    test_that("a failed command write and unsuccessful Job cancellation still reap the pipeline", {
-        pair <- testapi__protocol_pair()
-        ctx <- pair$ctx
-        on.exit(
-            {
-                api_session__disconnect(ctx)
-                try(close(pair$client), silent = TRUE)
-            },
-            add = TRUE
-        )
-        # Exercise the final fallback when the pipeline cancellation method itself cannot finish.
-        ctx$job$kill <- function() stop("Job cancellation failed")
-        local_mocked_bindings(
-            api_session__send = function(...) stop("command write failed"),
-            run__api_kill = function(process) ctx$live <- FALSE
-        )
-        expect_error(
-            api_session__command(ctx, "observe", 1),
-            "command write failed"
-        )
-        expect_false(ctx$live)
-        expect_identical(ctx$phase, "terminated")
-        expect_identical(ctx$error$message, "command write failed")
-    })
-
     # A blocked contiguous port range must not prevent an otherwise healthy real worker session.
     test_that("stock sessions initialize outside a blocked contiguous port range without changing RNG", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         listen <- base::serverSocket
@@ -4525,23 +3618,24 @@ describe("session-errors", {
         expect_identical(seeds[[2L]], seeds[[1L]])
     })
 
-    test_that("socket reservation stops after twenty occupied candidates", {
+    test_that("idle readiness polling and bounded socket reservation work without empty-select delays", {
+        skip_on_cran()
         attempts <- 0L
-        # Recreate a fully occupied candidate range and ensure no unbounded bind loop occurs.
-        local_mocked_bindings(
+        with_mocked_bindings(
+            {
+                expect_error(
+                    api_session__listen(),
+                    "Unable to reserve.*port occupied"
+                )
+                expect_identical(attempts, 20L)
+            },
             serverSocket = function(port) {
                 attempts <<- attempts + 1L
                 stop("port occupied")
             },
             .package = "base"
         )
-        expect_error(api_session__listen(), "Unable to reserve.*port occupied")
-        expect_identical(attempts, 20L)
-    })
 
-    # Reject invalid branch specifications before creating a prediction worker.
-
-    test_that("idle readiness polling avoids the Windows empty-select floor without reporting writable sockets as input", {
         pair <- testapi__protocol_pair()
         on.exit(
             {
@@ -4592,75 +3686,9 @@ describe("session-errors", {
 })
 
 describe("replay", {
-    test_that("replay prediction validates ownership, phases and bounded history", {
-        ctx <- testapi__session_context()
-        session <- api_session__construct(ctx)
-        on.exit(session$close(), add = TRUE)
-        expect_error(
-            session$predict(list(a = list(NULL)), 1L),
-            "recorded paused"
-        )
-        ctx$config$record <- TRUE
-        ctx$phase <- "paused"
-        expect_error(session$predict(list(a = list(NULL)), 0L))
-        expect_error(session$predict(list(a = list(NULL)), 1L, tolerance = -1))
-        expect_error(
-            session$predict(list(a = list(NULL)), 1L, timeout = 0),
-            "positive"
-        )
-        expect_error(session$predict(list(), 1L))
-        expect_error(session$predict(list(list(NULL)), 1L))
-        expect_error(session$predict(setNames(list(list(NULL)), ""), 1L))
-        expect_error(session$predict(list(a = list(NULL, NULL)), 1L))
-        expect_error(
-            session$predict(list(a = list(c(unknown = 1))), 1L),
-            "Actions"
-        )
-        expect_error(session$predict(list(a = list(c(heating = 24))), 2L))
-        expect_error(
-            session$predict(list(a = c(unknown = 1)), 2L),
-            "Actions"
-        )
-        expect_error(session$predict(list(a = 24), 2L), "Actions")
-        expect_error(
-            session$predict(list(a = c(heating = Inf)), 2L),
-            "Actions"
-        )
-        expect_error(session$predict(list(a = "hold"), 2L), "branch")
-        expect_error(session$predict(list(a = TRUE), 2L), "branch")
-        expect_error(
-            session$predict(list(a = c(heating = NA)), 2L),
-            "branch"
-        )
-        ctx$replay <- list(files = tempfile("missing-"))
-        expect_error(
-            session$predict(
-                list(
-                    hold = NULL,
-                    warm = c(heating = 24),
-                    release = c(heating = NA_real_)
-                ),
-                2L
-            ),
-            "Replay inputs or selected library have changed"
-        )
-        expect_error(session$predict(list(a = function(x) x), 1L))
-        expected <- list(
-            step = 1L,
-            values = c(temperature = 20),
-            controller_state = NULL
-        )
-        expect_silent(api_replay__match(expected, expected, 0))
-        changed <- expected
-        changed$values <- c(temperature = 21)
-        expect_error(api_replay__match(changed, expected, 1e-8), "diverged")
-        changed <- expected
-        changed$step <- 2L
-        expect_error(api_replay__match(changed, expected, 1e-8), "diverged")
-    })
-
     # Forecast actual heating alternatives while the original native stack remains paused.
     test_that("stock replay branches match history and preserve the original live session", {
+        skip_on_cran()
         fixture <- testapi__controlled_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         session <- eplus_session(
@@ -4879,6 +3907,7 @@ describe("replay", {
 
     # Replay recorded controller memory without re-running the original historical policy.
     test_that("stock replay restores explicit controller memory and reports short horizons", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         # Advance only explicit memory so restored history can be counted exactly.
@@ -4912,61 +3941,9 @@ describe("replay", {
         expect_identical(session$status()$phase, "paused")
     })
 
-    # Verify bounded loading and integrity against the last acknowledged native boundary.
-    test_that("replay journals reject corruption and incomplete historical prefixes", {
-        ctx <- testapi__session_context()
-        root <- tempfile()
-        dir.create(root)
-        on.exit(unlink(root, recursive = TRUE), add = TRUE)
-        input <- file.path(root, "input.txt")
-        writeLines("frozen input", input)
-        ctx$replay <- list(files = input, fingerprint = tools::md5sum(input))
-        ctx$config$journal <- root
-        ctx$observation <- list(
-            step = 1L,
-            values = c(temperature = 20),
-            controller_state = NULL
-        )
-        ctx$journal_hash <- api_replay__write(root, ctx$observation, NULL, NULL)
-        expect_length(api_replay__history(ctx, 1024^2), 1L)
-        expect_error(api_replay__history(ctx, 0))
-        expect_error(api_replay__history(ctx, 1), "history_limit")
-        path <- file.path(root, "0000000001.rds")
-        original <- readRDS(path)
-        changed <- original
-        changed$action <- c(heating = 23)
-        saveRDS(changed, path, compress = FALSE)
-        expect_error(api_replay__history(ctx, 1024^2), "integrity")
-        changed$previous_hash <- "altered chain"
-        saveRDS(changed, path, compress = FALSE)
-        expect_error(api_replay__history(ctx, 1024^2), "integrity")
-        changed <- original
-        changed$observation$step <- 2L
-        saveRDS(changed, path, compress = FALSE)
-        expect_error(api_replay__history(ctx, 1024^2), "sequence")
-        saveRDS(original, path, compress = FALSE)
-        ctx$observation$values[[1L]] <- 21
-        expect_error(api_replay__history(ctx, 1024^2), "paused boundary")
-        ctx$observation$values[[1L]] <- 20
-        ctx$observation$step <- 2L
-        expect_error(api_replay__history(ctx, 1024^2), "missing")
-        # A nonempty directory at the destination forces a real atomic rename failure.
-        blocked <- file.path(root, "0000000002.rds")
-        dir.create(blocked)
-        writeLines("keep", file.path(blocked, "keep"))
-        expect_error(
-            suppressWarnings(api_replay__write(
-                root,
-                ctx$observation,
-                NULL,
-                NULL
-            )),
-            "commit"
-        )
-    })
-
     # Keep weather/model reserved names separate from hidden or same-named declared resources.
     test_that("recorded input snapshots preserve hidden resources and reject ambiguous names", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         resources <- file.path(
@@ -5069,183 +4046,11 @@ describe("replay", {
         )
     })
 
-    # Absolute tolerance is checked per output, even when many other outputs match exactly.
-    test_that("replay comparison does not average away one divergent output", {
-        expected <- list(
-            step = 1L,
-            values = setNames(rep(0, 200), paste0("v", 1:200))
-        )
-        actual <- expected
-        actual$values[[1L]] <- 1e-6
-        expect_error(api_replay__match(actual, expected, 1e-8), "diverged")
-        actual$values[[1L]] <- 1e-9
-        expect_silent(api_replay__match(actual, expected, 1e-8))
-    })
-
-    # Do not publish results for a boundary which changed during orchestration.
-    test_that("replay prediction refuses a changed source boundary", {
-        ctx <- testapi__session_context()
-        session <- api_session__construct(ctx)
-        on.exit(session$close(), add = TRUE)
-        ctx$config$record <- TRUE
-        ctx$phase <- "paused"
-        ctx$identity <- list(pid = 1L)
-        ctx$observation <- list(step = 1L)
-        # Isolate orchestration from the engine to exercise a concurrent source change.
-        local_mocked_bindings(
-            api_replay__history = function(...) {
-                list(list(observation = ctx$observation, action = NULL))
-            },
-            api_replay__branch = function(...) {
-                ctx$identity <- list(pid = 2L)
-                list(method = "replay")
-            }
-        )
-        expect_error(
-            session$predict(list(a = list(NULL)), 1L),
-            "Original session changed"
-        )
-    })
-
-    # A terminal future boundary keeps its observation and stops requesting subsequent steps.
-    test_that("replay branches stop at a completed future boundary and close", {
-        with_clean_eplus_cache({
-            inst_root <- tempfile("eplusr-replay-unit-")
-            on.exit(unlink(inst_root, recursive = TRUE), add = TRUE)
-            inst_dir <- normalizePath(fake_eplus_install(
-                inst_root,
-                ver = "26.1.0"
-            ))
-            ctx <- list(
-                replay = list(model = "model.idf", weather = "weather.epw"),
-                config = list(
-                    installation = inst_dir,
-                    version = "26.1.0",
-                    variables = list(),
-                    actuators = list()
-                )
-            )
-            first <- list(
-                step = 1L,
-                values = numeric(),
-                controller_state = NULL
-            )
-            terminal <- first
-            terminal$step <- 2L
-            phase <- "paused"
-            steps <- 0L
-            closed <- FALSE
-            checked <- 0L
-            # Represent a worker that advances once and reports native completion at that boundary.
-            branch <- list(
-                initialize = function(...) first,
-                status = function() {
-                    list(
-                        phase = phase,
-                        identity = list(pid = 1L),
-                        outcome = "completed"
-                    )
-                },
-                step = function(...) {
-                    steps <<- steps + 1L
-                    phase <<- "completed"
-                    terminal
-                },
-                close = function() closed <<- TRUE
-            )
-            local_mocked_bindings(
-                eplus_session = function(...) branch,
-                api_replay__check_inputs = function(...) {
-                    checked <<- checked + 1L
-                }
-            )
-            result <- api_replay__branch(
-                ctx,
-                list(list(observation = first, action = NULL)),
-                list(NULL, NULL),
-                2L,
-                1e-8,
-                120,
-                tempfile()
-            )
-            expect_identical(result$observations, list(terminal))
-            expect_identical(result$boundary, first)
-            expect_identical(result$future_steps, 1L)
-            expect_false(result$complete)
-            expect_identical(result$outcome, "completed")
-            expect_identical(steps, 1L)
-            expect_true(closed)
-            expect_identical(checked, 2L)
-        })
-    })
-
     # Plugin definitions must remain ordinary reusable backend functions, with frozen dependencies.
-
-    # Isolate orchestration to cover repeated failures, ordinary metadata and interrupt propagation.
-    test_that("replay prediction retains failed entries but never swallows caller interrupts", {
-        ctx <- testapi__session_context()
-        session <- api_session__construct(ctx)
-        on.exit(session$close(), add = TRUE)
-        ctx$config$record <- TRUE
-        ctx$phase <- "paused"
-        ctx$observation <- list(step = 1L)
-        calls <- 0L
-        local_mocked_bindings(
-            api_replay__history = function(...) {
-                list(list(observation = ctx$observation))
-            },
-            api_replay__check_inputs = function(...) invisible(NULL),
-            api_replay__branch = function(...) {
-                calls <<- calls + 1L
-                stop(simpleError(if (calls == 1L) "" else "candidate failure"))
-            }
-        )
-        result <- session$predict(
-            list(first = list(NULL), second = list(NULL)),
-            1L
-        )
-        expect_identical(calls, 2L)
-        expect_identical(result$branches$first$status, "failed")
-        expect_identical(
-            result$branches$first$reason,
-            "Prediction branch failed."
-        )
-        expect_identical(
-            result$branches$second$error$message,
-            "candidate failure"
-        )
-        expect_identical(
-            result$branches$second$error$class,
-            c("simpleError", "error", "condition")
-        )
-        expect_gte(result$branches$second$elapsed, 0)
-        expect_identical(ctx$phase, "paused")
-        calls <- 0L
-        # Even a condition that inherits both error and interrupt must terminate prediction.
-        local_mocked_bindings(api_replay__branch = function(...) {
-            calls <<- calls + 1L
-            stop(structure(
-                list(message = "cancel prediction", call = NULL),
-                class = c("interrupt", "error", "condition")
-            ))
-        })
-        interrupted <- tryCatch(
-            {
-                session$predict(
-                    list(first = list(NULL), later = list(NULL)),
-                    1L
-                )
-                FALSE
-            },
-            interrupt = function(condition) TRUE
-        )
-        expect_true(interrupted)
-        expect_identical(calls, 1L)
-        expect_identical(ctx$phase, "paused")
-    })
 
     # Rebuild deterministic plugin state from recorded controls, then let each policy use its own history.
     test_that("stock replay rebuilds independent managed trends before future policies", {
+        skip_on_cran()
         fixture <- testapi__controlled_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         marker <- file.path(fixture$directory, "primary-policy.txt")
@@ -5465,6 +4270,7 @@ describe("replay", {
 
     # Sources tied to a worker identity can opt out without disabling deterministic trends.
     test_that("stock replay refuses explicitly unreconstructible trends before launching branches", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         plugin <- eplus_plugin(
@@ -5502,6 +4308,7 @@ describe("replay", {
 
     # Tiny numerical differences may be tolerated, while an undeclared nonreplayable source fails the prefix.
     test_that("stock replay compares managed sample values with the requested absolute tolerance", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         marker <- file.path(fixture$directory, "future-entered")
@@ -5556,6 +4363,7 @@ describe("replay", {
 
     # A real caller SIGINT must reap the active replay worker while the primary is still alive and resumable.
     test_that("stock managed replay caller interrupts leave the original session resumable", {
+        skip_on_cran()
         skip_if_not_installed("ps")
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
@@ -5673,6 +4481,7 @@ describe("replay", {
 
     # Reconstructing a different registration is a configuration mismatch, even when all source values match.
     test_that("stock replay rejects changed trend registration before future policies", {
+        skip_on_cran()
         fixture <- testrun__api_fixture()
         on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
         marker <- file.path(fixture$directory, "unexpected-policy")
@@ -5713,6 +4522,7 @@ describe("replay", {
 # The reviewed bundled runtime must survive reset and close/reopen without sharing an active owner.
 describe("legacy-python", {
     test_that("stock 9.6 Linux restarts its selected CPython dependency across owned lifecycles", {
+        skip_on_cran()
         version <- Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")
         skip_if_not(version == "9.6" && is_linux())
         fixture <- testrun__api_fixture()

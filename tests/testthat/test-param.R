@@ -2,10 +2,16 @@ test_that("Parametric methods", {
     skip_on_cran()
 
     # can stop if idf is not saved
-    expect_error(param_job(empty_idf(LATEST_EPLUS_VER), NULL), class = "eplusr_error_idf_not_local")
+    expect_error(
+        param_job(empty_idf(LATEST_EPLUS_VER), NULL),
+        class = "eplusr_error_idf_not_local"
+    )
 
     path_idf <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
 
     param <- param_job(path_idf, path_epw)
 
@@ -21,16 +27,24 @@ test_that("Parametric methods", {
     expect_null(param_job(path_idf, NULL)$weather())
 
     # $weathers()
-    path_epws <- path_eplus_weather(LATEST_EPLUS_VER,
-        c("USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
-          "USA_CO_Golden-NREL.724666_TMY3.epw")
+    path_epws <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        c(
+            "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
+            "USA_CO_Golden-NREL.724666_TMY3.epw"
+        )
     )
     param <- param_job(path_idf, NULL)
-    expect_s3_class(param$weathers(path_epws, names = c("sf", "golden")), "ParametricJob")
+    expect_s3_class(
+        param$weathers(path_epws, names = c("sf", "golden")),
+        "ParametricJob"
+    )
     expect_equal(
         ignore_attr = TRUE,
         param$weathers(),
-        data.table(weather_index = 1:2, weather_case = c("sf", "golden"),
+        data.table(
+            weather_index = 1:2,
+            weather_case = c("sf", "golden"),
             epw = normalizePath(path_epws)
         )
     )
@@ -47,14 +61,20 @@ test_that("$apply_measure()", {
 
     expect_error(param$apply_measure(function(idf) idf))
     expect_error(param$apply_measure(function(idf, ...) 1, a = 1:5))
-    expect_s3_class(param$apply_measure(mea, num = 1:2, .names = "case"), "ParametricJob")
+    expect_s3_class(
+        param$apply_measure(mea, num = 1:2, .names = "case"),
+        "ParametricJob"
+    )
     expect_equal(names(param$models()), c("case_1", "case_2"))
     expect_error(param$apply_measure(mea, num = 1:2, .names = c("a", "b", "c")))
 
     eplusr_option(verbose_info = FALSE)
     param <- param_job(path_idf, NULL)
     eplusr_option(verbose_info = TRUE)
-    expect_message(param$apply_measure(function(idf, num) idf, num = 1:2), "function")
+    expect_message(
+        param$apply_measure(function(idf, num) idf, num = 1:2),
+        "function"
+    )
     expect_message(param$apply_measure(mea, num = 1:2), "mea")
 
     param <- param_job(path_idf, NULL)
@@ -71,22 +91,34 @@ test_that("$param()", {
     path <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
     param <- param_job(path, NULL)
 
-    expect_s3_class(class = "ParametricJob",
-        param$param("Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)), .cross = TRUE)
+    expect_s3_class(
+        class = "ParametricJob",
+        param$param(
+            "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
+            .cross = TRUE
+        )
     )
     expect_equal(length(param$models()), 3L)
 
-    expect_s3_class(class = "ParametricJob",
+    expect_s3_class(
+        class = "ParametricJob",
         param$param(
-            Material := list(Thickness = seq(0.1, 1, length.out = 3), Conductivity = seq(0.1, 0.6, length.out = 3)),
+            Material := list(
+                Thickness = seq(0.1, 1, length.out = 3),
+                Conductivity = seq(0.1, 0.6, length.out = 3)
+            ),
             "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8))
         )
     )
     expect_equal(length(param$models()), 3L)
 
-    expect_s3_class(class = "ParametricJob",
+    expect_s3_class(
+        class = "ParametricJob",
         param$param(
-            Material := list(Thickness = seq(0.1, 1, length.out = 3), Conductivity = seq(0.1, 0.6, length.out = 3)),
+            Material := list(
+                Thickness = seq(0.1, 1, length.out = 3),
+                Conductivity = seq(0.1, 0.6, length.out = 3)
+            ),
             "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
             .cross = TRUE
         )
@@ -99,7 +131,8 @@ test_that("$param()", {
             .names = c("p1", "p2")
         )
     )
-    expect_s3_class(class = "ParametricJob",
+    expect_s3_class(
+        class = "ParametricJob",
         param$param(
             "Supply Fan 1" = list(fan_total_efficiency = c(0.1, 0.5, 0.8)),
             .names = "fan_eff"
@@ -128,7 +161,9 @@ test_that("$param() supports .case_names on direct-patch and fallback paths", {
 
     # Scalar prefix with n_cases > 1 (zero-padded when >= 10)
     param$param(
-        "Supply Fan 1" = list(fan_total_efficiency = seq(0.1, 0.9, length.out = 10L)),
+        "Supply Fan 1" = list(
+            fan_total_efficiency = seq(0.1, 0.9, length.out = 10L)
+        ),
         .case_names = "cfg"
     )
     expect_identical(param$cases()$case, sprintf("cfg_%02d", 1:10))
@@ -159,9 +194,12 @@ test_that("$param() supports .case_names on direct-patch and fallback paths", {
     expect_null(p_err$cases())
 
     # .names + .case_names + .cross = TRUE + multi-weather Cartesian run-case names
-    path_epws <- path_eplus_weather(LATEST_EPLUS_VER,
-        c("USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
-          "USA_CO_Golden-NREL.724666_TMY3.epw")
+    path_epws <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        c(
+            "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
+            "USA_CO_Golden-NREL.724666_TMY3.epw"
+        )
     )
     p_cross <- param_job(path, NULL)
     p_cross$weathers(path_epws, names = c("sf", "golden"))
@@ -175,19 +213,33 @@ test_that("$param() supports .case_names on direct-patch and fallback paths", {
     expect_identical(p_cross$cases()$case, c("c_a", "c_b", "c_c", "c_d"))
     expect_identical(
         p_cross$cases("run")$case,
-        c("c_a__sf", "c_a__golden", "c_b__sf", "c_b__golden",
-          "c_c__sf", "c_c__golden", "c_d__sf", "c_d__golden")
+        c(
+            "c_a__sf",
+            "c_a__golden",
+            "c_b__sf",
+            "c_b__golden",
+            "c_c__sf",
+            "c_c__golden",
+            "c_d__sf",
+            "c_d__golden"
+        )
     )
 
     # Fallback path (unmaterialized extensible field) covers NULL, prefix, exact, duplicates, invalid length & save_job/read_job
     path_1z <- copy_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
     p_ext <- param_job(path_1z, NULL)
-    surf_nm <- p_ext$seed()$object_name("BuildingSurface:Detailed", simplify = TRUE)[[1L]]
-    ext_args <- setNames(list(list(
-        vertex_5_x_coordinate = c(1, 2),
-        vertex_5_y_coordinate = c(3, 4),
-        vertex_5_z_coordinate = c(5, 6)
-    )), surf_nm)
+    surf_nm <- p_ext$seed()$object_name(
+        "BuildingSurface:Detailed",
+        simplify = TRUE
+    )[[1L]]
+    ext_args <- setNames(
+        list(list(
+            vertex_5_x_coordinate = c(1, 2),
+            vertex_5_y_coordinate = c(3, 4),
+            vertex_5_z_coordinate = c(5, 6)
+        )),
+        surf_nm
+    )
 
     # Default NULL case names on fallback path
     do.call(p_ext$param, c(ext_args, list(.names = c("vx", "vy", "vz"))))
@@ -206,7 +258,16 @@ test_that("$param() supports .case_names on direct-patch and fallback paths", {
     )
 
     # Exact vector on fallback path + save_job/read_job round-trip
-    do.call(p_ext$param, c(ext_args, list(.names = c("vx", "vy", "vz"), .case_names = c("ext_a", "ext_b"))))
+    do.call(
+        p_ext$param,
+        c(
+            ext_args,
+            list(
+                .names = c("vx", "vy", "vz"),
+                .case_names = c("ext_a", "ext_b")
+            )
+        )
+    )
     expect_identical(p_ext$cases()$case, c("ext_a", "ext_b"))
     expect_identical(names(p_ext$models()), c("ext_a", "ext_b"))
 
@@ -237,7 +298,10 @@ test_that("$models()", {
 
     expect_identical(expect_invisible(param$models(names = "model")), param)
     expect_equal(names(param$models()), c("model_1", "model_2"))
-    expect_error(param$models(names = c("a", "b", "c")), class = "eplusr_error_param_names")
+    expect_error(
+        param$models(names = c("a", "b", "c")),
+        class = "eplusr_error_param_names"
+    )
 
     models <- param$models()
     models[[1L]]$set(Material := list(thickness = 0.05))
@@ -264,7 +328,8 @@ test_that("$cases()", {
         ignore_attr = TRUE,
         param$cases(),
         data.table(
-            index = 1:2, case = c("case_1", "case_2"),
+            index = 1:2,
+            case = c("case_1", "case_2"),
             param_1 = c(0.1, 0.2),
             param_2 = c("FanAvailSched", "Always On"),
             param_3 = c(0.01, 0.02)
@@ -273,7 +338,12 @@ test_that("$cases()", {
 
     param$apply_measure(
         function(idf, eff, sch) {
-            idf$set("Supply Fan 1" = list(fan_total_efficiency = eff, availability_schedule_name = sch))
+            idf$set(
+                "Supply Fan 1" = list(
+                    fan_total_efficiency = eff,
+                    availability_schedule_name = sch
+                )
+            )
             idf
         },
         c("FanAvailSched", "Always On"),
@@ -282,14 +352,20 @@ test_that("$cases()", {
     expect_equal(
         ignore_attr = TRUE,
         param$cases(),
-        data.table(index = 1:2, case = c("case_1", "case_2"),
-            eff = c(0.1, 0.2), sch = c("FanAvailSched", "Always On")
+        data.table(
+            index = 1:2,
+            case = c("case_1", "case_2"),
+            eff = c(0.1, 0.2),
+            sch = c("FanAvailSched", "Always On")
         )
     )
 
-    path_epws <- path_eplus_weather(LATEST_EPLUS_VER,
-        c("USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
-          "USA_CO_Golden-NREL.724666_TMY3.epw")
+    path_epws <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        c(
+            "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
+            "USA_CO_Golden-NREL.724666_TMY3.epw"
+        )
     )
     param$weathers(path_epws, names = c("sf", "golden"))
     expect_equal(
@@ -297,7 +373,12 @@ test_that("$cases()", {
         param$cases("run"),
         data.table(
             index = 1:4,
-            case = c("case_1__sf", "case_1__golden", "case_2__sf", "case_2__golden"),
+            case = c(
+                "case_1__sf",
+                "case_1__golden",
+                "case_2__sf",
+                "case_2__golden"
+            ),
             model_index = c(1L, 1L, 2L, 2L),
             model_case = c("case_1", "case_1", "case_2", "case_2"),
             weather_index = c(1L, 2L, 1L, 2L),
@@ -371,16 +452,26 @@ test_that("$models(names = ...) and $weathers(names = ...) rename cases without 
     expect_equal(load_count, 0L)
 
     # Multi-weather run-case regeneration via both $models(names = ...) and $weathers(names = ...)
-    path_epws <- path_eplus_weather(LATEST_EPLUS_VER,
-        c("USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
-          "USA_CO_Golden-NREL.724666_TMY3.epw")
+    path_epws <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        c(
+            "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
+            "USA_CO_Golden-NREL.724666_TMY3.epw"
+        )
     )
     param$weathers(path_epws, names = c("sf", "golden"))
     param$models(names = c("led", "mid", "base"))
     expect_identical(param$cases()$case, c("led", "mid", "base"))
     expect_identical(
         param$cases("run")$case,
-        c("led__sf", "led__golden", "mid__sf", "mid__golden", "base__sf", "base__golden")
+        c(
+            "led__sf",
+            "led__golden",
+            "mid__sf",
+            "mid__golden",
+            "base__sf",
+            "base__golden"
+        )
     )
     expect_equal(load_count, 0L)
 
@@ -392,7 +483,14 @@ test_that("$models(names = ...) and $weathers(names = ...) rename cases without 
     expect_identical(param$weathers()$weather_case, c("sfo", "den"))
     expect_identical(
         param$cases("run")$case,
-        c("led__sfo", "led__den", "mid__sfo", "mid__den", "base__sfo", "base__den")
+        c(
+            "led__sfo",
+            "led__den",
+            "mid__sfo",
+            "mid__den",
+            "base__sfo",
+            "base__den"
+        )
     )
     expect_equal(load_count, 0L)
 
@@ -401,7 +499,10 @@ test_that("$models(names = ...) and $weathers(names = ...) rename cases without 
     expect_identical(param$weathers()$weather_case, c("loc_1", "loc_2"))
     param$weathers(names = c("site", "site"))
     expect_identical(param$weathers()$weather_case, c("site", "site_1"))
-    expect_error(param$weathers(names = c("a", "b", "c")), class = "eplusr_error_param_names")
+    expect_error(
+        param$weathers(names = c("a", "b", "c")),
+        class = "eplusr_error_param_names"
+    )
     param$weathers(names = c("sf", "golden"))
     expect_equal(load_count, 0L)
 
@@ -411,7 +512,10 @@ test_that("$models(names = ...) and $weathers(names = ...) rename cases without 
     expect_identical(p_seed_only$cases("run")$case, c("sf", "golden"))
 
     # Validation error: wrong length on $models(names = ...)
-    expect_error(param$models(names = c("a", "b")), class = "eplusr_error_param_names")
+    expect_error(
+        param$models(names = c("a", "b")),
+        class = "eplusr_error_param_names"
+    )
 
     # Round-trip via save_job() / read_job()
     manifest_path <- tempfile(fileext = ".json")
@@ -421,7 +525,14 @@ test_that("$models(names = ...) and $weathers(names = ...) rename cases without 
     expect_identical(reloaded$cases()$case, c("led", "mid", "base"))
     expect_identical(
         reloaded$cases("run")$case,
-        c("led__sf", "led__golden", "mid__sf", "mid__golden", "base__sf", "base__golden")
+        c(
+            "led__sf",
+            "led__golden",
+            "mid__sf",
+            "mid__golden",
+            "base__sf",
+            "base__golden"
+        )
     )
 
     # Restore original load_model before running-job & stale-seed checks
@@ -429,11 +540,20 @@ test_that("$models(names = ...) and $weathers(names = ...) rename cases without 
 
     # Running-job guard on $models(names = ...), $weathers(names = ...), $param(), $apply_measure()
     priv <- get_priv_env(param)
-    fake_proc <- structure(list(is_alive = function() TRUE), class = "r_process")
+    fake_proc <- structure(
+        list(is_alive = function() TRUE),
+        class = "r_process"
+    )
     priv$m_job <- fake_proc
     on.exit(priv$m_job <- NULL, add = TRUE)
-    expect_error(param$models(names = c("x", "y", "z")), class = "eplusr_error_param_running")
-    expect_error(param$weathers(names = c("w1", "w2")), class = "eplusr_error_param_running")
+    expect_error(
+        param$models(names = c("x", "y", "z")),
+        class = "eplusr_error_param_running"
+    )
+    expect_error(
+        param$weathers(names = c("w1", "w2")),
+        class = "eplusr_error_param_running"
+    )
     expect_error(
         param$param("Supply Fan 1" = list(fan_total_efficiency = c(0.2, 0.4))),
         class = "eplusr_error_param_running"
@@ -449,7 +569,10 @@ test_that("$models(names = ...) and $weathers(names = ...) rename cases without 
 
     # Stale seed guard on $models(names = ...)
     param$seed(new = path)
-    expect_error(param$models(names = c("x", "y", "z")), class = "eplusr_error_param_models_stale")
+    expect_error(
+        param$models(names = c("x", "y", "z")),
+        class = "eplusr_error_param_models_stale"
+    )
 })
 
 test_that("$run()", {
@@ -465,7 +588,10 @@ test_that("$run()", {
     param$models()[[1L]]$set(Material := list(thickness = 0.05))
     expect_s3_class(param$run(), "ParametricJob")
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+    )
     param <- param_job(path, path_epw)
     param$apply_measure(function(idf, num) idf, num = 1:2)
     expect_s3_class(param$run(), "ParametricJob")
@@ -484,7 +610,10 @@ test_that("$seed(new=) invalidates generated parametric models", {
     expect_error(param$save(), class = "eplusr_error_param_models_stale")
     expect_error(param$run(), class = "eplusr_error_param_models_stale")
 
-    expect_s3_class(param$apply_measure(function(idf, num) idf, num = 1:2), "ParametricJob")
+    expect_s3_class(
+        param$apply_measure(function(idf, num) idf, num = 1:2),
+        "ParametricJob"
+    )
     expect_equal(names(param$models()), c("case_1", "case_2"))
 })
 
@@ -500,25 +629,44 @@ test_that("$save()", {
         ignore_attr = TRUE,
         param$save(),
         data.table(
-            model = normalizePath(file.path(tempdir(), c("case_1", "case_2"), c("case_1.idf", "case_2.idf"))),
+            model = normalizePath(file.path(
+                tempdir(),
+                c("case_1", "case_2"),
+                c("case_1.idf", "case_2.idf")
+            )),
             weather = NA_character_
         )
     )
 
-    param <- param_job(path, path_eplus_weather(LATEST_EPLUS_VER, "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"))
+    param <- param_job(
+        path,
+        path_eplus_weather(
+            LATEST_EPLUS_VER,
+            "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+        )
+    )
     param$apply_measure(function(idf, num) idf, num = 1:2)
     expect_equal(
         ignore_attr = TRUE,
         param$save(separate = FALSE),
         data.table(
-            model = normalizePath(file.path(tempdir(), c("case_1.idf", "case_2.idf"))),
-            weather = normalizePath(file.path(tempdir(), "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"))
+            model = normalizePath(file.path(
+                tempdir(),
+                c("case_1.idf", "case_2.idf")
+            )),
+            weather = normalizePath(file.path(
+                tempdir(),
+                "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+            ))
         )
     )
 
-    path_epws <- path_eplus_weather(LATEST_EPLUS_VER,
-        c("USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
-          "USA_CO_Golden-NREL.724666_TMY3.epw")
+    path_epws <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        c(
+            "USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw",
+            "USA_CO_Golden-NREL.724666_TMY3.epw"
+        )
     )
     param <- param_job(path, NULL)
     param$weathers(path_epws, names = c("sf", "golden"))
@@ -527,10 +675,17 @@ test_that("$save()", {
         ignore_attr = TRUE,
         param$save(separate = FALSE),
         data.table(
-            model = normalizePath(file.path(tempdir(),
-                c("case_1__sf.idf", "case_1__golden.idf", "case_2__sf.idf", "case_2__golden.idf")
+            model = normalizePath(file.path(
+                tempdir(),
+                c(
+                    "case_1__sf.idf",
+                    "case_1__golden.idf",
+                    "case_2__sf.idf",
+                    "case_2__golden.idf"
+                )
             )),
-            weather = normalizePath(file.path(tempdir(),
+            weather = normalizePath(file.path(
+                tempdir(),
                 basename(path_epws[c(1L, 2L, 1L, 2L)])
             ))
         )
@@ -597,9 +752,19 @@ test_that("$param() direct batch-patch matches idf$update() byte-for-byte across
                             idf$object("GP01")$id(),
                             idf$object("GP02")$id()
                         ),
-                        class = c("Fan:VariableVolume", "Fan:VariableVolume", "Material", "Material"),
+                        class = c(
+                            "Fan:VariableVolume",
+                            "Fan:VariableVolume",
+                            "Material",
+                            "Material"
+                        ),
                         index = c(3L, 2L, 3L, 3L),
-                        value = c(as.character(eff), sch, as.character(thk), as.character(thk))
+                        value = c(
+                            as.character(eff),
+                            sch,
+                            as.character(thk),
+                            as.character(thk)
+                        )
                     )
                     idf$update(dt)
                     idf
@@ -613,7 +778,10 @@ test_that("$param() direct batch-patch matches idf$update() byte-for-byte across
             ref_paths <- get_priv_env(p_ref)$m_model_store$case_model_paths()
             expect_equal(length(fast_paths), 2L)
             for (i in seq_along(fast_paths)) {
-                expect_identical(read_bytes(fast_paths[[i]]), read_bytes(ref_paths[[i]]))
+                expect_identical(
+                    read_bytes(fast_paths[[i]]),
+                    read_bytes(ref_paths[[i]])
+                )
             }
         })
     }
@@ -635,11 +803,21 @@ test_that("$param() validates fail-fast before writing and handles Name/NA fallb
         class = "eplusr_error_validity_check"
     )
     expect_equal(param$cases(), old_cases)
-    expect_equal(get_priv_env(param)$m_model_store$case_model_paths(), old_paths)
+    expect_equal(
+        get_priv_env(param)$m_model_store$case_model_paths(),
+        old_paths
+    )
 
     # Invalid object-list reference fails fast
     expect_error(
-        param$param("Supply Fan 1" = list(availability_schedule_name = c("FanAvailSched", "NoSuchSchedule"))),
+        param$param(
+            "Supply Fan 1" = list(
+                availability_schedule_name = c(
+                    "FanAvailSched",
+                    "NoSuchSchedule"
+                )
+            )
+        ),
         class = "eplusr_error_validity_check"
     )
     expect_equal(param$cases(), old_cases)
@@ -648,20 +826,30 @@ test_that("$param() validates fail-fast before writing and handles Name/NA fallb
     with_option(list(validate_level = "none"), {
         p_none <- param_job(path, NULL)
         expect_s3_class(
-            p_none$param("Supply Fan 1" = list(fan_total_efficiency = c(0.5, 2.5))),
+            p_none$param(
+                "Supply Fan 1" = list(fan_total_efficiency = c(0.5, 2.5))
+            ),
             "ParametricJob"
         )
-        expect_equal(p_none$models()[[2L]]$object("Supply Fan 1")$Fan_Total_Efficiency, 2.5)
+        expect_equal(
+            p_none$models()[[2L]]$object("Supply Fan 1")$Fan_Total_Efficiency,
+            2.5
+        )
     })
 
     # Mixed numeric + "autosize" character vector works on direct-patch path
     p_auto <- param_job(path, NULL)
     expect_s3_class(
-        p_auto$param("Supply Fan 1" = list(maximum_flow_rate = c("autosize", 1.5, 2.0))),
+        p_auto$param(
+            "Supply Fan 1" = list(maximum_flow_rate = c("autosize", 1.5, 2.0))
+        ),
         "ParametricJob"
     )
     auto_mods <- p_auto$models()
-    expect_equal(auto_mods[[1L]]$object("Supply Fan 1")$Maximum_Flow_Rate, "autosize")
+    expect_equal(
+        auto_mods[[1L]]$object("Supply Fan 1")$Maximum_Flow_Rate,
+        "autosize"
+    )
     expect_equal(auto_mods[[2L]]$object("Supply Fan 1")$Maximum_Flow_Rate, 1.5)
     expect_equal(auto_mods[[3L]]$object("Supply Fan 1")$Maximum_Flow_Rate, 2.0)
 
@@ -686,10 +874,17 @@ test_that("$apply_measure() streams arbitrary measures, preserves atomicity, iso
     # Seed cache isolation: mutating returned $seed() must not affect cached seed
     s1 <- param$seed()
     s1$set("Supply Fan 1" = list(fan_total_efficiency = 0.123))
-    expect_false(identical(param$seed()$object("Supply Fan 1")$Fan_Total_Efficiency, 0.123))
+    expect_false(identical(
+        param$seed()$object("Supply Fan 1")$Fan_Total_Efficiency,
+        0.123
+    ))
 
     # Foreign read_idf() measure (Branch 3) produces exact foreign model
-    param$apply_measure(function(idf, path) read_idf(path), path = c(path_1z, path_1z), .names = "ext")
+    param$apply_measure(
+        function(idf, path) read_idf(path),
+        path = c(path_1z, path_1z),
+        .names = "ext"
+    )
     ext_mods <- param$models()
     expect_equal(names(ext_mods), c("ext_1", "ext_2"))
     expect_false(ext_mods[[1L]]$is_valid_name("Supply Fan 1"))
@@ -701,24 +896,39 @@ test_that("$apply_measure() streams arbitrary measures, preserves atomicity, iso
             idf$set("Supply Fan 1" = list(fan_total_efficiency = eff * scale))
             idf
         },
-        eff = c(0.4, 0.6), scale = 1.0, .names = "rec"
+        eff = c(0.4, 0.6),
+        scale = 1.0,
+        .names = "rec"
     )
     expect_equal(
-        vapply(param$models(), function(m) m$object("Supply Fan 1")$Fan_Total_Efficiency, numeric(1L)),
+        vapply(
+            param$models(),
+            function(m) m$object("Supply Fan 1")$Fan_Total_Efficiency,
+            numeric(1L)
+        ),
         c(rec_1 = 0.4, rec_2 = 0.6)
     )
 
     # List argument containing NULL preserves named & positional argument slots
     param$apply_measure(
         function(idf, eff, opt) {
-            if (!is.null(opt)) idf$set("Supply Fan 1" = list(fan_total_efficiency = opt))
-            else idf$set("Supply Fan 1" = list(fan_total_efficiency = eff))
+            if (!is.null(opt)) {
+                idf$set("Supply Fan 1" = list(fan_total_efficiency = opt))
+            } else {
+                idf$set("Supply Fan 1" = list(fan_total_efficiency = eff))
+            }
             idf
         },
-        eff = c(0.45, 0.55), opt = list(NULL, 0.85), .names = "nul"
+        eff = c(0.45, 0.55),
+        opt = list(NULL, 0.85),
+        .names = "nul"
     )
     expect_equal(
-        vapply(param$models(), function(m) m$object("Supply Fan 1")$Fan_Total_Efficiency, numeric(1L)),
+        vapply(
+            param$models(),
+            function(m) m$object("Supply Fan 1")$Fan_Total_Efficiency,
+            numeric(1L)
+        ),
         c(nul_1 = 0.45, nul_2 = 0.85)
     )
 
@@ -744,7 +954,9 @@ test_that("$apply_measure() streams arbitrary measures, preserves atomicity, iso
     expect_error(
         param$apply_measure(
             function(idf, i) {
-                if (i == 2L) stop("boom on case 2")
+                if (i == 2L) {
+                    stop("boom on case 2")
+                }
                 idf
             },
             i = 1:3
@@ -760,9 +972,19 @@ test_that("$apply_measure() streams arbitrary measures, preserves atomicity, iso
     saveRDS(param, f_rds)
     reloaded <- reload(readRDS(f_rds))
     r_priv <- get_priv_env(reloaded)
-    expect_true(data.table::truelength(get_priv_env(r_priv$m_model_store)$m_models) > 0L)
-    expect_true(data.table::truelength(get_priv_env(r_priv$m_case_state)$m_model_cases) > 0L)
-    expect_true(data.table::truelength(get_priv_env(reloaded$seed())$idf_env()$value) > 0L)
+    expect_true(
+        data.table::truelength(get_priv_env(r_priv$m_model_store)$m_models) > 0L
+    )
+    expect_true(
+        data.table::truelength(
+            get_priv_env(r_priv$m_case_state)$m_model_cases
+        ) >
+            0L
+    )
+    expect_true(
+        data.table::truelength(get_priv_env(reloaded$seed())$idf_env()$value) >
+            0L
+    )
 })
 
 test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches external dependency resolution", {
@@ -776,10 +998,16 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
     # 1. Model with NO external dependencies: copy_external = TRUE avoids read_idf()
     path_no_ext <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
     param_no_ext <- param_job(path_no_ext, NULL)
-    param_no_ext$param("Supply Fan 1" = list(fan_total_efficiency = c(0.4, 0.5, 0.6, 0.7)))
+    param_no_ext$param(
+        "Supply Fan 1" = list(fan_total_efficiency = c(0.4, 0.5, 0.6, 0.7))
+    )
     store_no_ext <- get_priv_env(param_no_ext)$m_model_store
 
-    out_no_ext <- file.path(root, "no_ext", c("c1.idf", "c2.idf", "c3.idf", "c4.idf"))
+    out_no_ext <- file.path(
+        root,
+        "no_ext",
+        c("c1.idf", "c2.idf", "c3.idf", "c4.idf")
+    )
     load_count_0 <- 0L
     orig_load_0 <- store_no_ext$load_model
     unlockBinding("load_model", store_no_ext)
@@ -787,7 +1015,10 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
         load_count_0 <<- load_count_0 + 1L
         orig_load_0(model_id)
     }
-    res_no_ext <- store_no_ext$materialize_cases(out_no_ext, copy_external = TRUE)
+    res_no_ext <- store_no_ext$materialize_cases(
+        out_no_ext,
+        copy_external = TRUE
+    )
     expect_equal(load_count_0, 0L)
     expect_true(all(file.exists(unique(res_no_ext$paths))))
     expect_equal(res_no_ext$resources, rep(list(NULL), 4L))
@@ -800,20 +1031,29 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
 
     seed_ext_path <- file.path(root, "seed_ext.idf")
     idf_seed <- read_idf(path_no_ext)
-    idf_seed$add(Schedule_File = list(
-        name = "ExtSched1",
-        schedule_type_limits_name = "Fraction",
-        file_name = normalizePath(csv_1),
-        column_number = 1L,
-        rows_to_skip_at_top = 1L
-    ))
+    idf_seed$add(
+        Schedule_File = list(
+            name = "ExtSched1",
+            schedule_type_limits_name = "Fraction",
+            file_name = normalizePath(csv_1),
+            column_number = 1L,
+            rows_to_skip_at_top = 1L
+        )
+    )
     idf_seed$save(seed_ext_path, overwrite = TRUE, copy_external = FALSE)
 
     param_ext <- param_job(seed_ext_path, NULL)
-    param_ext$param("Supply Fan 1" = list(fan_total_efficiency = c(0.4, 0.5, 0.6, 0.7, 0.8)))
+    param_ext$param(
+        "Supply Fan 1" = list(fan_total_efficiency = c(0.4, 0.5, 0.6, 0.7, 0.8))
+    )
     store_ext <- get_priv_env(param_ext)$m_model_store
 
-    out_ext <- file.path(root, "ext_cases", paste0("case_", 1:5), paste0("case_", 1:5, ".idf"))
+    out_ext <- file.path(
+        root,
+        "ext_cases",
+        paste0("case_", 1:5),
+        paste0("case_", 1:5, ".idf")
+    )
     load_count_1 <- 0L
     orig_load_1 <- store_ext$load_model
     unlockBinding("load_model", store_ext)
@@ -826,13 +1066,19 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
     # Only the first case parsed via load_model(); cases 2..5 hit the cached external-dep resolution
     expect_equal(load_count_1, 1L)
     for (k in 1:5) {
-        expected_csv <- normalizePath(file.path(dirname(out_ext[[k]]), basename(csv_1)))
+        expected_csv <- normalizePath(file.path(
+            dirname(out_ext[[k]]),
+            basename(csv_1)
+        ))
         expect_true(file.exists(out_ext[[k]]))
         expect_true(file.exists(expected_csv))
         expect_equal(res_ext$resources[[k]], expected_csv)
         parsed <- read_idf(out_ext[[k]])
         expect_equal(parsed$object("ExtSched1")$File_Name, basename(csv_1))
-        expect_equal(parsed$object("Supply Fan 1")$Fan_Total_Efficiency, c(0.4, 0.5, 0.6, 0.7, 0.8)[[k]])
+        expect_equal(
+            parsed$object("Supply Fan 1")$Fan_Total_Efficiency,
+            c(0.4, 0.5, 0.6, 0.7, 0.8)[[k]]
+        )
     }
 
     # 3. Measure overriding Schedule:File on one case copies the overridden CSV accurately
@@ -848,7 +1094,12 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
         .names = paste0("mix_", 1:3)
     )
     store_mix <- get_priv_env(param_mix)$m_model_store
-    out_mix <- file.path(root, "mix_cases", paste0("mix_", 1:3), paste0("mix_", 1:3, ".idf"))
+    out_mix <- file.path(
+        root,
+        "mix_cases",
+        paste0("mix_", 1:3),
+        paste0("mix_", 1:3, ".idf")
+    )
     load_count_2 <- 0L
     orig_load_2 <- store_mix$load_model
     unlockBinding("load_model", store_mix)
@@ -859,11 +1110,23 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
     res_mix <- store_mix$materialize_cases(out_mix, copy_external = TRUE)
     # 2 distinct external-dep signatures (csv_1 for cases 1 & 3, csv_2 for case 2)
     expect_equal(load_count_2, 2L)
-    expect_equal(res_mix$resources[[1L]], normalizePath(file.path(dirname(out_mix[[1L]]), basename(csv_1))))
-    expect_equal(res_mix$resources[[2L]], normalizePath(file.path(dirname(out_mix[[2L]]), basename(csv_2))))
-    expect_equal(res_mix$resources[[3L]], normalizePath(file.path(dirname(out_mix[[3L]]), basename(csv_1))))
+    expect_equal(
+        res_mix$resources[[1L]],
+        normalizePath(file.path(dirname(out_mix[[1L]]), basename(csv_1)))
+    )
+    expect_equal(
+        res_mix$resources[[2L]],
+        normalizePath(file.path(dirname(out_mix[[2L]]), basename(csv_2)))
+    )
+    expect_equal(
+        res_mix$resources[[3L]],
+        normalizePath(file.path(dirname(out_mix[[3L]]), basename(csv_1)))
+    )
     expect_true(file.exists(res_mix$resources[[2L]]))
-    expect_equal(read_idf(out_mix[[2L]])$object("ExtSched1")$File_Name, basename(csv_2))
+    expect_equal(
+        read_idf(out_mix[[2L]])$object("ExtSched1")$File_Name,
+        basename(csv_2)
+    )
 
     # 4. External-dep blocks exceeding 10,000 bytes hash safely without hitting R's symbol limit
     seed_big_path <- file.path(root, "seed_big_ext.idf")
@@ -881,14 +1144,26 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
     do.call(idf_big$add, big_defs)
     idf_big$save(seed_big_path, overwrite = TRUE, copy_external = FALSE)
 
-    big_ext <- job_model_store_extract_ext_blocks(read_lines(seed_big_path, trim = FALSE)$string)
+    big_ext <- job_model_store_extract_ext_blocks(
+        read_lines(seed_big_path, trim = FALSE)$string
+    )
     expect_true(big_ext$ok)
-    expect_gt(nchar(paste(big_ext$blocks, collapse = "\n\n"), type = "bytes"), 10000L)
+    expect_gt(
+        nchar(paste(big_ext$blocks, collapse = "\n\n"), type = "bytes"),
+        10000L
+    )
 
     param_big <- param_job(seed_big_path, NULL)
-    param_big$param("Supply Fan 1" = list(fan_total_efficiency = c(0.45, 0.55, 0.65)))
+    param_big$param(
+        "Supply Fan 1" = list(fan_total_efficiency = c(0.45, 0.55, 0.65))
+    )
     store_big <- get_priv_env(param_big)$m_model_store
-    out_big <- file.path(root, "big_cases", paste0("big_", 1:3), paste0("big_", 1:3, ".idf"))
+    out_big <- file.path(
+        root,
+        "big_cases",
+        paste0("big_", 1:3),
+        paste0("big_", 1:3, ".idf")
+    )
     load_count_3 <- 0L
     orig_load_3 <- store_big$load_model
     unlockBinding("load_model", store_big)
@@ -899,7 +1174,10 @@ test_that("JobModelStore$materialize_cases() tracks paths in O(N) and caches ext
     res_big <- store_big$materialize_cases(out_big, copy_external = TRUE)
     expect_equal(load_count_3, 1L)
     for (k in 1:3) {
-        exp_csv <- normalizePath(file.path(dirname(out_big[[k]]), basename(csv_1)))
+        exp_csv <- normalizePath(file.path(
+            dirname(out_big[[k]]),
+            basename(csv_1)
+        ))
         expect_true(file.exists(out_big[[k]]))
         expect_true(file.exists(exp_csv))
         expect_equal(res_big$resources[[k]], exp_csv)
@@ -923,7 +1201,12 @@ test_that("$param() direct-patches unmaterialized non-extensible optional fields
     dt_probe <- data.table(
         case_index = c(1L, 1L, 2L, 2L),
         object_id = c(4L, 18L, 4L, 18L),
-        class_name = c("HeatBalanceAlgorithm", "Zone", "HeatBalanceAlgorithm", "Zone"),
+        class_name = c(
+            "HeatBalanceAlgorithm",
+            "Zone",
+            "HeatBalanceAlgorithm",
+            "Zone"
+        ),
         field_index = c(3L, 13L, 3L, 13L),
         value_chr = c("0.15", "Yes", "0.25", "No"),
         value_num = c(0.15, NA_real_, 0.25, NA_real_)
@@ -952,7 +1235,12 @@ test_that("$param() direct-patches unmaterialized non-extensible optional fields
                     index = c(3L, 13L),
                     value = c(vals3[[k]], vals13[[k]])
                 ))
-                cl$save(f_ref, format = fmt_opt, overwrite = TRUE, copy_external = FALSE)
+                cl$save(
+                    f_ref,
+                    format = fmt_opt,
+                    overwrite = TRUE,
+                    copy_external = FALSE
+                )
                 expect_identical(read_bytes(paths[[k]]), read_bytes(f_ref))
             }
         })
@@ -961,20 +1249,32 @@ test_that("$param() direct-patches unmaterialized non-extensible optional fields
     # Invalid value on an unmaterialized optional field fails fast before writing
     p_err <- param_job(path, NULL)
     expect_error(
-        p_err$param(`ZONE ONE` = list(part_of_total_floor_area = c("Yes", "InvalidChoice"))),
+        p_err$param(
+            `ZONE ONE` = list(
+                part_of_total_floor_area = c("Yes", "InvalidChoice")
+            )
+        ),
         class = "eplusr_error_validity_check"
     )
     expect_null(p_err$cases())
 
     # Unmaterialized extensible field still falls back cleanly and produces exact result
     p_ext <- param_job(path, NULL)
-    surf_nm <- seed$object_name("BuildingSurface:Detailed", simplify = TRUE)[[1L]]
+    surf_nm <- seed$object_name("BuildingSurface:Detailed", simplify = TRUE)[[
+        1L
+    ]]
     expect_s3_class(
-        do.call(p_ext$param, setNames(list(list(
-            vertex_5_x_coordinate = c(1, 2),
-            vertex_5_y_coordinate = c(3, 4),
-            vertex_5_z_coordinate = c(5, 6)
-        )), surf_nm)),
+        do.call(
+            p_ext$param,
+            setNames(
+                list(list(
+                    vertex_5_x_coordinate = c(1, 2),
+                    vertex_5_y_coordinate = c(3, 4),
+                    vertex_5_z_coordinate = c(5, 6)
+                )),
+                surf_nm
+            )
+        ),
         "ParametricJob"
     )
     expect_equal(p_ext$models()[[1L]]$object(surf_nm)$Vertex_5_X_coordinate, 1)
@@ -994,7 +1294,10 @@ test_that("JobModelStore persists has_external, backfills legacy reloaded stores
     p_no <- param_job(path_5z, NULL)
     p_no$param("Supply Fan 1" = list(fan_total_efficiency = c(0.45, 0.55)))
     st_no <- get_priv_env(p_no)$m_model_store
-    expect_identical(get_priv_env(st_no)$m_models$has_external, c(FALSE, FALSE, FALSE))
+    expect_identical(
+        get_priv_env(st_no)$m_models$has_external,
+        c(FALSE, FALSE, FALSE)
+    )
 
     # param$models() preserves plain named list<Idf> return type
     mods <- p_no$models()
@@ -1012,21 +1315,35 @@ test_that("JobModelStore persists has_external, backfills legacy reloaded stores
     out_leg <- file.path(root, "legacy", c("c1.idf", "c2.idf"))
     res_leg <- st_no$materialize_cases(out_leg, copy_external = TRUE)
     expect_true(all(file.exists(res_leg$paths)))
-    expect_identical(get_priv_env(st_no)$m_models$has_external[2:3], c(FALSE, FALSE))
+    expect_identical(
+        get_priv_env(st_no)$m_models$has_external[2:3],
+        c(FALSE, FALSE)
+    )
 
     # 2. Seed with Table:Lookup (blank External File Name) records has_external = FALSE and direct-patches
     path_tbl <- file.path(root, "tbl_seed.idf")
     idf_tbl <- read_idf(path_5z)
     idf_tbl$add(
         Table_IndependentVariable = list(
-            name = "IV1", interpolation_method = "Linear", extrapolation_method = "Constant",
-            minimum_value = 0, maximum_value = 10, unit_type = "Dimensionless",
-            value_1 = 0, value_2 = 10
+            name = "IV1",
+            interpolation_method = "Linear",
+            extrapolation_method = "Constant",
+            minimum_value = 0,
+            maximum_value = 10,
+            unit_type = "Dimensionless",
+            value_1 = 0,
+            value_2 = 10
         ),
-        Table_IndependentVariableList = list(name = "IVL1", independent_variable_1_name = "IV1"),
+        Table_IndependentVariableList = list(
+            name = "IVL1",
+            independent_variable_1_name = "IV1"
+        ),
         Table_Lookup = list(
-            name = "TL1", independent_variable_list_name = "IVL1",
-            normalization_method = "None", output_value_1 = 1, output_value_2 = 2
+            name = "TL1",
+            independent_variable_list_name = "IVL1",
+            normalization_method = "None",
+            output_value_1 = 1,
+            output_value_2 = 2
         )
     )
     idf_tbl$save(path_tbl, overwrite = TRUE, copy_external = FALSE)
@@ -1034,42 +1351,64 @@ test_that("JobModelStore persists has_external, backfills legacy reloaded stores
     p_tbl <- param_job(path_tbl, NULL)
     p_tbl$param("Supply Fan 1" = list(fan_total_efficiency = c(0.5, 0.7)))
     st_tbl <- get_priv_env(p_tbl)$m_model_store
-    expect_identical(get_priv_env(st_tbl)$m_models$has_external, c(FALSE, FALSE, FALSE))
+    expect_identical(
+        get_priv_env(st_tbl)$m_models$has_external,
+        c(FALSE, FALSE, FALSE)
+    )
     out_tbl <- file.path(root, "tbl_out", c("c1", "c2"), c("c1.idf", "c2.idf"))
     res_tbl <- st_tbl$materialize_cases(out_tbl, copy_external = TRUE)
     expect_equal(res_tbl$resources, list(NULL, NULL))
-    expect_equal(read_idf(out_tbl[[2L]])$object("Supply Fan 1")$Fan_Total_Efficiency, 0.7)
+    expect_equal(
+        read_idf(out_tbl[[2L]])$object("Supply Fan 1")$Fan_Total_Efficiency,
+        0.7
+    )
 
     # 3. Seed with Schedule:File records has_external = TRUE, uses direct-patch, and copies CSV on copy_external = TRUE
     csv_path <- file.path(root, "param_sched.csv")
     writeLines(c("Header", rep("0.8", 24L)), csv_path)
     path_sf <- file.path(root, "sf_seed.idf")
     idf_sf <- read_idf(path_5z)
-    idf_sf$add(Schedule_File = list(
-        name = "ParamExtSched",
-        schedule_type_limits_name = "Fraction",
-        file_name = normalizePath(csv_path),
-        column_number = 1L,
-        rows_to_skip_at_top = 1L
-    ))
+    idf_sf$add(
+        Schedule_File = list(
+            name = "ParamExtSched",
+            schedule_type_limits_name = "Fraction",
+            file_name = normalizePath(csv_path),
+            column_number = 1L,
+            rows_to_skip_at_top = 1L
+        )
+    )
     idf_sf$save(path_sf, overwrite = TRUE, copy_external = FALSE)
 
     p_sf <- param_job(path_sf, NULL)
     p_sf$param("Supply Fan 1" = list(fan_total_efficiency = c(0.52, 0.72)))
     st_sf <- get_priv_env(p_sf)$m_model_store
-    expect_identical(get_priv_env(st_sf)$m_models$has_external, c(TRUE, TRUE, TRUE))
-    saved_sf <- p_sf$save(file.path(root, "sf_saved"), separate = TRUE, copy_external = TRUE)
+    expect_identical(
+        get_priv_env(st_sf)$m_models$has_external,
+        c(TRUE, TRUE, TRUE)
+    )
+    saved_sf <- p_sf$save(
+        file.path(root, "sf_saved"),
+        separate = TRUE,
+        copy_external = TRUE
+    )
     for (k in 1:2) {
-        expect_true(file.exists(file.path(dirname(saved_sf$model[[k]]), basename(csv_path))))
+        expect_true(file.exists(file.path(
+            dirname(saved_sf$model[[k]]),
+            basename(csv_path)
+        )))
         m_k <- read_idf(saved_sf$model[[k]])
         expect_equal(m_k$object("ParamExtSched")$File_Name, basename(csv_path))
-        expect_equal(m_k$object("Supply Fan 1")$Fan_Total_Efficiency, c(0.52, 0.72)[[k]])
+        expect_equal(
+            m_k$object("Supply Fan 1")$Fan_Total_Efficiency,
+            c(0.52, 0.72)[[k]]
+        )
     }
 })
 
 # vim: set fdm=marker:
 
 test_that("stock API parametric jobs run in the background", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     marker <- file.path(fixture$directory, "bootstrap")
@@ -1125,22 +1464,34 @@ test_that("stock API parametric jobs run in the background", {
 
 test_that("ParametricJob$run() supports output profiles", {
     skip_on_cran()
-    if (!is_avail_eplus(LATEST_EPLUS_VER)) skip("Latest EnergyPlus is not installed.")
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
 
     root <- tempfile("eplusr-param-output-profile-")
     dir.create(root, recursive = TRUE)
     on.exit(unlink(root, recursive = TRUE), add = TRUE)
 
     idf_path <- file.path(root, "1ZoneUncontrolled.idf")
-    file.copy(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"), idf_path)
+    file.copy(
+        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
+        idf_path
+    )
 
     param <- param_job(idf_path, NULL)
-    param$apply_measure(function(idf, axis) {
-        idf$Building$North_Axis <- axis
-        idf
-    }, axis = c(0, 90), .names = c("case_0", "case_90"))
+    param$apply_measure(
+        function(idf, axis) {
+            idf$Building$North_Axis <- axis
+            idf
+        },
+        axis = c(0, 90),
+        .names = c("case_0", "case_90")
+    )
 
-    expect_error(param$run(dir = root, echo = FALSE, output = "bogus"), class = "eplusr_error_invalid_output_profile")
+    expect_error(
+        param$run(dir = root, echo = FALSE, output = "bogus"),
+        class = "eplusr_error_invalid_output_profile"
+    )
 
     out_dir <- file.path(root, "run")
     param$run(dir = out_dir, echo = FALSE, output = "minimal")

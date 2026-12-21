@@ -1,4 +1,5 @@
 test_that("eplus_cache() supports dir, sorted list, filtered/full clean, and symlink safety", {
+    skip_on_cran()
     with_clean_eplus_cache({
         cache_dir <- eplus_cache("dir")
         expect_identical(
@@ -163,6 +164,7 @@ test_that("eplus_cache() supports dir, sorted list, filtered/full clean, and sym
 })
 
 test_that("sync_eplus() reads .eplus-version upward, validates executables, preserves discovery, and sets strict env", {
+    skip_on_cran()
     with_clean_eplus_cache({
         base <- tempfile("eplus-sync-")
         proj <- file.path(base, "project")
@@ -399,6 +401,7 @@ test_that("sync_eplus() reads .eplus-version upward, validates executables, pres
 })
 
 test_that("export_eplus() strips requested components, enforces cache/symlink/glob/atomic safety, and never mutates source", {
+    skip_on_cran()
     with_clean_eplus_cache({
         base <- tempfile("eplus-export-")
         dir.create(base, recursive = TRUE)

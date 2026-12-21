@@ -149,7 +149,14 @@ coverage__run <- function(path = ".", timing_dir, ...) {
     dir.create(timing_dir, recursive = TRUE, showWarnings = FALSE)
     timing_dir <- normalizePath(timing_dir, winslash = "/")
     on.exit(coverage__timings(timing_dir), add = TRUE)
-    withr::local_envvar(c(`_EPLUSR_TEST_TIMING_DIR_` = timing_dir))
+    withr::local_envvar(c(
+        `_EPLUSR_TEST_TIMING_DIR_` = timing_dir,
+        `_EPLUSR_TEST_RUNNER_` = normalizePath(
+            file.path(path, ".github", "test-runner.R"),
+            winslash = "/",
+            mustWork = TRUE
+        )
+    ))
     # covr >= 4.0.0 natively instruments installed packages once into the lazy-load DB
     # and streams compact worker trace counts without needing 3.6.5 internal hooks.
     if (utils::packageVersion("covr") >= "4.0.0") {

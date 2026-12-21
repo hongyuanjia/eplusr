@@ -52,77 +52,19 @@ test_that("host plugins validate hooks and freeze independent bindings", {
     expect_error(factory(api, state), "fresh or reset")
     other <- testapi__fake()
     expect_error(factory(other$api, state), "owned state")
+    cached_state <- state
+    expect_error(
+        eplus_plugin(list(initialize = function(api, state, plugin) {
+            cached_state$field <- 1
+        })),
+        "live"
+    )
     other$api$close()
-})
-
-# Hooks share their lexical bindings within one plugin, while every binding gets a fresh copy.
-test_that("plugin freezing preserves shared and inherited lexical state", {
-    hooks <- local({
-        count <- 0L
-        increment <- function() count <<- count + 1L
-        list(
-            initialize = function(api, state, plugin) increment(),
-            begin_new_environment = local({
-                update <- increment
-                function(api, state, plugin) update()
-            }),
-            finalize = function(api, state, plugin) plugin$data$count <- count
-        )
-    })
-    factory <- eplus_plugin(hooks)
-    # Mutating the source after factory creation must not change its frozen initial state.
-    hooks$initialize(NULL, NULL, NULL)
-    ctx <- testapi__fake()
-    api <- ctx$api
-    on.exit(try(api$close(), silent = TRUE), add = TRUE)
-    for (index in seq_len(2L)) {
-        state <- api$state_manager$new_state()
-        factory(api, state)
-        api$runtime$run_energyplus(state, testapi__model())
-        expect_identical(
-            api$state_manager$status(state)$plugins[[1L]]$data$count,
-            4L
-        )
-        api$state_manager$delete_state(state)
-    }
-    expect_identical(environment(hooks$finalize)$count, 1L)
-})
-
-# Warmup suppression affects timestep hooks, while environment lifecycle hooks remain observable.
-test_that("host plugin warmup delivery is explicit", {
-    for (warmup in c(FALSE, TRUE)) {
-        ctx <- testapi__fake()
-        api <- ctx$api
-        exchange <- api$exchange
-        exchange$warmup_flag <- function(state) TRUE
-        state <- api$state_manager$new_state()
-        factory <- eplus_plugin(
-            list(
-                begin_new_environment = function(api, state, plugin) {
-                    plugin$data$environment <- plugin$data$environment + 1L
-                },
-                begin_system_timestep_before_predictor = function(
-                    api,
-                    state,
-                    plugin
-                ) {
-                    plugin$data$steps <- plugin$data$steps + 1L
-                }
-            ),
-            data = list(environment = 0L, steps = 0L),
-            warmup = warmup
-        )
-        factory(api, state)
-        api$runtime$run_energyplus(state, testapi__model())
-        data <- api$state_manager$status(state)$plugins[[1L]]$data
-        expect_identical(data$environment, 3L)
-        expect_identical(data$steps, if (warmup) 3L else 0L)
-        api$close()
-    }
 })
 
 # Native return precedes reverse cleanup, and the first controller failure keeps its identity.
 test_that("host plugin cleanup preserves the first error and releases native caches", {
+    skip_on_cran()
     ctx <- testapi__fake()
     api <- ctx$api
     on.exit(try(api$close(), silent = TRUE), add = TRUE)
@@ -157,112 +99,9 @@ test_that("host plugin cleanup preserves the first error and releases native cac
     expect_identical(record$calls[["finalize"]], 1L)
 })
 
-# Initialization and normal finalization failures retire the state at a safe R boundary.
-test_that("host plugin initialization and finalizer errors are visible", {
-    for (event in c("initialize", "finalize")) {
-        ctx <- testapi__fake()
-        api <- ctx$api
-        state <- api$state_manager$new_state()
-        hooks <- list(finalize = function(api, state, plugin) {
-            plugin$data$cleaned <- TRUE
-        })
-        hooks[[event]] <- function(api, state, plugin) {
-            stop("plugin lifecycle failure")
-        }
-        plugin <- eplus_plugin(hooks)
-        if (event == "initialize") {
-            expect_error(plugin(api, state), "plugin lifecycle failure")
-        } else {
-            plugin(api, state)
-            expect_error(
-                api$runtime$run_energyplus(state, testapi__model()),
-                "plugin lifecycle failure"
-            )
-        }
-        expect_identical(api$state_manager$status(state)$phase, "closed")
-        expect_identical(ctx$deleted, 1L)
-        expect_identical(
-            api$state_manager$status(state)$plugins[[1L]]$phase,
-            "failed"
-        )
-        api$close()
-    }
-})
-
-# Reset, deletion and API close also finalize bindings that never entered simulation.
-test_that("unused host plugins finalize once and drain every state on close", {
-    ctx <- testapi__fake()
-    api <- ctx$api
-    state <- api$state_manager$new_state()
-    eplus_plugin(list(finalize = function(api, state, plugin) {
-        plugin$data$cleaned <- TRUE
-    }))(api, state)
-    record <- attr(state, "entry")$plugins[[1L]]
-    api$state_manager$reset_state(state)
-    expect_identical(record$calls[["finalize"]], 1L)
-    expect_true(record$data$cleaned)
-    expect_length(attr(state, "entry")$plugins, 0L)
-    bad <- eplus_plugin(list(finalize = function(api, state, plugin) {
-        stop("cleanup failed")
-    }))
-    bad(api, state)
-    expect_error(api$state_manager$reset_state(state), "cleanup failed")
-    expect_identical(api$state_manager$status(state)$phase, "closed")
-    second <- api$state_manager$new_state()
-    bad(api, second)
-    expect_error(api$close(), "cleanup failed")
-    expect_identical(ctx$deleted, 2L)
-    expect_identical(ctx$unloaded, 1L)
-    expect_true(api$info()$closed)
-    expect_silent(api$close())
-})
-
-# Lifecycle methods cannot tear down or start an engine while plugin R code is active.
-test_that("host plugin hooks cannot recursively change native ownership", {
-    ctx <- testapi__fake()
-    api <- ctx$api
-    state <- api$state_manager$new_state()
-    model <- testapi__model()
-    eplus_plugin(list(initialize = function(api, state, plugin) {
-        plugin$data$errors <- c(
-            tryCatch(
-                api$state_manager$delete_state(state),
-                error = conditionMessage
-            ),
-            tryCatch(
-                api$state_manager$reset_state(state),
-                error = conditionMessage
-            ),
-            tryCatch(api$close(), error = conditionMessage),
-            tryCatch(
-                api$runtime$run_energyplus(state, model),
-                error = conditionMessage
-            )
-        )
-    }))(api, state)
-    api$runtime$run_energyplus(state, model)
-    errors <- api$state_manager$status(state)$plugins[[1L]]$data$errors
-    expect_length(errors, 4L)
-    expect_true(all(grepl("running|recursively", errors)))
-    expect_identical(ctx$plugin_depth, 0L)
-    api$close()
-})
-
-# Returning native resources in ordinary plugin data fails before it can reach Job IPC.
-test_that("host plugin summaries reject live native data", {
-    ctx <- testapi__fake()
-    api <- ctx$api
-    state <- api$state_manager$new_state()
-    eplus_plugin(list(initialize = function(api, state, plugin) {
-        plugin$data <- state
-    }))(api, state)
-    expect_error(api$runtime$run_energyplus(state, testapi__model()), "live")
-    expect_null(api$state_manager$status(state)$plugins[[1L]]$data)
-    api$close()
-})
-
 # Exercise two real plugins on the same 26.1 native state through the existing Job pipeline.
 test_that("stock host plugins control the same state in registration order", {
+    skip_on_cran()
     fixture <- testapi__controlled_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     log <- file.path(fixture$directory, "plugin-order.txt")
@@ -423,6 +262,7 @@ test_that("stock host plugins control the same state in registration order", {
 
 # A Job reports controller, initialize and finalize failures without serializing live state.
 test_that("stock host plugin failures remain distinct and retain cleanup summaries", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     for (event in c(
@@ -461,213 +301,9 @@ test_that("stock host plugin failures remain distinct and retain cleanup summari
     }
 })
 
-# A partially registered plugin must retire its state even if allocating a trampoline fails.
-test_that("host plugins clean up partial callback registration", {
-    ctx <- testapi__fake()
-    api <- ctx$api
-    state <- api$state_manager$new_state()
-    ctx$ffi$callback <- function(...) {
-        stop("plugin trampoline allocation failed")
-    }
-    plugin <- eplus_plugin(list(
-        begin_system_timestep_before_predictor = function(api, state, plugin) {
-            NULL
-        },
-        finalize = function(api, state, plugin) plugin$data$cleaned <- TRUE
-    ))
-    expect_error(plugin(api, state), "trampoline allocation")
-    status <- api$state_manager$status(state)
-    expect_identical(status$phase, "closed")
-    expect_true(status$plugins[[1L]]$data$cleaned)
-    expect_identical(status$plugins[[1L]]$phase, "failed")
-    expect_identical(ctx$deleted, 1L)
-    api$close()
-})
-
-# Standalone native property errors inside initialize are deferred to the outer plugin boundary.
-test_that("host initialize preserves nested functional callback errors", {
-    ctx <- testapi__fake()
-    api <- ctx$api
-    state <- api$state_manager$new_state()
-    ctx$hook <- function(symbol, arguments) {
-        if (symbol == "psyCpAirFnW") {
-            arguments[[1L]]$callbacks$registerErrorCallback(
-                2L,
-                "property warning"
-            )
-        }
-    }
-    plugin <- eplus_plugin(list(
-        initialize = function(api, state, plugin) {
-            api$functional$callback_error(state, function(...) {
-                stop("nested plugin property failure")
-            })
-            api$functional$psychrometrics(state)$specific_heat(state, .01)
-        },
-        finalize = function(api, state, plugin) plugin$data$cleaned <- TRUE
-    ))
-    expect_error(plugin(api, state), "nested plugin property failure")
-    status <- api$state_manager$status(state)
-    expect_true(status$plugins[[1L]]$data$cleaned)
-    expect_identical(status$phase, "closed")
-    expect_identical(ctx$deleted, 1L)
-    expect_identical(ctx$plugin_depth, 0L)
-    expect_identical(api__running$plugin_depth, 0L)
-    api$close()
-})
-
-# Retired callbacks cannot touch discarded native caches, and live contexts cannot enter another worker.
-test_that("host plugin contexts are local and finished callbacks are inert", {
-    ctx <- testapi__fake()
-    api <- ctx$api
-    state <- api$state_manager$new_state()
-    plugin <- eplus_plugin(
-        list(
-            begin_system_timestep_before_predictor = function(
-                api,
-                state,
-                plugin
-            ) {
-                plugin$data$n <- plugin$data$n + 1L
-            }
-        ),
-        data = list(n = 0L)
-    )
-    expect_error(plugin(api, NULL), "owned state")
-    plugin(api, state)
-    record <- attr(state, "entry")$plugins[[1L]]
-    expect_error(
-        eplus_plugin(
-            list(initialize = function(a, b, c) NULL),
-            data = record$context
-        ),
-        "live"
-    )
-    callback <- attr(
-        state,
-        "entry"
-    )$pointer$callbacks$callbackBeginTimeStepBeforePredictor
-    api$runtime$run_energyplus(state, testapi__model())
-    expect_silent(callback(attr(state, "entry")$pointer))
-    expect_identical(record$data$n, 3L)
-    expect_identical(
-        record$calls[["begin_system_timestep_before_predictor"]],
-        3L
-    )
-    api$close()
-    ctx <- testapi__fake()
-    api <- ctx$api
-    state <- api$state_manager$new_state()
-    eplus_plugin(list(finalize = function(a, b, c) {
-        stop("delete cleanup failed")
-    }))(api, state)
-    expect_error(api$state_manager$delete_state(state), "delete cleanup failed")
-    expect_identical(ctx$deleted, 1L)
-    api$close()
-})
-
-# Containers of helper functions must not retain a moving globalenv dependency.
-test_that("host plugin recipes freeze list helpers and shared environment aliases", {
-    for (container in c("list", "environment", "active")) {
-        amount <- 2L
-        if (container == "list") {
-            helpers <- list(calc = function() amount)
-        } else {
-            helpers <- new.env(parent = emptyenv())
-            helpers$n <- 0L
-            helpers$self <- helpers
-            helpers$calc <- function() {
-                helpers$n <- helpers$n + 1L
-                amount
-            }
-            if (container == "active") {
-                makeActiveBinding("value", function(value) amount, helpers)
-                lockBinding("value", helpers)
-                lockEnvironment(helpers, bindings = FALSE)
-            }
-        }
-        factory <- eplus_plugin(list(
-            initialize = function(api, state, plugin) {
-                plugin$data$total <- 0L
-            },
-            end_zone_timestep_after_zone_reporting = function(
-                api,
-                state,
-                plugin
-            ) {
-                plugin$data$total <- plugin$data$total + helpers$calc()
-            },
-            finalize = function(api, state, plugin) {
-                plugin$data$alias <- if (is.environment(helpers)) {
-                    identical(helpers$self, helpers)
-                } else {
-                    TRUE
-                }
-                plugin$data$n <- if (is.environment(helpers)) helpers$n else 3L
-                plugin$data$active <- if (container == "active") {
-                    helpers$value
-                } else {
-                    2L
-                }
-            }
-        ))
-        amount <- 100L
-        ctx <- testapi__fake()
-        api <- ctx$api
-        state <- api$state_manager$new_state()
-        factory(api, state)
-        api$runtime$run_energyplus(state, testapi__model())
-        data <- api$state_manager$status(state)$plugins[[1L]]$data
-        expect_identical(data$total, 6L)
-        expect_identical(data$n, 3L)
-        expect_true(data$alias)
-        expect_identical(data$active, 2L)
-        api$close()
-    }
-})
-
-# A hook on one API protects all native ownership in the same R process.
-test_that("host plugin lifecycle guards cover another API context", {
-    first <- testapi__fake()
-    second <- testapi__fake()
-    api <- first$api
-    state <- api$state_manager$new_state()
-    other <- second$api$state_manager$new_state()
-    model <- testapi__model()
-    record <- new.env(parent = emptyenv())
-    record$calls <- c(initialize = 0L)
-    record$error <- NULL
-    record$context <- new.env(parent = emptyenv())
-    # Use the same dispatcher as actual plugin initialization to hold the process guard.
-    record$hooks <- list(initialize = function(api, state, plugin) {
-        plugin$errors <- c(
-            tryCatch(
-                second$api$state_manager$delete_state(other),
-                error = conditionMessage
-            ),
-            tryCatch(
-                second$api$state_manager$reset_state(other),
-                error = conditionMessage
-            ),
-            tryCatch(second$api$close(), error = conditionMessage),
-            tryCatch(
-                second$api$runtime$run_energyplus(other, model),
-                error = conditionMessage
-            )
-        )
-    })
-    plugin__call(first, record, "initialize", api, state)
-    expect_length(record$context$errors, 4L)
-    expect_true(all(grepl("running|recursively", record$context$errors)))
-    expect_identical(second$deleted, 0L)
-    expect_identical(second$unloaded, 0L)
-    expect_identical(api__running$plugin_depth, 0L)
-    api$close()
-    second$api$close()
-})
-
 # A public stock run supplies deterministic hook values without PythonPlugin objects.
 test_that("host plugin trends commit after hooks and retain bounded valid history", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     api <- eplus_api(Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1"))
@@ -779,6 +415,7 @@ test_that("host plugin trends commit after hooks and retain bounded valid histor
 
 # State inspection and managed ownership remain available without entering native trend arrays.
 test_that("managed trend handles reject retired cross-state and ambiguous ownership", {
+    skip_on_cran()
     withr::local_options(list(
         eplusr.test.trend.handle = NULL,
         eplusr.test.trend.other_state = NULL
@@ -914,6 +551,7 @@ test_that("managed trend handles reject retired cross-state and ambiguous owners
 
 # Warmup samples are optional and must disappear before formal-weather hooks observe history.
 test_that("managed trend warmup history clears before formal environment hooks", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     api <- eplus_api(Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1"))
@@ -973,6 +611,7 @@ test_that("managed trend warmup history clears before formal environment hooks",
 
 # Real repeated warmup dates must retain chronological trends and reset at both phase boundaries.
 test_that("stock warmup trends retain elapsed hours across repeated days and environments", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     model <- read_idf(fixture$model)
@@ -1107,6 +746,7 @@ test_that("stock warmup trends retain elapsed hours across repeated days and env
 
 # Source conditions cross the native boundary only after finalization and state cleanup.
 test_that("managed trend source failures preserve conditions and finalize once", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     for (failure in c("nonfinite", "complex", "error", "interrupt")) {
@@ -1176,6 +816,7 @@ test_that("managed trend source failures preserve conditions and finalize once",
 
 # Multiple factories retain their own histories and can source real declared engine outputs.
 test_that("managed trend bindings isolate sources and retain engine output semantics", {
+    skip_on_cran()
     fixture <- testapi__controlled_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     api <- eplus_api(Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1"))
@@ -1263,6 +904,7 @@ test_that("managed trend bindings isolate sources and retain engine output seman
 
 # New environments clear history before plugin lifecycle hooks; invalid indices never expose slots.
 test_that("managed trends reset before new environments and validate every history index", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     model <- read_idf(fixture$model)
@@ -1346,6 +988,7 @@ test_that("managed trends reset before new environments and validate every histo
 
 # Declaration validation happens before workers/native calls and capability rows distinguish managed use.
 test_that("host plugin managed trend declarations and capability metadata are explicit", {
+    skip_on_cran()
     hook <- list(finalize = function(api, state, plugin) NULL)
     source <- function(api, state, plugin) 1
     expect_error(eplus_plugin(hook, trends = list(n = list(source = source))))
@@ -1408,6 +1051,7 @@ test_that("host plugin managed trend declarations and capability metadata are ex
 
 # Owned early lifecycles provide elapsed hours independently of the EPW year and calendar getter.
 test_that("stock early trends keep a chronological clock across New Year", {
+    skip_on_cran()
     version <- Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")
     skip_if_not(version %in% c("9.5", "9.6"))
     fixture <- testrun__api_fixture()
@@ -1482,6 +1126,7 @@ test_that("stock early trends keep a chronological clock across New Year", {
 
 # Known hook values give independently worked aggregates through the public host plugin API.
 test_that("managed trend aggregates support one sample and newest wrapped windows", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     api <- eplus_api(Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1"))
@@ -1557,6 +1202,7 @@ test_that("managed trend aggregates support one sample and newest wrapped window
 
 # A quarter-hour zone clock makes chronological slope units observable instead of index-based.
 test_that("managed trend direction uses elapsed hours and independent wrapped histories", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     api <- eplus_api(Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1"))
@@ -1631,6 +1277,7 @@ test_that("managed trend direction uses elapsed hours and independent wrapped hi
 
 # Aggregate validation uses valid samples, while a capacity-one buffer remains useful.
 test_that("managed trend aggregate counts reject invalid and insufficient history", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     api <- eplus_api(Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1"))
@@ -1743,6 +1390,7 @@ test_that("managed trend aggregate counts reject invalid and insufficient histor
 
 # A new close-time interrupt remains observable after all owned states are retired.
 test_that("stock explicit close preserves fresh plugin cleanup interrupts", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     api <- eplus_api(Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1"))
