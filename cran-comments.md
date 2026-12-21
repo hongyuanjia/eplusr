@@ -1,4 +1,10 @@
-This is an update release of eplusr, from 0.18.0 to 0.19.0.
+This is a resubmission of eplusr 0.19.0 (updating from 0.18.0).
+
+In the previous incoming pretest, Debian passed (`Status: OK`) and Windows
+passed all checks (`Status: OK`) with an overall checktime NOTE (`12 min > 10 min`).
+In this resubmission, duplicate native test compilations were consolidated and
+heavy/subprocess tests are skipped on CRAN to reduce Windows check time well
+below 10 minutes.
 
 ## R CMD check results
 

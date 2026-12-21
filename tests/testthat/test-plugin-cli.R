@@ -1,5 +1,6 @@
 # Borrowed states must never be allocated, reset or deleted by the R plugin owner.
 test_that("executable bindings protect ownership and keep independent hook state", {
+    skip_on_cran()
     directory <- tempfile()
     dir.create(directory)
     on.exit(unlink(directory, recursive = TRUE), add = TRUE)
@@ -119,6 +120,7 @@ test_that("executable bindings protect ownership and keep independent hook state
 
 # Failure summaries preserve the first hook condition while finalization still completes.
 test_that("executable dispatch catches hook errors and interrupts before native return", {
+    skip_on_cran()
     directory <- tempfile()
     dir.create(directory)
     on.exit(unlink(directory, recursive = TRUE), add = TRUE)
@@ -239,10 +241,23 @@ test_that("executable plugin export validates artifacts and hook mappings", {
         unname(mapping[["end_system_timestep_before_hvac_reporting"]]),
         "on_end_of_system_timestep_before_hvac_reporting"
     )
+    expect_identical(
+        plugin_cli__r_library("H", "B", "windows", "Windows"),
+        file.path("B", "R.dll")
+    )
+    expect_identical(
+        plugin_cli__r_library("H", "B", "unix", "Darwin"),
+        file.path("H", "lib", "libR.dylib")
+    )
+    expect_identical(
+        plugin_cli__r_library("H", "B", "unix", "Linux"),
+        file.path("H", "lib", "libR.so")
+    )
 })
 
 # Run real PythonPlugin-to-R calls in the unmodified executable, sharing one engine process.
 test_that("stock executable hosts two R plugin instances and reports cleanup", {
+    skip_on_cran()
     fixture <- testapi__controlled_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     directory <- file.path(fixture$directory, "plugins")
@@ -538,27 +553,12 @@ test_that("stock executable hosts two R plugin instances and reports cleanup", {
     expect_false(identical(results[[1L]]$id, results[[2L]]$id))
 })
 
-# R's runtime paths differ from the engine's platform-specific library basename.
-test_that("executable exports select the matching R runtime library", {
-    expect_identical(
-        plugin_cli__r_library("H", "B", "windows", "Windows"),
-        file.path("B", "R.dll")
-    )
-    expect_identical(
-        plugin_cli__r_library("H", "B", "unix", "Darwin"),
-        file.path("H", "lib", "libR.dylib")
-    )
-    expect_identical(
-        plugin_cli__r_library("H", "B", "unix", "Linux"),
-        file.path("H", "lib", "libR.so")
-    )
-})
-
-# A borrowed plugin cannot publish a misleading summary when the destination is a directory.
-test_that("executable summary failures keep borrowed state closed", {
+# Failure paths keep borrowed state closed, finalize once, and diagnose missing/unsupported hooks.
+test_that("executable dispatch and export failure paths retain diagnostics and cleanup", {
+    skip_on_cran()
     directory <- tempfile()
     dir.create(directory)
-    on.exit(unlink(directory, recursive = TRUE), add = TRUE)
+    on.exit(unlink(directory, recursive = TRUE, expand = FALSE), add = TRUE)
     ctx <- testapi__fake()
     local_mocked_bindings(eplus_api = function(...) ctx$api)
     plugin <- eplus_plugin(list(finalize = function(api, state, plugin) {
@@ -587,36 +587,34 @@ test_that("executable summary failures keep borrowed state closed", {
     expect_identical(binding$record$calls[["finalize"]], 1L)
     expect_true(binding$record$data$cleaned)
     expect_identical(ctx$deleted, 0L)
-})
 
-# Reject native-only hooks before producing an executable artifact, and diagnose missing definitions.
-test_that("executable exports reject unavailable hook entrypoints", {
-    directory <- tempfile()
-    dir.create(directory)
-    on.exit(unlink(directory, recursive = TRUE), add = TRUE)
-    plugin <- eplus_plugin(list(
+    # Reject native-only hooks before producing artifacts and diagnose missing definitions.
+    unsupported <- eplus_plugin(list(
         end_zone_timestep_after_zone_reporting = function(api, state, plugin) {
             NULL
         }
     ))
-    local_mocked_bindings(
+    with_mocked_bindings(
+        expect_error(
+            export_eplus_plugin(unsupported, directory),
+            "does not expose"
+        ),
         eplus_config = function(...) list(version = "26.1.0", dir = directory),
         plugin_cli__check_bridge = function() NULL,
         plugin_cli__hooks = function() {
             c(begin_new_environment = "on_begin_new_environment")
         }
     )
-    expect_error(export_eplus_plugin(plugin, directory), "does not expose")
-    path <- file.path(directory, "config.json")
+    missing_cfg <- file.path(directory, "missing-config.json")
     jsonlite::write_json(
         list(definition = file.path(directory, "missing.rds")),
-        path,
+        missing_cfg,
         auto_unbox = TRUE
     )
     expect_message(
         expect_identical(
             plugin_cli__dispatch(
-                path,
+                missing_cfg,
                 "begin_new_environment",
                 "missing-definition",
                 NULL
@@ -625,144 +623,156 @@ test_that("executable exports reject unavailable hook entrypoints", {
         ),
         "definition is missing"
     )
-})
 
-# The isolated export preflight must delegate to the safety gate and propagate child errors.
-test_that("executable preflight delegates safety checks and preserves failures", {
-    local_mocked_bindings(plugin_cli__bridge_identity = function(...) NULL)
-    calls <- 0L
-    local_mocked_bindings(api__check_bridge = function() {
-        calls <<- calls + 1L
-        invisible(NULL)
-    })
-    local_mocked_bindings(
-        r = function(func, libpath, timeout) {
-            expect_identical(environment(func), baseenv())
-            expect_identical(libpath, .libPaths())
-            expect_identical(timeout, 60)
-            func()
-        },
-        .package = "callr"
-    )
-    expect_null(plugin_cli__check_bridge())
-    expect_identical(calls, 1L)
-    local_mocked_bindings(api__check_bridge = function() {
-        stop("preflight child failed")
-    })
-    expect_error(plugin_cli__check_bridge(), "preflight child failed")
-})
-
-# A dispatcher preparation error must become the first diagnostic and still finalize once.
-test_that("executable dispatch preparation failures retain diagnostics and cleanup", {
-    directory <- tempfile()
-    dir.create(directory)
-    on.exit(unlink(directory, recursive = TRUE), add = TRUE)
-    local_mocked_bindings(
-        eplus_api = function(...) testapi__fake()$api,
-        plugin__callback = function(...) stop("callback preparation failed")
-    )
-    plugin <- eplus_plugin(list(
+    # Dispatcher preparation failure becomes the first diagnostic and still finalizes once.
+    prep_plugin <- eplus_plugin(list(
         begin_new_environment = function(api, state, plugin) NULL,
         finalize = function(api, state, plugin) {
             plugin$data$cleaned <- TRUE
         }
     ))
-    definition <- file.path(directory, "definition.rds")
-    saveRDS(unserialize(environment(plugin)$payload), definition)
-    path <- file.path(directory, "config.json")
+    prep_def <- file.path(directory, "prep-definition.rds")
+    saveRDS(unserialize(environment(prep_plugin)$payload), prep_def)
+    prep_cfg <- file.path(directory, "prep-config.json")
     jsonlite::write_json(
         list(
-            definition = definition,
+            definition = prep_def,
             installation = "fake",
             directory = directory,
             name = "preparation"
         ),
-        path,
+        prep_cfg,
         auto_unbox = TRUE
     )
-    pointer <- new.env(parent = emptyenv())
     pointer$ready <- TRUE
     pointer$flag <- FALSE
     pointer$stop <- FALSE
     instance <- "preparation-failure"
     on.exit(rm(list = instance, envir = plugin_cli__instances), add = TRUE)
-    expect_message(
-        expect_identical(
-            plugin_cli__dispatch(
-                path,
-                "begin_new_environment",
-                instance,
-                pointer
-            ),
-            1L
-        ),
-        "callback preparation failed"
+    with_mocked_bindings(
+        {
+            expect_message(
+                expect_identical(
+                    plugin_cli__dispatch(
+                        prep_cfg,
+                        "begin_new_environment",
+                        instance,
+                        pointer
+                    ),
+                    1L
+                ),
+                "callback preparation failed"
+            )
+            prep_binding <- plugin_cli__instances[[instance]]
+            expect_identical(
+                prep_binding$record$error,
+                prep_binding$entry$condition
+            )
+            expect_match(
+                conditionMessage(prep_binding$record$error),
+                "callback preparation failed"
+            )
+            expect_identical(prep_binding$entry$stop_reason, "callback_error")
+            expect_true(pointer$stop)
+            expect_true(prep_binding$entry$closed)
+            expect_true(prep_binding$record$data$cleaned)
+            expect_identical(prep_binding$record$calls[["finalize"]], 1L)
+            expect_identical(
+                plugin_cli__dispatch(prep_cfg, "finalize", instance, pointer),
+                1L
+            )
+            expect_identical(prep_binding$record$calls[["finalize"]], 1L)
+        },
+        eplus_api = function(...) testapi__fake()$api,
+        plugin__callback = function(...) stop("callback preparation failed")
     )
-    binding <- plugin_cli__instances[[instance]]
-    expect_identical(binding$record$error, binding$entry$condition)
-    expect_match(
-        conditionMessage(binding$record$error),
-        "callback preparation failed"
-    )
-    expect_identical(binding$entry$stop_reason, "callback_error")
-    expect_true(pointer$stop)
-    expect_true(binding$entry$closed)
-    expect_true(binding$record$data$cleaned)
-    expect_identical(binding$record$calls[["finalize"]], 1L)
-    expect_identical(
-        plugin_cli__dispatch(path, "finalize", instance, pointer),
-        1L
-    )
-    expect_identical(binding$record$calls[["finalize"]], 1L)
 })
 
-# Exporter proof reuse is process-local and never applies to failed or changed checks.
-test_that("executable preflight reuses only successful unchanged build proofs", {
+# Export preflight delegates safety checks, reuses unchanged build proofs, and detects library changes.
+test_that("executable export preflight validates, caches, and invalidates bridge proofs", {
+    skip_on_cran()
+    directory <- tempfile()
+    dir.create(directory)
+    on.exit(unlink(directory, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    # Delegation & child error propagation
+    calls <- 0L
+    with_mocked_bindings(
+        with_mocked_bindings(
+            {
+                expect_null(plugin_cli__check_bridge())
+                expect_identical(calls, 1L)
+                with_mocked_bindings(
+                    expect_error(
+                        plugin_cli__check_bridge(),
+                        "preflight child failed"
+                    ),
+                    api__check_bridge = function() {
+                        stop("preflight child failed")
+                    }
+                )
+            },
+            r = function(func, libpath, timeout) {
+                expect_identical(environment(func), baseenv())
+                expect_identical(libpath, .libPaths())
+                expect_identical(timeout, 60)
+                func()
+            },
+            .package = "callr"
+        ),
+        plugin_cli__bridge_identity = function(...) NULL,
+        api__check_bridge = function() {
+            calls <<- calls + 1L
+            invisible(NULL)
+        }
+    )
+
+    # Process-local proof caching & invalidation
     identity <- list(pid = Sys.getpid(), build = "first")
     cache <- new.env(parent = emptyenv())
-    local_mocked_bindings(
+    calls <- 0L
+    result <- TRUE
+    with_mocked_bindings(
+        with_mocked_bindings(
+            {
+                expect_null(plugin_cli__check_bridge())
+                expect_null(plugin_cli__check_bridge())
+                expect_identical(calls, 1L)
+                identity$build <- "second"
+                expect_null(plugin_cli__check_bridge())
+                expect_identical(calls, 2L)
+                identity$pid <- identity$pid + 1L
+                result <- FALSE
+                expect_error(
+                    plugin_cli__check_bridge(),
+                    "did not complete successfully"
+                )
+                expect_null(cache$identity)
+                result <- simpleError("preflight failed")
+                expect_error(plugin_cli__check_bridge(), "preflight failed")
+                expect_null(cache$identity)
+                result <- TRUE
+                expect_null(plugin_cli__check_bridge())
+                expect_identical(calls, 5L)
+                identity <- NULL
+                expect_null(plugin_cli__check_bridge())
+                expect_null(plugin_cli__check_bridge())
+                expect_identical(calls, 7L)
+            },
+            r = function(...) {
+                calls <<- calls + 1L
+                if (inherits(result, "condition")) {
+                    stop(result)
+                }
+                result
+            },
+            .package = "callr"
+        ),
         plugin_cli__bridge_cache = cache,
         plugin_cli__bridge_identity = function(...) identity
     )
-    calls <- 0L
-    result <- TRUE
-    local_mocked_bindings(
-        r = function(...) {
-            calls <<- calls + 1L
-            if (inherits(result, "condition")) {
-                stop(result)
-            }
-            result
-        },
-        .package = "callr"
-    )
-    expect_null(plugin_cli__check_bridge())
-    expect_null(plugin_cli__check_bridge())
-    expect_identical(calls, 1L)
-    identity$build <- "second"
-    expect_null(plugin_cli__check_bridge())
-    expect_identical(calls, 2L)
-    identity$pid <- identity$pid + 1L
-    result <- FALSE
-    expect_error(plugin_cli__check_bridge(), "did not complete successfully")
-    expect_null(cache$identity)
-    result <- simpleError("preflight failed")
-    expect_error(plugin_cli__check_bridge(), "preflight failed")
-    expect_null(cache$identity)
-    result <- TRUE
-    expect_null(plugin_cli__check_bridge())
-    expect_identical(calls, 5L)
-    identity <- NULL
-    expect_null(plugin_cli__check_bridge())
-    expect_null(plugin_cli__check_bridge())
-    expect_identical(calls, 7L)
-})
 
-# Identity includes wrapper/native files and resolves the child library without loading namespaces.
-test_that("executable bridge identity detects library and installed code changes", {
-    directory <- tempfile()
-    dir.create(directory)
-    on.exit(unlink(directory, recursive = TRUE), add = TRUE)
+    # Bridge identity detects wrapper/native file changes and missing installations
     expect_null(plugin_cli__bridge_identity(directory))
     packages <- file.path(directory, c("eplusr", "rdyncall"))
     for (i in seq_along(packages)) {
@@ -779,29 +789,28 @@ test_that("executable bridge identity detects library and installed code changes
         dir.create(file.path(packages[i], "libs"))
         writeLines("native", file.path(packages[i], "libs", "bridge.so"))
     }
-    identity <- plugin_cli__bridge_identity(directory)
-    expect_identical(identity$pid, Sys.getpid())
-    expect_identical(identity$libpath, directory)
-    expect_identical(length(identity$files), 6L)
-    expect_identical(plugin_cli__bridge_identity(directory), identity)
+    id_val <- plugin_cli__bridge_identity(directory)
+    expect_identical(id_val$pid, Sys.getpid())
+    expect_identical(id_val$libpath, directory)
+    expect_identical(length(id_val$files), 6L)
+    expect_identical(plugin_cli__bridge_identity(directory), id_val)
     writeLines(
         "modified native bridge",
         file.path(packages[2L], "libs", "bridge.so")
     )
-    expect_false(identical(plugin_cli__bridge_identity(directory), identity))
-    identity <- plugin_cli__bridge_identity(directory)
+    expect_false(identical(plugin_cli__bridge_identity(directory), id_val))
+    id_val <- plugin_cli__bridge_identity(directory)
     writeLines("modified wrappers", file.path(packages[2L], "R", "code.rdb"))
-    expect_false(identical(plugin_cli__bridge_identity(directory), identity))
+    expect_false(identical(plugin_cli__bridge_identity(directory), id_val))
     expect_false(identical(
         plugin_cli__bridge_identity(c(directory, .Library)),
-        identity
+        id_val
     ))
-    # A disappearing installation cannot produce a reusable proof.
     local_mocked_bindings(
         find.package = function(...) packages,
         .package = "base"
     )
-    unlink(file.path(packages[2L], "DESCRIPTION"))
+    unlink(file.path(packages[2L], "DESCRIPTION"), expand = FALSE)
     expect_null(plugin_cli__bridge_identity(directory))
     local_mocked_bindings(
         find.package = function(...) stop("lookup failed"),
@@ -812,12 +821,13 @@ test_that("executable bridge identity detects library and installed code changes
 
 # Library compatibility does not validate standalone PythonPlugin hosting for older executables.
 test_that("stock executable plugin exports reject unreviewed engines before writing files", {
+    skip_on_cran()
     skip_if_not(identical(Sys.getenv("_EPLUSR_RUN_API_TESTS_"), "true"))
     version <- Sys.getenv("_EPLUSR_TEST_API_VERSION_", "26.1")
     skip_if_not(version %in% c("24.2", "25.1", "25.2"))
     plugin <- eplus_plugin(list(initialize = function(api, state, plugin) NULL))
     directory <- tempfile("eplusr-unreviewed-plugin-")
-    on.exit(unlink(directory, recursive = TRUE), add = TRUE)
+    on.exit(unlink(directory, recursive = TRUE, expand = FALSE), add = TRUE)
     expect_error(
         export_eplus_plugin(plugin, directory, eplus = version),
         "executable.*26.1.*26.2"
@@ -837,7 +847,7 @@ test_that("executable export rejects managed trends before creating artifacts", 
         )
     )
     directory <- tempfile("managed-trend-export-")
-    on.exit(unlink(directory, recursive = TRUE), add = TRUE)
+    on.exit(unlink(directory, recursive = TRUE, expand = FALSE), add = TRUE)
     expect_error(
         export_eplus_plugin(plugin, directory),
         "Managed trends require an eplusr host plugin"
@@ -847,48 +857,27 @@ test_that("executable export rejects managed trends before creating artifacts", 
 
 # The fixture calls symbols from the installed candidate, never a copied production source.
 test_that("native executable boundaries reject foreign threads and restore actual signal handlers", {
+    skip_on_cran()
     skip_if_not_installed("rdyncall")
-    directory <- tempfile("eplusr-plugin-native-")
-    dir.create(directory)
-    on.exit(unlink(directory, recursive = TRUE), add = TRUE)
-    file.copy(test_path("fixtures", "callback-thread.c"), directory)
-    compile <- callr::rcmd(
-        "SHLIB",
-        "callback-thread.c",
-        wd = directory,
-        fail_on_status = FALSE,
-        echo = FALSE
-    )
-    expect_identical(compile$status, 0L, info = compile$stderr)
+    fixture_lib <- testapi__callback_thread_lib()
     result <- callr::r(
-        function(directory) {
+        function(fixture_lib) {
             library(eplusr)
             package <- rdyncall::dynload(
                 getLoadedDLLs()[["eplusr"]][["path"]],
                 auto.unload = FALSE
             )
-            fixture <- rdyncall::dynload(
-                file.path(
-                    directory,
-                    paste0("callback-thread", .Platform$dynlib.ext)
-                ),
-                auto.unload = FALSE
-            )
+            fixture <- rdyncall::dynload(fixture_lib, auto.unload = FALSE)
             bootstrap <- rdyncall::dynsym(package, "eplusr_plugin_bootstrap")
             dispatch <- rdyncall::dynsym(package, "eplusr_plugin_dispatch")
             worker <- rdyncall::dynsym(fixture, "plugin_on_worker")
             handler <- rdyncall::dynsym(fixture, "plugin_signal_handler")
             interrupt <- rdyncall::dynsym(fixture, "plugin_raise_interrupt")
-            # Register the fixture separately for a managed R interrupt-check frame.
-            registered <- dyn.load(file.path(
-                directory,
-                paste0("callback-thread", .Platform$dynlib.ext)
-            ))
+            registered <- dyn.load(fixture_lib)
             check_interrupt <- getNativeSymbolInfo(
                 "plugin_check_interrupt",
                 registered
             )$address
-            # Reject missing native addresses before any foreign call can dereference them.
             symbols <- list(
                 package = package,
                 fixture = fixture,
@@ -911,11 +900,8 @@ test_that("native executable boundaries reject foreign threads and restore actua
                     paste(names(symbols)[missing], collapse = ", ")
                 )
             }
-            # Bootstrap on the owning R thread before any foreign call claims ownership.
-            message("native stage: owner bootstrap")
             initial <- rdyncall::dyncall(bootstrap, ")i")
             rdyncall::dyncall(handler, "i)i", 1L)
-            message("native stage: foreign entrypoints")
             foreign <- rdyncall::dyncall(worker, "pp)i", bootstrap, dispatch)
             foreign_handler <- rdyncall::dyncall(handler, "i)i", 0L)
             after_foreign <- rdyncall::dyncall(bootstrap, ")i")
@@ -923,18 +909,15 @@ test_that("native executable boundaries reject foreign threads and restore actua
                 library <- if (mode == "signal") {
                     function(...) {
                         rdyncall::dyncall(interrupt, ")v")
-                        # Only R's own evaluation stack may raise the pending interrupt.
                         .Call(check_interrupt)
                     }
                 } else {
                     function(...) stop("native bootstrap sentinel")
                 }
-                message("native stage: ", mode, " bootstrap")
                 assign("library", library, envir = .GlobalEnv)
                 on.exit(rm("library", envir = .GlobalEnv), add = TRUE)
                 rdyncall::dyncall(handler, "i)i", 1L)
                 status <- rdyncall::dyncall(bootstrap, ")i")
-                message("native stage: ", mode, " returned ", status)
                 restored <- rdyncall::dyncall(handler, "i)i", 0L)
                 rm("library", envir = .GlobalEnv)
                 on.exit(NULL, add = FALSE)
@@ -953,10 +936,9 @@ test_that("native executable boundaries reject foreign threads and restore actua
                 package = getLoadedDLLs()[["eplusr"]][["path"]]
             )
         },
-        args = list(directory),
+        args = list(fixture_lib),
         libpath = .libPaths(),
-        timeout = 30,
-        show = TRUE
+        timeout = 30
     )
     expect_identical(result$initial, 0L)
     expect_identical(result$foreign, 11L)
