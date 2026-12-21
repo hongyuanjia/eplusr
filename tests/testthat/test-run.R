@@ -5801,8 +5801,9 @@ test_that("on_finish formal and upfront validation work across multi-case runner
     )) {
         fmls <- names(formals(runner))
         expect_true("on_finish" %in% fmls)
-        expect_identical(tail(fmls, 2L), c("on_finish", "env"))
+        expect_identical(tail(fmls, 3L), c("on_finish", "skip", "env"))
         expect_null(formals(runner)$on_finish)
+        expect_null(formals(runner)$skip)
     }
 
     # Invalid types and zero-argument functions fail upfront before file I/O
@@ -6487,5 +6488,503 @@ test_that("run_multi() supports on_finish with wait = TRUE/FALSE and API stopped
             res_api$callback_error,
             c(NA_character_, NA_character_)
         )
+    }
+})
+
+test_that("skip formal and upfront validation work on run_multi()", {
+    for (runner in list(
+        run_multi,
+        EplusGroupJob$public_methods$run,
+        ParametricJob$public_methods$run
+    )) {
+        fmls <- names(formals(runner))
+        expect_identical(tail(fmls, 3L), c("on_finish", "skip", "env"))
+        expect_null(formals(runner)$skip)
+    }
+
+    # Wrong logical length and NA logical abort upfront before file checks
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = TRUE
+        ),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = c(TRUE, NA)
+        ),
+        class = "eplusr_error_skip"
+    )
+
+    # Out-of-range, NA, or non-integer numeric indices abort upfront
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = 0L
+        ),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = 3L
+        ),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = c(1L, NA_integer_)
+        ),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = 1.5
+        ),
+        class = "eplusr_error_skip"
+    )
+
+    # Character case names are rejected clearly on run_multi()
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = "a"
+        ),
+        class = "eplusr_error_skip"
+    )
+
+    # Invalid types, zero-arg predicates, and non-scalar/NA predicate returns abort upfront
+    expect_error(
+        run_multi("a.idf", NULL, tempdir(), skip = list(TRUE)),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi("a.idf", NULL, tempdir(), skip = function() TRUE),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi("a.idf", NULL, tempdir(), skip = function(case) NA),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi("a.idf", NULL, tempdir(), skip = function(case) {
+            c(TRUE, FALSE)
+        }),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi("a.idf", NULL, tempdir(), skip = function(case) "yes"),
+        class = "eplusr_error_skip"
+    )
+})
+
+test_that("run_sim_event_loop() skips cases, scans disk outputs/.err version, omits on_finish, and handles all-skipped batches", {
+    root <- tempfile("eplusr-skip-loop-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    d1 <- file.path(root, "case_1")
+    d2 <- file.path(root, "case_2")
+    dir.create(d1, recursive = TRUE)
+    dir.create(d2, recursive = TRUE)
+
+    m1 <- file.path(d1, "m1.idf")
+    m2 <- file.path(d2, "m2.idf")
+    writeLines("Version,25.1;", m2)
+    # m1 is intentionally unmaterialized, while prior disk outputs exist in d1
+    writeLines(
+        c(
+            "Program Version,EnergyPlus, Version 24.2.0-abcdef0123, YMD=2025.01.02 03:04",
+            "   ************* EnergyPlus Completed Successfully-- 0 Warning; 0 Severe Errors;"
+        ),
+        file.path(d1, "m1.err")
+    )
+    writeLines("sql-placeholder", file.path(d1, "m1.sql"))
+
+    fake_exe <- file.path(root, "fake_energyplus")
+    file.create(fake_exe)
+
+    launched <- character()
+    make_skip_adapter <- function() {
+        make_proc <- function(post_fn = NULL) {
+            env <- new.env(parent = emptyenv())
+            env$alive <- TRUE
+            env$done <- FALSE
+            env$res <- NULL
+            env$is_alive <- function() env$alive
+            env$wait <- function() {
+                env$alive <- FALSE
+                invisible(env)
+            }
+            env$get_exit_status <- function() 0L
+            env$get_result <- function() {
+                if (!env$done) {
+                    env$done <- TRUE
+                    env$res <- if (is.function(post_fn)) post_fn() else NULL
+                }
+                env$res
+            }
+            env$read_all_output_lines <- function() "ok"
+            env$read_all_error_lines <- function() character()
+            env$kill <- function() {
+                env$alive <- FALSE
+                TRUE
+            }
+            env$kill_tree <- function() {
+                env$alive <- FALSE
+                TRUE
+            }
+            env
+        }
+        list(
+            pre_command = function(
+                model,
+                weather,
+                output_dir,
+                output_prefix,
+                echo,
+                eplus
+            ) {
+                model <- normalizePath(model, mustWork = TRUE)
+                output_dir <- normalizePath(
+                    output_dir %||% dirname(model),
+                    mustWork = FALSE
+                )
+                list(
+                    energyplus = eplus,
+                    exectuable = eplus,
+                    model = model,
+                    weather = weather,
+                    idf = NULL,
+                    epw = NULL,
+                    output_dir = output_dir,
+                    output_prefix = output_prefix %||%
+                        tools::file_path_sans_ext(basename(model))
+                )
+            },
+            eplus_version = function(energyplus_exe) numeric_version("25.1.0"),
+            EnergyPlus = function(
+                model,
+                weather,
+                output_dir,
+                output_prefix,
+                output_suffix,
+                wait,
+                echo,
+                annual,
+                design_day,
+                idd,
+                eplus,
+                backend = "cli"
+            ) {
+                launched <<- c(launched, output_prefix)
+                proc <- make_proc(post_fn = function() {
+                    out_names <- get_eplus_output_name(
+                        output_prefix,
+                        output_suffix
+                    )
+                    out_names <- out_names[
+                        !names(out_names) %in%
+                            c("epmidf", "epmdet", "expidf", "experr")
+                    ]
+                    files <- lapply(out_names, function(x) NA_character_)
+                    err_f <- normalizePath(
+                        file.path(output_dir, paste0(output_prefix, ".err")),
+                        mustWork = FALSE
+                    )
+                    sql_f <- normalizePath(
+                        file.path(output_dir, paste0(output_prefix, ".sql")),
+                        mustWork = FALSE
+                    )
+                    writeLines("EnergyPlus Completed Successfully", err_f)
+                    writeLines("sql-2", sql_f)
+                    files$err <- err_f
+                    files$sqlite <- sql_f
+                    files
+                })
+                list(
+                    file = NULL,
+                    run = list(
+                        process = proc,
+                        exit_status = NULL,
+                        stdout = NULL,
+                        stderr = NULL,
+                        start_time = current(),
+                        end_time = NULL
+                    )
+                )
+            },
+            poll = function(procs, ms) {
+                for (p in procs) {
+                    p$alive <- FALSE
+                }
+                invisible(NULL)
+            }
+        )
+    }
+
+    build_state <- function(skip_mask, on_finish = NULL, echo = FALSE) {
+        jobs <- data.table::data.table(
+            index = 1:2,
+            model = c(m1, normalizePath(m2, mustWork = TRUE)),
+            output_dir = normalizePath(c(d1, d2), mustWork = FALSE),
+            weather = list(NULL, NULL),
+            energyplus_exe = c(
+                NA_character_,
+                normalizePath(fake_exe, mustWork = FALSE)
+            ),
+            design_day = c(FALSE, FALSE),
+            annual = c(FALSE, FALSE),
+            resources = list(NULL, NULL)
+        )
+        list(
+            jobs = jobs,
+            options = list(
+                num_parallel = 2L,
+                echo = echo,
+                epmacro = FALSE,
+                expand_obj = FALSE,
+                eso_to_ip = FALSE,
+                readvars = FALSE,
+                output = run__output_profile("default"),
+                backend = "cli",
+                on_finish = on_finish,
+                skip = skip_mask,
+                poll_ms = 1L
+            )
+        )
+    }
+
+    # 1. Mixed skipped + active: skipped case never invokes adapter or on_finish,
+    #    disk scan populates existing outputs and parses version from .err
+    cb_seen <- integer()
+    st_mix <- run_sim_event_loop(
+        build_state(
+            c(TRUE, FALSE),
+            on_finish = function(case) {
+                cb_seen <<- c(cb_seen, case$index)
+            },
+            echo = TRUE
+        ),
+        adapter = make_skip_adapter()
+    )
+    expect_identical(launched, "m2")
+    expect_identical(cb_seen, 2L)
+    expect_identical(st_mix$jobs$status, c("skipped", "completed"))
+    expect_identical(st_mix$jobs$exit_status, c(NA_integer_, 0L))
+    expect_true(is.na(st_mix$jobs$start_time[[1L]]))
+    expect_true(is.na(st_mix$jobs$end_time[[1L]]))
+    expect_identical(
+        st_mix$jobs$callback_error,
+        c(NA_character_, NA_character_)
+    )
+
+    res1 <- st_mix$jobs$result[[1L]]
+    expect_identical(as.character(res1$version), "24.2.0")
+    expect_identical(res1$file$err, "m1.err")
+    expect_identical(res1$file$sqlite, "m1.sql")
+    expect_true(is.na(res1$file$rdd))
+    expect_true(is.na(res1$file$idf))
+
+    dt_mix <- post_process_sim_state(st_mix)
+    expect_identical(dt_mix$status, c("skipped", "completed"))
+    expect_identical(dt_mix$version, c("24.2.0", "25.1.0"))
+    expect_identical(dt_mix$exit_status, c(NA_integer_, 0L))
+    expect_true(is.na(dt_mix$epw[[1L]]))
+    expect_identical(
+        dt_mix$output_dir[[1L]],
+        normalizePath(d1, mustWork = FALSE)
+    )
+    expect_identical(dt_mix$callback_error, c(NA_character_, NA_character_))
+
+    # 2. All-skipped batch (0 queued) completes cleanly without launching adapter
+    launched <- character()
+    cb_seen <- integer()
+    st_all <- run_sim_event_loop(
+        build_state(
+            c(TRUE, TRUE),
+            on_finish = function(case) {
+                cb_seen <<- c(cb_seen, case$index)
+            }
+        ),
+        adapter = make_skip_adapter()
+    )
+    expect_identical(launched, character())
+    expect_identical(cb_seen, integer())
+    expect_identical(st_all$jobs$status, c("skipped", "skipped"))
+    expect_identical(st_all$jobs$exit_status, c(NA_integer_, NA_integer_))
+    expect_identical(
+        st_all$jobs$callback_error,
+        c(NA_character_, NA_character_)
+    )
+
+    # 3. run__failed_state() preserves already-skipped rows
+    st_partial <- build_state(c(TRUE, FALSE))
+    data.table::set(
+        st_partial$jobs,
+        NULL,
+        c(
+            "status",
+            "exit_status",
+            "result",
+            "start_time",
+            "end_time",
+            "stdout",
+            "stderr"
+        ),
+        list(
+            c("skipped", "waiting"),
+            c(NA_integer_, NA_integer_),
+            list(res1, NULL),
+            as.POSIXct(c(NA, NA)),
+            as.POSIXct(c(NA, NA)),
+            list(NULL, NULL),
+            list(NULL, NULL)
+        )
+    )
+    st_fail <- run__failed_state(
+        st_partial,
+        simpleError("boom"),
+        function(cond, dir, weather, term, ep_exe = NULL) {
+            run__cli_failure(cond, dir, weather, term, eplus = ep_exe)
+        }
+    )
+    expect_identical(st_fail$jobs$status, c("skipped", "failed"))
+    expect_identical(st_fail$jobs$result[[1L]]$file$err, "m1.err")
+})
+
+test_that("run_multi() supports skip forms, disk-scan .err version, all-skipped wait = TRUE/FALSE, and on_finish non-triggering", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-run-multi-skip-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_src <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    m1 <- file.path(root, "s1.idf")
+    m2 <- file.path(root, "s2.idf")
+    file.copy(idf_src, m1)
+    file.copy(idf_src, m2)
+    out_dirs <- file.path(root, c("out_1", "out_2"))
+
+    # 1. Initial run creates real EnergyPlus outputs for case 1 only (skip case 2 by integer index)
+    cb_1 <- character()
+    res_1 <- run_multi(
+        c(m1, m2),
+        NULL,
+        out_dirs,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "minimal",
+        on_finish = function(case) {
+            cb_1 <<- c(cb_1, case$name)
+        },
+        skip = c(2L, 2L)
+    )
+    expect_identical(cb_1, "s1")
+    expect_identical(res_1$status, c("completed", "skipped"))
+    expect_identical(res_1$exit_status, c(0L, NA_integer_))
+    expect_identical(res_1$callback_error, c(NA_character_, NA_character_))
+    expect_true(file.exists(file.path(out_dirs[[1L]], "s1.err")))
+    expect_false(file.exists(file.path(out_dirs[[2L]], "s2.err")))
+
+    # 2. Predicate skip sees pre-run case contract and skips case 1 (scanning existing .err version)
+    seen_pred <- list()
+    cb_2 <- character()
+    res_2 <- run_multi(
+        c(m1, m2),
+        NULL,
+        out_dirs,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "minimal",
+        on_finish = function(case) {
+            cb_2 <<- c(cb_2, case$name)
+        },
+        skip = function(case) {
+            seen_pred[[case$index]] <<- case
+            file.exists(file.path(
+                case$output_dir,
+                paste0(case$output_prefix, ".err")
+            ))
+        }
+    )
+    expect_length(seen_pred, 2L)
+    expect_identical(
+        names(seen_pred[[1L]]),
+        c("index", "name", "idf", "epw", "output_dir", "output_prefix")
+    )
+    expect_identical(seen_pred[[1L]]$name, "s1")
+    expect_identical(seen_pred[[1L]]$output_prefix, "s1")
+    expect_identical(cb_2, "s2")
+    expect_identical(res_2$status, c("skipped", "completed"))
+    expect_identical(res_2$exit_status, c(NA_integer_, 0L))
+    expect_identical(res_2$version[[1L]], res_1$version[[1L]])
+    expect_true(is.na(res_2$start_time[[1L]]))
+    expect_true(is.na(res_2$end_time[[1L]]))
+
+    # 3. All-skipped batch under wait = TRUE returns data.table immediately
+    res_all_sync <- run_multi(
+        c(m1, m2),
+        NULL,
+        out_dirs,
+        design_day = TRUE,
+        wait = TRUE,
+        echo = FALSE,
+        skip = c(TRUE, TRUE)
+    )
+    expect_s3_class(res_all_sync, "data.table")
+    expect_identical(res_all_sync$status, c("skipped", "skipped"))
+    expect_identical(res_all_sync$exit_status, c(NA_integer_, NA_integer_))
+    expect_identical(res_all_sync$version, rep(res_1$version[[1L]], 2L))
+
+    # 4. All-skipped batch under wait = FALSE returns r_process and evaluates
+    #    skip predicate upfront in caller process (even when capturing a connection)
+    if (eplus_bg_has_skip()) {
+        con <- textConnection("upfront")
+        on.exit(close(con), add = TRUE)
+        pred_calls <- 0L
+        proc <- run_multi(
+            c(m1, m2),
+            NULL,
+            out_dirs,
+            design_day = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            skip = function(case) {
+                pred_calls <<- pred_calls + 1L
+                isOpen(con)
+            }
+        )
+        on.exit(if (proc$is_alive()) proc$kill_tree(), add = TRUE)
+        expect_identical(pred_calls, 2L)
+        expect_s3_class(proc, "r_process")
+        proc$wait(60000)
+        expect_false(proc$is_alive())
+        res_all_bg <- proc$get_result()
+        expect_s3_class(res_all_bg, "data.table")
+        expect_identical(res_all_bg$status, c("skipped", "skipped"))
+        expect_identical(res_all_bg$exit_status, c(NA_integer_, NA_integer_))
     }
 })

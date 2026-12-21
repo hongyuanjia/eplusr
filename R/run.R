@@ -4003,6 +4003,9 @@ run_sim_event_loop <- function(state, adapter = NULL) {
     # kill all simulation jobs and clean up EPTEMP-* once exit
     on.exit(kill_all_sims(state), add = TRUE)
 
+    # pre-mark skipped rows before scheduling any simulation
+    state <- run__apply_skipped_jobs(state)
+
     # fill all initial parallel slots (up to num_parallel)
     state <- schedule_next_sim(state)
     state <- do_sim(state)
@@ -4026,6 +4029,7 @@ run_sim_event_loop <- function(state, adapter = NULL) {
     }
 
     state$options$on_finish <- NULL
+    state$prior_results <- NULL
     state$pipelines <- NULL
     state$claimed_outputs <- NULL
     state$shared_dir_groups <- NULL
@@ -4376,14 +4380,15 @@ get_sim_status_string <- function(
     weather,
     exit_code = NULL
 ) {
-    status <- c("running", "completed", "cancelled", "terminated")
+    status <- c("running", "completed", "cancelled", "terminated", "skipped")
     if (length(type) == 1L && type %in% status) {
         type <- switch(
             type,
             running = "RUNNING   ",
             completed = "COMPLETED ",
             cancelled = "CANCELLED ",
-            terminated = "TERMINATED"
+            terminated = "TERMINATED",
+            skipped = "SKIPPED   "
         )
         if (!is.null(exit_code)) type[exit_code != 0L] <- "FAILED    "
     }
@@ -4412,7 +4417,7 @@ get_sim_status_string <- function(
 }
 
 are_all_completed <- function(state) {
-    all(state$jobs$status %chin% c("completed", "failed", "stopped"))
+    all(state$jobs$status %chin% c("completed", "failed", "stopped", "skipped"))
 }
 
 pre_job_inputs <- function(
@@ -4421,10 +4426,40 @@ pre_job_inputs <- function(
     output_dir,
     design_day = FALSE,
     annual = FALSE,
-    eplus = NULL
+    eplus = NULL,
+    skip = NULL
 ) {
-    assert_file_exists(model)
-    model <- normalizePath(model, mustWork = TRUE)
+    n <- length(model)
+    if (is.null(skip)) {
+        skip <- rep.int(FALSE, n)
+    } else {
+        assert_logical(skip, len = n, any.missing = FALSE)
+    }
+    active <- !skip
+
+    if (any(active)) {
+        assert_file_exists(model[active])
+    }
+    model_norm <- character(n)
+    if (any(active)) {
+        model_norm[active] <- normalizePath(model[active], mustWork = TRUE)
+    }
+    if (any(skip)) {
+        s_idx <- which(skip)
+        s_ex <- file.exists(model[s_idx])
+        if (any(s_ex)) {
+            model_norm[s_idx[s_ex]] <- normalizePath(
+                model[s_idx[s_ex]],
+                mustWork = TRUE
+            )
+        }
+        if (any(!s_ex)) {
+            model_norm[s_idx[!s_ex]] <- run__unresolved_path(model[s_idx[
+                !s_ex
+            ]])
+        }
+    }
+    model <- model_norm
 
     jobs <- data.table(model = model)
 
@@ -4437,10 +4472,26 @@ pre_job_inputs <- function(
                 "duplicated_sim"
             )
         }
-        output_dir <- normalizePath(dirname(model))
+        raw_dir <- dirname(model)
+        output_dir <- character(n)
+        d_ex <- dir.exists(raw_dir)
+        if (any(d_ex)) {
+            output_dir[d_ex] <- normalizePath(raw_dir[d_ex], mustWork = FALSE)
+        }
+        if (any(!d_ex)) {
+            output_dir[!d_ex] <- run__unresolved_path(raw_dir[!d_ex])
+        }
     } else {
         assert_same_len(model, output_dir)
-        output_dir <- normalizePath(output_dir, mustWork = FALSE)
+        d_ex <- dir.exists(output_dir)
+        out_norm <- character(n)
+        if (any(d_ex)) {
+            out_norm[d_ex] <- normalizePath(output_dir[d_ex], mustWork = FALSE)
+        }
+        if (any(!d_ex)) {
+            out_norm[!d_ex] <- run__unresolved_path(output_dir[!d_ex])
+        }
+        output_dir <- out_norm
     }
     set(jobs, NULL, "output_dir", output_dir)
     if (anyDuplicated(jobs)) {
@@ -4472,34 +4523,73 @@ pre_job_inputs <- function(
 
     # validate eplus
     if (is.null(eplus)) {
-        # in case there are same models, only parse version once
-        jobs[, by = "model", `:=`(ver = list(get_ver_from_idf_path(model)))]
-
-        is_miss <- viapply(jobs$ver, length) == 0L
-        if (any(is_miss)) {
-            msg <- paste0(
-                "  #",
-                lpad(seq_along(unique(model[is_miss]))),
-                "| ",
-                surround(unique(model[is_miss])),
-                collapse = "\n"
-            )
-            abort(
-                paste0(
-                    "Missing version field in input IDF file. Failed to determine the ",
-                    "version of EnergyPlus to use:\n",
-                    msg
-                ),
-                "miss_idf_ver"
-            )
+        ep_vec <- rep.int(NA_character_, n)
+        if (any(active)) {
+            act_idx <- which(active)
+            act_models <- model[act_idx]
+            uniq_models <- unique(act_models)
+            vers <- lapply(uniq_models, get_ver_from_idf_path)
+            is_miss <- viapply(vers, length) == 0L
+            if (any(is_miss)) {
+                msg <- paste0(
+                    "  #",
+                    lpad(seq_along(uniq_models[is_miss])),
+                    "| ",
+                    surround(uniq_models[is_miss]),
+                    collapse = "\n"
+                )
+                abort(
+                    paste0(
+                        "Missing version field in input IDF file. Failed to determine the ",
+                        "version of EnergyPlus to use:\n",
+                        msg
+                    ),
+                    "miss_idf_ver"
+                )
+            }
+            uniq_exes <- vcapply(vers, function(v) eplus_exe(v[[1L]]))
+            ep_vec[act_idx] <- uniq_exes[collapse::fmatch(
+                act_models,
+                uniq_models
+            )]
         }
-        jobs[, by = "model", `:=`(energyplus_exe = eplus_exe(ver[[1L]]))]
-        set(jobs, NULL, "ver", NULL)
+        if (any(skip)) {
+            for (i in which(skip)) {
+                if (file.exists(model[[i]])) {
+                    ver_i <- tryCatch(
+                        get_ver_from_idf_path(model[[i]]),
+                        error = function(e) NULL
+                    )
+                    if (length(ver_i)) {
+                        ep_vec[[i]] <- tryCatch(
+                            eplus_exe(ver_i[[1L]]),
+                            error = function(e) NA_character_
+                        )
+                    }
+                }
+            }
+        }
+        set(jobs, NULL, "energyplus_exe", ep_vec)
     } else {
         if (length(eplus) != 1L) {
             assert_same_len(model, eplus)
+            ep_in <- eplus
+        } else {
+            ep_in <- rep.int(eplus, n)
         }
-        set(jobs, NULL, "energyplus_exe", vcapply(eplus, eplus_exe))
+        ep_vec <- rep.int(NA_character_, n)
+        if (any(active)) {
+            ep_vec[active] <- vcapply(ep_in[active], eplus_exe)
+        }
+        if (any(skip)) {
+            for (i in which(skip)) {
+                ep_vec[[i]] <- tryCatch(
+                    eplus_exe(ep_in[[i]]),
+                    error = function(e) NA_character_
+                )
+            }
+        }
+        set(jobs, NULL, "energyplus_exe", ep_vec)
     }
 
     # validate design_day and annual
@@ -4847,6 +4937,7 @@ run_multi <- function(
     backend = "cli",
     output = "default",
     on_finish = NULL,
+    skip = NULL,
     env = NULL
 ) {
     env <- run__validate_env(env)
@@ -4860,13 +4951,40 @@ run_multi <- function(
     profile <- run__output_profile(output)
     on_finish <- run__validate_on_finish(on_finish, wait = wait)
 
+    assert_character(model, any.missing = FALSE)
+    assert_character(output_dir, any.missing = FALSE, null.ok = TRUE)
+    assert_character(weather, null.ok = TRUE)
+    n_cases <- length(model)
+    skip_dirs <- if (is.null(output_dir)) {
+        dirname(model)
+    } else {
+        assert_same_len(model, output_dir)
+        output_dir
+    }
+    skip_epws <- if (is.null(weather)) {
+        rep.int(NA_character_, n_cases)
+    } else if (length(weather) == 1L) {
+        rep.int(weather, n_cases)
+    } else {
+        assert_same_len(model, weather)
+        weather
+    }
+    skip_mask <- run__resolve_skip(
+        skip = skip,
+        models = model,
+        weathers = skip_epws,
+        output_dirs = skip_dirs,
+        allow_names = FALSE
+    )
+
     jobs <- pre_job_inputs(
         model,
         weather,
         output_dir,
         design_day,
         annual,
-        eplus
+        eplus,
+        skip = skip_mask
     )
     set(jobs, NULL, "resources", list())
     options <- list(
@@ -4878,6 +4996,7 @@ run_multi <- function(
         backend = backend,
         api_setup = api_setup,
         on_finish = on_finish,
+        skip = skip_mask,
         env = env
     )
     state <- list(jobs = jobs, options = options)
@@ -4911,7 +5030,7 @@ post_process_sim_state <- function(state) {
         NULL,
         "epw",
         apply2_chr(jobs$result, jobs$weather, function(res, weather) {
-            if (is.na(res$file$epw)) {
+            if (is.null(res) || is.null(res$file$epw) || is.na(res$file$epw)) {
                 NA_character_
             } else {
                 normalizePath(weather, mustWork = FALSE)
@@ -4928,7 +5047,8 @@ post_process_sim_state <- function(state) {
         "version",
         apply2_chr(jobs$result, jobs$energyplus_exe, function(res, ep) {
             if (
-                !is.null(res$version) &&
+                !is.null(res) &&
+                    !is.null(res$version) &&
                     length(res$version) &&
                     !is.na(res$version)
             ) {
@@ -4947,7 +5067,18 @@ post_process_sim_state <- function(state) {
         jobs,
         NULL,
         "output_dir",
-        vcapply(jobs$result, function(res) res$output_dir)
+        apply2_chr(jobs$result, jobs$output_dir, function(res, fallback) {
+            if (
+                !is.null(res) &&
+                    !is.null(res$output_dir) &&
+                    length(res$output_dir) &&
+                    !is.na(res$output_dir[[1L]])
+            ) {
+                as.character(res$output_dir[[1L]])
+            } else {
+                as.character(fallback)
+            }
+        })
     )
 
     setnames(jobs, "energyplus_exe", "energyplus")
@@ -4971,7 +5102,14 @@ post_process_sim_state <- function(state) {
     set(jobs, NULL, "backend", state$options$backend %||% "cli")
     cols <- c(cols, "backend")
     if (identical(state$options$backend, "api")) {
-        set(jobs, NULL, "api", lapply(jobs$result, "[[", "api"))
+        set(
+            jobs,
+            NULL,
+            "api",
+            lapply(jobs$result, function(res) {
+                if (is.list(res)) res$api else NULL
+            })
+        )
         cols <- c(cols, "api")
     }
     if ("callback_error" %in% names(jobs)) {
@@ -5041,6 +5179,401 @@ run__validate_on_finish <- function(on_finish, wait = TRUE) {
         )
     }
     on_finish
+}
+
+# Resolve explicit `skip` argument upfront into a length-N logical mask in the caller process.
+run__resolve_skip <- function(
+    skip,
+    models,
+    weathers,
+    output_dirs,
+    case_names = NULL,
+    allow_names = FALSE,
+    resolve_names = NULL
+) {
+    n <- length(models)
+    if (is.null(skip)) {
+        return(rep.int(FALSE, n))
+    }
+
+    if (is.logical(skip)) {
+        if (length(skip) != n || anyNA(skip)) {
+            abort(
+                sprintf(
+                    "'skip' logical vector must have length %d with no missing values (NA).",
+                    n
+                ),
+                "skip"
+            )
+        }
+        return(as.logical(skip))
+    }
+
+    if (is.numeric(skip)) {
+        if (!length(skip)) {
+            return(rep.int(FALSE, n))
+        }
+        if (
+            n == 0L ||
+                !checkmate::test_integerish(
+                    skip,
+                    lower = 1L,
+                    upper = n,
+                    any.missing = FALSE
+                )
+        ) {
+            abort(
+                sprintf(
+                    "'skip' integer indices must be non-missing whole numbers between 1 and %d.",
+                    n
+                ),
+                "skip"
+            )
+        }
+        mask <- rep.int(FALSE, n)
+        mask[as.integer(skip)] <- TRUE
+        return(mask)
+    }
+
+    if (is.character(skip)) {
+        if (!isTRUE(allow_names)) {
+            abort(
+                "'skip' cannot be a character vector of case names for 'run_multi()'. Use a logical vector, integer indices, or a predicate function(case).",
+                "skip"
+            )
+        }
+        if (anyNA(skip)) {
+            abort(
+                "'skip' case names cannot contain missing values (NA).",
+                "skip"
+            )
+        }
+        if (!length(skip)) {
+            return(rep.int(FALSE, n))
+        }
+        idx <- tryCatch(
+            resolve_names(skip),
+            error = function(e) abort(conditionMessage(e), "skip")
+        )
+        mask <- rep.int(FALSE, n)
+        mask[as.integer(idx)] <- TRUE
+        return(mask)
+    }
+
+    if (is.function(skip)) {
+        fmls <- if (is.primitive(skip)) {
+            formals(args(skip))
+        } else {
+            formals(skip)
+        }
+        if (length(fmls) < 1L) {
+            abort(
+                "'skip' must be a function accepting at least one argument (case).",
+                "skip"
+            )
+        }
+
+        norm_path <- function(x) {
+            if (!length(x)) {
+                return(character())
+            }
+            out <- character(length(x))
+            ex <- !is.na(x) & nzchar(x) & file.exists(x)
+            if (any(ex)) {
+                out[ex] <- normalizePath(x[ex], mustWork = FALSE)
+            }
+            non_ex <- !is.na(x) & nzchar(x) & !ex
+            if (any(non_ex)) {
+                out[non_ex] <- run__unresolved_path(x[non_ex])
+            }
+            out[is.na(x) | !nzchar(x)] <- NA_character_
+            out
+        }
+
+        idf_norm <- norm_path(models)
+        dir_norm <- norm_path(output_dirs)
+        epw_norm <- if (is.null(weathers)) {
+            rep.int(NA_character_, n)
+        } else {
+            norm_path(as.character(weathers))
+        }
+        prefixes <- tools::file_path_sans_ext(basename(idf_norm))
+        nms <- if (!is.null(case_names)) {
+            as.character(case_names)
+        } else {
+            prefixes
+        }
+
+        mask <- logical(n)
+        for (i in seq_len(n)) {
+            case_obj <- list(
+                index = i,
+                name = nms[[i]],
+                idf = idf_norm[[i]],
+                epw = epw_norm[[i]],
+                output_dir = dir_norm[[i]],
+                output_prefix = prefixes[[i]]
+            )
+            res <- skip(case_obj)
+            if (!is.logical(res) || length(res) != 1L || is.na(res)) {
+                abort(
+                    sprintf(
+                        "'skip' predicate must return a single non-NA logical value (TRUE or FALSE) for case %d (%s).",
+                        i,
+                        nms[[i]]
+                    ),
+                    "skip"
+                )
+            }
+            mask[[i]] <- res
+        }
+        return(mask)
+    }
+
+    abort(
+        "'skip' must be NULL, a logical vector, integer indices, case names (for group/parametric jobs), or a predicate function(case).",
+        "skip"
+    )
+}
+
+# Parse the EnergyPlus version from the header of an existing `.err` file.
+run__read_err_version <- function(err_path) {
+    if (
+        is.null(err_path) ||
+            !length(err_path) ||
+            is.na(err_path[[1L]]) ||
+            !file.exists(err_path[[1L]])
+    ) {
+        return(NULL)
+    }
+    first_lines <- tryCatch(
+        readLines(err_path[[1L]], n = 5L, warn = FALSE),
+        error = function(e) character()
+    )
+    if (!length(first_lines)) {
+        return(NULL)
+    }
+    first_lines <- stringi::stri_trim_both(first_lines)
+    first_lines <- first_lines[nzchar(first_lines)]
+    if (!length(first_lines)) {
+        return(NULL)
+    }
+    head_line <- first_lines[[1L]]
+    if (!stri_detect_fixed(head_line, "Program Version")) {
+        return(NULL)
+    }
+    m <- stri_match_first_regex(
+        head_line,
+        "Version\\s+(\\d{1,2}\\.\\d\\.\\d)"
+    )
+    if (is.na(m[1L, 2L])) {
+        return(NULL)
+    }
+    standardize_ver(m[1L, 2L])
+}
+
+# Synthesize a lightweight result list for a skipped case by scanning existing
+# on-disk output files matching `(output_prefix, output_suffix)` and parsing `.err`.
+run__scan_skipped_result <- function(
+    model,
+    weather,
+    output_dir,
+    energyplus_exe = NA_character_,
+    output_prefix = NULL,
+    output_suffix = "C",
+    backend = "cli"
+) {
+    out_dir <- if (dir.exists(output_dir)) {
+        normalizePath(output_dir, mustWork = FALSE)
+    } else {
+        run__unresolved_path(output_dir)
+    }
+    prefix <- output_prefix %||% tools::file_path_sans_ext(basename(model))
+    out_map <- get_eplus_output_name(prefix, output_suffix)
+
+    file_list <- vector("list", length(out_map))
+    names(file_list) <- names(out_map)
+    if (dir.exists(out_dir)) {
+        all_cands <- unique(unlist(out_map, use.names = FALSE))
+        existing_set <- all_cands[file.exists(file.path(out_dir, all_cands))]
+        for (k in names(out_map)) {
+            hits <- out_map[[k]][out_map[[k]] %chin% existing_set]
+            file_list[[k]] <- if (length(hits)) hits else NA_character_
+        }
+    } else {
+        for (k in names(out_map)) {
+            file_list[[k]] <- NA_character_
+        }
+    }
+
+    w_val <- unlist(weather, use.names = FALSE)
+    epw_chr <- if (
+        length(w_val) && !is.na(w_val[[1L]]) && nzchar(w_val[[1L]])
+    ) {
+        basename(as.character(w_val[[1L]]))
+    } else {
+        NA_character_
+    }
+    file_list$epw <- epw_chr
+    file_list$imf <- NA_character_
+    file_list <- file_list[order(names(file_list))]
+    file_list$idf <- if (
+        !is.null(model) &&
+            length(model) &&
+            !is.na(model[[1L]]) &&
+            nzchar(model[[1L]]) &&
+            file.exists(model[[1L]])
+    ) {
+        basename(model[[1L]])
+    } else {
+        NA_character_
+    }
+    file_list$resource <- NA_character_
+
+    err_name <- file_list$err
+    err_path <- if (length(err_name) && !is.na(err_name[[1L]])) {
+        file.path(out_dir, err_name[[1L]])
+    } else {
+        NULL
+    }
+    ver <- run__read_err_version(err_path)
+    if (
+        is.null(ver) &&
+            !is.null(energyplus_exe) &&
+            length(energyplus_exe) &&
+            !is.na(energyplus_exe[[1L]]) &&
+            file.exists(file.path(dirname(energyplus_exe[[1L]]), "Energy+.idd"))
+    ) {
+        ver <- tryCatch(
+            get_ver_from_eplus_path(dirname(energyplus_exe[[1L]])),
+            error = function(e) NULL
+        )
+    }
+
+    ep_dir <- if (
+        !is.null(energyplus_exe) &&
+            length(energyplus_exe) &&
+            !is.na(energyplus_exe[[1L]]) &&
+            nzchar(energyplus_exe[[1L]])
+    ) {
+        normalizePath(dirname(energyplus_exe[[1L]]), mustWork = FALSE)
+    } else {
+        NA_character_
+    }
+
+    list(
+        version = ver,
+        energyplus = ep_dir,
+        start_time = as.POSIXct(NA),
+        end_time = as.POSIXct(NA),
+        exit_status = NA_integer_,
+        output_dir = out_dir,
+        file = file_list,
+        run = data.table(
+            program = character(),
+            exit_status = list(),
+            start_time = list(),
+            end_time = list(),
+            stdout = list(),
+            stderr = list()
+        ),
+        backend = backend
+    )
+}
+
+# Pre-mark skipped job rows after event-loop initialization, reusing matching
+# prior results or scanning on-disk outputs and emitting SKIPPED progress lines.
+run__apply_skipped_jobs <- function(state) {
+    skip_mask <- state$options$skip
+    if (is.null(skip_mask) || !any(skip_mask)) {
+        return(state)
+    }
+
+    skipped_idx <- which(skip_mask)
+    prior_list <- state$prior_results
+    backend <- state$options$backend %||% "cli"
+    output_prefix <- state$options$output_prefix %||% NULL
+    output_suffix <- state$options$output_suffix %||% "C"
+    has_ep_col <- "energyplus_exe" %in% names(state$jobs)
+    has_cb_col <- "callback_error" %in% names(state$jobs)
+
+    for (i in skipped_idx) {
+        prior <- if (!is.null(prior_list) && length(prior_list) >= i) {
+            prior_list[[i]]
+        } else {
+            NULL
+        }
+
+        if (!is.null(prior) && is.list(prior$result)) {
+            res <- run__resync_result_files(prior$result)
+            st_time <- prior$start_time %||%
+                res$start_time %||%
+                as.POSIXct(NA)
+            en_time <- prior$end_time %||% res$end_time %||% as.POSIXct(NA)
+            if (
+                has_ep_col &&
+                    is.na(state$jobs$energyplus_exe[[i]]) &&
+                    !is.null(prior$energyplus_exe) &&
+                    !is.na(prior$energyplus_exe[[1L]])
+            ) {
+                set(
+                    state$jobs,
+                    i,
+                    "energyplus_exe",
+                    as.character(prior$energyplus_exe[[1L]])
+                )
+            }
+        } else {
+            ep_exe <- if (has_ep_col) {
+                state$jobs$energyplus_exe[[i]]
+            } else {
+                NA_character_
+            }
+            res <- run__scan_skipped_result(
+                model = state$jobs$model[[i]],
+                weather = state$jobs$weather[[i]],
+                output_dir = state$jobs$output_dir[[i]],
+                energyplus_exe = ep_exe,
+                output_prefix = output_prefix,
+                output_suffix = output_suffix,
+                backend = backend
+            )
+            st_time <- as.POSIXct(NA)
+            en_time <- as.POSIXct(NA)
+        }
+
+        set(state$jobs, i, "status", "skipped")
+        set(state$jobs, i, "exit_status", NA_integer_)
+        set(state$jobs, i, "result", list(list(res)))
+        set(state$jobs, i, "start_time", st_time)
+        set(state$jobs, i, "end_time", en_time)
+        set(state$jobs, i, "stdout", list(list(NULL)))
+        set(state$jobs, i, "stderr", list(list(NULL)))
+        if (has_cb_col) {
+            set(state$jobs, i, "callback_error", NA_character_)
+        }
+    }
+
+    if (isTRUE(state$options$echo)) {
+        skipped_msg <- get_sim_status_string(
+            "skipped",
+            state$jobs$index[skipped_idx],
+            state$jobs$model[skipped_idx],
+            state$jobs$weather[skipped_idx]
+        )
+        cli::cli_progress_output(
+            paste0(skipped_msg, collapse = "\n"),
+            id = state$progress,
+            .envir = state$env
+        )
+    }
+    cli::cli_progress_update(
+        inc = length(skipped_idx),
+        id = state$progress,
+        .envir = state$env
+    )
+
+    state
 }
 
 # Build the output-only `case$files` map as normalized full paths keyed identically to `$list_files()$type`.
@@ -5861,7 +6394,7 @@ run__failed_state <- function(
     }
 
     finalized <- jobs$status %chin%
-        c("completed", "failed", "stopped") &
+        c("completed", "failed", "stopped", "skipped") &
         !vlapply(jobs$result, is.null)
     update_idx <- which(!finalized)
 
@@ -5920,6 +6453,7 @@ run__failed_state <- function(
         set(jobs, NULL, "callback_error", NA_character_)
     }
     state$options$on_finish <- NULL
+    state$prior_results <- NULL
     state$jobs <- jobs
     state$pipelines <- NULL
     state$claimed_outputs <- NULL

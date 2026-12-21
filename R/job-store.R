@@ -901,7 +901,11 @@ JobModelStore <- R6::R6Class(
             private$m_root
         },
 
-        materialize_cases = function(paths, copy_external = FALSE) {
+        materialize_cases = function(
+            paths,
+            copy_external = FALSE,
+            skip = NULL
+        ) {
             self$assert_cases_valid()
             assert_character(paths, any.missing = FALSE)
             assert_same_len(paths, private$m_cases$model_id)
@@ -910,8 +914,23 @@ JobModelStore <- R6::R6Class(
             # pre-existing destination symlinks are detected before any write.
             paths <- run__unresolved_path(paths)
             n <- length(paths)
+            if (is.null(skip)) {
+                skip <- rep.int(FALSE, n)
+            } else {
+                assert_logical(skip, len = n, any.missing = FALSE)
+            }
             resources <- vector("list", n)
             if (!n) {
+                set(private$m_cases, NULL, "run_path", paths)
+                return(list(paths = paths, resources = resources))
+            }
+
+            active_idx <- which(!skip)
+            if (!length(active_idx)) {
+                ex_p <- file.exists(paths)
+                if (any(ex_p)) {
+                    paths[ex_p] <- normalizePath(paths[ex_p], mustWork = FALSE)
+                }
                 set(private$m_cases, NULL, "run_path", paths)
                 return(list(paths = paths, resources = resources))
             }
@@ -919,13 +938,20 @@ JobModelStore <- R6::R6Class(
             model_ids <- private$m_cases$model_id
             prepared_paths <- self$case_model_paths()
 
-            # Validate all source -> destination model mappings before
+            # Validate active source -> destination model mappings before
             # deduplicating or writing any files on disk.
-            run__assert_safe_copy(prepared_paths, paths, "input model")
+            run__assert_safe_copy(
+                prepared_paths[active_idx],
+                paths[active_idx],
+                "input model"
+            )
 
-            keep <- which(!duplicated(run__path_key(paths)))
+            keep <- active_idx[!duplicated(run__path_key(paths[active_idx]))]
             if (!length(keep)) {
-                paths <- normalizePath(paths, mustWork = FALSE)
+                ex_p <- file.exists(paths)
+                if (any(ex_p)) {
+                    paths[ex_p] <- normalizePath(paths[ex_p], mustWork = FALSE)
+                }
                 set(private$m_cases, NULL, "run_path", paths)
                 return(list(paths = paths, resources = resources))
             }
@@ -956,7 +982,7 @@ JobModelStore <- R6::R6Class(
             yes_rows <- m_rows[has_ext_keep]
             hash_cache <- new.env(hash = TRUE, parent = emptyenv())
             if (!copy_external) {
-                dirs <- unique(dirname(paths))
+                dirs <- unique(dirname(paths[keep]))
                 miss_dirs <- dirs[!dir.exists(dirs)]
                 for (d in miss_dirs) {
                     dir.create(d, recursive = TRUE, showWarnings = FALSE)
@@ -1202,7 +1228,7 @@ JobModelStore <- R6::R6Class(
                     }
                 }
 
-                dirs <- unique(dirname(paths))
+                dirs <- unique(dirname(paths[keep]))
                 miss_dirs <- dirs[!dir.exists(dirs)]
                 for (d in miss_dirs) {
                     dir.create(d, recursive = TRUE, showWarnings = FALSE)
@@ -1526,7 +1552,10 @@ JobModelStore <- R6::R6Class(
                 }
             }
 
-            paths <- normalizePath(paths, mustWork = FALSE)
+            ex_p <- file.exists(paths)
+            if (any(ex_p)) {
+                paths[ex_p] <- normalizePath(paths[ex_p], mustWork = FALSE)
+            }
             set(private$m_cases, NULL, "run_path", paths)
             list(paths = paths, resources = resources)
         },

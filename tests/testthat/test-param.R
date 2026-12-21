@@ -1902,3 +1902,92 @@ test_that("ParametricJob$save() and $run() materialization are content-idempoten
         )
     }
 })
+
+test_that("ParametricJob$run() supports skip forms, materialization bypass, prior reuse, and upfront wait = FALSE predicate", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-param-skip-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
+    file.copy(
+        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
+        idf_path
+    )
+
+    param <- param_job(idf_path, NULL)
+    param$apply_measure(
+        function(idf, axis) {
+            idf$Building$North_Axis <- axis
+            idf
+        },
+        axis = c(0, 90),
+        .names = c("case_0", "case_90")
+    )
+
+    # 1. Case-insensitive name skip bypasses skipped case materialization
+    out_dir <- file.path(root, "out")
+    param$run(
+        dir = out_dir,
+        separate = TRUE,
+        echo = FALSE,
+        output = "minimal",
+        skip = "CASE_90"
+    )
+    expect_true(file.exists(file.path(out_dir, "case_0", "case_0.idf")))
+    expect_false(dir.exists(file.path(out_dir, "case_90")))
+    st1 <- param$status()
+    expect_true(st1$successful)
+    expect_identical(st1$job_status$status, c("completed", "skipped"))
+    expect_output(param$print(), "SKIPPED")
+
+    # 2. Second run skips case_0 by predicate (reusing prior metadata) and runs case_90
+    prior_start <- st1$job_status$start_time[[1L]]
+    seen <- character()
+    param$run(
+        dir = out_dir,
+        separate = TRUE,
+        echo = FALSE,
+        output = "minimal",
+        skip = function(case) {
+            seen <<- c(seen, case$name)
+            identical(case$name, "case_0")
+        }
+    )
+    expect_identical(seen, c("case_0", "case_90"))
+    st2 <- param$status()
+    expect_true(st2$successful)
+    expect_identical(st2$job_status$status, c("skipped", "completed"))
+    expect_equal(st2$job_status$start_time[[1L]], prior_start)
+    expect_gt(nrow(param$report_data(which = "case_0")), 0L)
+    expect_gt(nrow(param$report_data(which = "case_90")), 0L)
+    expect_s3_class(param$errors(which = "case_0")[[1L]], "ErrFile")
+
+    # 3. wait = FALSE evaluates skip predicate upfront in caller process (even capturing a connection)
+    if (eplus_bg_has_skip()) {
+        con <- textConnection("local-only")
+        on.exit(close(con), add = TRUE)
+        param$run(
+            dir = out_dir,
+            separate = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            skip = function(case) isOpen(con)
+        )
+        on.exit(if (param$status()$alive) param$kill(), add = TRUE)
+        deadline <- Sys.time() + 60
+        while (param$status()$alive && Sys.time() < deadline) {
+            Sys.sleep(0.1)
+        }
+        expect_false(param$status()$alive)
+        expect_true(param$status()$successful)
+        expect_identical(
+            param$status()$job_status$status,
+            c("skipped", "skipped")
+        )
+    }
+})

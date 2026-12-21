@@ -1364,3 +1364,275 @@ test_that("EplusGroupJob$run() materialization is content-idempotent and preserv
         expect_true(nzchar(Sys.readlink(sym_dst)))
     }
 })
+
+test_that("EplusGroupJob$run() supports skip forms, materialization bypass, prior-result reuse, and mixed output queries", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-group-skip-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_src <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    m1 <- file.path(root, "case_a.idf")
+    m2 <- file.path(root, "case_b.idf")
+    file.copy(idf_src, m1)
+    file.copy(idf_src, m2)
+
+    grp <- group_job(c(m1, m2), NULL)
+
+    # 1. Invalid skip case name aborts upfront before creating output_dir or writing files
+    bad_dir <- file.path(root, "never_created")
+    expect_error(
+        grp$run(dir = bad_dir, echo = FALSE, skip = "no_such_case"),
+        class = "eplusr_error_skip"
+    )
+    expect_false(dir.exists(bad_dir))
+
+    # 2. Skip case 2 by case-insensitive name on a fresh dir -> bypasses case 2 materialization
+    run_dir <- file.path(root, "run_sep")
+    cb_1 <- character()
+    grp$run(
+        dir = run_dir,
+        separate = TRUE,
+        echo = FALSE,
+        output = "minimal",
+        on_finish = function(case) {
+            cb_1 <<- c(cb_1, case$name)
+        },
+        skip = "CASE_B"
+    )
+    expect_identical(cb_1, "case_a")
+    expect_true(file.exists(file.path(run_dir, "case_a", "case_a.idf")))
+    expect_false(dir.exists(file.path(run_dir, "case_b")))
+    st_1 <- grp$status()
+    expect_true(st_1$successful)
+    expect_identical(st_1$job_status$status, c("completed", "skipped"))
+    expect_identical(st_1$job_status$exit_status, c(0L, NA_integer_))
+    expect_identical(
+        st_1$job_status$callback_error,
+        c(NA_character_, NA_character_)
+    )
+    expect_output(grp$print(), "SKIPPED")
+    expect_no_match(
+        paste(testthat::capture_output_lines(grp$print()), collapse = "\n"),
+        "NA$"
+    )
+
+    # Record prior run timestamps for case 1, then remove case 1's .sql to verify
+    # prior-result reuse preserves timestamps while refreshing result$file against disk
+    prior_start_1 <- st_1$job_status$start_time[[1L]]
+    prior_end_1 <- st_1$job_status$end_time[[1L]]
+    prior_ver_1 <- st_1$job_status$version[[1L]]
+    unlink(file.path(run_dir, "case_a", "case_a.sql"), expand = FALSE)
+
+    # 3. Second run skips case 1 via logical vector (reusing prior metadata) and runs case 2
+    cb_2 <- character()
+    grp$run(
+        dir = run_dir,
+        separate = TRUE,
+        echo = FALSE,
+        output = "minimal",
+        on_finish = function(case) {
+            cb_2 <<- c(cb_2, case$name)
+        },
+        skip = grp$status()$job_status$status == "completed"
+    )
+    expect_identical(cb_2, "case_b")
+    st_2 <- grp$status()
+    expect_true(st_2$successful)
+    expect_identical(st_2$job_status$status, c("skipped", "completed"))
+    expect_identical(st_2$job_status$exit_status, c(NA_integer_, 0L))
+    expect_identical(st_2$job_status$version[[1L]], prior_ver_1)
+    expect_equal(st_2$job_status$start_time[[1L]], prior_start_1)
+    expect_equal(st_2$job_status$end_time[[1L]], prior_end_1)
+
+    # Resynced prior result reflects deleted case_a.sql while keeping case_a.err & case_b outputs
+    files_tbl <- grp$list_files(simplify = FALSE)
+    expect_true(is.na(files_tbl[index == 1L & type == "sqlite", file]))
+    expect_identical(
+        unlist(files_tbl[index == 1L & type == "err", file]),
+        "case_a.err"
+    )
+    expect_identical(
+        unlist(files_tbl[index == 2L & type == "sqlite", file]),
+        "case_b.sql"
+    )
+    expect_error(
+        grp$locate_output(1L, ".sql", strict = TRUE),
+        "Path does not exist"
+    )
+    expect_true(file.exists(grp$locate_output(1L, ".err", strict = TRUE)))
+    expect_s3_class(grp$errors(1L)[[1L]], "ErrFile")
+    expect_gt(nrow(grp$report_data(2L)), 0L)
+
+    # 4. Predicate skip + all-skipped batch (wait = TRUE)
+    seen_cases <- list()
+    ret_all <- grp$run(
+        dir = run_dir,
+        separate = TRUE,
+        wait = TRUE,
+        echo = FALSE,
+        skip = function(case) {
+            seen_cases[[case$index]] <<- case
+            file.exists(file.path(
+                case$output_dir,
+                paste0(case$output_prefix, ".err")
+            ))
+        }
+    )
+    expect_identical(ret_all, grp)
+    expect_length(seen_cases, 2L)
+    expect_identical(
+        vapply(seen_cases, `[[`, character(1L), "name"),
+        c("case_a", "case_b")
+    )
+    expect_true(grp$status()$successful)
+    expect_identical(grp$status()$job_status$status, c("skipped", "skipped"))
+    expect_gt(nrow(grp$report_data(2L)), 0L)
+
+    # 5. wait = FALSE background completion followed immediately by skip reuse
+    #    without calling $status() first, plus all-skipped wait = FALSE
+    if (eplus_bg_has_skip()) {
+        bg_dir <- file.path(root, "run_bg")
+        grp_bg <- group_job(c(m1, m2), NULL)
+        grp_bg$run(
+            dir = bg_dir,
+            separate = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            output = "minimal",
+            skip = 2L
+        )
+        on.exit(if (grp_bg$status()$alive) grp_bg$kill(), add = TRUE)
+        deadline <- Sys.time() + 120
+        while (grp_bg$status()$alive && Sys.time() < deadline) {
+            Sys.sleep(0.2)
+        }
+        expect_false(grp_bg$status()$alive)
+
+        # Fresh background run of case 1 only, then collect implicitly in next $run(skip = 1L)
+        bg_dir2 <- file.path(root, "run_bg2")
+        bg_done <- file.path(root, "bg2_done.txt")
+        grp_bg2 <- group_job(c(m1, m2), NULL)
+        grp_bg2$run(
+            dir = bg_dir2,
+            separate = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            output = "minimal",
+            on_finish = local({
+                marker <- bg_done
+                function(case) writeLines(case$status, marker)
+            }),
+            skip = 2L
+        )
+        on.exit(if (grp_bg2$status()$alive) grp_bg2$kill(), add = TRUE)
+        # Wait on callback marker without calling grp_bg2$status() so m_job remains an r_process;
+        # then retry briefly if the background R worker is still finalizing exit after on_finish.
+        deadline <- Sys.time() + 60
+        while (!file.exists(bg_done) && Sys.time() < deadline) {
+            Sys.sleep(0.2)
+        }
+        expect_true(file.exists(bg_done))
+        run_done <- FALSE
+        retry_deadline <- Sys.time() + 30
+        while (!run_done) {
+            run_done <- tryCatch(
+                {
+                    grp_bg2$run(
+                        dir = bg_dir2,
+                        separate = TRUE,
+                        wait = TRUE,
+                        echo = FALSE,
+                        output = "minimal",
+                        skip = 1L
+                    )
+                    TRUE
+                },
+                error = function(e) {
+                    if (
+                        grepl(
+                            "still running",
+                            conditionMessage(e),
+                            fixed = TRUE
+                        ) &&
+                            Sys.time() < retry_deadline
+                    ) {
+                        Sys.sleep(0.2)
+                        FALSE
+                    } else {
+                        stop(e)
+                    }
+                }
+            )
+        }
+        st_bg2 <- grp_bg2$status()
+        expect_true(st_bg2$successful)
+        expect_identical(st_bg2$job_status$status, c("skipped", "completed"))
+        expect_false(is.na(st_bg2$job_status$start_time[[1L]]))
+        expect_gt(nrow(grp_bg2$report_data(1L)), 0L)
+        expect_gt(nrow(grp_bg2$report_data(2L)), 0L)
+
+        # All-skipped under wait = FALSE completes cleanly
+        grp_all_bg <- group_job(c(m1, m2), NULL)
+        grp_all_bg$run(
+            dir = bg_dir2,
+            separate = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            skip = c(TRUE, TRUE)
+        )
+        on.exit(if (grp_all_bg$status()$alive) grp_all_bg$kill(), add = TRUE)
+        deadline <- Sys.time() + 60
+        while (grp_all_bg$status()$alive && Sys.time() < deadline) {
+            Sys.sleep(0.1)
+        }
+        expect_false(grp_all_bg$status()$alive)
+        expect_true(grp_all_bg$status()$successful)
+        expect_identical(
+            grp_all_bg$status()$job_status$status,
+            c("skipped", "skipped")
+        )
+    }
+
+    # 6. save_job() -> read_job() -> $run(skip = ...) continuation reuses prior metadata
+    #    without unlocking manifest-origin trust for skipped cases
+    manifest <- file.path(root, "grp_cont.json")
+    cont_dir <- file.path(root, "cont_dir")
+    grp_save <- group_job(c(m1, m2), NULL)
+    grp_save$run(
+        dir = cont_dir,
+        separate = TRUE,
+        echo = FALSE,
+        output = "minimal"
+    )
+    save_job(grp_save, manifest, snapshot = FALSE, hash = FALSE)
+    restored <- read_job(manifest, validate = TRUE, verify = "error")
+    old_start <- restored$status()$job_status$start_time[[1L]]
+    restored$run(
+        dir = cont_dir,
+        separate = TRUE,
+        echo = FALSE,
+        output = "minimal",
+        skip = 1L
+    )
+    st_rest <- restored$status()
+    expect_true(st_rest$successful)
+    expect_identical(st_rest$job_status$status, c("skipped", "completed"))
+    expect_equal(st_rest$job_status$start_time[[1L]], old_start)
+    expect_gt(nrow(restored$report_data(1L)), 0L)
+    expect_gt(nrow(restored$report_data(2L)), 0L)
+    # Case 1 was skipped, so its unsigned manifest-origin trust must remain locked
+    expect_error(
+        save_job(
+            restored,
+            file.path(root, "grp_cont_resave.json"),
+            snapshot = FALSE,
+            hash = TRUE
+        ),
+        class = "eplusr_error_job_json_snapshot_required"
+    )
+})

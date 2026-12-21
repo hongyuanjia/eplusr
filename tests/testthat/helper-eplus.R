@@ -25,6 +25,15 @@ eplus_bg_has_on_finish <- function() {
     )
 }
 
+# Check whether background callr workers load a version of eplusr whose
+# run_multi() supports the `skip` argument.
+eplus_bg_has_skip <- function() {
+    tryCatch(
+        callr::r(function() "skip" %in% names(formals(eplusr::run_multi))),
+        error = function(e) FALSE
+    )
+}
+
 # Create a minimal fake EnergyPlus installation directory with an executable
 # and versioned Energy+.idd for discovery and runner tests.
 fake_eplus_install <- function(parent, ver = LATEST_EPLUS_VER, name = NULL) {
