@@ -22,10 +22,11 @@ NULL
 
 #' @export
 # ParametricJob {{{
-ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
+ParametricJob <- R6::R6Class(
+    classname = "ParametricJob",
+    cloneable = FALSE,
     inherit = EplusGroupJob,
     public = list(
-
         # INITIALIZE {{{
         #' @description
         #' Create a `ParametricJob` object
@@ -58,7 +59,10 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
             private$m_model_store$set_seed(idf)
 
             private$m_log <- new.env(hash = FALSE, parent = emptyenv())
-            private$m_case_state <- ParametricCaseState$new(private$m_model_store, epws = epw)
+            private$m_case_state <- ParametricCaseState$new(
+                private$m_model_store,
+                epws = epw
+            )
             private$m_epws_path <- private$m_case_state$epws_path()
 
             # save uuid
@@ -81,8 +85,9 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' param$version()
         #' }
         #'
-        version = function()
-            param_version(self, private),
+        version = function() {
+            param_version(self, private)
+        },
         # }}}
 
         # seed {{{
@@ -104,8 +109,9 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' param$seed()
         #' }
         #'
-        seed = function(new)
-            param_seed(self, private, new),
+        seed = function(new) {
+            param_seed(self, private, new)
+        },
         # }}}
 
         # weather {{{
@@ -121,8 +127,9 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' param$weather()
         #' }
         #'
-        weather = function()
-            param_weather(self, private),
+        weather = function() {
+            param_weather(self, private)
+        },
         # }}}
 
         # weathers {{{
@@ -159,8 +166,9 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' param$weathers(names = c("san_francisco", "golden_co"))
         #' }
         #'
-        weathers = function(epws, names = NULL)
-            param_weathers(self, private, epws, names),
+        weathers = function(epws, names = NULL) {
+            param_weathers(self, private, epws, names)
+        },
         # }}}
 
         # param {{{
@@ -274,8 +282,21 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' )
         #' }
         #'
-        param = function(..., .names = NULL, .case_names = NULL, .cross = FALSE)
-            param_param(self, private, ..., .names = .names, .case_names = .case_names, .cross = .cross),
+        param = function(
+            ...,
+            .names = NULL,
+            .case_names = NULL,
+            .cross = FALSE
+        ) {
+            param_param(
+                self,
+                private,
+                ...,
+                .names = .names,
+                .case_names = .case_names,
+                .cross = .cross
+            )
+        },
         # }}}
 
         # apply_measure {{{
@@ -343,8 +364,9 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' )
         #' }
         #'
-        apply_measure = function(measure, ..., .names = NULL)
-            param_apply_measure(self, private, measure, ..., .names = .names),
+        apply_measure = function(measure, ..., .names = NULL) {
+            param_apply_measure(self, private, measure, ..., .names = .names)
+        },
         # }}}
 
         # models {{{
@@ -380,8 +402,9 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' param$models(names = c("low", "mid", "high"))
         #' }
         #'
-        models = function(names = NULL)
-            param_models(self, private, names),
+        models = function(names = NULL) {
+            param_models(self, private, names)
+        },
         # }}}
 
         # cases {{{
@@ -428,8 +451,9 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' param$cases()
         #' }
         #'
-        cases = function(type = c("model", "run"))
-            param_cases(self, private, type),
+        cases = function(type = c("model", "run")) {
+            param_cases(self, private, type)
+        },
         # }}}
 
         # save {{{
@@ -468,8 +492,9 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' param$save(tempdir(), separate = FALSE)
         #' }
         #'
-        save = function(dir = NULL, separate = TRUE, copy_external = FALSE)
-            param_save(self, private, dir, separate, copy_external),
+        save = function(dir = NULL, separate = TRUE, copy_external = FALSE) {
+            param_save(self, private, dir, separate, copy_external)
+        },
         # }}}
 
         # run {{{
@@ -572,21 +597,25 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
             separate = TRUE,
             readvars = TRUE,
             backend = "cli",
-            output = "default"
+            output = "default",
+            on_finish = NULL
         ) {
-            if (!missing(readvars)) assert_flag(readvars)
+            if (!missing(readvars)) {
+                assert_flag(readvars)
+            }
             param_run(
                 self,
                 private,
-                dir,
-                wait,
-                force,
-                copy_external,
-                echo,
-                separate,
-                if (missing(readvars)) NULL else readvars,
-                backend,
-                output
+                output_dir = dir,
+                wait = wait,
+                force = force,
+                copy_external = copy_external,
+                echo = echo,
+                separate = separate,
+                readvars = if (missing(readvars)) NULL else readvars,
+                backend = backend,
+                output = output,
+                on_finish = on_finish
             )
         },
         # }}}
@@ -614,8 +643,9 @@ ParametricJob <- R6::R6Class(classname = "ParametricJob", cloneable = FALSE,
         #' param$print()
         #' }
         #'
-        print = function()
+        print = function() {
             param_print(self, private)
+        }
         # }}}
         # }}}
     ),
@@ -689,7 +719,10 @@ param_models <- function(self, private, names = NULL) {
     }
     private$m_model_store$assert_cases_valid()
 
-    out <- lapply(private$m_case_state$model_ids(), private$m_model_store$load_model)
+    out <- lapply(
+        private$m_case_state$model_ids(),
+        private$m_model_store$load_model
+    )
     names(out) <- private$m_case_state$model_names()
     out
 }
@@ -697,12 +730,18 @@ param_models <- function(self, private, names = NULL) {
 # param_weather {{{
 param_weather <- function(self, private) {
     weather <- private$m_case_state$weather_cases_table()
-    if (is.null(weather) || !nrow(weather)) return(NULL)
+    if (is.null(weather) || !nrow(weather)) {
+        return(NULL)
+    }
     has_epw <- !is.na(weather$epw)
-    if (!any(has_epw)) return(NULL)
+    if (!any(has_epw)) {
+        return(NULL)
+    }
 
     paths <- weather$epw[has_epw]
-    if (length(paths) == 1L && nrow(weather) == 1L) return(read_epw(paths[[1L]]))
+    if (length(paths) == 1L && nrow(weather) == 1L) {
+        return(read_epw(paths[[1L]]))
+    }
 
     out <- lapply(weather$epw, function(path) {
         if (is.na(path)) NULL else read_epw(path)
@@ -767,7 +806,11 @@ param_model_cases <- function(self, private) {
     # get value list
     set(cases, NULL, "value", get_value_list(cases))
     # change to wide
-    cases <- data.table::dcast.data.table(cases, case_index ~ param_name, value.var = "value")
+    cases <- data.table::dcast.data.table(
+        cases,
+        case_index ~ param_name,
+        value.var = "value"
+    )
     for (col in setdiff(names(cases), "case_index")) {
         set(cases, NULL, col, unlist(cases[[col]], FALSE, FALSE))
     }
@@ -792,19 +835,42 @@ param_run_cases <- function(self, private) {
     if (!is.null(model)) {
         setnames(model, c("index", "case"), c("model_index", "model_case"))
         out <- model[out, on = c("model_index", "model_case")]
-        setcolorder(out, c("index", "case", "model_index", "model_case",
-            "weather_index", "weather_case", "epw"))
+        setcolorder(
+            out,
+            c(
+                "index",
+                "case",
+                "model_index",
+                "model_case",
+                "weather_index",
+                "weather_case",
+                "epw"
+            )
+        )
     }
 
     out[]
 }
 # }}}
 # param_param {{{
-param_param <- function(self, private, ..., .names = NULL, .case_names = NULL, .cross = FALSE, .env = parent.frame()) {
+param_param <- function(
+    self,
+    private,
+    ...,
+    .names = NULL,
+    .case_names = NULL,
+    .cross = FALSE,
+    .env = parent.frame()
+) {
     param_assert_not_running(private)
     assert_flag(.cross)
     assert_character(.names, null.ok = TRUE, any.missing = FALSE)
-    assert_character(.case_names, null.ok = TRUE, any.missing = FALSE, min.len = 1L)
+    assert_character(
+        .case_names,
+        null.ok = TRUE,
+        any.missing = FALSE,
+        min.len = 1L
+    )
 
     seed <- private$m_model_store$seed_idf()
     seed_priv <- get_priv_env(seed)
@@ -812,15 +878,26 @@ param_param <- function(self, private, ..., .names = NULL, .case_names = NULL, .
     idf_env <- seed_priv$idf_env()
 
     l <- expand_idf_dots_value(
-        idd_env, idf_env,
-        ..., .type = "object", .complete = FALSE, .unique = TRUE, .empty = FALSE,
-        .default = FALSE, .scalar = FALSE, .pair = FALSE, .env = .env)
+        idd_env,
+        idf_env,
+        ...,
+        .type = "object",
+        .complete = FALSE,
+        .unique = TRUE,
+        .empty = FALSE,
+        .default = FALSE,
+        .scalar = FALSE,
+        .pair = FALSE,
+        .env = .env
+    )
 
     # extract parameters
     has_lgl <- has_names(l$value, "value_lgl")
     params <- unique(l$value, by = c("rleid", "class_id", "field_id"))
     # if no duplicates, param and l$value is the same
-    if (nrow(params) == nrow(l$value)) params <- copy(params)
+    if (nrow(params) == nrow(l$value)) {
+        params <- copy(params)
+    }
     # remove object scope data
     set(params, NULL, c("object_name", "object_id", "value_id"), NULL)
 
@@ -835,30 +912,71 @@ param_param <- function(self, private, ..., .names = NULL, .case_names = NULL, .
             abort(paste0(
                 "When '.cross' is 'FALSE', all input parameter values should have the same length. ",
                 "But different value lengths were detected:\n",
-                params[, paste(sprintf(
-                    " #%s| Parameter '%s' in class '%s' --> Length: %i",
-                    lpad(param_index, "0"), field_name, class_name, len), collapse = "\n"
+                params[, paste(
+                    sprintf(
+                        " #%s| Parameter '%s' in class '%s' --> Length: %i",
+                        lpad(param_index, "0"),
+                        field_name,
+                        class_name,
+                        len
+                    ),
+                    collapse = "\n"
                 )]
             ))
         }
     } else {
-        set(params, NULL, "value_chr", as.list(do.call(data.table::CJ, params$value_chr)))
-        set(params, NULL, "value_num", as.list(do.call(data.table::CJ, params$value_num)))
+        set(
+            params,
+            NULL,
+            "value_chr",
+            as.list(do.call(data.table::CJ, params$value_chr))
+        )
+        set(
+            params,
+            NULL,
+            "value_num",
+            as.list(do.call(data.table::CJ, params$value_num))
+        )
         if (has_lgl) {
-            set(params, NULL, "value_lgl", as.list(do.call(data.table::CJ, params$value_lgl)))
+            set(
+                params,
+                NULL,
+                "value_lgl",
+                as.list(do.call(data.table::CJ, params$value_lgl))
+            )
         }
     }
 
     # add object and value mapping
     params[
-        l$value[, by = c("rleid", "class_id", "field_id"),
-            list(param_index = .GRP, object_id = list(object_id), object_name = list(object_name), value_id = list(value_id))],
-        on = "param_index", `:=`(object_id = i.object_id, object_name = i.object_name, value_id = i.value_id)
+        l$value[,
+            by = c("rleid", "class_id", "field_id"),
+            list(
+                param_index = .GRP,
+                object_id = list(object_id),
+                object_name = list(object_name),
+                value_id = list(value_id)
+            )
+        ],
+        on = "param_index",
+        `:=`(
+            object_id = i.object_id,
+            object_name = i.object_name,
+            value_id = i.value_id
+        )
     ]
 
     # get full parameter table
     params <- params[,
-        by = c("param_index", "rleid", "class_id", "class_name", "field_id", "field_index", "field_name"),
+        by = c(
+            "param_index",
+            "rleid",
+            "class_id",
+            "class_name",
+            "field_id",
+            "field_index",
+            "field_name"
+        ),
         {
             len_obj <- length(object_id[[1L]])
             len_val <- length(value_chr[[1L]])
@@ -869,26 +987,42 @@ param_param <- function(self, private, ..., .names = NULL, .case_names = NULL, .
             value_id <- rep(value_id[[1L]], each = len_val)
             value_chr <- rep(value_chr[[1L]], len_obj)
             value_num <- rep(value_num[[1L]], len_obj)
-            res <- list(case_index = case_index,
-                object_id = object_id, object_name = object_name,
-                value_id = value_id, value_chr = value_chr, value_num = value_num
+            res <- list(
+                case_index = case_index,
+                object_id = object_id,
+                object_name = object_name,
+                value_id = value_id,
+                value_chr = value_chr,
+                value_num = value_num
             )
-            if (has_lgl) res$value_lgl <- rep(value_lgl[[1L]], len_obj)
+            if (has_lgl) {
+                res$value_lgl <- rep(value_lgl[[1L]], len_obj)
+            }
             res
         }
     ]
 
     # validate parameter names
     if (is.null(.names)) {
-        set(params, NULL, "param_name", sprintf("param_%s", lpad(params$param_index, "0")))
+        set(
+            params,
+            NULL,
+            "param_name",
+            sprintf("param_%s", lpad(params$param_index, "0"))
+        )
     } else {
         if (length(.names) != max(params$param_index)) {
-            abort(sprintf(
-                paste("Invalid parameter names found.",
-                    "%s parameters specified but %i parameter names have been specified."
+            abort(
+                sprintf(
+                    paste(
+                        "Invalid parameter names found.",
+                        "%s parameters specified but %i parameter names have been specified."
+                    ),
+                    max(params$param_index),
+                    length(.names)
                 ),
-                max(params$param_index), length(.names)
-            ), "param_name")
+                "param_name"
+            )
         }
         nms <- make.unique(.names, sep = "_")
         set(params, NULL, "param_name", nms[params$param_index])
@@ -899,35 +1033,77 @@ param_param <- function(self, private, ..., .names = NULL, .case_names = NULL, .
     if (is.null(.case_names)) {
         case_names <- paste0("case_", seq_len(n_cases))
     } else {
-        case_names <- param_normalize_case_names(.case_names, n_cases, "parametric model")
+        case_names <- param_normalize_case_names(
+            .case_names,
+            n_cases,
+            "parametric model"
+        )
     }
 
     # Keep canonical m_log$params columns for $cases()
-    keep_cols <- c("param_index", "case_index", "object_id", "class_name",
-        "field_id", "field_index", "field_name", "value_chr", "value_num", "param_name")
+    keep_cols <- c(
+        "param_index",
+        "case_index",
+        "object_id",
+        "class_name",
+        "field_id",
+        "field_index",
+        "field_name",
+        "value_chr",
+        "value_num",
+        "param_name"
+    )
     params_log <- params[, .SD, .SDcols = keep_cols]
 
     # Try direct Seed-Delta batch-patch path via authoritative direct-patch planner
     tpl <- private$m_model_store$seed_template()
-    plan <- plan_idf_direct_patch(idd_env, idf_env, params, tpl, check_case = TRUE)
+    plan <- plan_idf_direct_patch(
+        idd_env,
+        idf_env,
+        params,
+        tpl,
+        check_case = TRUE
+    )
     if (isTRUE(plan$eligible) && !isTRUE(plan$empty)) {
-        param_apply_direct_patch(self, private, seed, tpl, params, params_log,
-            case_names = case_names, plan = plan)
+        param_apply_direct_patch(
+            self,
+            private,
+            seed,
+            tpl,
+            params,
+            params_log,
+            case_names = case_names,
+            plan = plan
+        )
         return(invisible(self))
     }
 
     # Fallback path for Name/referenced fields, NA resets, extensible expansion,
     # IP mode, or models with external file dependencies
     dt <- copy(params_log)
-    setnames(dt,
+    setnames(
+        dt,
         c("object_id", "class_name", "field_index", "value_chr"),
         c("id", "class", "index", "value")
     )
-    set(dt, NULL, c("param_index", "field_name", "value_num", "param_name"), NULL)
+    set(
+        dt,
+        NULL,
+        c("param_index", "field_name", "value_num", "param_name"),
+        NULL
+    )
 
-    measure <- function(idf, dt) {idf$update(dt); idf}
-    param_apply_measure(self, private, measure, split(dt, by = "case_index", keep.by = FALSE),
-        .names = case_names)
+    measure <- function(idf, dt) {
+        idf$update(dt)
+        idf
+    }
+    param_apply_measure(
+        self,
+        private,
+        measure,
+        split(dt, by = "case_index", keep.by = FALSE),
+        .names = case_names
+    )
 
     private$m_log$params <- params_log
     private$m_log$simple <- TRUE
@@ -937,18 +1113,39 @@ param_param <- function(self, private, ..., .names = NULL, .case_names = NULL, .
 # }}}
 # param_can_direct_patch {{{
 param_can_direct_patch <- function(idd_env, idf_env, params, tpl) {
-    plan <- plan_idf_direct_patch(idd_env, idf_env, params, tpl, check_case = TRUE)
+    plan <- plan_idf_direct_patch(
+        idd_env,
+        idf_env,
+        params,
+        tpl,
+        check_case = TRUE
+    )
     isTRUE(plan$eligible) && !isTRUE(plan$empty)
 }
 # }}}
 # param_apply_direct_patch {{{
-param_apply_direct_patch <- function(self, private, seed, tpl, params, params_log, case_names, plan = NULL) {
+param_apply_direct_patch <- function(
+    self,
+    private,
+    seed,
+    tpl,
+    params,
+    params_log,
+    case_names,
+    plan = NULL
+) {
     seed_priv <- get_priv_env(seed)
     idd_env <- seed_priv$idd_env()
     idf_env <- seed_priv$idf_env()
 
     if (is.null(plan)) {
-        plan <- plan_idf_direct_patch(idd_env, idf_env, params, tpl, check_case = TRUE)
+        plan <- plan_idf_direct_patch(
+            idd_env,
+            idf_env,
+            params,
+            tpl,
+            check_case = TRUE
+        )
     }
 
     # Standardize logical choices (e.g. TRUE/FALSE -> "Yes"/"No") identically to set_idf_object()
@@ -959,10 +1156,23 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
     # so numeric fields carry value_num just like expand_idf_dots_literal() in idf$update()
     cache <- get_idd_cache(idd_env)
     fld_dt <- idd_env$field
-    f_types <- fld_dt$type_enum[idd_field_id_rows(cache, fld_dt, patch_dt$field_id)]
-    coerce_idx <- which(f_types <= IDDFIELD_TYPE$real & is.na(patch_dt$value_num) & !is.na(patch_dt$value_chr))
+    f_types <- fld_dt$type_enum[idd_field_id_rows(
+        cache,
+        fld_dt,
+        patch_dt$field_id
+    )]
+    coerce_idx <- which(
+        f_types <= IDDFIELD_TYPE$real &
+            is.na(patch_dt$value_num) &
+            !is.na(patch_dt$value_chr)
+    )
     if (length(coerce_idx)) {
-        set(patch_dt, coerce_idx, "value_num", suppressWarnings(as.double(patch_dt$value_chr[coerce_idx])))
+        set(
+            patch_dt,
+            coerce_idx,
+            "value_num",
+            suppressWarnings(as.double(patch_dt$value_chr[coerce_idx]))
+        )
     }
 
     # One-shot vectorized fail-fast validation BEFORE writing any files
@@ -970,8 +1180,15 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
     chk <- level_checks(level)
     if (any(vlapply(chk, isTRUE))) {
         val_chk <- unique(patch_dt[, list(
-            class_id, class_name, object_id, object_name,
-            field_id, field_index, field_name, value_chr, value_num
+            class_id,
+            class_name,
+            object_id,
+            object_name,
+            field_id,
+            field_index,
+            field_name,
+            value_chr,
+            value_num
         )])
         if (!is.null(plan$pad_val) && nrow(plan$pad_val)) {
             val_chk <- rbindlist(list(val_chk, plan$pad_val), use.names = TRUE)
@@ -979,24 +1196,51 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
         set(val_chk, NULL, "rleid", seq_len(nrow(val_chk)))
         set(val_chk, NULL, "value_id", -seq_len(nrow(val_chk)))
 
-        obj_chk <- unique(val_chk[, list(class_id, class_name, object_id, object_name)])
+        obj_chk <- unique(val_chk[, list(
+            class_id,
+            class_name,
+            object_id,
+            object_name
+        )])
         set(obj_chk, NULL, "rleid", seq_len(nrow(obj_chk)))
-        set(obj_chk, NULL, "object_name_lower", stri_trans_tolower(obj_chk$object_name))
+        set(
+            obj_chk,
+            NULL,
+            "object_name_lower",
+            stri_trans_tolower(obj_chk$object_name)
+        )
 
         # validate_on_level() is read-only (pure ref_delta) and reuses idf_env's cache
-        validity <- validate_on_level(idd_env, idf_env, obj_chk, val_chk, level = chk)
+        validity <- validate_on_level(
+            idd_env,
+            idf_env,
+            obj_chk,
+            val_chk,
+            level = chk
+        )
         assert_valid(validity, "set")
     }
 
     n_cases <- max(patch_dt$case_index)
     nms <- case_names
 
-    slots <- private$m_model_store$reserve_models(nms, role = "case", sql = TRUE, dict = TRUE)
+    slots <- private$m_model_store$reserve_models(
+        nms,
+        role = "case",
+        sql = TRUE,
+        dict = TRUE
+    )
     committed <- FALSE
-    on.exit(if (!committed) unlink(slots$model_dir, recursive = TRUE), add = TRUE)
+    on.exit(
+        if (!committed) {
+            unlink(slots$model_dir, recursive = TRUE, expand = FALSE)
+        },
+        add = TRUE
+    )
 
     progress_bar <- cli::cli_progress_bar(
-        total = n_cases, clear = TRUE,
+        total = n_cases,
+        clear = TRUE,
         format = "[{cli::pb_current}/{cli::pb_total}] | {cli::pb_percent} {cli::pb_bar} [Elapsed: {cli::pb_elapsed}]"
     )
 
@@ -1019,7 +1263,12 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
         )
         setDT(dt_i)
         save_idf_patch_from_template(
-            tpl, seed, dt_i, slots$prepared_path[[i]], overwrite = TRUE, plan = plan
+            tpl,
+            seed,
+            dt_i,
+            slots$prepared_path[[i]],
+            overwrite = TRUE,
+            plan = plan
         )
     }
 
@@ -1039,12 +1288,18 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
     private$m_epws_path <- private$m_case_state$epws_path()
     private$log_new_uuid()
 
-    verbose_info("Measure function has been applied with ", n_cases,
+    verbose_info(
+        "Measure function has been applied with ",
+        n_cases,
         " new models created:\n",
         paste0(
-            format_indexed_lines(nms,
-                more = paste0("... and ", max(n_cases - 20L, 0L),
-                    " more. Use $cases() to inspect all cases.")
+            format_indexed_lines(
+                nms,
+                more = paste0(
+                    "... and ",
+                    max(n_cases - 20L, 0L),
+                    " more. Use $cases() to inspect all cases."
+                )
             ),
             collapse = "\n"
         ),
@@ -1055,13 +1310,23 @@ param_apply_direct_patch <- function(self, private, seed, tpl, params, params_lo
 # }}}
 # param_apply_measure {{{
 #' @importFrom checkmate assert_function
-param_apply_measure <- function(self, private, measure, ..., .names = NULL, .env = parent.frame()) {
+param_apply_measure <- function(
+    self,
+    private,
+    measure,
+    ...,
+    .names = NULL,
+    .env = parent.frame()
+) {
     param_assert_not_running(private)
     checkmate::assert_function(measure)
     assert_character(.names, any.missing = FALSE, null.ok = TRUE, min.len = 1L)
 
     if (length(formals(measure)) < 2L) {
-        abort("'measure' function must have at least two argument", "param_measure")
+        abort(
+            "'measure' function must have at least two argument",
+            "param_measure"
+        )
     }
 
     # in case 'function(idf, ...)' is specified as a measure
@@ -1080,7 +1345,10 @@ param_apply_measure <- function(self, private, measure, ..., .names = NULL, .env
     }
     n_cases <- max(lens)
     if (any(n_cases %% lens != 0L)) {
-        warning("longer argument not a multiple of length of shorter", call. = FALSE)
+        warning(
+            "longer argument not a multiple of length of shorter",
+            call. = FALSE
+        )
     }
 
     # Validate parametric model names upfront before running any measure
@@ -1091,10 +1359,16 @@ param_apply_measure <- function(self, private, measure, ..., .names = NULL, .env
             .names <- paste(.names, lpad(seq_len(n_cases), "0"), sep = "_")
         }
         if (n_cases != length(.names)) {
-            abort(paste(
-                "Invalid parametric model names found.",
-                n_cases, "models created but", length(.names), "names given"
-            ), "param_names")
+            abort(
+                paste(
+                    "Invalid parametric model names found.",
+                    n_cases,
+                    "models created but",
+                    length(.names),
+                    "names given"
+                ),
+                "param_names"
+            )
         }
         nms <- make.unique(.names, sep = "_")
     }
@@ -1109,13 +1383,24 @@ param_apply_measure <- function(self, private, measure, ..., .names = NULL, .env
     seed <- private$m_model_store$seed_idf()
     tpl <- private$m_model_store$seed_template()
 
-    slots <- private$m_model_store$reserve_models(nms, role = "case", sql = TRUE, dict = TRUE)
+    slots <- private$m_model_store$reserve_models(
+        nms,
+        role = "case",
+        sql = TRUE,
+        dict = TRUE
+    )
     committed <- FALSE
-    on.exit(if (!committed) unlink(slots$model_dir, recursive = TRUE), add = TRUE)
+    on.exit(
+        if (!committed) {
+            unlink(slots$model_dir, recursive = TRUE, expand = FALSE)
+        },
+        add = TRUE
+    )
 
     # progress bar
     progress_bar <- cli::cli_progress_bar(
-        total = n_cases, clear = TRUE,
+        total = n_cases,
+        clear = TRUE,
         format = "[{cli::pb_current}/{cli::pb_total}] | {cli::pb_percent} {cli::pb_bar} [Elapsed: {cli::pb_elapsed}]"
     )
 
@@ -1134,20 +1419,39 @@ param_apply_measure <- function(self, private, measure, ..., .names = NULL, .env
             idx_j <- ((i - 1L) %% lens[[j]]) + 1L
             args_i[j] <- list(dots[[j]][[idx_j]])
         }
-        if (!is.null(dot_nms)) names(args_i) <- dot_nms
+        if (!is.null(dot_nms)) {
+            names(args_i) <- dot_nms
+        }
 
         res <- do.call(measure, c(list(idf), args_i))
         if (!is_idf(res)) {
-            stop("Measure should return an 'Idf' object, not '", class(res)[[1]], "'")
+            stop(
+                "Measure should return an 'Idf' object, not '",
+                class(res)[[1]],
+                "'"
+            )
         }
 
-        save_idf_from_template(res, tpl, slots$prepared_path[[i]], overwrite = TRUE, copy_external = FALSE)
+        save_idf_from_template(
+            res,
+            tpl,
+            slots$prepared_path[[i]],
+            overwrite = TRUE,
+            copy_external = FALSE
+        )
         versions[[i]] <- as.character(res$version())
         res_priv <- get_priv_env(res)
-        has_externals[[i]] <- idf_has_external_dep(res_priv$idd_env(), res_priv$idf_env())
+        has_externals[[i]] <- idf_has_external_dep(
+            res_priv$idd_env(),
+            res_priv$idf_env()
+        )
     }
 
-    model_ids <- private$m_model_store$commit_models(slots, versions = versions, has_external = has_externals)
+    model_ids <- private$m_model_store$commit_models(
+        slots,
+        versions = versions,
+        has_external = has_externals
+    )
     committed <- TRUE
 
     private$m_log$measure_name <- mea_nm
@@ -1164,12 +1468,20 @@ param_apply_measure <- function(self, private, measure, ..., .names = NULL, .env
     } else {
         mea_nm <- surround(mea_nm)
     }
-    verbose_info("Measure ", mea_nm, " has been applied with ", n_cases,
+    verbose_info(
+        "Measure ",
+        mea_nm,
+        " has been applied with ",
+        n_cases,
         " new models created:\n",
         paste0(
-            format_indexed_lines(nms,
-                more = paste0("... and ", max(n_cases - 20L, 0L),
-                    " more. Use $cases() to inspect all cases.")
+            format_indexed_lines(
+                nms,
+                more = paste0(
+                    "... and ",
+                    max(n_cases - 20L, 0L),
+                    " more. Use $cases() to inspect all cases."
+                )
             ),
             collapse = "\n"
         ),
@@ -1191,7 +1503,8 @@ param_run <- function(
     separate = TRUE,
     readvars = NULL,
     backend = "cli",
-    output = "default"
+    output = "default",
+    on_finish = NULL
 ) {
     if (!private$m_model_store$has_cases()) {
         abort("No measure has been applied.")
@@ -1199,29 +1512,53 @@ param_run <- function(
     private$m_model_store$assert_cases_valid()
 
     private$log_new_uuid()
-    if (is.null(output_dir)) output_dir <- private$m_model_store$default_dir(seed = TRUE)
-    epgroup_run_models(self, private, output_dir, wait, force, copy_external, echo, separate, readvars, backend, output)
+    if (is.null(output_dir)) {
+        output_dir <- private$m_model_store$default_dir(seed = TRUE)
+    }
+    epgroup_run_models(
+        self,
+        private,
+        output_dir = output_dir,
+        wait = wait,
+        force = force,
+        copy_external = copy_external,
+        echo = echo,
+        separate = separate,
+        readvars = readvars,
+        backend = backend,
+        output = output,
+        on_finish = on_finish
+    )
 }
 # }}}
 # param_save {{{
 #' @importFrom checkmate assert_string
-param_save <- function(self, private, dir = NULL, separate = TRUE, copy_external = FALSE) {
+param_save <- function(
+    self,
+    private,
+    dir = NULL,
+    separate = TRUE,
+    copy_external = FALSE
+) {
     assert_string(dir, null.ok = TRUE)
     if (!private$m_model_store$has_cases()) {
         abort("No parametric models found since no measure has been applied.")
     }
     private$m_model_store$assert_cases_valid()
 
-    if (is.null(dir)) dir <- private$m_model_store$default_dir(seed = TRUE)
+    if (is.null(dir)) {
+        dir <- private$m_model_store$default_dir(seed = TRUE)
+    }
 
     if (!dir.exists(dir)) {
         # nocov start
-        tryCatch(dir.create(dir, recursive = TRUE),
-            warning = function(w) {
-                stop("Failed to create output directory: ",
-                     surround(dir), call. = FALSE)
-            }
-        )
+        tryCatch(dir.create(dir, recursive = TRUE), warning = function(w) {
+            stop(
+                "Failed to create output directory: ",
+                surround(dir),
+                call. = FALSE
+            )
+        })
         # nocov end
     }
 
@@ -1235,9 +1572,14 @@ param_save <- function(self, private, dir = NULL, separate = TRUE, copy_external
     }
 
     # save model
-    path_param <- private$m_model_store$materialize_cases(path_param,
-        copy_external = copy_external)$paths
-    path_epw <- param_copy_weather_files(private$m_epws_path, dirname(path_param))
+    path_param <- private$m_model_store$materialize_cases(
+        path_param,
+        copy_external = copy_external
+    )$paths
+    path_epw <- param_copy_weather_files(
+        private$m_epws_path,
+        dirname(path_param)
+    )
 
     data.table(model = path_param, weather = path_epw)
 }
@@ -1251,27 +1593,48 @@ param_print <- function(self, private) {
     param_print_header(private, path_idf)
 
     if (!private$m_model_store$has_cases()) {
-        cli::cat_line("<< No measure has been applied >>",
-            col = "white", background_col = "blue")
+        cli::cat_line(
+            "<< No measure has been applied >>",
+            col = "white",
+            background_col = "blue"
+        )
         return(invisible(self))
     }
 
     if (!private$m_model_store$cases_valid()) {
-        cli::cat_line("<< Parametric models are stale. Regenerate them before running or saving. >>",
-            col = "white", background_col = "red")
+        cli::cat_line(
+            "<< Parametric models are stale. Regenerate them before running or saving. >>",
+            col = "white",
+            background_col = "red"
+        )
         return(invisible(self))
     }
 
     if (!private$m_log$simple && !private$m_log$bare) {
-        cli::cat_line(paste0("Applied Measure: ", surround(private$m_log$measure_name)))
+        cli::cat_line(paste0(
+            "Applied Measure: ",
+            surround(private$m_log$measure_name)
+        ))
     }
 
-    cli::cat_line(paste0("Parametric Models [", private$m_case_state$model_count(), "]: "))
+    cli::cat_line(paste0(
+        "Parametric Models [",
+        private$m_case_state$model_count(),
+        "]: "
+    ))
     if (private$m_case_state$weather_count() > 1L) {
-        cli::cat_line(paste0("Weather Cases [", private$m_case_state$weather_count(), "]: "))
+        cli::cat_line(paste0(
+            "Weather Cases [",
+            private$m_case_state$weather_count(),
+            "]: "
+        ))
     }
 
-    epgroup_print_status(self, private, epw = private$m_case_state$weather_count() > 1L)
+    epgroup_print_status(
+        self,
+        private,
+        epw = private$m_case_state$weather_count() > 1L
+    )
 }
 # }}}
 
@@ -1279,28 +1642,48 @@ param_print <- function(self, private) {
 # Single-owner state module for ParametricJob model cases, weather cases, and
 # their derived Cartesian run cases. Keeps JobModelStore active cases and
 # derived weather paths synchronized across all transitions and manifest I/O.
-ParametricCaseState <- R6::R6Class(classname = "ParametricCaseState", cloneable = FALSE,
+ParametricCaseState <- R6::R6Class(
+    classname = "ParametricCaseState",
+    cloneable = FALSE,
     public = list(
-        initialize = function(store, epws = NULL, weather_cases = NULL,
-                              model_cases = NULL, run_cases = NULL) {
+        initialize = function(
+            store,
+            epws = NULL,
+            weather_cases = NULL,
+            model_cases = NULL,
+            run_cases = NULL
+        ) {
             private$m_store <- store
             private$m_weather_cases <- if (!is.null(weather_cases)) {
                 data.table::copy(weather_cases)
             } else {
                 param_weather_cases(epws)
             }
-            private$m_model_cases <- if (!is.null(model_cases) && nrow(model_cases)) {
+            private$m_model_cases <- if (
+                !is.null(model_cases) && nrow(model_cases)
+            ) {
                 data.table::copy(model_cases)
             } else {
-                data.table(model_index = integer(), model_id = integer(), model_case = character())
+                data.table(
+                    model_index = integer(),
+                    model_id = integer(),
+                    model_case = character()
+                )
             }
 
             if (private$m_store$cases_valid()) {
                 self$refresh()
             } else {
-                private$m_run_cases <- if (is.null(run_cases)) NULL else data.table::copy(run_cases)
-                private$m_epws_path <- if (!is.null(private$m_run_cases) && nrow(private$m_run_cases) &&
-                    !all(is.na(private$m_run_cases$epw))) {
+                private$m_run_cases <- if (is.null(run_cases)) {
+                    NULL
+                } else {
+                    data.table::copy(run_cases)
+                }
+                private$m_epws_path <- if (
+                    !is.null(private$m_run_cases) &&
+                        nrow(private$m_run_cases) &&
+                        !all(is.na(private$m_run_cases$epw))
+                ) {
                     private$m_run_cases$epw
                 } else {
                     NULL
@@ -1315,9 +1698,15 @@ ParametricCaseState <- R6::R6Class(classname = "ParametricCaseState", cloneable 
         model_cases_table = function() data.table::copy(private$m_model_cases),
 
         weather_count = function() nrow(private$m_weather_cases),
-        weather_cases_table = function() data.table::copy(private$m_weather_cases),
+        weather_cases_table = function() {
+            data.table::copy(private$m_weather_cases)
+        },
         run_cases_table = function() {
-            if (is.null(private$m_run_cases)) NULL else data.table::copy(private$m_run_cases)
+            if (is.null(private$m_run_cases)) {
+                NULL
+            } else {
+                data.table::copy(private$m_run_cases)
+            }
         },
         epws_path = function() private$m_epws_path,
 
@@ -1337,7 +1726,11 @@ ParametricCaseState <- R6::R6Class(classname = "ParametricCaseState", cloneable 
 
         rename_model_cases = function(names) {
             private$m_store$assert_cases_valid()
-            nms <- param_normalize_case_names(names, nrow(private$m_model_cases), "parametric model")
+            nms <- param_normalize_case_names(
+                names,
+                nrow(private$m_model_cases),
+                "parametric model"
+            )
             set(private$m_model_cases, NULL, "model_case", nms)
             self$refresh()
             invisible(self)
@@ -1350,10 +1743,17 @@ ParametricCaseState <- R6::R6Class(classname = "ParametricCaseState", cloneable 
         },
 
         rename_weather_cases = function(names) {
-            if (is.null(private$m_weather_cases) || !nrow(private$m_weather_cases)) {
+            if (
+                is.null(private$m_weather_cases) ||
+                    !nrow(private$m_weather_cases)
+            ) {
                 private$m_weather_cases <- param_weather_cases(NULL)
             }
-            nms <- param_normalize_case_names(names, nrow(private$m_weather_cases), "weather")
+            nms <- param_normalize_case_names(
+                names,
+                nrow(private$m_weather_cases),
+                "weather"
+            )
             set(private$m_weather_cases, NULL, "weather_case", nms)
             self$refresh()
             invisible(self)
@@ -1390,7 +1790,11 @@ ParametricCaseState <- R6::R6Class(classname = "ParametricCaseState", cloneable 
             } else {
                 private$m_store$set_cases(integer())
                 private$m_run_cases <- NULL
-                private$m_epws_path <- if (is.na(weather$epw[[1L]])) NULL else weather$epw[[1L]]
+                private$m_epws_path <- if (is.na(weather$epw[[1L]])) {
+                    NULL
+                } else {
+                    weather$epw[[1L]]
+                }
                 return(invisible(FALSE))
             }
 
@@ -1398,8 +1802,14 @@ ParametricCaseState <- R6::R6Class(classname = "ParametricCaseState", cloneable 
                 model_index = rep(seq_along(model_ids), each = nrow(weather)),
                 model_case = rep(model_names, each = nrow(weather)),
                 model_id = rep(model_ids, each = nrow(weather)),
-                weather_index = rep(weather$weather_index, times = length(model_ids)),
-                weather_case = rep(weather$weather_case, times = length(model_ids)),
+                weather_index = rep(
+                    weather$weather_index,
+                    times = length(model_ids)
+                ),
+                weather_case = rep(
+                    weather$weather_case,
+                    times = length(model_ids)
+                ),
                 epw = rep(weather$epw, times = length(model_ids))
             )
 
@@ -1412,10 +1822,24 @@ ParametricCaseState <- R6::R6Class(classname = "ParametricCaseState", cloneable 
             }
             set(run, NULL, "index", seq_len(nrow(run)))
             set(run, NULL, "case", make.unique(case, sep = "_"))
-            setcolorder(run, c("index", "case", "model_index", "model_case",
-                "model_id", "weather_index", "weather_case", "epw"))
+            setcolorder(
+                run,
+                c(
+                    "index",
+                    "case",
+                    "model_index",
+                    "model_case",
+                    "model_id",
+                    "weather_index",
+                    "weather_case",
+                    "epw"
+                )
+            )
 
-            private$m_run_cases <- data.table::copy(run[, setdiff(names(run), "model_id"), with = FALSE])
+            private$m_run_cases <- data.table::copy(run[,
+                setdiff(names(run), "model_id"),
+                with = FALSE
+            ])
             private$m_store$set_cases(run$model_id, run$case)
             private$m_epws_path <- if (all(is.na(run$epw))) NULL else run$epw
 
@@ -1458,11 +1882,17 @@ param_weather_cases <- function(epws = NULL, names = NULL) {
         epws <- as.list(epws)
     }
 
-    if (!length(epws)) epws <- list(NULL)
+    if (!length(epws)) {
+        epws <- list(NULL)
+    }
 
     paths <- vcapply(epws, function(epw) {
-        if (is.null(epw)) return(NA_character_)
-        if (length(epw) == 1L && is.na(epw)) return(NA_character_)
+        if (is.null(epw)) {
+            return(NA_character_)
+        }
+        if (length(epw) == 1L && is.na(epw)) {
+            return(NA_character_)
+        }
         get_init_epw(epw)
     })
 
@@ -1490,10 +1920,18 @@ param_normalize_case_names <- function(names, n, type) {
     if (length(names) == 1L && n > 1L) {
         names <- paste(names, lpad(seq_len(n), "0"), sep = "_")
     } else if (length(names) != n) {
-        abort(paste(
-            "Invalid", type, "names found.",
-            n, "cases exist but", length(names), "names given"
-        ), "param_names")
+        abort(
+            paste(
+                "Invalid",
+                type,
+                "names found.",
+                n,
+                "cases exist but",
+                length(names),
+                "names given"
+            ),
+            "param_names"
+        )
     }
 
     make.unique(names, sep = "_")
@@ -1502,11 +1940,17 @@ param_normalize_case_names <- function(names, n, type) {
 # param_assert_not_running {{{
 param_assert_not_running <- function(private) {
     proc <- private$m_job
-    if ((inherits(proc, "process") || inherits(proc, "r_process")) && proc$is_alive()) {
-        abort(paste0(
-            "Cannot change ParametricJob inputs while simulations are still running. ",
-            "Please call `$kill()` first."
-        ), "param_running")
+    if (
+        (inherits(proc, "process") || inherits(proc, "r_process")) &&
+            proc$is_alive()
+    ) {
+        abort(
+            paste0(
+                "Cannot change ParametricJob inputs while simulations are still running. ",
+                "Please call `$kill()` first."
+            ),
+            "param_running"
+        )
     }
     invisible(TRUE)
 }
@@ -1519,16 +1963,22 @@ param_clear_run_state <- function(private, new_uuid = TRUE) {
     private$m_log$killed <- NULL
     private$m_log$stdout <- NULL
     private$m_log$stderr <- NULL
-    if (isTRUE(new_uuid)) private$log_new_uuid()
+    if (isTRUE(new_uuid)) {
+        private$log_new_uuid()
+    }
     invisible(TRUE)
 }
 # }}}
 # param_copy_weather_files {{{
 param_copy_weather_files <- function(epws, dirs) {
     out <- rep(NA_character_, length(dirs))
-    if (is.null(epws)) return(out)
+    if (is.null(epws)) {
+        return(out)
+    }
 
-    if (length(epws) == 1L) epws <- rep(epws, length(dirs))
+    if (length(epws) == 1L) {
+        epws <- rep(epws, length(dirs))
+    }
     assert_same_len(epws, dirs)
 
     has_epw <- !is.na(epws)
@@ -1552,18 +2002,22 @@ param_print_header <- function(private, path_idf) {
         path_epw <- NULL
     }
 
-    print_job_header(title = "EnergPlus Parametric Simulation Job",
+    print_job_header(
+        title = "EnergPlus Parametric Simulation Job",
         path_idf = path_idf,
         path_epw = path_epw,
         eplus_ver = private$m_model_store$model_version(private$m_model_store$seed_model_id()),
-        name_idf = "Seed", name_epw = "Weather"
+        name_idf = "Seed",
+        name_epw = "Weather"
     )
 }
 # }}}
 
 #' @export
 `==.ParametricJob` <- function(e1, e2) {
-    if (!inherits(e2, "ParametricJob")) return(FALSE)
+    if (!inherits(e2, "ParametricJob")) {
+        return(FALSE)
+    }
     identical(get_priv_env(e1)$uuid(), get_priv_env(e2)$uuid())
 }
 

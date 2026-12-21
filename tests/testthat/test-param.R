@@ -1503,3 +1503,114 @@ test_that("ParametricJob$run() supports output profiles", {
         )
     }
 })
+
+test_that("ParametricJob$run() supports on_finish streaming extraction, pruning, wait = FALSE, and error isolation", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-param-on-finish-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
+    file.copy(
+        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
+        idf_path
+    )
+
+    param <- param_job(idf_path, NULL)
+    param$apply_measure(
+        function(idf, axis) {
+            idf$Building$North_Axis <- axis
+            idf
+        },
+        axis = c(0, 90),
+        .names = c("case_0", "case_90")
+    )
+
+    # 1. Streaming extraction + sqlite pruning preserves ParametricJob case names
+    seen_names <- character()
+    extracted <- list()
+    param$run(
+        dir = file.path(root, "sync"),
+        echo = FALSE,
+        on_finish = function(case) {
+            seen_names <<- c(seen_names, case$name)
+            extracted[[case$name]] <<- nrow(eplus_sql(
+                case$files$sqlite
+            )$report_data())
+            unlink(case$files$sqlite, expand = FALSE)
+        }
+    )
+    expect_setequal(seen_names, c("case_0", "case_90"))
+    expect_true(param$status()$successful)
+    expect_gt(extracted[["case_0"]], 0L)
+    expect_gt(extracted[["case_90"]], 0L)
+    expect_false(any(grepl(
+        "\\.sql$",
+        unlist(param$list_files(simplify = TRUE))
+    )))
+    expect_error(param$report_data(), "Path does not exist")
+
+    # 2. Callback error isolation preserves outputs and sets status()$successful = FALSE
+    expect_warning(
+        param$run(
+            dir = file.path(root, "cb_err"),
+            echo = FALSE,
+            on_finish = function(case) {
+                if (identical(case$name, "case_90")) stop("param cb error")
+            }
+        ),
+        regexp = "param cb error",
+        class = "eplusr_warning_on_finish_error"
+    )
+    st_err <- param$status()
+    expect_false(st_err$successful)
+    expect_identical(st_err$job_status$status, c("completed", "completed"))
+    expect_identical(
+        st_err$job_status$callback_error,
+        c(NA_character_, "param cb error")
+    )
+    expect_gt(nrow(param$report_data(which = "case_90")), 0L)
+    expect_s3_class(param$errors(which = "case_90")[[1L]], "ErrFile")
+
+    # 3. wait = FALSE background streaming execution
+    if (eplus_bg_has_on_finish()) {
+        marker_dir <- file.path(root, "bg_markers")
+        dir.create(marker_dir, recursive = TRUE)
+        param$run(
+            dir = file.path(root, "bg"),
+            wait = FALSE,
+            echo = FALSE,
+            on_finish = local({
+                mdir <- marker_dir
+                function(case) {
+                    writeLines(
+                        as.character(nrow(eplusr::eplus_sql(
+                            case$files$sqlite
+                        )$report_data())),
+                        file.path(mdir, paste0(case$name, ".txt"))
+                    )
+                    unlink(case$files$sqlite, expand = FALSE)
+                }
+            })
+        )
+        on.exit(if (param$status()$alive) param$kill(), add = TRUE)
+        deadline <- Sys.time() + 120
+        while (param$status()$alive && Sys.time() < deadline) {
+            Sys.sleep(0.2)
+        }
+        expect_false(param$status()$alive)
+        expect_true(param$status()$successful)
+        expect_true(all(file.exists(file.path(
+            marker_dir,
+            c("case_0.txt", "case_90.txt")
+        ))))
+        expect_false(any(grepl(
+            "\\.sql$",
+            unlist(param$list_files(simplify = TRUE))
+        )))
+    }
+})
