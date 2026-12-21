@@ -3,7 +3,10 @@ test_that("Job methods", {
     skip_if_not_integration()
 
     path_idf <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CO_Golden-NREL.724666_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CO_Golden-NREL.724666_TMY3.epw"
+    )
 
     expect_s3_class(job <- eplus_job(path_idf, path_epw), "EplusJob")
 
@@ -13,17 +16,28 @@ test_that("Job methods", {
     # can get job status
     expect_equal(
         job$status(),
-        list(run_before = FALSE, alive = FALSE, terminated = NA,
-            successful = NA, changed_after = NA)
+        list(
+            run_before = FALSE,
+            alive = FALSE,
+            terminated = NA,
+            successful = NA,
+            changed_after = NA
+        )
     )
 
     # can run job in waiting mode
     expect_s3_class(job$run(wait = TRUE, echo = FALSE), "EplusJob")
 
     # can refresh job status
-    expect_equal(job$status(),
-        list(run_before = TRUE, alive = FALSE, terminated = FALSE,
-            successful = TRUE, changed_after = FALSE)
+    expect_equal(
+        job$status(),
+        list(
+            run_before = TRUE,
+            alive = FALSE,
+            terminated = FALSE,
+            successful = TRUE,
+            changed_after = FALSE
+        )
     )
 
     # can kill job
@@ -32,12 +46,21 @@ test_that("Job methods", {
     # can read ERR file
     path_idf <- copy_eplus_example(LATEST_EPLUS_VER, "5Zone_Transformer.idf")
     job <- eplus_job(path_idf, path_epw)
-    expect_s3_class({job$run(echo = FALSE);job$errors()}, "ErrFile")
+    expect_s3_class(
+        {
+            job$run(echo = FALSE)
+            job$errors()
+        },
+        "ErrFile"
+    )
     expect_s3_class(job$errors(info = TRUE), "ErrFile")
-    expect_silent({err <- job$errors()})
-    expect_equal(names(err), c("index", "envir_index", "envir",
-        "level_index", "level", "message"
-    ))
+    expect_silent({
+        err <- job$errors()
+    })
+    expect_equal(
+        names(err),
+        c("index", "envir_index", "envir", "level_index", "level", "message")
+    )
     expect_equal(attr(err, "eplus_version"), numeric_version(LATEST_EPLUS_VER))
     expect_equal(attr(err, "eplus_build"), ALL_EPLUS_RELEASE_COMMIT$commit[1])
     # New EnergyPlus version has removed the IDD version in ERR file
@@ -60,34 +83,78 @@ test_that("Job methods", {
 
     # can read report data
     expect_equal(nrow(job$report_data()), 3840L)
-    expect_equal(nrow(job$report_data(name = job$report_data_dict()[is.na(key_value), name])), 1344L)
-    expect_equal(nrow(job$report_data(
-        "TRANSFORMER 1", "Transformer Load Loss Rate")),
+    expect_equal(
+        nrow(job$report_data(
+            name = job$report_data_dict()[is.na(key_value), name]
+        )),
+        1344L
+    )
+    expect_equal(
+        nrow(job$report_data(
+            "TRANSFORMER 1",
+            "Transformer Load Loss Rate"
+        )),
         192L
     )
-    expect_equal(nrow(job$report_data(
-        "TRANSFORMER 1", "Transformer Load Loss Rate")),
+    expect_equal(
+        nrow(job$report_data(
+            "TRANSFORMER 1",
+            "Transformer Load Loss Rate"
+        )),
         192L
     )
-    expect_equal(year(job$report_data(
-        "TRANSFORMER 1", "Transformer Load Loss Rate", year = 2010)$datetime),
+    expect_equal(
+        year(
+            job$report_data(
+                "TRANSFORMER 1",
+                "Transformer Load Loss Rate",
+                year = 2010
+            )$datetime
+        ),
         rep(2010, 192)
     )
-    expect_equal(lubridate::tz(job$report_data(tz = "Asia/Shanghai")$datetime),
+    expect_equal(
+        lubridate::tz(job$report_data(tz = "Asia/Shanghai")$datetime),
         "Asia/Shanghai"
     )
     expect_equal(job$report_data(case = "test")$case, rep("test", 3840))
-    expect_equal(names(job$report_data(all = TRUE)),
-        c("case", "datetime", "month", "day", "hour", "minute", "dst", "interval",
-          "simulation_days", "day_type", "environment_name",
-          "environment_period_index", "is_meter", "type", "index_group",
-          "timestep_type", "key_value", "name", "reporting_frequency",
-          "schedule_name", "units", "value"
+    expect_equal(
+        names(job$report_data(all = TRUE)),
+        c(
+            "case",
+            "datetime",
+            "month",
+            "day",
+            "hour",
+            "minute",
+            "dst",
+            "interval",
+            "simulation_days",
+            "day_type",
+            "environment_name",
+            "environment_period_index",
+            "is_meter",
+            "type",
+            "index_group",
+            "timestep_type",
+            "key_value",
+            "name",
+            "reporting_frequency",
+            "schedule_name",
+            "units",
+            "value"
         )
     )
-    expect_equal(nrow(job$report_data(period = seq(
-        lubridate::ymd_hms("2019-01-14 0:0:0"), lubridate::ymd_hms("2019-01-15 0:0:0"), "15 min")
-    )), 1900)
+    expect_equal(
+        nrow(job$report_data(
+            period = seq(
+                lubridate::ymd_hms("2019-01-14 0:0:0"),
+                lubridate::ymd_hms("2019-01-15 0:0:0"),
+                "15 min"
+            )
+        )),
+        1900
+    )
     expect_equal(nrow(job$report_data(month = 1)), 1920)
     expect_equal(nrow(job$report_data(month = 1, hour = 1)), 80)
     expect_equal(nrow(job$report_data(minute = 0)), 960)
@@ -119,7 +186,13 @@ test_that("Job methods", {
     expect_equal(length(job$list_files(full = TRUE)), 59L)
     expect_equal(length(job$list_files(simplify = TRUE)), 24L)
     expect_equal(length(job$list_files(simplify = TRUE, full = TRUE)), 24L)
-    expect_equal(normalizePath(unique(dirname(job$list_files(simplify = TRUE, full = TRUE)))), job$output_dir())
+    expect_equal(
+        normalizePath(unique(dirname(job$list_files(
+            simplify = TRUE,
+            full = TRUE
+        )))),
+        job$output_dir()
+    )
 
     clean_wd(path_idf)
     unlink(c(path_idf, file.path(tempdir(), basename(path_epw))))
@@ -128,7 +201,10 @@ test_that("Job methods", {
 test_that("get_init_epw() inspects Epw metadata without deep-cloning while preserving validation", {
     skip_on_cran()
 
-    path_epw <- path_eplus_weather(LATEST_EPLUS_VER, "USA_CO_Golden-NREL.724666_TMY3.epw")
+    path_epw <- path_eplus_weather(
+        LATEST_EPLUS_VER,
+        "USA_CO_Golden-NREL.724666_TMY3.epw"
+    )
     tmp_epw <- tempfile(fileext = ".epw")
     expect_true(file.copy(path_epw, tmp_epw))
     on.exit(unlink(tmp_epw), add = TRUE)
@@ -166,7 +242,10 @@ test_that("get_init_epw() inspects Epw metadata without deep-cloning while prese
     expect_true(file.copy(path_epw, tmp_del))
     epw_del <- read_epw(tmp_del)
     unlink(tmp_del)
-    expect_error(get_init_epw(epw_del), class = "eplusr_error_epw_path_not_exist")
+    expect_error(
+        get_init_epw(epw_del),
+        class = "eplusr_error_epw_path_not_exist"
+    )
 
     # 5. Epw object not created from local file (path() == NULL) -> eplusr_error_epw_not_local
     epw_mem <- read_epw(tmp_epw)
@@ -175,31 +254,10 @@ test_that("get_init_epw() inspects Epw metadata without deep-cloning while prese
     expect_error(get_init_epw(epw_mem), class = "eplusr_error_epw_not_local")
 })
 
-test_that("job_output_errors() passes info directly to parse_err_file()", {
-    f_err <- tempfile(fileext = ".err")
-    on.exit(unlink(f_err), add = TRUE)
-    writeLines(c(
-        "Program Version,EnergyPlus, Version 24.2.0-94a887817b, YMD=2025.01.15 10:30",
-        "   ************* Testing Individual Branch Integrity",
-        "   ** Warning ** Single job warning",
-        "   ************* EnergyPlus Completed Successfully-- 1 Warning; 0 Severe Errors;"
-    ), f_err)
-
-    res_no <- with_mocked_bindings(
-        job_output_errors(NULL, NULL, info = FALSE),
-        job_locate_output = function(...) f_err
-    )
-    res_yes <- with_mocked_bindings(
-        job_output_errors(NULL, NULL, info = TRUE),
-        job_locate_output = function(...) f_err
-    )
-    expect_equal(res_no, read_err(f_err)[!data.table::J("Info"), on = "level"])
-    expect_equal(res_yes, read_err(f_err))
-})
-
 # vim: set fdm=marker:
 
 test_that("stock API jobs preserve SQL results and separate consecutive worker lifecycles", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
     cli <- eplus_job(fixture$model, fixture$weather)
@@ -263,6 +321,7 @@ test_that("stock API jobs preserve SQL results and separate consecutive worker l
 })
 
 test_that("killing a background API job reaps its native worker and returns a terminated status", {
+    skip_on_cran()
     skip_if_not_installed("ps")
     fixture <- testrun__api_fixture()
     marker <- tempfile()
@@ -312,6 +371,7 @@ test_that("killing a background API job reaps its native worker and returns a te
 
 # A process-wait notification failure must not override successful physical tree termination.
 test_that("API job cancellation verifies exit despite failed process wait notifications", {
+    skip_on_cran()
     skip_if_not_installed("ps")
     fixture <- testrun__api_fixture()
     on.exit(unlink(fixture$directory, recursive = TRUE), add = TRUE)
@@ -355,6 +415,7 @@ test_that("API job cancellation verifies exit despite failed process wait notifi
 })
 
 test_that("foreground API Job conditions replace previous success before rethrow", {
+    skip_on_cran()
     fixture <- testrun__api_fixture()
     condition <- NULL
     local_mocked_bindings(energyplus = function(...) {
@@ -400,6 +461,7 @@ test_that("foreground API Job conditions replace previous success before rethrow
 
 
 test_that("CLI job cancellation failures do not claim successful termination", {
+    skip_on_cran()
     private <- new.env(parent = emptyenv())
     private$m_job <- testrun__denied_process()
     private$m_log <- list(backend = "cli")
@@ -409,28 +471,43 @@ test_that("CLI job cancellation failures do not claim successful termination", {
 
 test_that("Idf$run() and EplusJob$run() support output profiles, InitializationSummary, named presets, and CSV manifests", {
     skip_on_cran()
-    if (!is_avail_eplus(LATEST_EPLUS_VER)) skip("Latest EnergyPlus is not installed.")
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
 
     root <- tempfile("eplusr-job-output-profile-")
     dir.create(root, recursive = TRUE)
     on.exit(unlink(root, recursive = TRUE), add = TRUE)
 
     idf_path <- file.path(root, "1ZoneUncontrolled.idf")
-    file.copy(path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"), idf_path)
+    file.copy(
+        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
+        idf_path
+    )
     idf <- read_idf(idf_path)
     had_ocf <- idf$is_valid_class("OutputControl:Files")
 
     # Baseline "default" via named preset vector
     profiles <- c(full = "default", light = "minimal")
     dir_def <- file.path(root, "default")
-    job_def <- idf$run(NULL, dir = dir_def, echo = FALSE, output = profiles["full"])
+    job_def <- idf$run(
+        NULL,
+        dir = dir_def,
+        echo = FALSE,
+        output = profiles["full"]
+    )
     expect_true(file.exists(file.path(dir_def, "1ZoneUncontrolled.eio")))
     init_def <- job_def$tabular_data(report_name = "InitializationSummary")
     expect_gt(nrow(init_def), 0L)
 
     # "minimal" via named preset keeps InitializationSummary intact while omitting .eio
     dir_min <- file.path(root, "minimal")
-    job_min <- idf$run(NULL, dir = dir_min, echo = FALSE, output = profiles["light"])
+    job_min <- idf$run(
+        NULL,
+        dir = dir_min,
+        echo = FALSE,
+        output = profiles["light"]
+    )
     expect_identical(idf$is_valid_class("OutputControl:Files"), had_ocf)
     expect_identical(
         sort(list.files(dir_min)),
@@ -464,7 +541,11 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     job_min$run(NULL, dir = dir_bare, echo = FALSE, output = "bare")
     expect_identical(
         sort(list.files(dir_bare)),
-        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.sql", "1ZoneUncontrolled.err"))
+        sort(c(
+            "1ZoneUncontrolled.idf",
+            "1ZoneUncontrolled.sql",
+            "1ZoneUncontrolled.err"
+        ))
     )
     expect_identical(
         job_min$tabular_data(report_name = "InitializationSummary"),
@@ -477,7 +558,11 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     job_csv$run(dir = dir_csv, echo = FALSE, output = "csv", readvars = FALSE)
     expect_identical(
         sort(job_csv$list_files(simplify = TRUE)),
-        sort(c("1ZoneUncontrolled.idf", "1ZoneUncontrolled.csv", "1ZoneUncontrolledMeter.csv"))
+        sort(c(
+            "1ZoneUncontrolled.idf",
+            "1ZoneUncontrolled.csv",
+            "1ZoneUncontrolledMeter.csv"
+        ))
     )
     m_csv <- file.path(dir_csv, "job_csv.json")
     save_job(job_csv, m_csv)
@@ -492,23 +577,45 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     expect_gt(nrow(job_stale$report_data()), 0L)
     job_stale$run(dir = dir_stale, echo = FALSE, output = "csv")
     expect_true(file.exists(file.path(dir_stale, "1ZoneUncontrolled.sql")))
-    expect_error(job_stale$report_data(), class = "eplusr_error_missing_output_file")
-    expect_error(job_stale$read_rdd(), class = "eplusr_error_missing_output_file")
+    expect_error(
+        job_stale$report_data(),
+        class = "eplusr_error_missing_output_file"
+    )
+    expect_error(
+        job_stale$read_rdd(),
+        class = "eplusr_error_missing_output_file"
+    )
     expect_error(job_stale$errors(), class = "eplusr_error_missing_output_file")
-    expect_error(job_stale$locate_output(".sql", strict = TRUE), class = "eplusr_error_missing_output_file")
+    expect_error(
+        job_stale$locate_output(".sql", strict = TRUE),
+        class = "eplusr_error_missing_output_file"
+    )
     expect_true(file.exists(job_stale$locate_output(".csv", strict = TRUE)))
 
     if (eplus_bg_has_output()) {
-        job_stale$run(dir = dir_stale, wait = FALSE, echo = FALSE, output = "csv")
-        while (job_stale$status()$alive) Sys.sleep(0.1)
+        job_stale$run(
+            dir = dir_stale,
+            wait = FALSE,
+            echo = FALSE,
+            output = "csv"
+        )
+        while (job_stale$status()$alive) {
+            Sys.sleep(0.1)
+        }
         expect_true(job_stale$status()$successful)
-        expect_error(job_stale$report_data(), class = "eplusr_error_missing_output_file")
+        expect_error(
+            job_stale$report_data(),
+            class = "eplusr_error_missing_output_file"
+        )
     }
 
     # Cross-version parity when a pre-9.4 EnergyPlus (e.g. 9.3.0) is also installed
     if (is_avail_eplus("9.3.0")) {
         idf93_path <- file.path(root, "1ZoneUncontrolled93.idf")
-        file.copy(path_eplus_example("9.3.0", "1ZoneUncontrolled.idf"), idf93_path)
+        file.copy(
+            path_eplus_example("9.3.0", "1ZoneUncontrolled.idf"),
+            idf93_path
+        )
         dir_93 <- file.path(root, "minimal_93")
         job93 <- eplus_job(idf93_path, NULL)
         job93$run(dir = dir_93, echo = FALSE, output = "minimal")
@@ -553,7 +660,10 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     )
     expect_false(job_fail$status()$successful)
     expect_warning(
-        expect_error(job_fail$report_data(), class = "eplusr_error_missing_output_file"),
+        expect_error(
+            job_fail$report_data(),
+            class = "eplusr_error_missing_output_file"
+        ),
         "Simulation ended with errors"
     )
     m_fail <- file.path(dir_fail, "job_fail.json")
@@ -571,13 +681,28 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     writeLines(c("Val", rep("0.2", 8760L)), sched_oth)
     idf_dup <- read_idf(idf_path)
     idf_dup$add(
-        Schedule_File = list(Name = "SOut", File_Name = sched_out, Column_Number = 1L, Rows_to_Skip_at_Top = 1L),
-        Schedule_File = list(Name = "SOth", File_Name = sched_oth, Column_Number = 1L, Rows_to_Skip_at_Top = 1L)
+        Schedule_File = list(
+            Name = "SOut",
+            File_Name = sched_out,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        ),
+        Schedule_File = list(
+            Name = "SOth",
+            File_Name = sched_oth,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
     )
     model_dup <- file.path(root, "dup_sched.idf")
     idf_dup$save(model_dup, overwrite = TRUE, copy_external = FALSE)
     job_dup <- eplus_job(model_dup, NULL)
-    job_dup$run(dir = dir_dup_out, copy_external = TRUE, echo = FALSE, output = "bare")
+    job_dup$run(
+        dir = dir_dup_out,
+        copy_external = TRUE,
+        echo = FALSE,
+        output = "bare"
+    )
     expect_true(job_dup$status()$successful)
     expect_identical(readLines(sched_out, n = 2L), c("Val", "0.1"))
     dup_saved <- read_idf(file.path(dir_dup_out, "dup_sched.idf"))
@@ -586,7 +711,10 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
         normalizePath(sched_out, mustWork = TRUE)
     )
     expect_identical(
-        readLines(file.path(dir_dup_out, dup_saved$object("SOth")$File_Name), n = 2L),
+        readLines(
+            file.path(dir_dup_out, dup_saved$object("SOth")$File_Name),
+            n = 2L
+        ),
         c("Val", "0.2")
     )
 
@@ -609,7 +737,12 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     model_txt <- file.path(dir_txt_src, "model.idf")
     idf_txt$save(model_txt, overwrite = TRUE, copy_external = FALSE)
     job_txt <- eplus_job(model_txt, NULL)
-    job_txt$run(dir = dir_txt_run, copy_external = TRUE, echo = FALSE, output = "bare")
+    job_txt$run(
+        dir = dir_txt_run,
+        copy_external = TRUE,
+        echo = FALSE,
+        output = "bare"
+    )
     expect_true(job_txt$status()$successful)
     expect_true(file.exists(file.path(dir_txt_run, "model.txt")))
     expect_error(

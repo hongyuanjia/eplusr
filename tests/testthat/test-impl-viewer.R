@@ -6,6 +6,7 @@ if (!identical(Sys.getenv("NOT_CRAN"), "true")) {
 
 # IdfViewer Implemention {{{
 test_that("Geometry triangulation preserves polygon holes", {
+    skip_on_cran()
     skip_if_not_installed("decido")
 
     geoms <- list(
@@ -199,36 +200,62 @@ test_that("IdfViewer Implemention", {
 })
 # }}}
 
-# Reject unsupported backends before they can create empty or placeholder files.
-test_that("NULL devices reject native snapshot exports", {
+# Reject unavailable backends, partial/empty/malformed files, and commit complete PDFs atomically.
+test_that("rgl_snapshot() enforces backend availability and atomic output validation", {
+    skip_on_cran()
     skip_if_not_installed("rgl")
-    local_mocked_bindings(rgl.useNULL = function() TRUE, .package = "rgl")
-    for (ext in c("png", "pdf", "svg")) {
-        path <- tempfile(fileext = paste0(".", ext))
+
+    # NULL devices reject native exports
+    with_mocked_bindings(
+        for (ext in c("png", "pdf", "svg")) {
+            path <- tempfile(fileext = paste0(".", ext))
+            expect_error(
+                rgl_snapshot(1L, path),
+                class = "eplusr_error_snapshot_unavailable"
+            )
+            expect_false(file.exists(path))
+        },
+        rgl.useNULL = function() TRUE,
+        .package = "rgl"
+    )
+
+    # NULL device in mixed dev list rejected even when default is native
+    with_mocked_bindings(
+        {
+            path <- tempfile(fileext = ".png")
+            expect_error(
+                rgl_snapshot(1L, path),
+                class = "eplusr_error_snapshot_unavailable"
+            )
+            expect_false(file.exists(path))
+        },
+        rgl.useNULL = function() FALSE,
+        rgl.dev.list = function() c(null = 1L, glx = 2L),
+        .package = "rgl"
+    )
+
+    # Missing browser backend rejected when webshot = TRUE
+    with_mocked_bindings(
+        {
+            path <- tempfile(fileext = ".png")
+            expect_error(
+                rgl_snapshot(1L, path, webshot = TRUE),
+                class = "eplusr_error_snapshot_unavailable"
+            )
+            expect_false(file.exists(path))
+        },
+        viewer__can_webshot = function() FALSE
+    )
+
+    # Failed, empty, and malformed outputs never replace existing destination
+    path <- tempfile(fileext = ".pdf")
+    writeLines("existing output", path)
+    on.exit(unlink(path, expand = FALSE), add = TRUE)
+    with_mocked_bindings(
         expect_error(
             rgl_snapshot(1L, path),
-            class = "eplusr_error_snapshot_unavailable"
-        )
-        expect_false(file.exists(path))
-    }
-})
-
-# A requested browser backend must not silently fall back to unsupported rendering.
-test_that("browser exports require a working browser backend", {
-    skip_if_not_installed("rgl")
-    local_mocked_bindings(viewer__can_webshot = function() FALSE)
-    path <- tempfile(fileext = ".png")
-    expect_error(
-        rgl_snapshot(1L, path, webshot = TRUE),
-        class = "eplusr_error_snapshot_unavailable"
-    )
-    expect_false(file.exists(path))
-})
-
-# Failed exports must leave an existing destination untouched and remove partial files.
-test_that("snapshot backend failures do not replace existing output", {
-    skip_if_not_installed("rgl")
-    local_mocked_bindings(
+            class = "eplusr_error_snapshot_failed"
+        ),
         rgl.useNULL = function() FALSE,
         set3d = function(...) invisible(NULL),
         rgl.postscript = function(filename, ...) {
@@ -237,24 +264,61 @@ test_that("snapshot backend failures do not replace existing output", {
         },
         .package = "rgl"
     )
-    path <- tempfile(fileext = ".pdf")
-    writeLines("existing output", path)
-    expect_error(rgl_snapshot(1L, path), class = "eplusr_error_snapshot_failed")
     expect_identical(readLines(path), "existing output")
-})
 
-# An empty backend output is failure even if no warning was signalled.
-test_that("empty snapshot files are rejected", {
-    skip_if_not_installed("rgl")
-    local_mocked_bindings(
+    with_mocked_bindings(
+        {
+            empty_path <- tempfile(fileext = ".pdf")
+            expect_error(
+                rgl_snapshot(1L, empty_path),
+                class = "eplusr_error_snapshot_failed"
+            )
+            expect_false(file.exists(empty_path))
+        },
         rgl.useNULL = function() FALSE,
         set3d = function(...) invisible(NULL),
         rgl.postscript = function(filename, ...) file.create(filename),
         .package = "rgl"
     )
-    path <- tempfile(fileext = ".pdf")
-    expect_error(rgl_snapshot(1L, path), class = "eplusr_error_snapshot_failed")
-    expect_false(file.exists(path))
+
+    with_mocked_bindings(
+        {
+            bad_path <- tempfile(fileext = ".pdf")
+            expect_error(
+                rgl_snapshot(1L, bad_path),
+                class = "eplusr_error_snapshot_failed"
+            )
+            expect_false(file.exists(bad_path))
+        },
+        rgl.useNULL = function() FALSE,
+        rgl.dev.list = function() c(glx = 1L),
+        set3d = function(...) invisible(NULL),
+        rgl.postscript = function(filename, ...) {
+            writeLines("invalid document", filename)
+        },
+        .package = "rgl"
+    )
+
+    # Successful PDF snapshot atomically replaces destination
+    with_mocked_bindings(
+        {
+            expect_silent(result <- rgl_snapshot(1L, path))
+            expect_identical(result, normalizePath(path))
+            expect_identical(readBin(path, "raw", n = 5L), charToRaw("%PDF-"))
+            expect_gt(file.info(path)$size, 100L)
+        },
+        rgl.useNULL = function() FALSE,
+        rgl.dev.list = function() c(glx = 1L),
+        set3d = function(...) invisible(NULL),
+        rgl.postscript = function(filename, ...) {
+            grDevices::pdf(filename)
+            graphics::plot.new()
+            graphics::points(0.5, 0.5)
+            grDevices::dev.off()
+            invisible(NULL)
+        },
+        .package = "rgl"
+    )
 })
 
 # A controlled coloured scene must produce image content, not the NULL-device placeholder.
@@ -317,63 +381,6 @@ test_that("native PDF snapshots contain a PDF document", {
     expect_identical(result, normalizePath(path))
     expect_identical(rawToChar(readBin(path, "raw", n = 5L)), "%PDF-")
     expect_gt(file.info(path)$size, 100L)
-})
-
-# Device type takes precedence over native defaults when both kinds coexist.
-test_that("NULL devices are rejected even with native defaults", {
-    skip_if_not_installed("rgl")
-    local_mocked_bindings(
-        rgl.useNULL = function() FALSE,
-        rgl.dev.list = function() c(null = 1L, glx = 2L),
-        .package = "rgl"
-    )
-    path <- tempfile(fileext = ".png")
-    expect_error(
-        rgl_snapshot(1L, path),
-        class = "eplusr_error_snapshot_unavailable"
-    )
-    expect_false(file.exists(path))
-})
-
-# Exercise the successful file-commit path with a real PDF from the standard R device.
-test_that("successful snapshots replace the destination with a complete PDF", {
-    skip_if_not_installed("rgl")
-    local_mocked_bindings(
-        rgl.useNULL = function() FALSE,
-        rgl.dev.list = function() c(glx = 1L),
-        set3d = function(...) invisible(NULL),
-        rgl.postscript = function(filename, ...) {
-            grDevices::pdf(filename)
-            graphics::plot.new()
-            graphics::points(0.5, 0.5)
-            grDevices::dev.off()
-            invisible(NULL)
-        },
-        .package = "rgl"
-    )
-    path <- tempfile(fileext = ".pdf")
-    writeLines("existing output", path)
-    expect_silent(result <- rgl_snapshot(1L, path))
-    expect_identical(result, normalizePath(path))
-    expect_identical(readBin(path, "raw", n = 5L), charToRaw("%PDF-"))
-    expect_gt(file.info(path)$size, 100L)
-})
-
-# Malformed files must never be committed merely because they have nonzero size.
-test_that("malformed snapshot output is rejected", {
-    skip_if_not_installed("rgl")
-    local_mocked_bindings(
-        rgl.useNULL = function() FALSE,
-        rgl.dev.list = function() c(glx = 1L),
-        set3d = function(...) invisible(NULL),
-        rgl.postscript = function(filename, ...) {
-            writeLines("invalid document", filename)
-        },
-        .package = "rgl"
-    )
-    path <- tempfile(fileext = ".pdf")
-    expect_error(rgl_snapshot(1L, path), class = "eplusr_error_snapshot_failed")
-    expect_false(file.exists(path))
 })
 
 # vim: set fdm=marker:

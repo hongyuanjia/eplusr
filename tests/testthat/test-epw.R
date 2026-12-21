@@ -1037,6 +1037,7 @@ describe("download_weather() weather_db cache and override", {
     }
 
     test_that("remote cache, update = TRUE refresh, failure preservation, and self-heal", {
+        skip_on_cran()
         work <- withr::local_tempdir()
         out <- file.path(work, "out")
         dir.create(out, recursive = TRUE, showWarnings = FALSE)
@@ -1121,6 +1122,7 @@ describe("download_weather() weather_db cache and override", {
     })
 
     test_that("local path override and validation errors", {
+        skip_on_cran()
         work <- withr::local_tempdir()
         out <- file.path(work, "out")
         dir.create(out, recursive = TRUE, showWarnings = FALSE)

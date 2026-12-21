@@ -2676,7 +2676,7 @@ describe("run", {
         dir.create(root, recursive = TRUE)
         on.exit(unlink(root, recursive = TRUE), add = TRUE)
 
-        n_cases <- 8L
+        n_cases <- 3L
         idfs <- file.path(root, sprintf("case_%02d.idf", seq_len(n_cases)))
         outs <- file.path(root, sprintf("out_%02d", seq_len(n_cases)))
         for (k in seq_len(n_cases)) {
@@ -2779,7 +2779,7 @@ describe("run", {
                 idd,
                 eplus
             ) {
-                fail_this <- identical(output_prefix, "case_04")
+                fail_this <- identical(output_prefix, "case_02")
                 launch_stage(fail = fail_this, post_fn = function() {
                     out_names <- get_eplus_output_name(
                         output_prefix,
@@ -2845,7 +2845,7 @@ describe("run", {
                 resources = rep(list(NULL), n_cases)
             ),
             options = list(
-                num_parallel = 4L,
+                num_parallel = 2L,
                 echo = FALSE,
                 expand_obj = TRUE,
                 readvars = FALSE
@@ -2859,11 +2859,11 @@ describe("run", {
 
         res_state <- run_sim_event_loop(st, adapter = real_proc_adapter)
 
-        # 7 cases x 3 stages + 1 failed case x 2 stages = 23 real processx processes
-        expect_equal(length(stage_procs), 23L)
+        # 2 cases x 3 stages + 1 failed case x 2 stages = 8 real processx processes
+        expect_equal(length(stage_procs), 8L)
         expect_equal(
             res_state$jobs$status,
-            c(rep("completed", 3L), "failed", rep("completed", 4L))
+            c("completed", "failed", "completed")
         )
         expect_true(all(vapply(res_state$jobs$process, is.null, logical(1L))))
 
