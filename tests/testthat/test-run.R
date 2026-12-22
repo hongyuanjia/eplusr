@@ -7274,6 +7274,7 @@ test_that("skip guards shared-dir outputs, all-skipped duplicate weather, intege
     expect_identical(readLines(skp_csv), "skipped-meter-var-content")
 
     # 4. Large all-skipped run_multi(wait = FALSE) completes fast without pipe deadlock
+    #    and cleans up temp stdout/stderr stream files when the process object is GC'd
     skip_on_cran()
     if (eplus_bg_has_formal("run_multi", "skip")) {
         n_big <- 1100L
@@ -7292,12 +7293,75 @@ test_that("skip guards shared-dir outputs, all-skipped duplicate weather, intege
                 echo = do_echo,
                 skip = rep.int(TRUE, n_big)
             )
-            on.exit(if (proc$is_alive()) proc$kill_tree(), add = TRUE)
+            on.exit(
+                if (exists("proc", inherits = FALSE) && proc$is_alive()) {
+                    proc$kill_tree()
+                },
+                add = TRUE
+            )
+            stream_files <- if (do_echo) {
+                c(proc$get_output_file(), proc$get_error_file())
+            } else {
+                character()
+            }
             proc$wait(15000)
             expect_false(proc$is_alive(), info = paste("echo =", do_echo))
             res_big <- proc$get_result()
             expect_identical(nrow(res_big), n_big)
             expect_true(all(res_big$status == "skipped"))
+            if (do_echo) {
+                expect_length(stream_files, 2L)
+                expect_true(any(file.exists(stream_files)))
+                rm(proc)
+                gc()
+                expect_false(any(file.exists(stream_files)))
+            }
+        }
+    }
+
+    # 5. Active run_multi() source symlink presents identical canonical identity to
+    #    both skip(case) and on_finish(case)
+    if (!is_windows() && is_avail_eplus(LATEST_EPLUS_VER)) {
+        sym_root <- file.path(root, "multi_src_sym")
+        out_sym <- file.path(sym_root, "out")
+        dir.create(out_sym, recursive = TRUE)
+        real_idf <- file.path(sym_root, "Real.idf")
+        alias_idf <- file.path(sym_root, "Alias.idf")
+        file.copy(
+            path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
+            real_idf
+        )
+        if (
+            isTRUE(tryCatch(
+                file.symlink(real_idf, alias_idf),
+                warning = function(w) FALSE,
+                error = function(e) FALSE
+            ))
+        ) {
+            skip_seen <- NULL
+            finish_seen <- NULL
+            res_sym <- run_multi(
+                model = alias_idf,
+                weather = NULL,
+                output_dir = out_sym,
+                echo = FALSE,
+                output = "bare",
+                skip = function(case) {
+                    skip_seen <<- case
+                    FALSE
+                },
+                on_finish = function(case) {
+                    finish_seen <<- case
+                }
+            )
+            real_norm <- normalizePath(real_idf, mustWork = TRUE)
+            expect_identical(skip_seen$idf, real_norm)
+            expect_identical(skip_seen$name, "Real")
+            expect_identical(skip_seen$output_prefix, "Real")
+            expect_identical(finish_seen$idf, real_norm)
+            expect_identical(finish_seen$name, "Real")
+            expect_identical(basename(finish_seen$files$err), "Real.err")
+            expect_identical(res_sym$idf, real_norm)
         }
     }
 })

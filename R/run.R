@@ -4996,6 +4996,14 @@ run_multi <- function(
     assert_character(output_dir, any.missing = FALSE, null.ok = TRUE)
     assert_character(weather, null.ok = TRUE)
     n_cases <- length(model)
+    # Normalize existing caller-supplied source model inputs before evaluating
+    # `skip(case)` so source symlinks present consistent canonical `idf`/`name`/
+    # `output_prefix` to both `skip` and `on_finish`; non-existent paths stay
+    # unresolved for skipped cases.
+    ex_model <- nzchar(model) & file.exists(model)
+    if (any(ex_model)) {
+        model[ex_model] <- normalizePath(model[ex_model], mustWork = TRUE)
+    }
     skip_dirs <- if (is.null(output_dir)) {
         dirname(model)
     } else {
@@ -5050,7 +5058,7 @@ run_multi <- function(
         # batches (e.g. 1,000+ skipped cases) never deadlock awaiting a reader.
         out_file <- if (isTRUE(echo)) tempfile("eplusr-multi-out-") else NULL
         err_file <- if (isTRUE(echo)) tempfile("eplusr-multi-err-") else NULL
-        callr::r_bg(
+        proc <- callr::r_bg(
             function(state) post_process_sim_state(run_sim_event_loop(state)),
             args = list(state = state),
             stdout = out_file,
@@ -5061,6 +5069,17 @@ run_multi <- function(
             supervise = backend == "api",
             env = run__callr_env(env)
         )
+        if (!is.null(out_file) || !is.null(err_file)) {
+            guard <- new.env(parent = emptyenv())
+            guard$files <- c(out_file, err_file)
+            reg.finalizer(
+                guard,
+                function(e) unlink(e$files, force = TRUE, expand = FALSE),
+                onexit = TRUE
+            )
+            attr(proc, ".eplusr_bg_stream_guard") <- guard
+        }
+        proc
     }
 }
 

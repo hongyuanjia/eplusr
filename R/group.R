@@ -1204,6 +1204,7 @@ epgroup_run_models <- function(
     } else {
         path_group <- file.path(output_dir, nms)
     }
+    path_group <- run__unresolved_path(path_group)
 
     # Evaluate `skip` once upfront in the caller process before directory
     # creation, model materialization, or background process spawning.
@@ -1245,8 +1246,9 @@ epgroup_run_models <- function(
     }
 
     # Capture any completed prior job (including a finished background r_process)
-    # before resetting `private$m_job` so skipped cases can reuse prior metadata.
-    prior_job <- if (any(skip_mask)) {
+    # before resetting `private$m_job` so skipped cases can reuse prior metadata
+    # and unreported background callback warnings are emitted once.
+    prior_job <- if (any(skip_mask) || inherits(private$m_job, "r_process")) {
         epgroup_collect_prior_job(self, private)
     } else {
         NULL
@@ -1266,6 +1268,20 @@ epgroup_run_models <- function(
             "duplicated_sim"
         )
     }
+
+    prior_results <- epgroup_match_prior_results(
+        prior_job = prior_job,
+        skip_mask = skip_mask,
+        models = path_group,
+        output_dirs = dirname(path_group)
+    )
+
+    protected_dests <- epgroup_skipped_output_paths(
+        models = path_group,
+        weathers = path_epw,
+        skip_mask = skip_mask,
+        prior_results = prior_results
+    )
 
     if (any(!skip_mask)) {
         uniq_dir <- unique(output_dir[!skip_mask])
@@ -1291,16 +1307,10 @@ epgroup_run_models <- function(
     materialized <- store$materialize_cases(
         path_group,
         copy_external = copy_external,
-        skip = skip_mask
+        skip = skip_mask,
+        protected_dests = protected_dests
     )
     path_group <- materialized$paths
-
-    prior_results <- epgroup_match_prior_results(
-        prior_job = prior_job,
-        skip_mask = skip_mask,
-        models = path_group,
-        output_dirs = dirname(path_group)
-    )
 
     # reset status and release any previous background stream files
     epgroup_cleanup_bg_streams(private)
@@ -1679,6 +1689,7 @@ epgroup_collect_prior_job <- function(self, private) {
             return(NULL)
         }
         proc$wait()
+        epgroup_read_bg_streams(private, cleanup = TRUE)
         res <- tryCatch(proc$get_result(), error = function(e) NULL)
         if (
             is.list(res) &&
@@ -1686,6 +1697,8 @@ epgroup_collect_prior_job <- function(self, private) {
                 inherits(res$jobs, "data.table") &&
                 nrow(res$jobs) > 0L
         ) {
+            private$m_job <- res
+            epgroup_emit_callback_warnings(res)
             return(res)
         }
         return(NULL)
@@ -1699,6 +1712,76 @@ epgroup_collect_prior_job <- function(self, private) {
         return(proc)
     }
     NULL
+}
+# }}}
+# epgroup_skipped_output_paths {{{
+epgroup_skipped_output_paths <- function(
+    models,
+    weathers,
+    skip_mask,
+    prior_results = NULL
+) {
+    if (!any(skip_mask) || !any(!skip_mask)) {
+        return(character())
+    }
+    dir_keys <- run__path_key(dirname(models))
+    active_dirs <- unique(dir_keys[!skip_mask])
+    skip_idx <- which(skip_mask)
+    shared_skip <- skip_idx[dir_keys[skip_idx] %chin% active_dirs]
+    if (!length(shared_skip)) {
+        return(character())
+    }
+
+    chunks <- vector("list", length(shared_skip))
+    for (k in seq_along(shared_skip)) {
+        i <- shared_skip[[k]]
+        out_dir <- dirname(models[[i]])
+        if (!dir.exists(out_dir)) {
+            next
+        }
+        prior <- if (!is.null(prior_results) && length(prior_results) >= i) {
+            prior_results[[i]]
+        } else {
+            NULL
+        }
+        res <- if (!is.null(prior) && is.list(prior$result)) {
+            prior$result
+        } else {
+            w_i <- if (!is.null(weathers) && length(weathers) >= i) {
+                weathers[[i]]
+            } else {
+                NA_character_
+            }
+            run__scan_skipped_result(
+                model = models[[i]],
+                weather = w_i,
+                output_dir = out_dir
+            )
+        }
+        if (is.list(res) && is.list(res$file) && length(res$file)) {
+            res_dir <- res$output_dir %||% out_dir
+            nms <- names(res$file)
+            keep_keys <- if (!is.null(nms)) {
+                nms[!(nms %chin% RUN__CASE_INPUT_FILE_KEYS)]
+            } else {
+                character()
+            }
+            if (length(keep_keys)) {
+                vals <- unlist(res$file[keep_keys], use.names = FALSE)
+                vals <- as.character(vals)
+                vals <- vals[!is.na(vals) & nzchar(vals)]
+                if (length(vals)) {
+                    full <- run__unresolved_path(file.path(res_dir, vals))
+                    ex <- file.exists(full)
+                    if (any(ex)) {
+                        chunks[[k]] <- full[ex]
+                    }
+                }
+            }
+        }
+    }
+    out <- unlist(chunks, use.names = FALSE)
+    if (length(out)) unique(out) else character()
 }
 # }}}
 # epgroup_match_prior_results {{{

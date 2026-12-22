@@ -1493,7 +1493,7 @@ job_json_result_run_paths <- function(private, kind) {
                 !is.na(f_idf) &&
                 nzchar(f_idf)
         ) {
-            res_idf <- normalizePath(file.path(od, f_idf), mustWork = FALSE)
+            res_idf <- job_json_norm_path(file.path(od, f_idf))
         }
         paths <- c(res_idf, rp)
         paths <- paths[!is.na(paths) & nzchar(paths)]
@@ -2009,7 +2009,7 @@ job_json_build_file_records <- function(
         if (any(need_dir)) {
             rp[need_dir] <- file.path(od[need_dir], rp[need_dir])
         }
-        resolved[v_idx] <- normalizePath(rp, mustWork = FALSE)
+        resolved[v_idx] <- job_json_norm_path(rp)
     }
 
     exists_vec <- logical(n)
@@ -2919,6 +2919,24 @@ job_json_relative_path <- function(target, b_split) {
     if (!length(rel_parts)) "." else paste(rel_parts, collapse = "/")
 }
 
+# Normalize existing directories directly (resolving OS aliases like /tmp ->
+# /private/tmp) while keeping file leaves unresolved so destination symlinks
+# preserve their intended identity across save_job() / read_job() round-trips.
+job_json_norm_path <- function(path) {
+    if (!length(path)) {
+        return(character())
+    }
+    is_dir <- dir.exists(path)
+    out <- character(length(path))
+    if (any(is_dir)) {
+        out[is_dir] <- normalizePath(path[is_dir], mustWork = FALSE)
+    }
+    if (any(!is_dir)) {
+        out[!is_dir] <- run__unresolved_path(path[!is_dir])
+    }
+    out
+}
+
 job_json_encode_path <- function(path, base, relative) {
     if (is.null(path)) {
         return(NULL)
@@ -2927,7 +2945,7 @@ job_json_encode_path <- function(path, base, relative) {
     out <- rep.int(NA_character_, length(path))
     ok <- !is.na(path)
     if (any(ok)) {
-        norm_p <- normalizePath(path[ok], mustWork = FALSE)
+        norm_p <- job_json_norm_path(path[ok])
         if (relative) {
             base_norm <- normalizePath(base, mustWork = FALSE)
             b_split <- job_json_split_path(base_norm)
@@ -2963,7 +2981,7 @@ job_json_decode_path <- function(path, base) {
         }
         path <- joined
     }
-    norm <- normalizePath(path, mustWork = FALSE)
+    norm <- job_json_norm_path(path)
     dot_re <- if (is_windows()) {
         "(^|[/\\\\])\\.\\.?([/\\\\]|$)"
     } else {

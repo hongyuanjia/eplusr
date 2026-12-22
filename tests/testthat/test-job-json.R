@@ -2602,3 +2602,67 @@ test_that("save_job() -> read_job() -> $run(skip = ...) continuation preserves m
         c("skipped", "completed")
     )
 })
+
+test_that("save_job() and read_job() preserve skipped destination symlink identity", {
+    skip_on_os("windows")
+
+    root <- tempfile("eplusr-json-sym-skip-")
+    out_dir <- file.path(root, "out")
+    ext_dir <- file.path(root, "external")
+    dir.create(out_dir, recursive = TRUE)
+    dir.create(ext_dir, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    base_idf <- empty_idf(LATEST_EPLUS_VER)
+    src_a <- file.path(root, "A.idf")
+    ext_target <- file.path(ext_dir, "AMeter.idf")
+    base_idf$save(src_a, overwrite = TRUE)
+    base_idf$save(ext_target, overwrite = TRUE)
+
+    link_idf <- file.path(out_dir, "A.idf")
+    if (
+        !isTRUE(tryCatch(
+            file.symlink(ext_target, link_idf),
+            warning = function(w) FALSE,
+            error = function(e) FALSE
+        ))
+    ) {
+        skip("Filesystem does not allow creating symlinks.")
+    }
+    writeLines(
+        "Program Version,EnergyPlus, Version 23.2.0-7636e6b3e9, YMD=2026.01.01 00:00,",
+        file.path(out_dir, "A.err")
+    )
+
+    grp <- group_job(src_a, NULL)
+    grp$run(dir = out_dir, separate = FALSE, echo = FALSE, skip = 1L)
+    st_before <- grp$status()$job_status
+    expect_identical(basename(st_before$idf), "A.idf")
+    expect_identical(
+        dirname(st_before$idf),
+        normalizePath(out_dir, mustWork = TRUE)
+    )
+
+    for (rel in c(FALSE, TRUE)) {
+        manifest <- file.path(
+            root,
+            sprintf("sym_skip_%s.json", if (rel) "rel" else "abs")
+        )
+        expect_silent(save_job(
+            grp,
+            manifest,
+            relative = rel,
+            snapshot = TRUE,
+            hash = TRUE
+        ))
+        restored <- expect_silent(
+            read_job(manifest, validate = TRUE, verify = "error")
+        )
+        st_after <- restored$status()$job_status
+        expect_identical(st_after$idf, st_before$idf)
+        expect_identical(basename(st_after$idf), "A.idf")
+        files_after <- restored$list_files(1L, simplify = FALSE)
+        expect_identical(unlist(files_after[type == "err", file]), "A.err")
+        expect_identical(unlist(files_after[type == "idf", file]), "A.idf")
+    }
+})

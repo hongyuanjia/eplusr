@@ -558,16 +558,52 @@ run__assert_safe_copy <- function(from, to, label = "file") {
 
     if (length(to_keys) > 1L && anyDuplicated(to_keys)) {
         first_idx <- collapse::fmatch(to_keys, to_keys)
-        bad <- which(from_keys != from_keys[first_idx])
-        if (length(bad)) {
-            abort(
-                sprintf(
-                    "Conflicting %s file(s) map to the same destination %s.",
-                    label,
-                    collapse_chr(unique(basename(to[bad])))
-                ),
-                "output_file_collision"
-            )
+        cand_bad <- which(from_keys != from_keys[first_idx])
+        if (length(cand_bad)) {
+            bad_keys <- unique(to_keys[cand_bad])
+            conflict_names <- character(length(bad_keys))
+            n_conf <- 0L
+            for (bk in bad_keys) {
+                g <- collapse::whichv(to_keys, bk)
+                is_self <- from_keys[g] == to_keys[g]
+                non_self <- g[!is_self]
+                self_idx <- g[is_self]
+                # Permit an existing destination sentinel (from == to) to
+                # coexist with a single external source only when both files
+                # have identical bytes; distinct external sources always fail.
+                is_conflict <- if (!length(self_idx)) {
+                    TRUE
+                } else if (length(unique(from_keys[non_self])) > 1L) {
+                    TRUE
+                } else if (length(non_self) >= 1L) {
+                    s_path <- from_norm[[non_self[[1L]]]]
+                    d_path <- from_norm[[self_idx[[1L]]]]
+                    info <- file.info(c(s_path, d_path))
+                    same_bytes <- !anyNA(info$size) &&
+                        identical(info$size[[1L]], info$size[[2L]]) &&
+                        {
+                            h <- unname(tools::md5sum(c(s_path, d_path)))
+                            !anyNA(h) && identical(h[[1L]], h[[2L]])
+                        }
+                    !same_bytes
+                } else {
+                    FALSE
+                }
+                if (is_conflict) {
+                    n_conf <- n_conf + 1L
+                    conflict_names[[n_conf]] <- basename(to[[g[[1L]]]])
+                }
+            }
+            if (n_conf > 0L) {
+                abort(
+                    sprintf(
+                        "Conflicting %s file(s) map to the same destination %s.",
+                        label,
+                        collapse_chr(unique(conflict_names[seq_len(n_conf)]))
+                    ),
+                    "output_file_collision"
+                )
+            }
         }
     }
 

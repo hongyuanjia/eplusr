@@ -1598,6 +1598,87 @@ test_that("EplusGroupJob$run() supports skip forms, materialization bypass, prio
         expect_gt(nrow(grp_bg2$report_data(1L)), 0L)
         expect_gt(nrow(grp_bg2$report_data(2L)), 0L)
 
+        # Direct background continuation without prior $status() emits unreported
+        # callback_error warnings once from the finished background run
+        bg_dir_cb <- file.path(root, "bg_skip_cb_direct")
+        bg_cb_done <- file.path(root, "bg_cb_done.txt")
+        grp_bg_cb <- group_job(c(m1, m2), NULL)
+        grp_bg_cb$run(
+            dir = bg_dir_cb,
+            separate = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            output = "bare",
+            on_finish = local({
+                marker <- bg_cb_done
+                function(case) {
+                    writeLines(case$status, marker)
+                    stop("bg direct continuation boom")
+                }
+            }),
+            skip = 2L
+        )
+        on.exit(if (grp_bg_cb$status()$alive) grp_bg_cb$kill(), add = TRUE)
+        deadline <- Sys.time() + 60
+        while (!file.exists(bg_cb_done) && Sys.time() < deadline) {
+            Sys.sleep(0.2)
+        }
+        expect_true(file.exists(bg_cb_done))
+        cb_warns <- character()
+        cb_classes <- list()
+        run_done <- FALSE
+        retry_deadline <- Sys.time() + 30
+        while (!run_done) {
+            run_done <- tryCatch(
+                withCallingHandlers(
+                    {
+                        grp_bg_cb$run(
+                            dir = bg_dir_cb,
+                            separate = TRUE,
+                            wait = TRUE,
+                            echo = FALSE,
+                            output = "bare",
+                            skip = 1L
+                        )
+                        TRUE
+                    },
+                    warning = function(w) {
+                        cb_warns <<- c(cb_warns, conditionMessage(w))
+                        cb_classes[[length(cb_classes) + 1L]] <<- class(w)
+                        invokeRestart("muffleWarning")
+                    }
+                ),
+                error = function(e) {
+                    if (
+                        grepl(
+                            "still running",
+                            conditionMessage(e),
+                            fixed = TRUE
+                        ) &&
+                            Sys.time() < retry_deadline
+                    ) {
+                        Sys.sleep(0.2)
+                        FALSE
+                    } else {
+                        stop(e)
+                    }
+                }
+            )
+        }
+        expect_true(any(vlapply(
+            cb_classes,
+            function(cl) "eplusr_warning_on_finish_error" %in% cl
+        )))
+        expect_true(any(grepl(
+            "bg direct continuation boom",
+            cb_warns,
+            fixed = TRUE
+        )))
+        # Subsequent status reflects the new run cleanly without re-emitting the old warning
+        st_bg_cb <- expect_no_warning(grp_bg_cb$status())
+        expect_true(st_bg_cb$successful)
+        expect_identical(st_bg_cb$job_status$status, c("skipped", "completed"))
+
         # All-skipped under wait = FALSE completes cleanly
         grp_all_bg <- group_job(c(m1, m2), NULL)
         grp_all_bg$run(
@@ -1743,6 +1824,75 @@ test_that("EplusGroupJob$run() protects skipped copy_external resources, destina
     )
     # Skipped case 2's sched.csv must remain untouched
     expect_identical(readLines(file.path(dir_shared, "sched.csv"))[[2L]], "0.2")
+
+    # 1b. Moving/deleting skipped case 2's original external dependency still protects
+    #     its existing sched.csv copy in dir_shared from a different active sched.csv
+    expect_true(unlink(sched2, expand = FALSE) == 0L)
+    expect_false(file.exists(sched2))
+    grp_ext_moved <- suppressWarnings(group_job(c(m_r1, m_r2), NULL))
+    expect_error(
+        grp_ext_moved$run(
+            dir = dir_shared,
+            separate = FALSE,
+            copy_external = TRUE,
+            echo = FALSE,
+            skip = 2L
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(file.path(dir_shared, "sched.csv"))[[2L]], "0.2")
+
+    # 1c. Active case external schedule B.csv must not overwrite skipped B.idf's
+    #     existing B.csv output during materialization under separate = FALSE
+    dir_out_prot <- file.path(root, "shared_out_prot")
+    dir_src_a <- file.path(root, "src_a")
+    dir.create(dir_out_prot)
+    dir.create(dir_src_a)
+    sched_b <- file.path(dir_src_a, "B.csv")
+    writeLines(c("Val", "0.9"), sched_b)
+    idf_act_a <- base_idf$clone()
+    idf_act_a$add(
+        Schedule_File = list(
+            Name = "SchedB",
+            File_Name = sched_b,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    m_act_a <- file.path(dir_src_a, "A.idf")
+    m_skp_b <- file.path(root, "B.idf")
+    idf_act_a$save(m_act_a, overwrite = TRUE, copy_external = FALSE)
+    base_idf$save(m_skp_b, overwrite = TRUE, copy_external = FALSE)
+    base_idf$save(
+        file.path(dir_out_prot, "B.idf"),
+        overwrite = TRUE,
+        copy_external = FALSE
+    )
+    out_b_csv <- file.path(dir_out_prot, "B.csv")
+    writeLines(
+        c("Date/Time,Zone Mean Air Temperature", "01/01  01:00:00,21.5"),
+        out_b_csv
+    )
+    writeLines(
+        "Program Version,EnergyPlus, Version 23.2.0-7636e6b3e9, YMD=2026.01.01 00:00,",
+        file.path(dir_out_prot, "B.err")
+    )
+    grp_out_prot <- group_job(c(m_act_a, m_skp_b), NULL)
+    expect_error(
+        grp_out_prot$run(
+            dir = dir_out_prot,
+            separate = FALSE,
+            copy_external = TRUE,
+            echo = FALSE,
+            skip = 2L
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(
+        readLines(out_b_csv),
+        c("Date/Time,Zone Mean Air Temperature", "01/01  01:00:00,21.5")
+    )
+    expect_false(file.exists(file.path(dir_out_prot, "A.idf")))
 
     # 2. Nested uncreated relative output_dir + weather input metadata consistency
     m_a <- file.path(root, "A.idf")
