@@ -18,7 +18,8 @@ EPMacro(
   output_prefix = NULL,
   wait = TRUE,
   echo = TRUE,
-  eplus = NULL
+  eplus = NULL,
+  env = NULL
 )
 
 ExpandObjects(
@@ -28,7 +29,8 @@ ExpandObjects(
   wait = TRUE,
   echo = TRUE,
   eplus = NULL,
-  idd = NULL
+  idd = NULL,
+  env = NULL
 )
 
 Basement(
@@ -39,7 +41,8 @@ Basement(
   wait = TRUE,
   echo = TRUE,
   eplus = NULL,
-  idd = NULL
+  idd = NULL,
+  env = NULL
 )
 
 Slab(
@@ -50,7 +53,8 @@ Slab(
   wait = TRUE,
   echo = TRUE,
   eplus = NULL,
-  idd = NULL
+  idd = NULL,
+  env = NULL
 )
 
 EnergyPlus(
@@ -65,7 +69,8 @@ EnergyPlus(
   design_day = FALSE,
   idd = NULL,
   eplus = NULL,
-  backend = "cli"
+  backend = "cli",
+  env = NULL
 )
 
 convertESOMTR(
@@ -75,7 +80,8 @@ convertESOMTR(
   rules = NULL,
   wait = TRUE,
   echo = TRUE,
-  eplus = NULL
+  eplus = NULL,
+  env = NULL
 )
 
 ReadVarsESO(
@@ -86,7 +92,8 @@ ReadVarsESO(
   max_col = NULL,
   wait = TRUE,
   echo = TRUE,
-  eplus = NULL
+  eplus = NULL,
+  env = NULL
 )
 
 HVAC_Diagram(
@@ -95,7 +102,8 @@ HVAC_Diagram(
   output_prefix = NULL,
   wait = TRUE,
   echo = TRUE,
-  eplus = NULL
+  eplus = NULL,
+  env = NULL
 )
 
 energyplus(
@@ -116,7 +124,8 @@ energyplus(
   eplus = NULL,
   resources = NULL,
   backend = "cli",
-  output = "default"
+  output = "default",
+  env = NULL
 )
 }
 \arguments{
@@ -144,6 +153,16 @@ post- processors. Default: \code{TRUE}.}
 An EnergyPlus version or a path of EnergyPlus installation directory. If
 \code{NULL}, the version of EnergyPlus to use is determined by the version of
 input \code{model}. Default: \code{NULL}.}
+
+\item{env}{[\code{character()} or \code{NULL}]\cr
+Optional named character vector of per-call environment variable overrides
+forwarded to spawned EnergyPlus CLI processes (including pre- and
+post-processors) and \code{callr} background or API workers (for example,
+\code{c(OMP_NUM_THREADS = "1")}). Overrides are merged on top of the inherited
+environment (preserving \code{PATH}, \code{R_LIBS}, and \verb{EPLUSR_*}); names must be
+non-missing, non-empty, and unique, \code{""} sets an empty value, and
+\code{NA_character_} unsets the variable in the spawned subprocess. Default:
+\code{NULL}.}
 
 \item{idd}{[\code{character(1)} or \code{NULL}]\cr
 The full path of EnergyPlus IDD (Input Data Dictionary). If \code{NULL},
@@ -253,8 +272,9 @@ complete). For non-default profiles, pre-existing files in \code{output_dir}
 are not speculatively cleaned before running; only requested outputs
 produced in the temporary simulation directory are moved into \code{output_dir}
 (overwriting matching non-protected outputs). Across all profiles,
-execution aborts before overwriting protected input models, weather files,
-\code{resources}, or IDF external file dependencies. Default: \code{"default"}.
+Across all profiles, execution aborts before overwriting protected input
+models, weather files, \code{resources}, or IDF external file dependencies.
+Default: \code{"default"}.
 }}
 }
 \value{

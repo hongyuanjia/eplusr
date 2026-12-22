@@ -3965,7 +3965,8 @@ idf$save(path = file.path(tempdir(), "test1.idf"), copy_external = TRUE)
   echo = wait,
   readvars = TRUE,
   backend = "cli",
-  output = "default"
+  output = "default",
+  env = NULL
 )}
     \if{html}{\out{</div>}}
   }
@@ -4033,8 +4034,15 @@ non-default profiles, pre-existing files in \code{dir} are not
 speculatively cleaned before running, only requested outputs
 produced in the temporary simulation directory are moved into \code{dir}
 (overwriting matching non-protected outputs), and execution aborts
-before overwriting protected input models, weather files, or
-external dependencies. Default: \code{"default"}.}
+execution aborts before overwriting protected input models, weather
+files, or external dependencies. Default: \code{"default"}.}
+      \item{\code{env}}{Optional named character vector of per-call environment
+variable overrides forwarded to spawned EnergyPlus CLI processes
+(including pre- and post-processors) and \code{callr} background or API
+workers (for example, \code{c(OMP_NUM_THREADS = "1")}). Merged over the
+inherited environment (preserving \code{PATH}, \code{R_LIBS}, and
+\verb{EPLUSR_*}); \code{NA_character_} unsets the variable in the subprocess.
+Default: \code{NULL}.}
     }
     \if{html}{\out{</div>}}
   }

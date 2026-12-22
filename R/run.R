@@ -2427,8 +2427,19 @@ HVAC_Diagram <- function(
 #'   are not speculatively cleaned before running; only requested outputs
 #'   produced in the temporary simulation directory are moved into `output_dir`
 #'   (overwriting matching non-protected outputs). Across all profiles,
-#'   execution aborts before overwriting protected input models, weather files,
-#'   `resources`, or IDF external file dependencies. Default: `"default"`.
+#'   Across all profiles, execution aborts before overwriting protected input
+#'   models, weather files, `resources`, or IDF external file dependencies.
+#'   Default: `"default"`.
+#'
+#' @param env \[`character()` or `NULL`\]\cr
+#'   Optional named character vector of per-call environment variable overrides
+#'   forwarded to spawned EnergyPlus CLI processes (including pre- and
+#'   post-processors) and `callr` background or API workers (for example,
+#'   `c(OMP_NUM_THREADS = "1")`). Overrides are merged on top of the inherited
+#'   environment (preserving `PATH`, `R_LIBS`, and `EPLUSR_*`); names must be
+#'   non-missing, non-empty, and unique, `""` sets an empty value, and
+#'   `NA_character_` unsets the variable in the spawned subprocess. Default:
+#'   `NULL`.
 #'
 #' @keywords internal
 #' @return
@@ -4675,6 +4686,59 @@ pre_job_inputs <- function(
 #'   non-protected outputs), and execution aborts before overwriting protected
 #'   input models, weather files, or external dependencies. Default: `"default"`.
 #'
+#' @param on_finish Only applicable to `run_multi()`. Optional per-case
+#'   completion hook (`NULL` or a `function(case)`). Invoked synchronously in
+#'   the event-loop process right after each case reaches a natural terminal
+#'   status (`"completed"`, `"failed"`, or `"stopped"`), before the next queued
+#'   case is scheduled; never called for `"skipped"`, `"terminated"`, or
+#'   `"cancelled"` cases. `case` is a plain named list with fields `index`,
+#'   `name` (filename stem of `idf`), `status`, `exit_status`, `idf`, `epw`,
+#'   `output_dir`, `files`, `version`, `energyplus`, `start_time`, `end_time`,
+#'   `stdout`, `stderr`, `backend`, plus `api` when `backend == "api"`.
+#'   `case$files` contains only that case's existing output files as full
+#'   normalized paths keyed identically to `EplusGroupJob$list_files()$type`
+#'   (excluding input `idf`, `epw`, `imf`, and `resource` files), so pruning
+#'   outputs inside `on_finish` cannot delete inputs or sibling cases' outputs.
+#'   On Windows, always pass `expand = FALSE` to `unlink()` (for example,
+#'   `unlink(case$files$sqlite, expand = FALSE)` or
+#'   `unlink(unlist(case$files), expand = FALSE)`) so paths containing brackets
+#'   are not glob-expanded. Return values are discarded by default to avoid
+#'   memory accumulation across large batches. Errors thrown inside `on_finish`
+#'   are isolated without aborting remaining cases: the simulation's `status`,
+#'   `exit_status`, and remaining disk files are preserved, a warning is
+#'   emitted, and the message is recorded in a trailing `callback_error` column
+#'   (present whenever `on_finish` is supplied). Immediately after `on_finish`
+#'   returns, `eplusr` resyncs the case's recorded file inventory against disk.
+#'   Supported for both `wait = TRUE` and `wait = FALSE`; when `wait = FALSE`,
+#'   the closure is validated and its lexical dependencies are frozen upfront
+#'   (following `mirai`-style constraints: use explicit `pkg::fn()` calls for
+#'   non-base packages and do not capture live connections, external pointers,
+#'   or EnergyPlus handles). Default: `NULL`.
+#'
+#' @param skip Only applicable to `run_multi()`. Optional explicit selector of
+#'   cases to skip before running: `NULL` (skip nothing), a logical vector of
+#'   length `length(model)` with no `NA`, an integer vector of 1-based case
+#'   indices, or a predicate `function(case)` returning a single non-`NA`
+#'   logical (`TRUE` to skip) given a lightweight pre-run list
+#'   `list(index, name, idf, epw, output_dir, output_prefix)`. Character case
+#'   names are not supported on `run_multi()` (use [EplusGroupJob] or
+#'   [ParametricJob] for named cases). `skip` is evaluated upfront in the
+#'   caller process before spawning background workers (`wait = FALSE`), so
+#'   predicates have no closure-serialization constraints. Skipped cases record
+#'   `status = "skipped"`, `exit_status = NA_integer_`, `start_time = NA`, and
+#'   `end_time = NA`, and do not trigger `on_finish`. Note that `eplusr` does
+#'   not perform implicit content-hash dependency invalidation; for automatic
+#'   content-hash DAG caching across models, weather, and R code, use the
+#'   `eplustar` package with `targets`. Default: `NULL`.
+#'
+#' @param env Optional named character vector of per-call environment variable
+#'   overrides forwarded to spawned EnergyPlus CLI processes (including pre-
+#'   and post-processors) and `callr` background or API workers (for example,
+#'   `c(OMP_NUM_THREADS = "1")`). Merged over the inherited environment
+#'   (preserving `PATH`, `R_LIBS`, and `EPLUSR_*`); names must be non-missing,
+#'   non-empty, and unique, `""` sets an empty value, and `NA_character_`
+#'   unsets the variable in the spawned subprocess. Default: `NULL`.
+#'
 #' @param expand_obj Whether to run ExpandObjects preprocessor before simulation.
 #'        Default: TRUE.
 #'
@@ -4750,10 +4814,13 @@ pre_job_inputs <- function(
 #'   | 13   | `backend`     | `character` | Resolved engine name, `"cli"` or `"api"`                         |
 #'
 #'   Both result forms also include API outcome metadata as `api` when the
-#'   API engine is selected.
+#'   API engine is selected. For `run_multi()`, a trailing `callback_error`
+#'   character column is also appended whenever `on_finish` is supplied
+#'   (`NA_character_` when the callback succeeded or was not invoked).
 #'
-#'   For column `status`, there are 5 possible values:
+#'   For column `status`, there are 6 possible values:
 #'   - `"completed"`: the simulation job is completed successfully
+#'   - `"skipped"`: the simulation job was explicitly skipped via `skip`
 #'   - `"stopped"`: the simulation was stopped early by an API callback/controller
 #'     with partial finalized outputs
 #'   - `"failed"`: the simulation job ended with error

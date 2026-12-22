@@ -587,6 +587,65 @@ ParametricJob <- R6::R6Class(
         #'   into `dir` (overwriting matching non-protected outputs), and
         #'   execution aborts before overwriting protected input models,
         #'   weather files, or external dependencies. Default: `"default"`.
+        #'   Existing non-symlink destination `.idf` files whose size and MD5
+        #'   content already match the prepared model are left untouched across
+        #'   re-runs (preserving their `mtime`).
+        #' @param on_finish Optional per-case completion hook (`NULL` or a
+        #'   `function(case)`). Invoked synchronously in the event-loop process
+        #'   right after each case reaches a natural terminal status
+        #'   (`"completed"`, `"failed"`, or `"stopped"`), before scheduling the
+        #'   next queued case; never called for `"skipped"`, `"terminated"`, or
+        #'   `"cancelled"` cases. `case` is a plain named list containing
+        #'   `index`, `name`, `status`, `exit_status`, `idf`, `epw`,
+        #'   `output_dir`, `files`, `version`, `energyplus`, `start_time`,
+        #'   `end_time`, `stdout`, `stderr`, `backend`, plus `api` when
+        #'   `backend == "api"`. `case$files` holds only that case's existing
+        #'   output files as full normalized paths keyed identically to
+        #'   `$list_files()$type` (excluding input `idf`, `epw`, `imf`, and
+        #'   `resource` keys), so pruning inside `on_finish` cannot delete
+        #'   inputs or sibling cases' outputs even when `separate = FALSE`. On
+        #'   Windows, pass `expand = FALSE` to `unlink()` (for example,
+        #'   `unlink(case$files$sqlite, expand = FALSE)` or
+        #'   `unlink(unlist(case$files), expand = FALSE)`). Return values are
+        #'   discarded by default; errors are isolated without aborting other
+        #'   cases, preserving the simulation's `status`, `exit_status`, and
+        #'   disk outputs while recording the error in a trailing
+        #'   `callback_error` column and setting `$status()$successful` to
+        #'   `FALSE`. Immediately after `on_finish` returns, `eplusr` resyncs
+        #'   the case's recorded file inventory against disk so `$list_files()`,
+        #'   `$locate_output()`, `$report_data()`, and
+        #'   `save_job()`/`read_job(verify = "error")` remain consistent.
+        #'   Supported for both `wait = TRUE` and `wait = FALSE`; when
+        #'   `wait = FALSE`, the closure is validated and frozen upfront
+        #'   (`mirai`-style: use explicit `pkg::fn()` calls for non-base
+        #'   packages and do not capture live connections, external pointers,
+        #'   or EnergyPlus handles). Default: `NULL`.
+        #' @param skip Optional explicit selector of cases to skip before
+        #'   materialization and execution: `NULL` (skip nothing), a length-`N`
+        #'   logical vector with no `NA`, an integer vector of 1-based case
+        #'   indices, a case-insensitive character vector of case names, or a
+        #'   predicate `function(case)` returning a single non-`NA` logical
+        #'   (`TRUE` to skip) given `list(index, name, idf, epw, output_dir,
+        #'   output_prefix)`. Evaluated upfront in the caller process before
+        #'   model materialization and `wait = FALSE` background spawning, so
+        #'   predicates have no closure-serialization constraints and skipped
+        #'   cases do not write `.idf` files. Skipped cases record
+        #'   `status = "skipped"`, `exit_status = NA_integer_`, do not trigger
+        #'   `on_finish`, count as successful alongside `"completed"` in
+        #'   `$status()$successful`, and either reuse matching prior run
+        #'   metadata refreshed against disk (enabling
+        #'   `save_job()` -> `read_job()` -> `$run(..., skip = ...)`
+        #'   continuation) or scan existing on-disk outputs. `eplusr` does not
+        #'   implement implicit content-hash dependency invalidation; use
+        #'   `eplustar` with `targets` for automatic content-hash DAG caching.
+        #'   Default: `NULL`.
+        #' @param env Optional named character vector of per-call environment
+        #'   variable overrides forwarded to spawned EnergyPlus CLI processes
+        #'   (including pre- and post-processors) and `callr` background or API
+        #'   workers (for example, `c(OMP_NUM_THREADS = "1")`). Merged over the
+        #'   inherited environment (preserving `PATH`, `R_LIBS`, and
+        #'   `EPLUSR_*`); `NA_character_` unsets the variable in the subprocess.
+        #'   Default: `NULL`.
         #'
         run = function(
             dir = NULL,

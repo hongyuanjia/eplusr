@@ -2928,8 +2928,15 @@ Idf <- R6::R6Class(
         #'   speculatively cleaned before running, only requested outputs
         #'   produced in the temporary simulation directory are moved into `dir`
         #'   (overwriting matching non-protected outputs), and execution aborts
-        #'   before overwriting protected input models, weather files, or
-        #'   external dependencies. Default: `"default"`.
+        #'   execution aborts before overwriting protected input models, weather
+        #'   files, or external dependencies. Default: `"default"`.
+        #' @param env Optional named character vector of per-call environment
+        #'   variable overrides forwarded to spawned EnergyPlus CLI processes
+        #'   (including pre- and post-processors) and `callr` background or API
+        #'   workers (for example, `c(OMP_NUM_THREADS = "1")`). Merged over the
+        #'   inherited environment (preserving `PATH`, `R_LIBS`, and
+        #'   `EPLUSR_*`); `NA_character_` unsets the variable in the subprocess.
+        #'   Default: `NULL`.
         #'
         run = function(
             weather,
