@@ -272,9 +272,8 @@ complete). For non-default profiles, pre-existing files in \code{output_dir}
 are not speculatively cleaned before running; only requested outputs
 produced in the temporary simulation directory are moved into \code{output_dir}
 (overwriting matching non-protected outputs). Across all profiles,
-Across all profiles, execution aborts before overwriting protected input
-models, weather files, \code{resources}, or IDF external file dependencies.
-Default: \code{"default"}.
+execution aborts before overwriting protected input models, weather files,
+\code{resources}, or IDF external file dependencies. Default: \code{"default"}.
 }}
 }
 \value{

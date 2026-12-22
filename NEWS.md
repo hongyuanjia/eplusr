@@ -32,7 +32,7 @@
 
 * Add per-call subprocess environment variable forwarding via `env = NULL` to
   `energyplus()`, `run_idf()`, `run_multi()`, `Idf$run()`, `EplusJob$run()`,
-  `EplusGroupJob$run()`, `ParametricJob$run()`, and the internal CLI processor
+  `EplusGroupJob$run()`, `ParametricJob$run()`, and the CLI processor
   wrappers (`EPMacro()`, `ExpandObjects()`, `Basement()`, `Slab()`,
   `EnergyPlus()`, `convertESOMTR()`, `ReadVarsESO()`, `HVAC_Diagram()`). Named
   character overrides merge over the inherited environment across both

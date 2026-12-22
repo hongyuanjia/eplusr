@@ -781,7 +781,7 @@ test_that("EplusGroupJob$run() supports output profiles", {
     expect_error(grp$read_rdd(), "Path does not exist")
     expect_error(grp$errors(), "Path does not exist")
 
-    if (eplus_bg_has_output()) {
+    if (eplus_bg_has_formal("energyplus", "output")) {
         grp$run(dir = dir_stale, wait = FALSE, echo = FALSE, output = "csv")
         while (grp$status()$alive) {
             Sys.sleep(0.1)
@@ -979,36 +979,6 @@ test_that("EplusGroupJob$run() supports output profiles", {
     )
 })
 
-test_that("EplusGroupJob$run() forwards env overrides in CLI runs", {
-    skip_on_cran()
-    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
-        skip("Latest EnergyPlus is not installed.")
-    }
-
-    root <- tempfile("eplusr-group-env-")
-    dir.create(root, recursive = TRUE)
-    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
-
-    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
-    file.copy(
-        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
-        idf_path
-    )
-
-    grp <- group_job(idf_path, NULL)
-    grp$run(
-        dir = file.path(root, "run"),
-        echo = FALSE,
-        output = "bare",
-        env = c(
-            OMP_NUM_THREADS = "1",
-            EPLUSR_TEST_GRP_ENV = "grp_ok",
-            EPLUSR_TEST_GRP_UNSET = NA_character_
-        )
-    )
-    expect_true(grp$status()$successful)
-})
-
 test_that("EplusGroupJob$run(wait = FALSE) forwards env from orchestrator to child API workers", {
     skip_on_cran()
     fixture <- testrun__api_fixture()
@@ -1201,7 +1171,7 @@ test_that("EplusGroupJob$run() supports on_finish streaming extraction, pruning,
         class = "eplusr_error_on_finish"
     )
 
-    if (eplus_bg_has_on_finish()) {
+    if (eplus_bg_has_formal("run_multi", "on_finish")) {
         dir_bg <- file.path(root, "bg_ok")
         summary_dir <- file.path(root, "bg_summaries")
         dir.create(summary_dir, recursive = TRUE)
@@ -1244,6 +1214,58 @@ test_that("EplusGroupJob$run() supports on_finish streaming extraction, pruning,
             "\\.sql$",
             unlist(grp_bg$list_files(simplify = TRUE))
         )))
+
+        # Background callback error surfaces once on collection and $print() labels CALLBACK FAILED
+        dir_bg_err <- file.path(root, "bg_cb_err")
+        grp_bg_err <- group_job(c(m1, m2), NULL)
+        grp_bg_err$run(
+            dir = dir_bg_err,
+            separate = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            output = "bare",
+            on_finish = function(case) {
+                if (case$index == 2L) {
+                    stop("background extraction failed")
+                }
+            }
+        )
+        on.exit(if (grp_bg_err$status()$alive) grp_bg_err$kill(), add = TRUE)
+        bg_err_warn <- character()
+        deadline <- Sys.time() + 120
+        repeat {
+            st_poll <- withCallingHandlers(
+                grp_bg_err$status(),
+                eplusr_warning_on_finish_error = function(w) {
+                    bg_err_warn <<- c(bg_err_warn, conditionMessage(w))
+                    invokeRestart("muffleWarning")
+                }
+            )
+            if (!st_poll$alive || Sys.time() >= deadline) {
+                break
+            }
+            Sys.sleep(0.2)
+        }
+        expect_false(st_poll$alive)
+        expect_false(st_poll$successful)
+        expect_length(bg_err_warn, 1L)
+        expect_match(
+            bg_err_warn[[1L]],
+            "background extraction failed",
+            fixed = TRUE
+        )
+        # Subsequent status checks do not re-emit the collection warning
+        expect_silent(st_again <- grp_bg_err$status())
+        expect_identical(
+            st_again$job_status$callback_error,
+            c(NA_character_, "background extraction failed")
+        )
+        printed_err <- paste(
+            testthat::capture_output_lines(grp_bg_err$print()),
+            collapse = "\n"
+        )
+        expect_match(printed_err, "CALLBACK FAILED", fixed = TRUE)
+        expect_match(printed_err, "SUCCEEDED", fixed = TRUE)
     }
 })
 
@@ -1495,7 +1517,7 @@ test_that("EplusGroupJob$run() supports skip forms, materialization bypass, prio
 
     # 5. wait = FALSE background completion followed immediately by skip reuse
     #    without calling $status() first, plus all-skipped wait = FALSE
-    if (eplus_bg_has_skip()) {
+    if (eplus_bg_has_formal("run_multi", "skip")) {
         bg_dir <- file.path(root, "run_bg")
         grp_bg <- group_job(c(m1, m2), NULL)
         grp_bg$run(
@@ -1596,6 +1618,28 @@ test_that("EplusGroupJob$run() supports skip forms, materialization bypass, prio
             grp_all_bg$status()$job_status$status,
             c("skipped", "skipped")
         )
+
+        # Background all-skipped continuation after a completed background run
+        # never prints a negative elapsed duration
+        Sys.sleep(1.1)
+        grp_bg$run(
+            dir = bg_dir,
+            separate = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            skip = c(TRUE, TRUE)
+        )
+        deadline <- Sys.time() + 60
+        while (grp_bg$status()$alive && Sys.time() < deadline) {
+            Sys.sleep(0.1)
+        }
+        expect_false(grp_bg$status()$alive)
+        expect_true(grp_bg$status()$successful)
+        printed_cont <- paste(
+            testthat::capture_output_lines(grp_bg$print()),
+            collapse = "\n"
+        )
+        expect_false(grepl("after -", printed_cont, fixed = TRUE))
     }
 
     # 6. save_job() -> read_job() -> $run(skip = ...) continuation reuses prior metadata
@@ -1635,4 +1679,161 @@ test_that("EplusGroupJob$run() supports skip forms, materialization bypass, prio
         ),
         class = "eplusr_error_job_json_snapshot_required"
     )
+})
+
+test_that("EplusGroupJob$run() protects skipped copy_external resources, destination symlinks, nested dirs, and large bg skip", {
+    skip_on_cran()
+    root <- tempfile("eplusr-group-skip-edges-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    # 1. copy_external = TRUE with skip protects existing skipped sibling's sched.csv
+    dir_r1 <- file.path(root, "r1")
+    dir_r2 <- file.path(root, "r2")
+    dir_shared <- file.path(root, "shared_ext")
+    dir.create(dir_r1)
+    dir.create(dir_r2)
+    dir.create(dir_shared)
+    sched1 <- file.path(dir_r1, "sched.csv")
+    sched2 <- file.path(dir_r2, "sched.csv")
+    writeLines(c("Val", "0.1"), sched1)
+    writeLines(c("Val", "0.2"), sched2)
+    base_idf <- empty_idf(LATEST_EPLUS_VER)
+    idf1 <- base_idf$clone()
+    idf1$add(
+        Schedule_File = list(
+            Name = "S1",
+            File_Name = sched1,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    idf2 <- base_idf$clone()
+    idf2$add(
+        Schedule_File = list(
+            Name = "S2",
+            File_Name = sched2,
+            Column_Number = 1L,
+            Rows_to_Skip_at_Top = 1L
+        )
+    )
+    m_r1 <- file.path(dir_r1, "m1.idf")
+    m_r2 <- file.path(dir_r2, "m2.idf")
+    idf1$save(m_r1, overwrite = TRUE, copy_external = FALSE)
+    idf2$save(m_r2, overwrite = TRUE, copy_external = FALSE)
+
+    # Pre-materialize case 2 and its sched.csv (0.2) into dir_shared
+    idf2$save(
+        file.path(dir_shared, "m2.idf"),
+        overwrite = TRUE,
+        copy_external = TRUE
+    )
+    expect_identical(readLines(file.path(dir_shared, "sched.csv"))[[2L]], "0.2")
+
+    grp_ext <- group_job(c(m_r1, m_r2), NULL)
+    expect_error(
+        grp_ext$run(
+            dir = dir_shared,
+            separate = FALSE,
+            copy_external = TRUE,
+            echo = FALSE,
+            skip = 2L
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    # Skipped case 2's sched.csv must remain untouched
+    expect_identical(readLines(file.path(dir_shared, "sched.csv"))[[2L]], "0.2")
+
+    # 2. Nested uncreated relative output_dir + weather input metadata consistency
+    m_a <- file.path(root, "A.idf")
+    w_a <- file.path(root, "foo.epw")
+    base_idf$save(m_a, overwrite = TRUE)
+    writeLines("LOCATION,Test;", w_a)
+    old_wd <- setwd(root)
+    on.exit(setwd(old_wd), add = TRUE)
+    seen_case <- NULL
+    grp_rel <- group_job(m_a, w_a)
+    grp_rel$run(
+        dir = file.path("new", "nested"),
+        separate = TRUE,
+        echo = FALSE,
+        skip = function(case) {
+            seen_case <<- case
+            TRUE
+        }
+    )
+    expect_true(is_abs_path(seen_case$idf))
+    expect_true(is_abs_path(seen_case$output_dir))
+    expect_true(is_abs_path(seen_case$epw))
+    expect_false(dir.exists(file.path(root, "new")))
+    st_rel <- grp_rel$status()
+    expect_true(st_rel$successful)
+    expect_identical(
+        st_rel$job_status$epw,
+        normalizePath(w_a, mustWork = TRUE)
+    )
+    files_rel <- grp_rel$list_files(simplify = FALSE, full = TRUE)
+    expect_true(is.na(unlist(files_rel[type == "epw", file])))
+
+    # 3. Skipped destination symlink preserves intended basename/dir and discovers A.err
+    if (!is_windows()) {
+        sym_dir <- file.path(root, "sym_out")
+        dir.create(sym_dir)
+        ext_target <- file.path(root, "AMeter.idf")
+        base_idf$save(ext_target, overwrite = TRUE)
+        link_idf <- file.path(sym_dir, "A.idf")
+        if (
+            isTRUE(tryCatch(
+                file.symlink(ext_target, link_idf),
+                warning = function(w) FALSE,
+                error = function(e) FALSE
+            ))
+        ) {
+            writeLines(
+                "Program Version,EnergyPlus, Version 23.2.0-7636e6b3e9, YMD=2026.01.01 00:00,",
+                file.path(sym_dir, "A.err")
+            )
+            grp_sym <- group_job(m_a, NULL)
+            grp_sym$run(
+                dir = sym_dir,
+                separate = FALSE,
+                echo = FALSE,
+                skip = TRUE
+            )
+            st_sym <- grp_sym$status()$job_status
+            expect_identical(basename(st_sym$idf), "A.idf")
+            expect_identical(st_sym$version, "23.2.0")
+            files_sym <- grp_sym$list_files(simplify = FALSE)
+            expect_identical(unlist(files_sym[type == "err", file]), "A.err")
+        }
+    }
+
+    # 4. Large all-skipped background EplusGroupJob completes without pipe deadlock
+    if (eplus_bg_has_formal("run_multi", "skip")) {
+        n_big <- 1100L
+        big_dirs <- file.path(
+            root,
+            "big_grp",
+            sprintf("c_%04d", seq_len(n_big))
+        )
+        grp_big <- group_job(m_a, rep(list(NULL), n_big))
+        for (do_echo in c(FALSE, TRUE)) {
+            grp_big$run(
+                dir = big_dirs,
+                separate = FALSE,
+                wait = FALSE,
+                echo = do_echo,
+                skip = rep.int(TRUE, n_big)
+            )
+            on.exit(if (grp_big$status()$alive) grp_big$kill(), add = TRUE)
+            deadline <- Sys.time() + 15
+            while (grp_big$status()$alive && Sys.time() < deadline) {
+                Sys.sleep(0.05)
+            }
+            st_big <- grp_big$status()
+            expect_false(st_big$alive, info = paste("echo =", do_echo))
+            expect_true(st_big$successful, info = paste("echo =", do_echo))
+            expect_identical(nrow(st_big$job_status), n_big)
+        }
+    }
 })

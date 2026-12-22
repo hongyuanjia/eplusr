@@ -1743,7 +1743,7 @@ job_json_parametric_state <- function(private, base, relative) {
     )
 }
 
-job_json_encode_options <- function(x) {
+job_json_encode_options <- function(x, is_root = TRUE) {
     if (is.null(x)) {
         return(list())
     }
@@ -1752,11 +1752,20 @@ job_json_encode_options <- function(x) {
     }
 
     # Strip non-JSON-serializable runtime objects (closures, environments,
-    # calls, external pointers) before encoding, and preserve names on named
-    # atomic vectors such as `env`.
-    out <- list()
+    # calls, external pointers) and top-level `env` overrides (which may carry
+    # host-local or sensitive values) before encoding into a shareable manifest.
+    n <- length(x)
+    out <- vector("list", n)
+    out_nms <- character(n)
+    k <- 0L
     nms <- names(x)
-    for (i in seq_along(x)) {
+    has_nms <- !is.null(nms)
+    for (i in seq_len(n)) {
+        nm_i <- if (has_nms) nms[[i]] else NA_character_
+        has_nm_i <- !is.na(nm_i) && nzchar(nm_i)
+        if (isTRUE(is_root) && has_nm_i && identical(nm_i, "env")) {
+            next
+        }
         val <- x[[i]]
         if (
             is.function(val) ||
@@ -1777,15 +1786,22 @@ job_json_encode_options <- function(x) {
                 }
             })
         } else if (is.list(val) && !inherits(val, "data.frame")) {
-            job_json_encode_options(val)
+            job_json_encode_options(val, is_root = FALSE)
         } else {
             job_json_encode_value(val)
         }
-        if (!is.null(nms) && nzchar(nms[[i]])) {
-            out[nms[[i]]] <- list(enc)
-        } else {
-            out[[length(out) + 1L]] <- enc
+        k <- k + 1L
+        out[[k]] <- enc
+        if (has_nm_i) {
+            out_nms[[k]] <- nm_i
         }
+    }
+    if (k == 0L) {
+        return(list())
+    }
+    out <- out[seq_len(k)]
+    if (any(nzchar(out_nms[seq_len(k)]))) {
+        names(out) <- out_nms[seq_len(k)]
     }
     out
 }

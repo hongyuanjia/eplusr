@@ -556,12 +556,7 @@ run__validate_env <- function(env) {
     env
 }
 
-run__processx_env <- function(env) {
-    env <- run__validate_env(env)
-    if (is.null(env)) {
-        return(NULL)
-    }
-    base <- unclass(Sys.getenv())
+run__merge_env <- function(base, env, drop_na = FALSE) {
     base_nms <- names(base) %||% character(length(base))
     env_nms <- names(env)
     if (is_windows()) {
@@ -571,13 +566,23 @@ run__processx_env <- function(env) {
         base_key <- base_nms
         env_key <- env_nms
     }
-    # processx::process$new() replaces the full environment and rejects NA values.
     base <- base[!(base_key %chin% env_key)]
-    set_vals <- env[!is.na(env)]
-    if (length(set_vals)) {
-        base <- c(base, set_vals)
+    if (isTRUE(drop_na)) {
+        env <- env[!is.na(env)]
+    }
+    if (length(env)) {
+        base <- c(base, env)
     }
     base
+}
+
+run__processx_env <- function(env) {
+    env <- run__validate_env(env)
+    if (is.null(env)) {
+        return(NULL)
+    }
+    # processx::process$new() replaces the full environment and rejects NA values.
+    run__merge_env(unclass(Sys.getenv()), env, drop_na = TRUE)
 }
 
 run__callr_env <- function(env) {
@@ -586,17 +591,8 @@ run__callr_env <- function(env) {
     if (is.null(env)) {
         return(base)
     }
-    base_nms <- names(base) %||% character(length(base))
-    env_nms <- names(env)
-    if (is_windows()) {
-        base_key <- toupper(base_nms)
-        env_key <- toupper(env_nms)
-    } else {
-        base_key <- base_nms
-        env_key <- env_nms
-    }
     # callr::r_bg() merges env over the inherited environment and treats NA_character_ as unset.
-    c(base[!(base_key %chin% env_key)], env)
+    run__merge_env(base, env, drop_na = FALSE)
 }
 
 run_command <- function(
@@ -2427,9 +2423,8 @@ HVAC_Diagram <- function(
 #'   are not speculatively cleaned before running; only requested outputs
 #'   produced in the temporary simulation directory are moved into `output_dir`
 #'   (overwriting matching non-protected outputs). Across all profiles,
-#'   Across all profiles, execution aborts before overwriting protected input
-#'   models, weather files, `resources`, or IDF external file dependencies.
-#'   Default: `"default"`.
+#'   execution aborts before overwriting protected input models, weather files,
+#'   `resources`, or IDF external file dependencies. Default: `"default"`.
 #'
 #' @param env \[`character()` or `NULL`\]\cr
 #'   Optional named character vector of per-call environment variable overrides
@@ -4456,19 +4451,11 @@ pre_job_inputs <- function(
         model_norm[active] <- normalizePath(model[active], mustWork = TRUE)
     }
     if (any(skip)) {
-        s_idx <- which(skip)
-        s_ex <- file.exists(model[s_idx])
-        if (any(s_ex)) {
-            model_norm[s_idx[s_ex]] <- normalizePath(
-                model[s_idx[s_ex]],
-                mustWork = TRUE
-            )
-        }
-        if (any(!s_ex)) {
-            model_norm[s_idx[!s_ex]] <- run__unresolved_path(model[s_idx[
-                !s_ex
-            ]])
-        }
+        model_norm[skip] <- run__normalize_existing_paths(
+            model[skip],
+            is_dir = FALSE,
+            resolve_leaf = FALSE
+        )
     }
     model <- model_norm
 
@@ -4483,26 +4470,13 @@ pre_job_inputs <- function(
                 "duplicated_sim"
             )
         }
-        raw_dir <- dirname(model)
-        output_dir <- character(n)
-        d_ex <- dir.exists(raw_dir)
-        if (any(d_ex)) {
-            output_dir[d_ex] <- normalizePath(raw_dir[d_ex], mustWork = FALSE)
-        }
-        if (any(!d_ex)) {
-            output_dir[!d_ex] <- run__unresolved_path(raw_dir[!d_ex])
-        }
+        output_dir <- run__normalize_existing_paths(
+            dirname(model),
+            is_dir = TRUE
+        )
     } else {
         assert_same_len(model, output_dir)
-        d_ex <- dir.exists(output_dir)
-        out_norm <- character(n)
-        if (any(d_ex)) {
-            out_norm[d_ex] <- normalizePath(output_dir[d_ex], mustWork = FALSE)
-        }
-        if (any(!d_ex)) {
-            out_norm[!d_ex] <- run__unresolved_path(output_dir[!d_ex])
-        }
-        output_dir <- out_norm
+        output_dir <- run__normalize_existing_paths(output_dir, is_dir = TRUE)
     }
     set(jobs, NULL, "output_dir", output_dir)
     if (anyDuplicated(jobs)) {
@@ -5072,11 +5046,15 @@ run_multi <- function(
     if (wait) {
         post_process_sim_state(run_sim_event_loop(state))
     } else {
-        # always echo in order to catch standard output and error
-        state$options$echo <- TRUE
+        # Redirect background stdout/stderr away from blocking OS pipes so large
+        # batches (e.g. 1,000+ skipped cases) never deadlock awaiting a reader.
+        out_file <- if (isTRUE(echo)) tempfile("eplusr-multi-out-") else NULL
+        err_file <- if (isTRUE(echo)) tempfile("eplusr-multi-err-") else NULL
         callr::r_bg(
             function(state) post_process_sim_state(run_sim_event_loop(state)),
             args = list(state = state),
+            stdout = out_file,
+            stderr = err_file,
             package = TRUE,
             cleanup = TRUE,
             cleanup_tree = TRUE,
@@ -5089,21 +5067,45 @@ run_multi <- function(
 post_process_sim_state <- function(state) {
     jobs <- copy(state$jobs)
 
-    set(jobs, NULL, "idf", normalizePath(jobs$model, mustWork = FALSE))
+    set(jobs, NULL, "idf", run__unresolved_path(jobs$model))
     set(jobs, NULL, "model", NULL)
 
-    set(
-        jobs,
-        NULL,
-        "epw",
-        apply2_chr(jobs$result, jobs$weather, function(res, weather) {
-            if (is.null(res) || is.null(res$file$epw) || is.na(res$file$epw)) {
-                NA_character_
+    has_ddy <- "design_day" %in% names(jobs)
+    epw_col <- character(nrow(jobs))
+    for (i in seq_len(nrow(jobs))) {
+        res <- jobs$result[[i]]
+        weather <- jobs$weather[[i]]
+        has_w <- !is.null(weather) &&
+            length(weather) &&
+            !is.na(weather[[1L]]) &&
+            nzchar(weather[[1L]])
+        is_skip <- identical(jobs$status[[i]], "skipped")
+        is_ddy <- has_ddy && isTRUE(jobs$design_day[[i]])
+        if (is_skip) {
+            epw_col[[i]] <- if (has_w && !is_ddy) {
+                run__normalize_existing_paths(
+                    as.character(weather[[1L]]),
+                    is_dir = FALSE,
+                    resolve_leaf = TRUE
+                )
             } else {
-                normalizePath(weather, mustWork = FALSE)
+                NA_character_
             }
-        })
-    )
+        } else if (
+            is.null(res) ||
+                is.null(res$file$epw) ||
+                is.na(res$file$epw) ||
+                !has_w
+        ) {
+            epw_col[[i]] <- NA_character_
+        } else {
+            epw_col[[i]] <- normalizePath(
+                as.character(weather[[1L]]),
+                mustWork = FALSE
+            )
+        }
+    }
+    set(jobs, NULL, "epw", epw_col)
     set(jobs, NULL, "weather", NULL)
 
     # Prefer the stored result version so portable restored jobs without host-local
@@ -5298,7 +5300,7 @@ run__resolve_skip <- function(
             )
         }
         mask <- rep.int(FALSE, n)
-        mask[as.integer(skip)] <- TRUE
+        mask[as.integer(round(skip))] <- TRUE
         return(mask)
     }
 
@@ -5340,29 +5342,20 @@ run__resolve_skip <- function(
             )
         }
 
-        norm_path <- function(x) {
-            if (!length(x)) {
-                return(character())
-            }
-            out <- character(length(x))
-            ex <- !is.na(x) & nzchar(x) & file.exists(x)
-            if (any(ex)) {
-                out[ex] <- normalizePath(x[ex], mustWork = FALSE)
-            }
-            non_ex <- !is.na(x) & nzchar(x) & !ex
-            if (any(non_ex)) {
-                out[non_ex] <- run__unresolved_path(x[non_ex])
-            }
-            out[is.na(x) | !nzchar(x)] <- NA_character_
-            out
-        }
-
-        idf_norm <- norm_path(models)
-        dir_norm <- norm_path(output_dirs)
+        idf_norm <- run__normalize_existing_paths(
+            models,
+            is_dir = FALSE,
+            resolve_leaf = FALSE
+        )
+        dir_norm <- run__normalize_existing_paths(output_dirs, is_dir = TRUE)
         epw_norm <- if (is.null(weathers)) {
             rep.int(NA_character_, n)
         } else {
-            norm_path(as.character(weathers))
+            run__normalize_existing_paths(
+                as.character(weathers),
+                is_dir = FALSE,
+                resolve_leaf = TRUE
+            )
         }
         prefixes <- tools::file_path_sans_ext(basename(idf_norm))
         nms <- if (!is.null(case_names)) {
@@ -5420,7 +5413,7 @@ run__read_err_version <- function(err_path) {
     if (!length(first_lines)) {
         return(NULL)
     }
-    first_lines <- stringi::stri_trim_both(first_lines)
+    first_lines <- stri_trim_both(first_lines)
     first_lines <- first_lines[nzchar(first_lines)]
     if (!length(first_lines)) {
         return(NULL)
@@ -5450,17 +5443,14 @@ run__scan_skipped_result <- function(
     output_suffix = "C",
     backend = "cli"
 ) {
-    out_dir <- if (dir.exists(output_dir)) {
-        normalizePath(output_dir, mustWork = FALSE)
-    } else {
-        run__unresolved_path(output_dir)
-    }
+    out_dir <- run__normalize_existing_paths(output_dir, is_dir = TRUE)
     prefix <- output_prefix %||% tools::file_path_sans_ext(basename(model))
     out_map <- get_eplus_output_name(prefix, output_suffix)
 
     file_list <- vector("list", length(out_map))
     names(file_list) <- names(out_map)
-    if (dir.exists(out_dir)) {
+    has_out_dir <- dir.exists(out_dir)
+    if (has_out_dir) {
         all_cands <- unique(unlist(out_map, use.names = FALSE))
         existing_set <- all_cands[file.exists(file.path(out_dir, all_cands))]
         for (k in names(out_map)) {
@@ -5474,24 +5464,40 @@ run__scan_skipped_result <- function(
     }
 
     w_val <- unlist(weather, use.names = FALSE)
-    epw_chr <- if (
+    epw_base <- if (
         length(w_val) && !is.na(w_val[[1L]]) && nzchar(w_val[[1L]])
     ) {
         basename(as.character(w_val[[1L]]))
     } else {
         NA_character_
     }
-    file_list$epw <- epw_chr
+    file_list$epw <- if (
+        has_out_dir &&
+            !is.na(epw_base) &&
+            file.exists(file.path(out_dir, epw_base))
+    ) {
+        epw_base
+    } else {
+        NA_character_
+    }
     file_list$imf <- NA_character_
     file_list <- file_list[order(names(file_list))]
-    file_list$idf <- if (
+    idf_base <- if (
         !is.null(model) &&
             length(model) &&
             !is.na(model[[1L]]) &&
-            nzchar(model[[1L]]) &&
-            file.exists(model[[1L]])
+            nzchar(model[[1L]])
     ) {
         basename(model[[1L]])
+    } else {
+        NA_character_
+    }
+    file_list$idf <- if (
+        has_out_dir &&
+            !is.na(idf_base) &&
+            file.exists(file.path(out_dir, idf_base))
+    ) {
+        idf_base
     } else {
         NA_character_
     }
@@ -5618,6 +5624,31 @@ run__apply_skipped_jobs <- function(state) {
         set(state$jobs, i, "stderr", list(list(NULL)))
         if (has_cb_col) {
             set(state$jobs, i, "callback_error", NA_character_)
+        }
+
+        # Register existing outputs of skipped cases in the shared-directory
+        # claimed registry before active cases launch so active siblings cannot
+        # delete or overwrite them (e.g. A.idf meter vs skipped AMeter.idf).
+        if (
+            !is.null(state$claimed_outputs) &&
+                is.environment(state$claimed_outputs[[i]])
+        ) {
+            out_files <- unlist(
+                run__case_output_files(res),
+                use.names = FALSE
+            )
+            if (length(out_files)) {
+                claimed_env <- state$claimed_outputs[[i]]
+                owner <- list(
+                    sim_dir = paste0("skipped:", i),
+                    model = basename(state$jobs$model[[i]])
+                )
+                for (k in run__path_key(out_files)) {
+                    if (!exists(k, envir = claimed_env, inherits = FALSE)) {
+                        assign(k, owner, envir = claimed_env)
+                    }
+                }
+            }
         }
     }
 
@@ -5818,6 +5849,22 @@ run__resync_result_files <- function(res) {
     res
 }
 
+# Emit the typed `eplusr_warning_on_finish_error` diagnostic safely so
+# `options(warn = 2)` cannot escalate it into an uncaught error that aborts
+# remaining cases or status collection.
+run__warn_on_finish_error <- function(index, name, msg) {
+    text <- sprintf(
+        "'on_finish' callback failed for case %d (%s): %s",
+        as.integer(index),
+        as.character(name),
+        as.character(msg)
+    )
+    tryCatch(
+        warn(text, "on_finish_error"),
+        error = function(e) invisible(NULL)
+    )
+}
+
 # Run `on_finish(case)` synchronously with return discard, error isolation, and post-hook resync.
 run__invoke_on_finish <- function(state, idx) {
     on_finish <- state$options$on_finish
@@ -5851,15 +5898,7 @@ run__invoke_on_finish <- function(state, idx) {
             set(state$jobs, NULL, "callback_error", NA_character_)
         }
         set(state$jobs, idx, "callback_error", cb_err)
-        warn(
-            sprintf(
-                "'on_finish' callback failed for case %d (%s): %s",
-                case_obj$index,
-                case_obj$name,
-                cb_err
-            ),
-            "on_finish_error"
-        )
+        run__warn_on_finish_error(case_obj$index, case_obj$name, cb_err)
     }
 
     invisible(NULL)

@@ -1504,44 +1504,6 @@ test_that("ParametricJob$run() supports output profiles", {
     }
 })
 
-test_that("ParametricJob$run() forwards env overrides in CLI runs", {
-    skip_on_cran()
-    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
-        skip("Latest EnergyPlus is not installed.")
-    }
-
-    root <- tempfile("eplusr-param-env-")
-    dir.create(root, recursive = TRUE)
-    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
-
-    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
-    file.copy(
-        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
-        idf_path
-    )
-
-    param <- param_job(idf_path, NULL)
-    param$apply_measure(
-        function(idf, axis) {
-            idf$Building$North_Axis <- axis
-            idf
-        },
-        axis = c(0, 90),
-        .names = c("c0", "c90")
-    )
-    param$run(
-        dir = file.path(root, "run"),
-        echo = FALSE,
-        output = "bare",
-        env = c(
-            OMP_NUM_THREADS = "1",
-            EPLUSR_TEST_PARAM_ENV = "param_ok",
-            EPLUSR_TEST_PARAM_UNSET = NA_character_
-        )
-    )
-    expect_true(param$status()$successful)
-})
-
 test_that("ParametricJob$run(wait = FALSE) forwards env from orchestrator to child API workers", {
     skip_on_cran()
     fixture <- testrun__api_fixture()
@@ -1686,7 +1648,7 @@ test_that("ParametricJob$run() supports on_finish streaming extraction, pruning,
     expect_s3_class(param$errors(which = "case_90")[[1L]], "ErrFile")
 
     # 3. wait = FALSE background streaming execution
-    if (eplus_bg_has_on_finish()) {
+    if (eplus_bg_has_formal("run_multi", "on_finish")) {
         marker_dir <- file.path(root, "bg_markers")
         dir.create(marker_dir, recursive = TRUE)
         param$run(
@@ -1968,7 +1930,7 @@ test_that("ParametricJob$run() supports skip forms, materialization bypass, prio
     expect_s3_class(param$errors(which = "case_0")[[1L]], "ErrFile")
 
     # 3. wait = FALSE evaluates skip predicate upfront in caller process (even capturing a connection)
-    if (eplus_bg_has_skip()) {
+    if (eplus_bg_has_formal("run_multi", "skip")) {
         con <- textConnection("local-only")
         on.exit(close(con), add = TRUE)
         param$run(

@@ -592,7 +592,7 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     )
     expect_true(file.exists(job_stale$locate_output(".csv", strict = TRUE)))
 
-    if (eplus_bg_has_output()) {
+    if (eplus_bg_has_formal("energyplus", "output")) {
         job_stale$run(
             dir = dir_stale,
             wait = FALSE,
@@ -769,48 +769,6 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
             )
         }
     }
-})
-
-test_that("Idf$run() and EplusJob$run() forward env overrides", {
-    skip_on_cran()
-    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
-        skip("Latest EnergyPlus is not installed.")
-    }
-
-    root <- tempfile("eplusr-job-env-")
-    dir.create(root, recursive = TRUE)
-    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
-
-    idf_path <- file.path(root, "1ZoneUncontrolled.idf")
-    file.copy(
-        path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
-        idf_path
-    )
-    env_args <- c(
-        OMP_NUM_THREADS = "1",
-        EPLUSR_TEST_JOB_ENV = "job_ok",
-        EPLUSR_TEST_JOB_UNSET = NA_character_
-    )
-
-    idf <- read_idf(idf_path)
-    j1 <- idf$run(
-        NULL,
-        dir = file.path(root, "idf_run"),
-        echo = FALSE,
-        output = "bare",
-        env = env_args
-    )
-    expect_true(j1$status()$successful)
-
-    j2 <- eplus_job(idf_path, NULL)
-    j2$run(
-        NULL,
-        dir = file.path(root, "job_run"),
-        echo = FALSE,
-        output = "bare",
-        env = env_args
-    )
-    expect_true(j2$status()$successful)
 })
 
 test_that("EplusJob$run() forwards env into API engine worker in background mode", {

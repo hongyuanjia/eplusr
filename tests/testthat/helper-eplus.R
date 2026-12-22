@@ -8,28 +8,15 @@ skip_if_not_integration <- function() {
 }
 
 # Check whether background callr workers load a version of eplusr whose
-# energyplus() supports the `output` profile argument.
-eplus_bg_has_output <- function() {
+# exported `fn` accepts formal argument `arg`.
+eplus_bg_has_formal <- function(fn, arg) {
     tryCatch(
-        callr::r(function() "output" %in% names(formals(eplusr::energyplus))),
-        error = function(e) FALSE
-    )
-}
-
-# Check whether background callr workers load a version of eplusr whose
-# run_multi() supports the `on_finish` callback argument.
-eplus_bg_has_on_finish <- function() {
-    tryCatch(
-        callr::r(function() "on_finish" %in% names(formals(eplusr::run_multi))),
-        error = function(e) FALSE
-    )
-}
-
-# Check whether background callr workers load a version of eplusr whose
-# run_multi() supports the `skip` argument.
-eplus_bg_has_skip <- function() {
-    tryCatch(
-        callr::r(function() "skip" %in% names(formals(eplusr::run_multi))),
+        callr::r(
+            function(fn, arg) {
+                arg %in% names(formals(getExportedValue("eplusr", fn)))
+            },
+            args = list(fn = fn, arg = arg)
+        ),
         error = function(e) FALSE
     )
 }

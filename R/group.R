@@ -1195,15 +1195,7 @@ epgroup_run_models <- function(
     } else {
         assert_same_len(path_idf, output_dir)
     }
-    d_ex <- dir.exists(output_dir)
-    out_norm <- character(length(output_dir))
-    if (any(d_ex)) {
-        out_norm[d_ex] <- normalizePath(output_dir[d_ex], mustWork = FALSE)
-    }
-    if (any(!d_ex)) {
-        out_norm[!d_ex] <- run__unresolved_path(output_dir[!d_ex])
-    }
-    output_dir <- out_norm
+    output_dir <- run__normalize_existing_paths(output_dir, is_dir = TRUE)
 
     # Preserve unresolved destination basenames so pre-existing symlinks and
     # duplicate model destinations are rejected before materializing any file.
@@ -1310,9 +1302,13 @@ epgroup_run_models <- function(
         output_dirs = dirname(path_group)
     )
 
-    # reset status
+    # reset status and release any previous background stream files
+    epgroup_cleanup_bg_streams(private)
     private$m_log$start_time <- current()
+    private$m_log$end_time <- NULL
     private$m_log$killed <- NULL
+    private$m_log$stdout <- NULL
+    private$m_log$stderr <- NULL
     private$m_job <- NULL
 
     ver <- store$case_versions()
@@ -1387,11 +1383,17 @@ epgroup_run_models <- function(
         )
     } else {
         state <- run__prepare_multi_protection(state)
-        # always echo in order to catch standard output and error
-        state$options$echo <- TRUE
+        # Redirect background stdout/stderr to temp files (or discard when
+        # echo = FALSE) so large batches never block on unread OS pipes.
+        out_file <- if (isTRUE(echo)) tempfile("eplusr-grp-out-") else NULL
+        err_file <- if (isTRUE(echo)) tempfile("eplusr-grp-err-") else NULL
+        private$m_log$bg_stdout_file <- out_file
+        private$m_log$bg_stderr_file <- err_file
         private$m_job <- callr::r_bg(
             function(state) run_sim_event_loop(state),
             args = list(state = state),
+            stdout = out_file,
+            stderr = err_file,
             package = TRUE,
             cleanup = TRUE,
             cleanup_tree = TRUE,
@@ -1496,6 +1498,7 @@ epgroup_kill <- function(self, private) {
 
     if (isTRUE(k)) {
         epgroup_cleanup_eptemp(private$m_model_store)
+        epgroup_cleanup_bg_streams(private)
         verbose_info("The parametric job has been successfully killed.")
         private$m_log$killed <- TRUE
         return(invisible(TRUE))
@@ -1591,6 +1594,7 @@ epgroup_status <- function(self, private, include_job_status = TRUE) {
 
             proc$wait()
             exit_status <- proc$get_exit_status()
+            epgroup_read_bg_streams(private, cleanup = TRUE)
 
             # retrieve results
             res <- tryCatch(proc$get_result(), error = function(e) {
@@ -1614,6 +1618,10 @@ epgroup_status <- function(self, private, include_job_status = TRUE) {
             if (!is.null(res)) {
                 # update job
                 private$m_job <- res
+
+                if (has_jobs) {
+                    epgroup_emit_callback_warnings(res)
+                }
 
                 # process the raw table
                 if (include_job_status) {
@@ -1751,7 +1759,7 @@ epgroup_match_prior_results <- function(
         }
 
         matched[[i]] <- list(
-            result = run__resync_result_files(res),
+            result = res,
             start_time = pjobs$start_time[[p_row]],
             end_time = pjobs$end_time[[p_row]],
             energyplus_exe = if (has_ep_col) {
@@ -1763,6 +1771,71 @@ epgroup_match_prior_results <- function(
     }
 
     matched
+}
+# }}}
+# epgroup_emit_callback_warnings {{{
+epgroup_emit_callback_warnings <- function(res) {
+    if (
+        !is.list(res) ||
+            is.data.frame(res) ||
+            !inherits(res$jobs, "data.table") ||
+            !"callback_error" %in% names(res$jobs)
+    ) {
+        return(invisible(NULL))
+    }
+    jobs <- res$jobs
+    err_idx <- collapse::whichNA(jobs$callback_error, invert = TRUE)
+    if (!length(err_idx)) {
+        return(invisible(NULL))
+    }
+    has_name <- "case_name" %in% names(jobs)
+    for (i in err_idx) {
+        nm <- if (
+            has_name &&
+                !is.na(jobs$case_name[[i]]) &&
+                nzchar(jobs$case_name[[i]])
+        ) {
+            jobs$case_name[[i]]
+        } else {
+            tools::file_path_sans_ext(basename(jobs$model[[i]]))
+        }
+        run__warn_on_finish_error(
+            jobs$index[[i]],
+            nm,
+            jobs$callback_error[[i]]
+        )
+    }
+    invisible(NULL)
+}
+# }}}
+# epgroup_read_bg_streams {{{
+epgroup_read_bg_streams <- function(private, cleanup = FALSE) {
+    out_f <- private$m_log$bg_stdout_file
+    err_f <- private$m_log$bg_stderr_file
+    if (!is.null(out_f) && file.exists(out_f)) {
+        private$m_log$stdout <- suppressWarnings(readLines(out_f, warn = FALSE))
+    }
+    if (!is.null(err_f) && file.exists(err_f)) {
+        private$m_log$stderr <- suppressWarnings(readLines(err_f, warn = FALSE))
+    }
+    if (isTRUE(cleanup)) {
+        epgroup_cleanup_bg_streams(private)
+    }
+    invisible(NULL)
+}
+
+epgroup_cleanup_bg_streams <- function(private) {
+    files <- c(private$m_log$bg_stdout_file, private$m_log$bg_stderr_file)
+    if (length(files)) {
+        files <- files[!is.na(files) & nzchar(files)]
+        files <- files[file.exists(files)]
+        if (length(files)) {
+            unlink(files, expand = FALSE)
+        }
+    }
+    private$m_log$bg_stdout_file <- NULL
+    private$m_log$bg_stderr_file <- NULL
+    invisible(NULL)
 }
 # }}}
 # epgroup_jobs_successful {{{
@@ -1870,9 +1943,8 @@ epgroup_list_files <- function(
             non_na <- collapse::whichNA(flat_f, invert = TRUE)
             if (length(non_na)) {
                 flat_dir <- rep.int(dir_col, elem_lens)
-                flat_f[non_na] <- normalizePath(
-                    file.path(flat_dir[non_na], flat_f[non_na]),
-                    mustWork = FALSE
+                flat_f[non_na] <- run__unresolved_path(
+                    file.path(flat_dir[non_na], flat_f[non_na])
                 )
                 flat_slot <- rep.int(seq_along(file_col), elem_lens)
                 hit_slots <- collapse::funique(flat_slot[non_na])
@@ -2160,24 +2232,46 @@ epgroup_retrieve_data <- function(self, private, status) {
     }
 
     if (status$alive) {
-        private$m_log$stdout <- c(
-            private$m_log$stdout,
-            private$m_job$read_output_lines(10000)
-        )
-        private$m_log$stderr <- c(
-            private$m_log$stderr,
-            private$m_job$read_error_lines(10000)
-        )
+        if (
+            !is.null(private$m_log$bg_stdout_file) ||
+                !is.null(private$m_log$bg_stderr_file)
+        ) {
+            epgroup_read_bg_streams(private, cleanup = FALSE)
+        } else if (inherits(private$m_job, "r_process")) {
+            if (isTRUE(private$m_job$has_output_connection())) {
+                private$m_log$stdout <- c(
+                    private$m_log$stdout,
+                    private$m_job$read_output_lines(10000)
+                )
+            }
+            if (isTRUE(private$m_job$has_error_connection())) {
+                private$m_log$stderr <- c(
+                    private$m_log$stderr,
+                    private$m_job$read_error_lines(10000)
+                )
+            }
+        }
     } else {
-        if (inherits(private$m_job, "r_process") & !status$terminated) {
-            private$m_log$stdout <- c(
-                private$m_log$stdout,
-                private$m_job$read_all_output_lines()
-            )
-            private$m_log$stderr <- c(
-                private$m_log$stderr,
-                private$m_job$read_all_error_lines()
-            )
+        if (inherits(private$m_job, "r_process") && !status$terminated) {
+            if (
+                !is.null(private$m_log$bg_stdout_file) ||
+                    !is.null(private$m_log$bg_stderr_file)
+            ) {
+                epgroup_read_bg_streams(private, cleanup = TRUE)
+            } else {
+                if (isTRUE(private$m_job$has_output_connection())) {
+                    private$m_log$stdout <- c(
+                        private$m_log$stdout,
+                        private$m_job$read_all_output_lines()
+                    )
+                }
+                if (isTRUE(private$m_job$has_error_connection())) {
+                    private$m_log$stderr <- c(
+                        private$m_log$stderr,
+                        private$m_job$read_all_error_lines()
+                    )
+                }
+            }
         }
         if (status$successful) {
             if (inherits(private$m_job, "r_process")) {
@@ -2193,6 +2287,7 @@ epgroup_retrieve_data <- function(self, private, status) {
                         )
                     }
                 )
+                epgroup_emit_callback_warnings(private$m_job)
                 # Mirror epgroup_status() when a finished background process is
                 # collected directly through output retrieval.
                 epgroup_trust_completed_models(private)
@@ -2209,9 +2304,24 @@ epgroup_retrieve_data <- function(self, private, status) {
                     inherits(jobs_dt, "data.table") &&
                         has_names(jobs_dt, "end_time")
                 ) {
-                    end_times <- jobs_dt[!is.na(end_time), end_time]
+                    # Exclude reused historical timestamps from skipped cases so
+                    # background continuations never report a negative duration.
+                    is_active <- if (has_names(jobs_dt, "status")) {
+                        jobs_dt$status != "skipped"
+                    } else {
+                        rep.int(TRUE, nrow(jobs_dt))
+                    }
+                    end_times <- jobs_dt$end_time[
+                        is_active & !is.na(jobs_dt$end_time)
+                    ]
                     if (length(end_times)) {
-                        private$m_log$end_time <- max(end_times)
+                        max_end <- max(end_times)
+                        if (
+                            is.null(private$m_log$start_time) ||
+                                max_end >= private$m_log$start_time
+                        ) {
+                            private$m_log$end_time <- max_end
+                        }
                     }
                 }
             }
@@ -2452,6 +2562,7 @@ epgroup_status_summary <- function(status) {
 
     order <- unique(c(
         "failed",
+        "callback_failed",
         "stopped",
         "completed",
         "skipped",
@@ -2635,29 +2746,42 @@ epgroup_print_status <- function(self, private, epw = TRUE) {
             )
         } else {
             raw_status <- private$m_job$jobs$status
+            has_cb_err <- "callback_error" %in% names(private$m_job$jobs)
+            cb_failed <- if (has_cb_err) {
+                !is.na(private$m_job$jobs$callback_error)
+            } else {
+                rep.int(FALSE, length(raw_status))
+            }
+            sim_ok <- !is.na(private$m_job$jobs$exit_status) &
+                private$m_job$jobs$exit_status == 0L
             job_status <- data.table::fcase(
-                raw_status == "skipped"                                                       ,
-                "skipped"                                                                     ,
-                raw_status == "stopped"                                                       ,
-                "stopped"                                                                     ,
-                !is.na(private$m_job$jobs$exit_status) & private$m_job$jobs$exit_status == 0L ,
-                "completed"                                                                   ,
+                raw_status == "skipped"                        ,
+                "skipped"                                      ,
+                cb_failed & (raw_status == "stopped" | sim_ok) ,
+                "callback_failed"                              ,
+                raw_status == "stopped"                        ,
+                "stopped"                                      ,
+                sim_ok                                         ,
+                "completed"                                    ,
                 default = "failed"
             )
             labels <- data.table::fcase(
-                job_status == "completed" ,
-                " <-- SUCCEEDED"          ,
-                job_status == "stopped"   ,
-                " <-- STOPPED"            ,
-                job_status == "skipped"   ,
-                " <-- SKIPPED"            ,
+                job_status == "completed"       ,
+                " <-- SUCCEEDED"                ,
+                job_status == "callback_failed" ,
+                " <-- CALLBACK FAILED"          ,
+                job_status == "stopped"         ,
+                " <-- STOPPED"                  ,
+                job_status == "skipped"         ,
+                " <-- SKIPPED"                  ,
                 default = " <-- FAILED"
             )
             nm <- cli::ansi_strtrim(paste0(rpad(nm), labels))
             if (n_case > max_print) {
                 cli::cat_line(epgroup_status_summary(job_status))
-                if (any(job_status == "failed")) {
-                    failed <- nm[job_status == "failed"]
+                bad_mask <- job_status %chin% c("failed", "callback_failed")
+                if (any(bad_mask)) {
+                    failed <- nm[bad_mask]
                     epgroup_print_case_lines(
                         failed,
                         max = max_print,

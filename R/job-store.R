@@ -927,10 +927,6 @@ JobModelStore <- R6::R6Class(
 
             active_idx <- which(!skip)
             if (!length(active_idx)) {
-                ex_p <- file.exists(paths)
-                if (any(ex_p)) {
-                    paths[ex_p] <- normalizePath(paths[ex_p], mustWork = FALSE)
-                }
                 set(private$m_cases, NULL, "run_path", paths)
                 return(list(paths = paths, resources = resources))
             }
@@ -948,10 +944,6 @@ JobModelStore <- R6::R6Class(
 
             keep <- active_idx[!duplicated(run__path_key(paths[active_idx]))]
             if (!length(keep)) {
-                ex_p <- file.exists(paths)
-                if (any(ex_p)) {
-                    paths[ex_p] <- normalizePath(paths[ex_p], mustWork = FALSE)
-                }
                 set(private$m_cases, NULL, "run_path", paths)
                 return(list(paths = paths, resources = resources))
             }
@@ -1068,14 +1060,15 @@ JobModelStore <- R6::R6Class(
                 }
             } else {
                 # Validate original resource source -> destination pairs across
-                # cases sharing a directory before writing or copying any case,
-                # collecting only lightweight dependency paths so parsed Idf
-                # objects are never retained in memory.
-                if (length(yes_ext) && length(keep) > 1L) {
-                    keep_dir_keys <- run__path_key(dirname(paths[keep]))
-                    if (anyDuplicated(keep_dir_keys)) {
-                        dup_dir_keys <- unique(keep_dir_keys[duplicated(
-                            keep_dir_keys
+                # active cases and existing on-disk skipped siblings sharing a
+                # directory before writing or copying any case, collecting only
+                # lightweight dependency paths so parsed Idf objects are never
+                # retained in memory.
+                if (length(yes_ext) && n > 1L) {
+                    all_dir_keys <- run__path_key(dirname(paths))
+                    if (anyDuplicated(all_dir_keys)) {
+                        dup_dir_keys <- unique(all_dir_keys[duplicated(
+                            all_dir_keys
                         )])
                         yes_dir_keys <- run__path_key(dirname(paths[yes_ext]))
                         shared_yes_pos <- which(
@@ -1083,27 +1076,92 @@ JobModelStore <- R6::R6Class(
                         )
                         if (length(shared_yes_pos)) {
                             shared_dirs <- unique(yes_dir_keys[shared_yes_pos])
+                            keep_dir_keys <- run__path_key(dirname(paths[keep]))
                             shared_keep <- keep[
                                 keep_dir_keys %chin% shared_dirs
                             ]
+                            skip_idx <- which(skip)
+                            shared_skip <- if (length(skip_idx)) {
+                                skip_idx[
+                                    all_dir_keys[skip_idx] %chin% shared_dirs
+                                ]
+                            } else {
+                                integer()
+                            }
+
+                            # Backfill has_external for skipped siblings sharing shared_dirs
+                            shared_skip_yes <- integer()
+                            shared_skip_yes_rows <- integer()
+                            if (length(shared_skip)) {
+                                s_rows <- collapse::fmatch(
+                                    model_ids[shared_skip],
+                                    private$m_models$model_id
+                                )
+                                s_has_ext <- private$m_models$has_external[
+                                    s_rows
+                                ]
+                                if (anyNA(s_has_ext)) {
+                                    miss_s <- collapse::funique(s_rows[is.na(
+                                        s_has_ext
+                                    )])
+                                    for (r in miss_s) {
+                                        val_ext <- job_model_store_file_has_ext_class(
+                                            private$m_models$prepared_path[[r]]
+                                        )
+                                        set(
+                                            private$m_models,
+                                            r,
+                                            "has_external",
+                                            val_ext
+                                        )
+                                    }
+                                    s_has_ext <- private$m_models$has_external[
+                                        s_rows
+                                    ]
+                                }
+                                shared_skip_yes <- shared_skip[s_has_ext]
+                                shared_skip_yes_rows <- s_rows[s_has_ext]
+                            }
+
+                            check_cases <- c(
+                                yes_ext[shared_yes_pos],
+                                shared_skip_yes
+                            )
+                            check_rows <- c(
+                                yes_rows[shared_yes_pos],
+                                shared_skip_yes_rows
+                            )
+                            check_is_skip <- c(
+                                rep.int(FALSE, length(shared_yes_pos)),
+                                rep.int(TRUE, length(shared_skip_yes))
+                            )
+
                             src_chunks <- vector(
                                 "list",
-                                length(shared_yes_pos) + 1L
+                                length(check_cases) + 2L
                             )
                             dst_chunks <- vector(
                                 "list",
-                                length(shared_yes_pos) + 1L
+                                length(check_cases) + 2L
                             )
                             src_chunks[[1L]] <- prepared_paths[shared_keep]
                             dst_chunks[[1L]] <- paths[shared_keep]
+                            if (length(shared_skip)) {
+                                ex_skip_m <- file.exists(paths[shared_skip])
+                                if (any(ex_skip_m)) {
+                                    s_ex_idx <- shared_skip[ex_skip_m]
+                                    src_chunks[[2L]] <- prepared_paths[s_ex_idx]
+                                    dst_chunks[[2L]] <- paths[s_ex_idx]
+                                }
+                            }
                             dep_cache <- new.env(
                                 hash = TRUE,
                                 parent = emptyenv()
                             )
-                            for (k in seq_along(shared_yes_pos)) {
-                                idx_y <- shared_yes_pos[[k]]
-                                i <- yes_ext[[idx_y]]
-                                r_mod <- yes_rows[[idx_y]]
+                            for (k in seq_along(check_cases)) {
+                                i <- check_cases[[k]]
+                                r_mod <- check_rows[[k]]
+                                is_sk <- check_is_skip[[k]]
                                 mid <- model_ids[[i]]
                                 prep_path <- prepared_paths[[i]]
                                 new_dir <- dirname(paths[[i]])
@@ -1185,6 +1243,31 @@ JobModelStore <- R6::R6Class(
                                             file.exists(dep_src)
                                     ]
                                     if (
+                                        is_sk &&
+                                            !length(dep_src) &&
+                                            dir.exists(new_dir)
+                                    ) {
+                                        val_dir <- get_idf_external_deps(
+                                            priv_idf$idd_env(),
+                                            priv_idf$idf_env(),
+                                            new_dir
+                                        )
+                                        if (nrow(val_dir)) {
+                                            dep_src <- unique(c(
+                                                val_dir$path[val_dir$exist],
+                                                unlist(
+                                                    attr(val_dir, "extra"),
+                                                    use.names = FALSE
+                                                )
+                                            ))
+                                            dep_src <- dep_src[
+                                                !is.na(dep_src) &
+                                                    nzchar(dep_src) &
+                                                    file.exists(dep_src)
+                                            ]
+                                        }
+                                    }
+                                    if (
                                         !is.null(bkey) &&
                                             all(val$exist) &&
                                             !any(
@@ -1208,11 +1291,21 @@ JobModelStore <- R6::R6Class(
                                     }
                                 }
                                 if (length(dep_src)) {
-                                    src_chunks[[k + 1L]] <- dep_src
-                                    dst_chunks[[k + 1L]] <- file.path(
+                                    dep_dst <- file.path(
                                         new_dir,
                                         basename(dep_src)
                                     )
+                                    if (is_sk) {
+                                        # Protect only skipped resource destinations
+                                        # that already exist on disk in new_dir.
+                                        ex_d <- file.exists(dep_dst)
+                                        dep_src <- dep_src[ex_d]
+                                        dep_dst <- dep_dst[ex_d]
+                                    }
+                                    if (length(dep_src)) {
+                                        src_chunks[[k + 2L]] <- dep_src
+                                        dst_chunks[[k + 2L]] <- dep_dst
+                                    }
                                 }
                             }
                             all_src <- unlist(src_chunks, use.names = FALSE)
@@ -1552,9 +1645,9 @@ JobModelStore <- R6::R6Class(
                 }
             }
 
-            ex_p <- file.exists(paths)
-            if (any(ex_p)) {
-                paths[ex_p] <- normalizePath(paths[ex_p], mustWork = FALSE)
+            ex_act <- active_idx[file.exists(paths[active_idx])]
+            if (length(ex_act)) {
+                paths[ex_act] <- normalizePath(paths[ex_act], mustWork = FALSE)
             }
             set(private$m_cases, NULL, "run_path", paths)
             list(paths = paths, resources = resources)

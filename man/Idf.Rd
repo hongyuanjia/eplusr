@@ -4034,8 +4034,8 @@ non-default profiles, pre-existing files in \code{dir} are not
 speculatively cleaned before running, only requested outputs
 produced in the temporary simulation directory are moved into \code{dir}
 (overwriting matching non-protected outputs), and execution aborts
-execution aborts before overwriting protected input models, weather
-files, or external dependencies. Default: \code{"default"}.}
+before overwriting protected input models, weather files, or
+external dependencies. Default: \code{"default"}.}
       \item{\code{env}}{Optional named character vector of per-call environment
 variable overrides forwarded to spawned EnergyPlus CLI processes
 (including pre- and post-processors) and \code{callr} background or API

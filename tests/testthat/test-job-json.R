@@ -2246,8 +2246,7 @@ test_that("save_job() and read_job() round-trip callback_error, pruned outputs, 
         simplifyDataFrame = FALSE,
         simplifyMatrix = FALSE
     )
-    expect_identical(raw$run$options$env$OMP_NUM_THREADS, "1")
-    expect_null(raw$run$options$env$EPL_UNSET_TEST)
+    expect_false("env" %in% names(raw$run$options))
     expect_null(raw$run$jobs[[1L]]$callback_error)
     expect_identical(raw$run$jobs[[2L]]$callback_error, "extract failed")
     expect_null(raw$run$jobs[[3L]]$callback_error)
@@ -2297,20 +2296,21 @@ test_that("save_job() and read_job() round-trip callback_error, pruned outputs, 
     )
 })
 
-test_that("read_job() keeps legacy v2 manifests compatible and save_job() strips non-JSON options", {
-    skip_on_cran()
-
+test_that("read_job() keeps legacy v2 manifests compatible, strips non-JSON/env options, and round-trips skipped/callback_error offline", {
     root <- tempfile("eplusr-json-legacy-")
     dir.create(root, recursive = TRUE)
     on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
 
     idf1 <- file.path(root, "m1.idf")
     idf2 <- file.path(root, "m2.idf")
+    idf3 <- file.path(root, "m3.idf")
     epw <- file.path(root, "w.epw")
     empty_idf(LATEST_EPLUS_VER)$save(idf1)
     empty_idf(LATEST_EPLUS_VER)$save(idf2)
+    empty_idf(LATEST_EPLUS_VER)$save(idf3)
     writeLines("", epw)
 
+    # 1. Legacy v2 manifest without callback_error + stripping runtime objects & env
     grp <- group_job(c(idf1, idf2), epw)
     run_dir <- file.path(root, "sim")
     local_mocked_bindings(
@@ -2379,7 +2379,7 @@ test_that("read_job() keeps legacy v2 manifests compatible and save_job() strips
         dir = run_dir,
         separate = TRUE,
         echo = FALSE,
-        env = c(OMP_NUM_THREADS = "1", UNSET_KEY = NA_character_)
+        env = c(OMP_NUM_THREADS = "1", SECRET_TOKEN = "do_not_persist")
     )
 
     manifest_path <- file.path(root, "legacy_v2.json")
@@ -2394,8 +2394,7 @@ test_that("read_job() keeps legacy v2 manifests compatible and save_job() strips
     expect_false("api_setup" %in% names(raw$run$options))
     expect_false("on_finish" %in% names(raw$run$options))
     expect_false("runtime_env" %in% names(raw$run$options))
-    expect_identical(raw$run$options$env$OMP_NUM_THREADS, "1")
-    expect_null(raw$run$options$env$UNSET_KEY)
+    expect_false("env" %in% names(raw$run$options))
     expect_false("callback_error" %in% names(raw$run$jobs[[1L]]))
     expect_false("callback_error" %in% names(raw$run$jobs[[2L]]))
 
@@ -2406,6 +2405,111 @@ test_that("read_job() keeps legacy v2 manifests compatible and save_job() strips
     expect_true(st$successful)
     expect_false("callback_error" %in% names(st$job_status))
     expect_identical(st$job_status$status, c("completed", "completed"))
+
+    # 2. Offline round-trip of skipped case + callback_error + pruned output (CRAN-runnable)
+    grp_stream <- group_job(c(idf1, idf2, idf3), NULL)
+    stream_dir <- file.path(root, "sim_stream")
+    local_mocked_bindings(
+        run_sim_event_loop = function(state) {
+            jobs <- data.table::copy(state$jobs)
+            now <- current()
+            od1 <- dirname(jobs$model[[1L]])
+            od2 <- dirname(jobs$model[[2L]])
+            od3 <- dirname(jobs$model[[3L]])
+            writeLines("err1", file.path(od1, "m1.err"))
+            writeLines("err2", file.path(od2, "m2.err"))
+            res <- list(
+                list(
+                    version = numeric_version("25.1.0"),
+                    energyplus = NA_character_,
+                    start_time = now,
+                    end_time = now,
+                    exit_status = 0L,
+                    output_dir = od1,
+                    file = list(
+                        err = "m1.err",
+                        sqlite = NA_character_,
+                        idf = "m1.idf"
+                    ),
+                    run = data.table(program = "EnergyPlus", exit_status = 0L)
+                ),
+                list(
+                    version = numeric_version("25.1.0"),
+                    energyplus = NA_character_,
+                    start_time = now,
+                    end_time = now,
+                    exit_status = 0L,
+                    output_dir = od2,
+                    file = list(err = "m2.err", idf = "m2.idf"),
+                    run = data.table(program = "EnergyPlus", exit_status = 0L)
+                ),
+                list(
+                    version = numeric_version("25.1.0"),
+                    energyplus = NA_character_,
+                    start_time = as.POSIXct(NA),
+                    end_time = as.POSIXct(NA),
+                    exit_status = NA_integer_,
+                    output_dir = od3,
+                    file = list(err = NA_character_, idf = NA_character_),
+                    run = data.table(
+                        program = character(),
+                        exit_status = list()
+                    )
+                )
+            )
+            set(
+                jobs,
+                NULL,
+                c(
+                    "status",
+                    "process",
+                    "exit_status",
+                    "result",
+                    "start_time",
+                    "end_time",
+                    "stdout",
+                    "stderr",
+                    "callback_error"
+                ),
+                list(
+                    c("completed", "completed", "skipped"),
+                    vector("list", 3L),
+                    c(0L, 0L, NA_integer_),
+                    res,
+                    c(now, now, as.POSIXct(NA)),
+                    c(now, now, as.POSIXct(NA)),
+                    replicate(3L, NULL, simplify = FALSE),
+                    replicate(3L, NULL, simplify = FALSE),
+                    c(NA_character_, "offline extract error", NA_character_)
+                )
+            )
+            list(jobs = jobs, options = state$options)
+        }
+    )
+
+    grp_stream$run(
+        dir = stream_dir,
+        separate = TRUE,
+        echo = FALSE,
+        skip = 3L,
+        on_finish = function(case) NULL
+    )
+    stream_manifest <- file.path(root, "offline_stream.json")
+    expect_silent(save_job(grp_stream, stream_manifest, snapshot = TRUE))
+    restored_s <- expect_silent(
+        read_job(stream_manifest, validate = TRUE, verify = "error")
+    )
+    st_s <- restored_s$status()
+    expect_false(st_s$successful)
+    expect_identical(
+        st_s$job_status$status,
+        c("completed", "completed", "skipped")
+    )
+    expect_identical(
+        st_s$job_status$callback_error,
+        c(NA_character_, "offline extract error", NA_character_)
+    )
+    expect_true(is.na(st_s$job_status$start_time[[3L]]))
 })
 
 test_that("save_job() -> read_job() -> $run(skip = ...) continuation preserves metadata and outputs", {

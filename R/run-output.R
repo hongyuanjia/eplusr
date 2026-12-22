@@ -930,14 +930,128 @@ run__want_readvars_eso <- function(pipe) {
 
 # Normalize only parent directories using the platform's native separator so
 # pre-existing destination symlinks are not dereferenced before validation
-# while Windows paths preserve native backslashes.
+# while Windows paths preserve native backslashes. Walks up to the nearest
+# existing ancestor so nested uncreated relative paths become absolute.
 run__unresolved_path <- function(path) {
     if (!length(path)) {
         return(character())
     }
     sep <- if (is_windows()) "\\" else "/"
-    parent <- normalizePath(dirname(path), mustWork = FALSE)
-    paste0(sub("[/\\\\]+$", "", parent), sep, basename(path))
+    out <- character(length(path))
+    na_mask <- is.na(path) | !nzchar(path)
+    out[na_mask] <- path[na_mask]
+    valid_idx <- which(!na_mask)
+    if (!length(valid_idx)) {
+        return(out)
+    }
+
+    p_valid <- path[valid_idx]
+    p_clean <- sub("[/\\\\]+$", "", p_valid)
+    is_root <- !nzchar(p_clean) |
+        (is_windows() & grepl("^[A-Za-z]:$", p_clean))
+    if (any(is_root)) {
+        r_idx <- valid_idx[is_root]
+        r_raw <- path[r_idx]
+        if (is_windows()) {
+            bare_drv <- grepl("^[A-Za-z]:$", p_clean[is_root])
+            r_raw[bare_drv] <- paste0(p_clean[is_root][bare_drv], "\\")
+        }
+        out[r_idx] <- normalizePath(r_raw, mustWork = FALSE)
+    }
+
+    rem_pos <- which(!is_root)
+    if (!length(rem_pos)) {
+        return(out)
+    }
+
+    rem_clean <- p_clean[rem_pos]
+    parents <- dirname(rem_clean)
+    leaves <- basename(rem_clean)
+    same_parent <- parents == rem_clean
+    if (any(same_parent)) {
+        sp_idx <- valid_idx[rem_pos[same_parent]]
+        out[sp_idx] <- normalizePath(rem_clean[same_parent], mustWork = FALSE)
+        rem_pos <- rem_pos[!same_parent]
+        rem_clean <- p_clean[rem_pos]
+        parents <- dirname(rem_clean)
+        leaves <- basename(rem_clean)
+    }
+    if (!length(rem_pos)) {
+        return(out)
+    }
+
+    # Fast vectorized path when immediate parent directories already exist.
+    p_ex <- dir.exists(parents)
+    if (any(p_ex)) {
+        norm_p <- normalizePath(parents[p_ex], mustWork = FALSE)
+        norm_p <- sub("[/\\\\]+$", "", norm_p)
+        fast_out <- data.table::fifelse(
+            nzchar(norm_p),
+            paste0(norm_p, sep, leaves[p_ex]),
+            paste0(sep, leaves[p_ex])
+        )
+        out[valid_idx[rem_pos[p_ex]]] <- fast_out
+    }
+
+    # Walk up missing ancestor directories until reaching an existing anchor.
+    miss_pos <- which(!p_ex)
+    for (m in miss_pos) {
+        cur <- parents[[m]]
+        segs <- leaves[[m]]
+        while (!file.exists(cur)) {
+            parent <- dirname(cur)
+            if (identical(parent, cur)) {
+                break
+            }
+            seg <- basename(cur)
+            if (!identical(seg, ".")) {
+                segs <- c(seg, segs)
+            }
+            cur <- parent
+        }
+        anchor <- sub("[/\\\\]+$", "", normalizePath(cur, mustWork = FALSE))
+        joined <- paste(segs, collapse = sep)
+        out[[valid_idx[[rem_pos[[m]]]]]] <- if (nzchar(anchor)) {
+            paste0(anchor, sep, joined)
+        } else {
+            paste0(sep, joined)
+        }
+    }
+    out
+}
+
+# Normalize paths against their nearest existing ancestor. When `resolve_leaf`
+# is TRUE, existing paths are normalized directly; when FALSE, the leaf
+# component stays unresolved so destination symlinks are never dereferenced.
+run__normalize_existing_paths <- function(
+    paths,
+    is_dir = FALSE,
+    resolve_leaf = TRUE
+) {
+    if (!length(paths)) {
+        return(character())
+    }
+    out <- character(length(paths))
+    na_mask <- is.na(paths) | !nzchar(paths)
+    out[na_mask] <- NA_character_
+    valid <- !na_mask
+    if (!any(valid)) {
+        return(out)
+    }
+    if (isTRUE(resolve_leaf)) {
+        ex <- valid &
+            (if (isTRUE(is_dir)) dir.exists(paths) else file.exists(paths))
+        if (any(ex)) {
+            out[ex] <- normalizePath(paths[ex], mustWork = FALSE)
+        }
+        rem <- valid & !ex
+        if (any(rem)) {
+            out[rem] <- run__unresolved_path(paths[rem])
+        }
+    } else {
+        out[valid] <- run__unresolved_path(paths[valid])
+    }
+    out
 }
 
 # Build a comparable path key by normalizing only the parent directory so
@@ -1186,8 +1300,9 @@ run__prepare_multi_protection <- function(state) {
 
     jobs <- state$jobs
     n_jobs <- nrow(jobs)
+    skip_mask <- state$options$skip %||% rep.int(FALSE, n_jobs)
     ci_fs <- run__is_case_insensitive_fs()
-    dir_keys <- normalizePath(jobs$output_dir, mustWork = FALSE)
+    dir_keys <- run__normalize_existing_paths(jobs$output_dir, is_dir = TRUE)
     if (ci_fs) {
         dir_keys <- tolower(dir_keys)
     }
@@ -1246,83 +1361,95 @@ run__prepare_multi_protection <- function(state) {
     for (idx in shared_groups) {
         dir_i <- jobs$output_dir[[idx[[1L]]]]
         n_grp <- length(idx)
-        prefixes <- if (!is.null(opt_prefix)) {
-            rep_len(opt_prefix, n_grp)
-        } else {
-            tools::file_path_sans_ext(basename(jobs$model[idx]))
+        active_pos <- which(!skip_mask[idx])
+
+        # Skip prospective collision checks when every case sharing dir_i is skipped.
+        if (!length(active_pos)) {
+            next
         }
 
-        # 1. Reject overlapping output destinations across cases sharing dir_i
-        if (is_default_profile) {
-            # Under "default", check only guaranteed upfront collisions
-            # (legacy suffix "L" or duplicate output prefixes); runtime
-            # move-time tracking catches actual overlapping outputs without
-            # false positives on unused suffixed outputs like base_hourly.json.
-            if (identical(output_suffix, "L")) {
-                run__abort_multi_output_collision(
-                    dir_i,
-                    "eplusout.err",
-                    basename(jobs$model[[idx[[1L]]]]),
-                    basename(jobs$model[[idx[[2L]]]])
-                )
+        act_idx <- idx[active_pos]
+        n_act <- length(act_idx)
+        if (n_act >= 2L) {
+            prefixes <- if (!is.null(opt_prefix)) {
+                rep_len(opt_prefix, n_act)
+            } else {
+                tools::file_path_sans_ext(basename(jobs$model[act_idx]))
             }
-            prefix_keys <- if (ci_fs) tolower(prefixes) else prefixes
-            dup_pos <- anyDuplicated(prefix_keys)
-            if (dup_pos > 0L) {
-                first_pos <- collapse::fmatch(
-                    prefix_keys[[dup_pos]],
-                    prefix_keys
-                )
-                run__abort_multi_output_collision(
-                    dir_i,
-                    paste0(prefixes[[dup_pos]], ".err"),
-                    basename(jobs$model[[idx[[first_pos]]]]),
-                    basename(jobs$model[[idx[[dup_pos]]]])
-                )
-            }
-        } else if (length(kept_keys)) {
-            cand_files_list <- vector("list", n_grp)
-            for (pos in seq_len(n_grp)) {
-                out_map <- get_eplus_output_name(
-                    prefixes[[pos]],
-                    output_suffix
-                )
-                cf <- unique(unlist(out_map[kept_keys], use.names = FALSE))
-                if (ci_fs && length(cf) > 1L) {
-                    cf <- cf[!duplicated(tolower(cf))]
-                }
-                cand_files_list[[pos]] <- cf
-            }
-            all_files <- unlist(cand_files_list, use.names = FALSE)
-            if (length(all_files)) {
-                all_owners <- rep.int(idx, lengths(cand_files_list))
-                all_keys <- if (ci_fs) tolower(all_files) else all_files
-                dup_pos <- anyDuplicated(all_keys)
-                if (dup_pos > 0L) {
-                    dup_owner <- all_owners[[dup_pos]]
-                    first_pos <- collapse::fmatch(
-                        all_keys[[dup_pos]],
-                        all_keys
-                    )
-                    first_owner <- all_owners[[first_pos]]
-                    earlier_keys <- all_keys[seq_len(dup_pos - 1L)]
-                    owner_idx <- collapse::whichv(all_owners, dup_owner)
-                    hit_idx <- owner_idx[
-                        all_keys[owner_idx] %chin% earlier_keys
-                    ]
-                    bad_names <- unique(all_files[hit_idx])
+
+            # 1. Reject overlapping output destinations across active cases sharing dir_i
+            if (is_default_profile) {
+                # Under "default", check only guaranteed upfront collisions
+                # (legacy suffix "L" or duplicate output prefixes); runtime
+                # move-time tracking catches actual overlapping outputs without
+                # false positives on unused suffixed outputs like base_hourly.json.
+                if (identical(output_suffix, "L")) {
                     run__abort_multi_output_collision(
                         dir_i,
-                        bad_names,
-                        basename(jobs$model[[first_owner]]),
-                        basename(jobs$model[[dup_owner]])
+                        "eplusout.err",
+                        basename(jobs$model[[act_idx[[1L]]]]),
+                        basename(jobs$model[[act_idx[[2L]]]])
                     )
+                }
+                prefix_keys <- if (ci_fs) tolower(prefixes) else prefixes
+                dup_pos <- anyDuplicated(prefix_keys)
+                if (dup_pos > 0L) {
+                    first_pos <- collapse::fmatch(
+                        prefix_keys[[dup_pos]],
+                        prefix_keys
+                    )
+                    run__abort_multi_output_collision(
+                        dir_i,
+                        paste0(prefixes[[dup_pos]], ".err"),
+                        basename(jobs$model[[act_idx[[first_pos]]]]),
+                        basename(jobs$model[[act_idx[[dup_pos]]]])
+                    )
+                }
+            } else if (length(kept_keys)) {
+                cand_files_list <- vector("list", n_act)
+                for (pos in seq_len(n_act)) {
+                    out_map <- get_eplus_output_name(
+                        prefixes[[pos]],
+                        output_suffix
+                    )
+                    cf <- unique(unlist(out_map[kept_keys], use.names = FALSE))
+                    if (ci_fs && length(cf) > 1L) {
+                        cf <- cf[!duplicated(tolower(cf))]
+                    }
+                    cand_files_list[[pos]] <- cf
+                }
+                all_files <- unlist(cand_files_list, use.names = FALSE)
+                if (length(all_files)) {
+                    all_owners <- rep.int(act_idx, lengths(cand_files_list))
+                    all_keys <- if (ci_fs) tolower(all_files) else all_files
+                    dup_pos <- anyDuplicated(all_keys)
+                    if (dup_pos > 0L) {
+                        dup_owner <- all_owners[[dup_pos]]
+                        first_pos <- collapse::fmatch(
+                            all_keys[[dup_pos]],
+                            all_keys
+                        )
+                        first_owner <- all_owners[[first_pos]]
+                        earlier_keys <- all_keys[seq_len(dup_pos - 1L)]
+                        owner_idx <- collapse::whichv(all_owners, dup_owner)
+                        hit_idx <- owner_idx[
+                            all_keys[owner_idx] %chin% earlier_keys
+                        ]
+                        bad_names <- unique(all_files[hit_idx])
+                        run__abort_multi_output_collision(
+                            dir_i,
+                            bad_names,
+                            basename(jobs$model[[first_owner]]),
+                            basename(jobs$model[[dup_owner]])
+                        )
+                    }
                 }
             }
         }
 
-        # 2. Validate cross-case input/weather/resource copies and union
-        # protected paths across all cases sharing dir_i
+        # 2. Validate prospective input/weather/resource copies for active cases
+        # against each other and against existing on-disk inputs of skipped cases,
+        # and union protected paths across all cases sharing dir_i
         copy_src_list <- vector("list", n_grp)
         copy_dst_list <- vector("list", n_grp)
         prot_list <- vector("list", n_grp)
@@ -1330,6 +1457,7 @@ run__prepare_multi_protection <- function(state) {
 
         for (pos in seq_len(n_grp)) {
             i <- idx[[pos]]
+            is_skipped_i <- isTRUE(skip_mask[[i]])
 
             m_i <- jobs$model[[i]]
             has_m <- !is.na(m_i) && nzchar(m_i)
@@ -1363,27 +1491,47 @@ run__prepare_multi_protection <- function(state) {
             }
 
             ep_i <- if (has_ep_col) jobs$energyplus_exe[[i]] else NULL
-            ext_info <- run__scan_file_external_deps(
-                m_i,
-                base_dirs = c(dir_i, dirname(m_i)),
-                idd = idd_opt,
-                eplus_ver = get_ep_ver(ep_i),
-                energyplus = ep_i,
-                output_dir = dir_i
-            )
+            ext_info <- if (!is_skipped_i || (has_m && file.exists(m_i))) {
+                run__scan_file_external_deps(
+                    m_i,
+                    base_dirs = c(dir_i, dirname(m_i)),
+                    idd = idd_opt,
+                    eplus_ver = get_ep_ver(ep_i),
+                    energyplus = ep_i,
+                    output_dir = dir_i
+                )
+            } else {
+                list(paths = character(), uncertain = FALSE)
+            }
             pre_scanned_ext[[i]] <- ext_info
-            if (isTRUE(ext_info$uncertain)) {
+            if (!is_skipped_i && isTRUE(ext_info$uncertain)) {
                 any_uncertain <- TRUE
             }
 
-            src_vec <- c(m_src, w_src, r_src)
-            copy_src_list[[pos]] <- src_vec
-            copy_dst_list[[pos]] <- if (length(src_vec)) {
-                file.path(dir_i, basename(src_vec))
+            if (!is_skipped_i) {
+                src_vec <- c(m_src, w_src, r_src)
+                copy_src_list[[pos]] <- src_vec
+                copy_dst_list[[pos]] <- if (length(src_vec)) {
+                    file.path(dir_i, basename(src_vec))
+                } else {
+                    character()
+                }
+                prot_list[[pos]] <- c(m_prot, w_prot, r_prot, ext_info$paths)
             } else {
-                character()
+                # Only protect files belonging to skipped cases that actually
+                # exist on disk in dir_i so active cases cannot overwrite them.
+                cand_src <- c(m_src, w_src, r_src)
+                if (length(cand_src)) {
+                    cand_dst <- file.path(dir_i, basename(cand_src))
+                    ex_dst <- file.exists(cand_dst)
+                    if (any(ex_dst)) {
+                        copy_src_list[[pos]] <- cand_src[ex_dst]
+                        copy_dst_list[[pos]] <- cand_dst[ex_dst]
+                    }
+                }
+                skip_prot <- c(m_prot, w_prot, r_prot, ext_info$paths)
+                prot_list[[pos]] <- skip_prot[file.exists(skip_prot)]
             }
-            prot_list[[pos]] <- c(m_prot, w_prot, r_prot, ext_info$paths)
         }
 
         copy_src <- unlist(copy_src_list, use.names = FALSE)
