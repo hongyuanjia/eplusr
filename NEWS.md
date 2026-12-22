@@ -12,7 +12,7 @@
   resyncs the case's recorded file inventory against disk right after returning,
   discards callback return values by default to prevent memory accumulation,
   and isolates callback errors into a trailing `callback_error` column without
-  aborting remaining cases.
+  aborting remaining cases (#707).
 
 * Add explicit case skipping via `skip = NULL` on `run_multi()`,
   `EplusGroupJob$run()`, and `ParametricJob$run()`, accepting a logical mask,
@@ -22,13 +22,15 @@
   spawning, records skipped cases with `status = "skipped"`, preserves matching
   prior run metadata (or scans existing on-disk outputs), and integrates cleanly
   with `save_job()` / `read_job()` continuation workflows (including optional
-  `callback_error` persistence with full v2 manifest backward compatibility).
+  `callback_error` persistence with full v2 manifest backward compatibility)
+  (#707).
 
 * Make `JobModelStore` model materialization content-idempotent during
   `EplusGroupJob$run()`, `ParametricJob$run()`, `EplusJob$run()`, and
   `ParametricJob$save()`: existing non-symlink destination `.idf` files whose
   size and MD5 content already match the prepared model are left untouched,
-  avoiding redundant disk writes and preserving file modification timestamps.
+  avoiding redundant disk writes and preserving file modification timestamps
+  (#707).
 
 * Add per-call subprocess environment variable forwarding via `env = NULL` to
   `energyplus()`, `run_idf()`, `run_multi()`, `Idf$run()`, `EplusJob$run()`,
@@ -37,7 +39,8 @@
   `EnergyPlus()`, `convertESOMTR()`, `ReadVarsESO()`, `HVAC_Diagram()`). Named
   character overrides merge over the inherited environment across both
   `processx` CLI subprocesses and `callr` background/API workers (preserving
-  `PATH`, `R_LIBS`, and `EPLUSR_*`), with `NA_character_` unsetting variables.
+  `PATH`, `R_LIBS`, and `EPLUSR_*`), with `NA_character_` unsetting variables
+  (#707).
 
 # eplusr 0.19.0
 
