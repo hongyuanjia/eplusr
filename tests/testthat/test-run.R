@@ -3903,7 +3903,7 @@ test_that("output profiles protect pre-existing files, symlinks, resources, sizi
         character()
     )
 
-    if (eplus_bg_has_output()) {
+    if (eplus_bg_has_formal("energyplus", "output")) {
         dir_bad_bg <- file.path(root, "parse_fail_multi_bg")
         dir.create(dir_bad_bg)
         proc_bad <- run_multi(
@@ -4842,4 +4842,2559 @@ test_that("internal simulation stage forwarding preserves automatic discovery pr
             class = "eplusr_error_locate_eplus"
         )
     })
+})
+
+test_that("run_command() validates and forwards env across processx and callr subprocesses", {
+    r_bin <- file.path(
+        R.home("bin"),
+        if (is_windows()) "Rscript.exe" else "Rscript"
+    )
+    wd <- tempdir()
+
+    # Invalid env inputs fail upfront before spawning any subprocess
+    bad_envs <- list(
+        unnamed = c("1"),
+        empty_name = c("1", OMP_NUM_THREADS = "1"),
+        na_name = stats::setNames("1", NA_character_),
+        dup_name = c(OMP_NUM_THREADS = "1", OMP_NUM_THREADS = "2"),
+        equals_name = stats::setNames("1", "BAD=NAME"),
+        numeric_val = c(OMP_NUM_THREADS = 1),
+        logical_na = c(OMP_NUM_THREADS = NA),
+        list_val = list(OMP_NUM_THREADS = "1")
+    )
+    for (nm in names(bad_envs)) {
+        expect_error(
+            run_command(
+                r_bin,
+                c("-e", "quit(status = 0)"),
+                wd = wd,
+                wait = TRUE,
+                echo = FALSE,
+                call_r = FALSE,
+                env = bad_envs[[nm]]
+            ),
+            class = "eplusr_error_invalid_env",
+            info = nm
+        )
+        expect_error(
+            run_command(
+                function() TRUE,
+                list(),
+                wd = wd,
+                wait = TRUE,
+                echo = FALSE,
+                call_r = TRUE,
+                env = bad_envs[[nm]]
+            ),
+            class = "eplusr_error_invalid_env",
+            info = nm
+        )
+    }
+
+    # Set parent vars to verify inheritance, override, empty string, and unset
+    parent_keys <- c(
+        "EPLUSR_TEST_KEEP",
+        "EPLUSR_TEST_OVERRIDE",
+        "EPLUSR_TEST_UNSET",
+        "EPLUSR_TEST_EMPTY"
+    )
+    old_parent <- Sys.getenv(parent_keys, unset = NA_character_)
+    on.exit(
+        {
+            for (k in parent_keys) {
+                if (is.na(old_parent[[k]])) {
+                    Sys.unsetenv(k)
+                } else {
+                    do.call(
+                        Sys.setenv,
+                        stats::setNames(list(old_parent[[k]]), k)
+                    )
+                }
+            }
+        },
+        add = TRUE
+    )
+    Sys.setenv(
+        EPLUSR_TEST_KEEP = "keep_val",
+        EPLUSR_TEST_OVERRIDE = "old_val",
+        EPLUSR_TEST_UNSET = "remove_me",
+        EPLUSR_TEST_EMPTY = "non_empty"
+    )
+
+    # NULL and empty character(0) preserve default inherited environment
+    for (noop_env in list(NULL, character(0))) {
+        res_px_noop <- run_command(
+            r_bin,
+            c(
+                "-e",
+                "cat(Sys.getenv('EPLUSR_TEST_KEEP', unset = '<NA>'), '\n', sep = '')"
+            ),
+            wd = wd,
+            wait = TRUE,
+            echo = FALSE,
+            call_r = FALSE,
+            env = noop_env
+        )
+        expect_identical(res_px_noop$exit_status, 0L)
+        expect_identical(res_px_noop$stdout, "keep_val")
+
+        res_cr_noop <- run_command(
+            function() {
+                list(
+                    keep = Sys.getenv(
+                        "EPLUSR_TEST_KEEP",
+                        unset = NA_character_
+                    ),
+                    browser = Sys.getenv("R_BROWSER", unset = NA_character_),
+                    path_ok = nzchar(Sys.getenv("PATH"))
+                )
+            },
+            list(),
+            wd = wd,
+            wait = TRUE,
+            echo = FALSE,
+            call_r = TRUE,
+            env = noop_env
+        )
+        expect_identical(res_cr_noop$exit_status, 0L)
+        val_cr_noop <- res_cr_noop$process$get_result()
+        expect_identical(val_cr_noop$keep, "keep_val")
+        expect_identical(val_cr_noop$browser, "false")
+        expect_true(val_cr_noop$path_ok)
+    }
+
+    # Merged overrides + empty string + NA_character_ unset on processx (call_r = FALSE)
+    env_override <- c(
+        EPLUSR_TEST_NEW = "new_val",
+        EPLUSR_TEST_OVERRIDE = "overridden",
+        EPLUSR_TEST_EMPTY = "",
+        EPLUSR_TEST_UNSET = NA_character_,
+        EPLUSR_TEST_ABSENT_UNSET = NA_character_
+    )
+    out_px <- tempfile("eplusr-env-px-", fileext = ".rds")
+    on.exit(unlink(out_px, expand = FALSE), add = TRUE)
+    expr_px <- paste(
+        "saveRDS(list(",
+        "  keep = Sys.getenv('EPLUSR_TEST_KEEP', unset = NA_character_),",
+        "  new = Sys.getenv('EPLUSR_TEST_NEW', unset = NA_character_),",
+        "  over = Sys.getenv('EPLUSR_TEST_OVERRIDE', unset = NA_character_),",
+        "  empty = Sys.getenv('EPLUSR_TEST_EMPTY', unset = NA_character_),",
+        "  unset = Sys.getenv('EPLUSR_TEST_UNSET', unset = NA_character_),",
+        "  absent = Sys.getenv('EPLUSR_TEST_ABSENT_UNSET', unset = NA_character_),",
+        "  path_ok = nzchar(Sys.getenv('PATH'))",
+        sprintf("), %s)", deparse(out_px))
+    )
+    res_px <- run_command(
+        r_bin,
+        c("-e", expr_px),
+        wd = wd,
+        wait = TRUE,
+        echo = FALSE,
+        call_r = FALSE,
+        env = env_override
+    )
+    expect_identical(res_px$exit_status, 0L)
+    got_px <- readRDS(out_px)
+    expect_identical(got_px$keep, "keep_val")
+    expect_identical(got_px$new, "new_val")
+    expect_identical(got_px$over, "overridden")
+    expect_identical(got_px$empty, "")
+    expect_identical(got_px$unset, NA_character_)
+    expect_identical(got_px$absent, NA_character_)
+    expect_true(got_px$path_ok)
+
+    # Merged overrides + empty string + NA_character_ unset on callr (call_r = TRUE)
+    # Also verify R_BROWSER override on top of callr::rcmd_safe_env() and R_LIBS preservation
+    env_callr <- c(env_override, R_BROWSER = "custom_browser")
+    res_cr <- run_command(
+        function() {
+            list(
+                keep = Sys.getenv("EPLUSR_TEST_KEEP", unset = NA_character_),
+                new = Sys.getenv("EPLUSR_TEST_NEW", unset = NA_character_),
+                over = Sys.getenv(
+                    "EPLUSR_TEST_OVERRIDE",
+                    unset = NA_character_
+                ),
+                empty = Sys.getenv("EPLUSR_TEST_EMPTY", unset = NA_character_),
+                unset = Sys.getenv("EPLUSR_TEST_UNSET", unset = NA_character_),
+                absent = Sys.getenv(
+                    "EPLUSR_TEST_ABSENT_UNSET",
+                    unset = NA_character_
+                ),
+                browser = Sys.getenv("R_BROWSER", unset = NA_character_),
+                pdfviewer = Sys.getenv("R_PDFVIEWER", unset = NA_character_),
+                path_ok = nzchar(Sys.getenv("PATH")),
+                r_libs = Sys.getenv("R_LIBS", unset = NA_character_)
+            )
+        },
+        list(),
+        wd = wd,
+        wait = TRUE,
+        echo = FALSE,
+        call_r = TRUE,
+        env = env_callr
+    )
+    expect_identical(res_cr$exit_status, 0L)
+    got_cr <- res_cr$process$get_result()
+    expect_identical(got_cr$keep, "keep_val")
+    expect_identical(got_cr$new, "new_val")
+    expect_identical(got_cr$over, "overridden")
+    expect_identical(got_cr$empty, "")
+    expect_identical(got_cr$unset, NA_character_)
+    expect_identical(got_cr$absent, NA_character_)
+    expect_identical(got_cr$browser, "custom_browser")
+    expect_identical(got_cr$pdfviewer, "false")
+    expect_true(got_cr$path_ok)
+    expect_identical(got_cr$r_libs, Sys.getenv("R_LIBS", unset = NA_character_))
+})
+
+test_that("all run entrypoints expose trailing env = NULL, validate upfront, and forward through pipeline stages", {
+    skip_on_cran()
+
+    # 1. All 7 public run entrypoints and 8 processor functions end with expected trailing formals
+    runners <- list(
+        energyplus = energyplus,
+        run_idf = run_idf,
+        run_multi = run_multi,
+        `Idf$run` = Idf$public_methods$run,
+        `EplusJob$run` = EplusJob$public_methods$run,
+        `EplusGroupJob$run` = EplusGroupJob$public_methods$run,
+        `ParametricJob$run` = ParametricJob$public_methods$run,
+        EPMacro = EPMacro,
+        ExpandObjects = ExpandObjects,
+        Basement = Basement,
+        Slab = Slab,
+        EnergyPlus = EnergyPlus,
+        convertESOMTR = convertESOMTR,
+        ReadVarsESO = ReadVarsESO,
+        HVAC_Diagram = HVAC_Diagram
+    )
+    for (nm in names(runners)) {
+        fmls <- formals(runners[[nm]])
+        expect_identical(
+            names(fmls)[[length(fmls)]],
+            "env",
+            info = nm
+        )
+        expect_null(fmls$env, info = nm)
+    }
+    for (nm in c("run_multi", "EplusGroupJob$run", "ParametricJob$run")) {
+        fmls <- formals(runners[[nm]])
+        expect_identical(
+            tail(names(fmls), 3L),
+            c("on_finish", "skip", "env"),
+            info = nm
+        )
+        expect_null(fmls$on_finish, info = nm)
+        expect_null(fmls$skip, info = nm)
+    }
+
+    # 2. Upfront validation rejects bad env before spawning or touching files
+    root <- tempfile("eplusr-env-validate-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_path <- file.path(root, "minimal.idf")
+    writeLines(
+        c(
+            "Version, 25.1;",
+            "Building, Test;",
+            "Timestep, 4;",
+            "Site:Location, TestLoc, 0, 0, 0, 0;",
+            "SizingPeriod:DesignDay, DD, 1, 21, WinterDesignDay, 0, 0, , , WetBulb, 0, , , , , 101325, 0, 0, No, No, No, ASHRAEClearSky, , , , , 0;",
+            "SimulationControl, No, No, No, Yes, No;"
+        ),
+        idf_path
+    )
+    bad <- c("unnamed")
+
+    expect_error(
+        energyplus(idf_path, NULL, output_dir = root, echo = FALSE, env = bad),
+        class = "eplusr_error_invalid_env"
+    )
+    expect_error(
+        run_idf(idf_path, NULL, output_dir = root, echo = FALSE, env = bad),
+        class = "eplusr_error_invalid_env"
+    )
+    expect_error(
+        run_multi(idf_path, NULL, output_dir = root, echo = FALSE, env = bad),
+        class = "eplusr_error_invalid_env"
+    )
+
+    idf <- read_idf(idf_path)
+    out_untouched <- file.path(root, "should_not_exist")
+    expect_error(
+        idf$run(NULL, dir = out_untouched, echo = FALSE, env = bad),
+        class = "eplusr_error_invalid_env"
+    )
+    expect_false(dir.exists(out_untouched))
+
+    job <- eplus_job(idf_path, NULL)
+    expect_error(
+        job$run(NULL, dir = out_untouched, echo = FALSE, env = bad),
+        class = "eplusr_error_invalid_env"
+    )
+    expect_false(dir.exists(out_untouched))
+
+    grp <- group_job(idf_path, NULL)
+    expect_error(
+        grp$run(dir = out_untouched, echo = FALSE, env = bad),
+        class = "eplusr_error_invalid_env"
+    )
+    expect_false(dir.exists(out_untouched))
+
+    param <- param_job(idf_path, NULL)
+    param$apply_measure(function(idf, x) idf, x = 1L, .names = "case1")
+    expect_error(
+        param$run(dir = out_untouched, echo = FALSE, env = bad),
+        class = "eplusr_error_invalid_env"
+    )
+    expect_false(dir.exists(out_untouched))
+
+    # 3. Pipeline forwards state$options$env into every invoked adapter stage
+    out_stage <- file.path(root, "stage_run")
+    dir.create(out_stage)
+    imf_path <- file.path(out_stage, "full.imf")
+    epw_path <- file.path(out_stage, "fake.epw")
+    writeLines("Version, 25.1;", imf_path)
+    writeLines("LOCATION,Fake;", epw_path)
+
+    seen_env <- list()
+    make_done_proc <- function(post_fn) {
+        p <- new.env(parent = emptyenv())
+        p$alive <- TRUE
+        p$done <- FALSE
+        p$res <- NULL
+        p$is_alive <- function() p$alive
+        p$wait <- function() {
+            p$alive <- FALSE
+            invisible(p)
+        }
+        p$get_exit_status <- function() 0L
+        p$get_result <- function() {
+            if (!p$done) {
+                p$done <- TRUE
+                p$res <- list(
+                    file = post_fn(),
+                    run = list(
+                        stdout = character(),
+                        stderr = character(),
+                        end_time = current()
+                    )
+                )
+            }
+            p$res
+        }
+        p$kill <- function() {
+            p$alive <- FALSE
+            TRUE
+        }
+        p$kill_tree <- function() {
+            p$alive <- FALSE
+            TRUE
+        }
+        p
+    }
+    stage_launch <- function(stage, env_val, post_fn) {
+        seen_env[[stage]] <<- env_val
+        list(
+            file = NULL,
+            run = list(
+                process = make_done_proc(post_fn),
+                exit_status = NULL,
+                stdout = NULL,
+                stderr = NULL,
+                start_time = current(),
+                end_time = NULL
+            )
+        )
+    }
+    env_adapter <- list(
+        pre_command = function(
+            model,
+            weather,
+            output_dir,
+            output_prefix,
+            echo,
+            eplus,
+            resources = NULL
+        ) {
+            list(
+                energyplus = eplus,
+                model = normalizePath(model, mustWork = TRUE),
+                weather = normalizePath(weather, mustWork = TRUE),
+                output_dir = normalizePath(output_dir, mustWork = TRUE),
+                output_prefix = output_prefix %||%
+                    tools::file_path_sans_ext(basename(model))
+            )
+        },
+        eplus_version = function(energyplus_exe) numeric_version("25.1.0"),
+        EPMacro = function(
+            model,
+            output_dir,
+            output_prefix,
+            wait,
+            echo,
+            eplus,
+            env = NULL
+        ) {
+            stage_launch("EPMacro", env, function() {
+                epmidf <- file.path(
+                    output_dir,
+                    paste0(output_prefix, ".epmidf")
+                )
+                writeLines("Version, 25.1;", epmidf)
+                list(imf = model, epmidf = epmidf, epmdet = NA_character_)
+            })
+        },
+        ExpandObjects = function(
+            model,
+            output_dir,
+            output_prefix,
+            wait,
+            echo,
+            eplus,
+            idd,
+            env = NULL
+        ) {
+            stage_launch("ExpandObjects", env, function() {
+                expidf <- file.path(
+                    output_dir,
+                    paste0(output_prefix, ".expidf")
+                )
+                bsmt <- file.path(output_dir, "BasementGHTIn.idf")
+                slab <- file.path(output_dir, "GHTIn.idf")
+                writeLines("Version, 25.1;", expidf)
+                writeLines("bsmt", bsmt)
+                writeLines("slab", slab)
+                list(
+                    idf = model,
+                    expidf = expidf,
+                    basement = bsmt,
+                    slab = slab,
+                    experr = NA_character_
+                )
+            })
+        },
+        Basement = function(
+            model,
+            weather,
+            output_dir,
+            output_prefix,
+            wait,
+            echo,
+            eplus,
+            env = NULL
+        ) {
+            stage_launch("Basement", env, function() {
+                bi <- file.path(output_dir, paste0(output_prefix, "_bsmt.idf"))
+                writeLines("bsmt out", bi)
+                list(
+                    idf = model,
+                    epw = weather,
+                    bsmt_idf = bi,
+                    bsmt_csv = NA_character_,
+                    bsmt_out = NA_character_,
+                    bsmt_audit = NA_character_
+                )
+            })
+        },
+        Slab = function(
+            model,
+            weather,
+            output_dir,
+            output_prefix,
+            wait,
+            echo,
+            eplus,
+            env = NULL
+        ) {
+            stage_launch("Slab", env, function() {
+                sg <- file.path(output_dir, paste0(output_prefix, "_slab.gtp"))
+                writeLines("slab out", sg)
+                list(
+                    idf = model,
+                    epw = weather,
+                    slab_gtp = sg,
+                    slab_out = NA_character_,
+                    slab_ger = NA_character_
+                )
+            })
+        },
+        EnergyPlus = function(
+            model,
+            weather,
+            output_dir,
+            output_prefix,
+            output_suffix,
+            wait,
+            echo,
+            annual,
+            design_day,
+            idd,
+            eplus,
+            env = NULL
+        ) {
+            stage_launch("EnergyPlus", env, function() {
+                err <- file.path(output_dir, paste0(output_prefix, ".err"))
+                eso <- file.path(output_dir, paste0(output_prefix, ".eso"))
+                mtr <- file.path(output_dir, paste0(output_prefix, ".mtr"))
+                bnd <- file.path(output_dir, paste0(output_prefix, ".bnd"))
+                writeLines("ok", err)
+                writeLines("eso", eso)
+                writeLines("mtr", mtr)
+                writeLines("bnd", bnd)
+                list(
+                    idf = model,
+                    epw = weather,
+                    err = err,
+                    eso = eso,
+                    mtr = mtr,
+                    bnd = bnd
+                )
+            })
+        },
+        convertESOMTR = function(
+            eso,
+            output_dir,
+            output_prefix,
+            wait,
+            echo,
+            eplus,
+            env = NULL
+        ) {
+            stage_launch("convertESOMTR", env, function() {
+                ipeso <- file.path(output_dir, paste0(output_prefix, ".ipeso"))
+                ipmtr <- file.path(output_dir, paste0(output_prefix, ".ipmtr"))
+                writeLines("ipeso", ipeso)
+                writeLines("ipmtr", ipmtr)
+                list(
+                    eso = eso,
+                    mtr = NA_character_,
+                    ipeso = ipeso,
+                    ipmtr = ipmtr,
+                    iperr = NA_character_
+                )
+            })
+        },
+        ReadVarsESO = function(
+            eso,
+            output_dir,
+            output_prefix,
+            output_suffix,
+            wait,
+            echo,
+            eplus,
+            env = NULL
+        ) {
+            is_mtr <- grepl("mtr$", eso)
+            key <- if (is_mtr) "ReadVarsESO_MTR" else "ReadVarsESO_ESO"
+            stage_launch(key, env, function() {
+                out_csv <- file.path(
+                    output_dir,
+                    paste0(output_prefix, if (is_mtr) "Meter.csv" else ".csv")
+                )
+                writeLines("csv", out_csv)
+                list(
+                    eso = if (is_mtr) NA_character_ else eso,
+                    mtr = if (is_mtr) eso else NA_character_,
+                    variable = if (is_mtr) NA_character_ else out_csv,
+                    meter = if (is_mtr) out_csv else NA_character_,
+                    rvaudit = NA_character_
+                )
+            })
+        },
+        HVAC_Diagram = function(
+            bnd,
+            output_dir,
+            output_prefix,
+            wait,
+            echo,
+            eplus,
+            env = NULL
+        ) {
+            stage_launch("HVAC_Diagram", env, function() {
+                svg <- file.path(output_dir, paste0(output_prefix, ".svg"))
+                writeLines("<svg/>", svg)
+                list(bnd = bnd, svg = svg)
+            })
+        },
+        poll = function(procs, ms) {
+            for (p in procs) {
+                p$wait()
+            }
+            rep("ready", length(procs))
+        }
+    )
+
+    test_env <- c(OMP_NUM_THREADS = "1", CUSTOM_FLAG = "on")
+    state <- list(
+        jobs = data.table(
+            index = 1L,
+            model = imf_path,
+            output_dir = out_stage,
+            weather = list(epw_path),
+            energyplus_exe = file.path(root, "energyplus"),
+            design_day = FALSE,
+            annual = FALSE,
+            resources = list(NULL)
+        ),
+        options = list(
+            num_parallel = 1L,
+            echo = FALSE,
+            epmacro = TRUE,
+            expand_obj = TRUE,
+            eso_to_ip = TRUE,
+            readvars = TRUE,
+            output = run__output_profile("default"),
+            backend = "cli",
+            env = test_env,
+            poll_ms = 1L
+        )
+    )
+    res_state <- run_sim_event_loop(state, adapter = env_adapter)
+    expect_identical(res_state$jobs$status, "completed")
+    expected_stages <- c(
+        "EPMacro",
+        "ExpandObjects",
+        "Basement",
+        "Slab",
+        "EnergyPlus",
+        "convertESOMTR",
+        "ReadVarsESO_MTR",
+        "ReadVarsESO_ESO",
+        "HVAC_Diagram"
+    )
+    expect_identical(names(seen_env), expected_stages)
+    for (st in expected_stages) {
+        expect_identical(seen_env[[st]], test_env, info = st)
+    }
+
+    # Legacy fixed-formals adapter without `env` still works cleanly even when env is supplied
+    legacy_adapter <- env_adapter
+    legacy_adapter$EnergyPlus <- function(
+        model,
+        weather,
+        output_dir,
+        output_prefix,
+        output_suffix,
+        wait,
+        echo,
+        annual,
+        design_day,
+        idd,
+        eplus
+    ) {
+        env_adapter$EnergyPlus(
+            model,
+            weather,
+            output_dir,
+            output_prefix,
+            output_suffix,
+            wait,
+            echo,
+            annual,
+            design_day,
+            idd,
+            eplus,
+            env = NULL
+        )
+    }
+    state_legacy <- state
+    state_legacy$options$epmacro <- FALSE
+    state_legacy$options$expand_obj <- FALSE
+    state_legacy$options$eso_to_ip <- FALSE
+    state_legacy$options$readvars <- FALSE
+    state_legacy$options$output <- run__output_profile("bare")
+    state_legacy$jobs <- data.table(
+        index = 1L,
+        model = idf_path,
+        output_dir = root,
+        weather = list(epw_path),
+        energyplus_exe = file.path(root, "energyplus"),
+        design_day = FALSE,
+        annual = FALSE,
+        resources = list(NULL)
+    )
+    res_legacy <- run_sim_event_loop(state_legacy, adapter = legacy_adapter)
+    expect_identical(res_legacy$jobs$status, "completed")
+})
+
+test_that("CLI runners observably forward env overrides and NA_character_ unsets into EnergyPlus", {
+    skip_on_cran()
+    skip_on_os("windows")
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-env-cli-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    src <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    old_tz <- Sys.getenv("TZ", unset = NA_character_)
+    on.exit(
+        if (is.na(old_tz)) Sys.unsetenv("TZ") else Sys.setenv(TZ = old_tz),
+        add = TRUE
+    )
+
+    read_err_ymd <- function(err_path) {
+        hd <- readLines(err_path, n = 1L, warn = FALSE)
+        m <- regmatches(
+            hd,
+            regexpr("YMD=[0-9]{4}\\.[0-9]{2}\\.[0-9]{2} [0-9]{2}:[0-9]{2}", hd)
+        )
+        expect_length(m, 1L)
+        as.POSIXct(sub("^YMD=", "", m), format = "%Y.%m.%d %H:%M", tz = "UTC")
+    }
+
+    # 1. Explicit TZ override visibly shifts EnergyPlus .err YMD timestamp by +14h
+    dir_utc <- file.path(root, "tz_utc")
+    dir_ki <- file.path(root, "tz_ki")
+    dir.create(dir_utc)
+    dir.create(dir_ki)
+    file.copy(src, file.path(dir_utc, "m.idf"))
+    file.copy(src, file.path(dir_ki, "m.idf"))
+
+    res_utc <- energyplus(
+        file.path(dir_utc, "m.idf"),
+        NULL,
+        output_dir = dir_utc,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "bare",
+        env = c(TZ = "UTC")
+    )
+    res_ki <- energyplus(
+        file.path(dir_ki, "m.idf"),
+        NULL,
+        output_dir = dir_ki,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "bare",
+        env = c(TZ = "Pacific/Kiritimati")
+    )
+    expect_identical(res_utc$exit_status, 0L)
+    expect_identical(res_ki$exit_status, 0L)
+    ts_utc <- read_err_ymd(file.path(dir_utc, "m.err"))
+    ts_ki <- read_err_ymd(file.path(dir_ki, "m.err"))
+    diff_hrs <- as.numeric(difftime(ts_ki, ts_utc, units = "hours"))
+    expect_true(abs(diff_hrs - 14) <= 0.1)
+
+    # 2. NA_character_ unsets parent TZ (Pacific/Kiritimati -> host system local TZ)
+    #    Choose an extreme parent TZ guaranteed to differ from host local TZ.
+    Sys.unsetenv("TZ")
+    host_off <- suppressWarnings(as.numeric(format(Sys.time(), "%z")))
+    parent_tz <- if (!is.na(host_off) && host_off >= 0) {
+        "Pacific/Pago_Pago"
+    } else {
+        "Pacific/Kiritimati"
+    }
+    Sys.setenv(TZ = parent_tz)
+    dir_par <- file.path(root, "tz_parent")
+    dir_unset <- file.path(root, "tz_unset")
+    dir.create(dir_par)
+    dir.create(dir_unset)
+    file.copy(src, file.path(dir_par, "m.idf"))
+    file.copy(src, file.path(dir_unset, "m.idf"))
+
+    res_par <- run_multi(
+        file.path(dir_par, "m.idf"),
+        NA_character_,
+        output_dir = dir_par,
+        design_day = TRUE,
+        wait = TRUE,
+        echo = FALSE,
+        output = "bare"
+    )
+    res_unset <- run_multi(
+        file.path(dir_unset, "m.idf"),
+        NA_character_,
+        output_dir = dir_unset,
+        design_day = TRUE,
+        wait = TRUE,
+        echo = FALSE,
+        output = "bare",
+        env = c(TZ = NA_character_)
+    )
+    expect_identical(res_par$exit_status, 0L)
+    expect_identical(res_unset$exit_status, 0L)
+    ts_par <- read_err_ymd(file.path(dir_par, "m.err"))
+    ts_unset <- read_err_ymd(file.path(dir_unset, "m.err"))
+    expect_gt(abs(as.numeric(difftime(ts_unset, ts_par, units = "hours"))), 1)
+
+    # 3. Background run_multi(wait = FALSE) also forwards TZ override into CLI child
+    if (eplus_bg_has_formal("energyplus", "env")) {
+        dir_bg <- file.path(root, "multi_bg")
+        dir.create(dir_bg)
+        file.copy(src, file.path(dir_bg, "m.idf"))
+        proc_bg <- run_multi(
+            file.path(dir_bg, "m.idf"),
+            NA_character_,
+            output_dir = dir_bg,
+            design_day = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            output = "bare",
+            env = c(TZ = "UTC")
+        )
+        on.exit(if (proc_bg$is_alive()) proc_bg$kill_tree(), add = TRUE)
+        proc_bg$wait(60000)
+        expect_false(proc_bg$is_alive())
+        res_bg <- proc_bg$get_result()
+        expect_identical(res_bg$status, "completed")
+        expect_identical(res_bg$exit_status, 0L)
+        ts_bg <- read_err_ymd(file.path(dir_bg, "m.err"))
+        expect_true(
+            abs(as.numeric(difftime(ts_bg, ts_utc, units = "hours"))) <= 0.2
+        )
+    }
+})
+
+test_that("API runners forward env overrides and NA_character_ unsets into engine workers", {
+    skip_on_cran()
+    fixture <- testrun__api_fixture()
+    on.exit(
+        unlink(fixture$directory, recursive = TRUE, expand = FALSE),
+        add = TRUE
+    )
+
+    parent_keys <- c(
+        "EPLUSR_TEST_API_KEEP",
+        "EPLUSR_TEST_API_OVER",
+        "EPLUSR_TEST_API_UNSET",
+        "EPLUSR_TEST_API_EMPTY"
+    )
+    old_parent <- Sys.getenv(parent_keys, unset = NA_character_)
+    on.exit(
+        {
+            for (k in parent_keys) {
+                if (is.na(old_parent[[k]])) {
+                    Sys.unsetenv(k)
+                } else {
+                    do.call(
+                        Sys.setenv,
+                        stats::setNames(list(old_parent[[k]]), k)
+                    )
+                }
+            }
+        },
+        add = TRUE
+    )
+    Sys.setenv(
+        EPLUSR_TEST_API_KEEP = "keep_api",
+        EPLUSR_TEST_API_OVER = "old_api",
+        EPLUSR_TEST_API_UNSET = "drop_api",
+        EPLUSR_TEST_API_EMPTY = "nonempty_api"
+    )
+
+    env_args <- c(
+        OMP_NUM_THREADS = "1",
+        EPLUSR_TEST_API_OVER = "new_api",
+        EPLUSR_TEST_API_EMPTY = "",
+        EPLUSR_TEST_API_UNSET = NA_character_,
+        R_BROWSER = "custom_api_browser"
+    )
+
+    make_env_setup <- function(record_path) {
+        local({
+            out_file <- record_path
+            function(api, state) {
+                saveRDS(
+                    list(
+                        omp = Sys.getenv(
+                            "OMP_NUM_THREADS",
+                            unset = NA_character_
+                        ),
+                        keep = Sys.getenv(
+                            "EPLUSR_TEST_API_KEEP",
+                            unset = NA_character_
+                        ),
+                        over = Sys.getenv(
+                            "EPLUSR_TEST_API_OVER",
+                            unset = NA_character_
+                        ),
+                        empty = Sys.getenv(
+                            "EPLUSR_TEST_API_EMPTY",
+                            unset = NA_character_
+                        ),
+                        unset = Sys.getenv(
+                            "EPLUSR_TEST_API_UNSET",
+                            unset = NA_character_
+                        ),
+                        browser = Sys.getenv(
+                            "R_BROWSER",
+                            unset = NA_character_
+                        ),
+                        pdfviewer = Sys.getenv(
+                            "R_PDFVIEWER",
+                            unset = NA_character_
+                        ),
+                        path_ok = nzchar(Sys.getenv("PATH"))
+                    ),
+                    out_file
+                )
+            }
+        })
+    }
+
+    assert_worker_env <- function(record_path, label) {
+        expect_true(file.exists(record_path), info = label)
+        got <- readRDS(record_path)
+        expect_identical(got$omp, "1", info = label)
+        expect_identical(got$keep, "keep_api", info = label)
+        expect_identical(got$over, "new_api", info = label)
+        expect_identical(got$empty, "", info = label)
+        expect_identical(got$unset, NA_character_, info = label)
+        expect_identical(got$browser, "custom_api_browser", info = label)
+        expect_identical(got$pdfviewer, "false", info = label)
+        expect_true(got$path_ok, info = label)
+    }
+
+    bg_procs <- list()
+    on.exit(
+        {
+            for (p in bg_procs) {
+                if (p$is_alive()) run__api_kill(p)
+            }
+        },
+        add = TRUE
+    )
+    cases <- list(
+        list(runner = "energyplus", wait = TRUE),
+        list(runner = "energyplus", wait = FALSE),
+        list(runner = "run_idf", wait = TRUE),
+        list(runner = "run_idf", wait = FALSE),
+        list(runner = "run_multi", wait = TRUE),
+        list(runner = "run_multi", wait = FALSE)
+    )
+    for (i in seq_along(cases)) {
+        cs <- cases[[i]]
+        label <- paste(cs$runner, cs$wait, sep = "-")
+        out_dir <- file.path(fixture$directory, paste0("env-", label))
+        dir.create(out_dir)
+        rec <- file.path(fixture$directory, paste0("env-", label, ".rds"))
+        setup <- make_env_setup(rec)
+
+        if (cs$runner == "energyplus") {
+            res <- energyplus(
+                model = fixture$model,
+                weather = fixture$weather,
+                output_dir = out_dir,
+                wait = cs$wait,
+                echo = FALSE,
+                readvars = FALSE,
+                backend = setup,
+                output = "bare",
+                env = env_args
+            )
+            if (!cs$wait) {
+                bg_procs[[length(bg_procs) + 1L]] <- res
+                res$wait(180000)
+                expect_false(res$is_alive(), info = label)
+                res <- res$get_result()
+            }
+            expect_identical(res$exit_status, 0L, info = label)
+            expect_identical(res$backend, "api", info = label)
+        } else if (cs$runner == "run_idf") {
+            res <- run_idf(
+                model = fixture$model,
+                weather = fixture$weather,
+                output_dir = out_dir,
+                wait = cs$wait,
+                echo = FALSE,
+                backend = setup,
+                output = "bare",
+                env = env_args
+            )
+            if (!cs$wait) {
+                bg_procs[[length(bg_procs) + 1L]] <- res
+                res$wait(180000)
+                expect_false(res$is_alive(), info = label)
+                res <- res$get_result()
+            }
+            expect_identical(res$exit_status, 0L, info = label)
+            expect_identical(res$backend, "api", info = label)
+        } else {
+            res <- run_multi(
+                model = fixture$model,
+                weather = fixture$weather,
+                output_dir = out_dir,
+                wait = cs$wait,
+                echo = FALSE,
+                backend = setup,
+                output = "bare",
+                env = env_args
+            )
+            if (!cs$wait) {
+                bg_procs[[length(bg_procs) + 1L]] <- res
+                res$wait(180000)
+                expect_false(res$is_alive(), info = label)
+                res <- res$get_result()
+            }
+            expect_identical(res$status, "completed", info = label)
+            expect_identical(res$backend, "api", info = label)
+        }
+
+        assert_worker_env(rec, label)
+    }
+})
+
+test_that("on_finish upfront validation works across multi-case runners", {
+    # Invalid types and zero-argument functions fail upfront before file I/O
+    expect_error(
+        run_multi("unused.idf", NULL, tempdir(), on_finish = 123),
+        class = "eplusr_error_on_finish"
+    )
+    expect_error(
+        run_multi("unused.idf", NULL, tempdir(), on_finish = function() NULL),
+        class = "eplusr_error_on_finish"
+    )
+
+    # Under wait = FALSE, captured connections fail upfront with an on_finish-specific error
+    con <- textConnection("hello")
+    on.exit(close(con), add = TRUE)
+    bad_cb <- local({
+        conn <- con
+        function(case) readLines(conn)
+    })
+    expect_error(
+        run_multi(
+            "unused.idf",
+            NULL,
+            tempdir(),
+            wait = FALSE,
+            on_finish = bad_cb
+        ),
+        regexp = "on_finish",
+        class = "eplusr_error_on_finish"
+    )
+
+    # Under wait = FALSE, captured bare external pointers fail upfront too
+    raw_ptr <- attr(data.table::data.table(x = 1L), ".internal.selfref")
+    bad_ptr <- local({
+        p <- raw_ptr
+        function(case) p
+    })
+    expect_error(
+        run_multi(
+            "unused.idf",
+            NULL,
+            tempdir(),
+            wait = FALSE,
+            on_finish = bad_ptr
+        ),
+        regexp = "on_finish",
+        class = "eplusr_error_on_finish"
+    )
+
+    # Recursive run__prepare_setup() active-binding checks also report on_finish
+    bad_active <- local({
+        env <- new.env(parent = emptyenv())
+        makeActiveBinding("c_active", function() con, env)
+        function(case) env$c_active
+    })
+    expect_error(
+        run_multi(
+            "unused.idf",
+            NULL,
+            tempdir(),
+            wait = FALSE,
+            on_finish = bad_active
+        ),
+        regexp = "on_finish",
+        class = "eplusr_error_on_finish"
+    )
+})
+
+test_that("run_sim_event_loop() on_finish contract, output-only files, disk resync, and error isolation", {
+    make_on_finish_adapter <- function(
+        exit_map = list(),
+        api_phase_map = list(),
+        interrupt_on_poll = FALSE
+    ) {
+        poll_count <- 0L
+        make_proc <- function(
+            exit_status = 0L,
+            post_fn = NULL,
+            stdout = NULL,
+            stderr = NULL,
+            api_meta = NULL
+        ) {
+            env <- new.env(parent = emptyenv())
+            env$alive <- TRUE
+            env$exit_status <- as.integer(exit_status)
+            env$done <- FALSE
+            env$res <- NULL
+            env$is_alive <- function() env$alive
+            env$wait <- function() {
+                env$alive <- FALSE
+                invisible(env)
+            }
+            env$get_exit_status <- function() env$exit_status
+            env$get_result <- function() {
+                if (!env$done) {
+                    env$done <- TRUE
+                    f <- if (is.function(post_fn)) post_fn() else NULL
+                    run_info <- list(
+                        stdout = stdout,
+                        stderr = stderr,
+                        end_time = current()
+                    )
+                    if (!is.null(api_meta)) {
+                        run_info$api <- api_meta
+                        run_info$exit_status <- as.integer(exit_status)
+                    }
+                    env$res <- list(file = f, run = run_info)
+                }
+                env$res
+            }
+            env$kill <- function() {
+                env$alive <- FALSE
+                TRUE
+            }
+            env$kill_tree <- function() {
+                env$alive <- FALSE
+                TRUE
+            }
+            env$read_all_output_lines <- function() stdout %||% character()
+            env$read_all_error_lines <- function() stderr %||% character()
+            env
+        }
+
+        list(
+            pre_command = function(
+                model,
+                weather,
+                output_dir,
+                output_prefix,
+                echo,
+                eplus
+            ) {
+                model <- normalizePath(model, mustWork = TRUE)
+                output_dir <- normalizePath(
+                    output_dir %||% dirname(model),
+                    mustWork = FALSE
+                )
+                if (!dir.exists(output_dir)) {
+                    dir.create(
+                        output_dir,
+                        recursive = TRUE,
+                        showWarnings = FALSE
+                    )
+                }
+                if (output_dir != normalizePath(dirname(model))) {
+                    file.copy(
+                        model,
+                        file.path(output_dir, basename(model)),
+                        overwrite = TRUE
+                    )
+                }
+                if (!is.null(weather)) {
+                    weather <- normalizePath(weather, mustWork = TRUE)
+                    if (output_dir != normalizePath(dirname(weather))) {
+                        file.copy(
+                            weather,
+                            file.path(output_dir, basename(weather)),
+                            overwrite = TRUE
+                        )
+                    }
+                }
+                list(
+                    energyplus = eplus,
+                    exectuable = eplus,
+                    model = model,
+                    weather = weather,
+                    idf = NULL,
+                    epw = NULL,
+                    output_dir = output_dir,
+                    output_prefix = output_prefix %||%
+                        tools::file_path_sans_ext(basename(model))
+                )
+            },
+            eplus_version = function(energyplus_exe) numeric_version("25.1.0"),
+            EnergyPlus = function(
+                model,
+                weather,
+                output_dir,
+                output_prefix,
+                output_suffix,
+                wait,
+                echo,
+                annual,
+                design_day,
+                idd,
+                eplus,
+                backend = "cli"
+            ) {
+                es <- exit_map[[output_prefix]] %||% 0L
+                api_phase <- api_phase_map[[output_prefix]]
+                api_meta <- if (!is.null(api_phase)) {
+                    list(phase = api_phase, pid = 12345L)
+                } else {
+                    NULL
+                }
+                proc <- make_proc(
+                    exit_status = es,
+                    stdout = paste("out", output_prefix),
+                    stderr = paste("err", output_prefix),
+                    api_meta = api_meta,
+                    post_fn = function() {
+                        out_names <- get_eplus_output_name(
+                            output_prefix,
+                            output_suffix
+                        )
+                        out_names <- out_names[
+                            !names(out_names) %in%
+                                c("epmidf", "epmdet", "expidf", "experr")
+                        ]
+                        files <- lapply(out_names, function(x) NA_character_)
+                        f_err <- normalizePath(
+                            file.path(
+                                output_dir,
+                                paste0(output_prefix, ".err")
+                            ),
+                            mustWork = FALSE
+                        )
+                        writeLines(
+                            "Program Version,EnergyPlus, Version 25.1.0-abc",
+                            f_err
+                        )
+                        files$err <- f_err
+                        f_sql <- normalizePath(
+                            file.path(
+                                output_dir,
+                                paste0(output_prefix, ".sql")
+                            ),
+                            mustWork = FALSE
+                        )
+                        writeLines("sqlite payload", f_sql)
+                        files$sqlite <- f_sql
+                        if (es == 0L) {
+                            f_rdd <- normalizePath(
+                                file.path(
+                                    output_dir,
+                                    paste0(output_prefix, ".rdd")
+                                ),
+                                mustWork = FALSE
+                            )
+                            writeLines("rdd data", f_rdd)
+                            files$rdd <- f_rdd
+                        }
+                        files
+                    }
+                )
+                list(
+                    file = NULL,
+                    run = list(
+                        process = proc,
+                        exit_status = NULL,
+                        stdout = NULL,
+                        stderr = NULL,
+                        start_time = current(),
+                        end_time = NULL
+                    )
+                )
+            },
+            poll = function(procs, timeout) {
+                poll_count <<- poll_count + 1L
+                if (isTRUE(interrupt_on_poll)) {
+                    stop(structure(
+                        list(message = "simulated interrupt"),
+                        class = c("interrupt", "condition")
+                    ))
+                }
+                if (length(procs)) {
+                    procs[[1L]]$alive <- FALSE
+                }
+                invisible(NULL)
+            }
+        )
+    }
+
+    root <- tempfile("eplusr-on-finish-loop-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    # Shared output_dir with 2 cases + weather + external resource:
+    # Case 1 succeeds, Case 2 fails (exit_status = 1L).
+    shared_dir <- file.path(root, "shared")
+    dir.create(shared_dir, recursive = TRUE)
+    m1 <- file.path(shared_dir, "case_a.idf")
+    m2 <- file.path(shared_dir, "case_b.idf")
+    epw <- file.path(shared_dir, "weather.epw")
+    res_file <- file.path(shared_dir, "sched.csv")
+    writeLines("Version,25.1;", m1)
+    writeLines("Version,25.1;", m2)
+    writeLines("LOCATION,Test;", epw)
+    writeLines("0.5", res_file)
+
+    fake_exe <- file.path(root, "fake_energyplus")
+    file.create(fake_exe)
+
+    build_state <- function(
+        models,
+        weathers,
+        out_dirs,
+        case_names = NULL,
+        resources = list(NULL, NULL),
+        backend = "cli",
+        on_finish = NULL
+    ) {
+        n <- length(models)
+        jobs <- data.table::data.table(
+            index = seq_len(n),
+            model = normalizePath(models, mustWork = TRUE),
+            output_dir = normalizePath(out_dirs, mustWork = FALSE),
+            weather = weathers,
+            energyplus_exe = rep(normalizePath(fake_exe, mustWork = FALSE), n),
+            design_day = rep(FALSE, n),
+            annual = rep(FALSE, n),
+            resources = resources
+        )
+        if (!is.null(case_names)) {
+            data.table::set(jobs, NULL, "case_name", case_names)
+        }
+        list(
+            jobs = jobs,
+            options = list(
+                num_parallel = 2L,
+                echo = FALSE,
+                epmacro = FALSE,
+                expand_obj = FALSE,
+                eso_to_ip = FALSE,
+                readvars = FALSE,
+                output = run__output_profile("default"),
+                backend = backend,
+                on_finish = on_finish,
+                poll_ms = 1L
+            )
+        )
+    }
+
+    # 1. Control run with on_finish = NULL has no callback_error column
+    st_null <- run_sim_event_loop(
+        build_state(
+            c(m1, m2),
+            list(epw, NULL),
+            c(shared_dir, shared_dir),
+            resources = list(res_file, NULL),
+            on_finish = NULL
+        ),
+        adapter = make_on_finish_adapter(
+            exit_map = list(case_a = 0L, case_b = 1L)
+        )
+    )
+    dt_null <- post_process_sim_state(st_null)
+    expect_false("callback_error" %in% names(dt_null))
+
+    # 2. Streaming run: payload contract, output-only case$files (safe unlink in shared dir),
+    # return value discard, post-hook resync, and options$on_finish cleared.
+    seen <- list()
+    st_ok <- run_sim_event_loop(
+        build_state(
+            c(m1, m2),
+            list(epw, NULL),
+            c(shared_dir, shared_dir),
+            case_names = c("alpha", "beta"),
+            resources = list(res_file, NULL),
+            on_finish = function(case) {
+                seen[[length(seen) + 1L]] <<- case
+                # Deleting unlist(case$files) must NOT touch inputs or sibling outputs
+                if (identical(case$name, "alpha")) {
+                    unlink(case$files$sqlite, expand = FALSE)
+                } else {
+                    unlink(unlist(case$files), expand = FALSE)
+                }
+                # Return a large sentinel object that must be discarded
+                list(sentinel = rep.int(99L, 1000L))
+            }
+        ),
+        adapter = make_on_finish_adapter(
+            exit_map = list(case_a = 0L, case_b = 1L)
+        )
+    )
+
+    expect_null(st_ok$options$on_finish)
+    expect_length(seen, 2L)
+    expect_identical(
+        vapply(seen, `[[`, character(1L), "name"),
+        c("alpha", "beta")
+    )
+    expect_identical(
+        vapply(seen, `[[`, character(1L), "status"),
+        c("completed", "failed")
+    )
+    expect_identical(vapply(seen, `[[`, integer(1L), "exit_status"), c(0L, 1L))
+
+    c1 <- seen[[1L]]
+    expect_true(is.list(c1) && !is.object(c1))
+    expect_identical(
+        names(c1),
+        c(
+            "index",
+            "name",
+            "status",
+            "exit_status",
+            "idf",
+            "epw",
+            "output_dir",
+            "files",
+            "version",
+            "energyplus",
+            "start_time",
+            "end_time",
+            "stdout",
+            "stderr",
+            "backend"
+        )
+    )
+    expect_identical(c1$index, 1L)
+    expect_identical(c1$idf, normalizePath(m1, mustWork = FALSE))
+    expect_identical(c1$epw, normalizePath(epw, mustWork = FALSE))
+    expect_identical(c1$output_dir, normalizePath(shared_dir, mustWork = FALSE))
+    expect_identical(c1$version, "25.1.0")
+    expect_identical(c1$energyplus, normalizePath(fake_exe, mustWork = FALSE))
+    expect_s3_class(c1$start_time, "POSIXct")
+    expect_s3_class(c1$end_time, "POSIXct")
+    expect_identical(c1$stdout, "out case_a")
+    expect_identical(c1$stderr, "err case_a")
+    expect_identical(c1$backend, "cli")
+    # case$files has strictly output keys (no idf, epw, imf, resource)
+    expect_false(any(c("idf", "epw", "imf", "resource") %in% names(c1$files)))
+    expect_setequal(names(c1$files), c("err", "rdd", "sqlite"))
+    expect_identical(
+        c1$files$sqlite,
+        normalizePath(file.path(c1$output_dir, "case_a.sql"), mustWork = FALSE)
+    )
+
+    c2 <- seen[[2L]]
+    expect_true(is.na(c2$epw))
+    expect_setequal(names(c2$files), c("err", "sqlite"))
+
+    # Inputs and alpha's surviving outputs remain intact even after beta unlinked all case$files
+    expect_true(file.exists(m1))
+    expect_true(file.exists(m2))
+    expect_true(file.exists(epw))
+    expect_true(file.exists(res_file))
+    expect_true(file.exists(file.path(shared_dir, "case_a.err")))
+    expect_true(file.exists(file.path(shared_dir, "case_a.rdd")))
+    expect_false(file.exists(file.path(shared_dir, "case_a.sql")))
+    expect_false(file.exists(file.path(shared_dir, "case_b.sql")))
+    expect_false(file.exists(file.path(shared_dir, "case_b.err")))
+
+    # Post-hook disk resync updated result$file accurately while keeping input keys
+    expect_true(is.na(st_ok$jobs$result[[1L]]$file$sqlite))
+    expect_identical(st_ok$jobs$result[[1L]]$file$err, "case_a.err")
+    expect_identical(st_ok$jobs$result[[1L]]$file$idf, "case_a.idf")
+    expect_identical(st_ok$jobs$result[[1L]]$file$epw, "weather.epw")
+    expect_identical(st_ok$jobs$result[[1L]]$file$resource, "sched.csv")
+    expect_true(is.na(st_ok$jobs$result[[2L]]$file$sqlite))
+    expect_true(is.na(st_ok$jobs$result[[2L]]$file$err))
+
+    dt_ok <- post_process_sim_state(st_ok)
+    expect_identical(tail(names(dt_ok), 1L), "callback_error")
+    expect_identical(dt_ok$callback_error, c(NA_character_, NA_character_))
+
+    # 3. API backend includes case$api and fires on "stopped" status
+    seen_api <- list()
+    st_api <- run_sim_event_loop(
+        build_state(
+            c(m1, m2),
+            list(NULL, NULL),
+            c(shared_dir, shared_dir),
+            backend = "api",
+            on_finish = function(case) {
+                seen_api[[length(seen_api) + 1L]] <<- case
+            }
+        ),
+        adapter = make_on_finish_adapter(
+            exit_map = list(case_a = 0L, case_b = 0L),
+            api_phase_map = list(case_a = "completed", case_b = "stopped")
+        )
+    )
+    expect_length(seen_api, 2L)
+    expect_identical(
+        vapply(seen_api, `[[`, character(1L), "status"),
+        c("completed", "stopped")
+    )
+    expect_identical(seen_api[[2L]]$backend, "api")
+    expect_identical(seen_api[[2L]]$api$phase, "stopped")
+    # Default name falls back to filename stem when case_name column is absent
+    expect_identical(
+        vapply(seen_api, `[[`, character(1L), "name"),
+        c("case_a", "case_b")
+    )
+    dt_api <- post_process_sim_state(st_api)
+    expect_identical(tail(names(dt_api), 2L), c("api", "callback_error"))
+
+    # 4. Callback error isolation: case 1 throws after partial prune, case 2 still finishes
+    seen_err <- character()
+    expect_warning(
+        st_err <- run_sim_event_loop(
+            build_state(
+                c(m1, m2),
+                list(NULL, NULL),
+                c(shared_dir, shared_dir),
+                case_names = c("boom_case", "ok_case"),
+                on_finish = function(case) {
+                    seen_err <<- c(seen_err, case$name)
+                    if (identical(case$name, "boom_case")) {
+                        unlink(case$files$rdd, expand = FALSE)
+                        stop("custom callback boom")
+                    }
+                }
+            ),
+            adapter = make_on_finish_adapter()
+        ),
+        regexp = "custom callback boom",
+        class = "eplusr_warning_on_finish_error"
+    )
+    expect_identical(seen_err, c("boom_case", "ok_case"))
+    dt_err <- post_process_sim_state(st_err)
+    expect_identical(dt_err$status, c("completed", "completed"))
+    expect_identical(dt_err$exit_status, c(0L, 0L))
+    expect_identical(
+        dt_err$callback_error,
+        c("custom callback boom", NA_character_)
+    )
+    # Partial prune before callback error was still resynced; untouched sqlite stays recorded
+    expect_true(is.na(st_err$jobs$result[[1L]]$file$rdd))
+    expect_identical(st_err$jobs$result[[1L]]$file$sqlite, "case_a.sql")
+
+    # 4b. options(warn = 2) must not escalate callback warning to abort remaining cases
+    old_warn <- getOption("warn")
+    on.exit(options(warn = old_warn), add = TRUE)
+    options(warn = 2L)
+    st_w2_in <- build_state(
+        c(m1, m2),
+        list(NULL, NULL),
+        c(shared_dir, shared_dir),
+        case_names = c("boom_w2", "ok_w2"),
+        on_finish = function(case) {
+            if (identical(case$name, "boom_w2")) {
+                stop("warn2 marker")
+            }
+        }
+    )
+    st_w2_in$options$num_parallel <- 1L
+    st_w2 <- run_sim_event_loop(st_w2_in, adapter = make_on_finish_adapter())
+    options(warn = old_warn)
+    dt_w2 <- post_process_sim_state(st_w2)
+    expect_identical(dt_w2$status, c("completed", "completed"))
+    expect_identical(dt_w2$exit_status, c(0L, 0L))
+    expect_identical(dt_w2$callback_error, c("warn2 marker", NA_character_))
+
+    # 5. Interrupt-induced terminated / cancelled cases never invoke on_finish
+    called_int <- 0L
+    st_int_in <- build_state(
+        c(m1, m2),
+        list(NULL, NULL),
+        c(shared_dir, shared_dir),
+        on_finish = function(case) {
+            called_int <<- called_int + 1L
+        }
+    )
+    st_int_in$options$num_parallel <- 1L
+    tryCatch(
+        run_sim_event_loop(
+            st_int_in,
+            adapter = make_on_finish_adapter(interrupt_on_poll = TRUE)
+        ),
+        interrupt = function(e) NULL
+    )
+    expect_identical(called_int, 0L)
+    expect_identical(st_int_in$jobs$status, c("terminated", "cancelled"))
+
+    # 6. run__failed_state() clears state$options$on_finish
+    st_fail <- run__failed_state(
+        build_state(
+            c(m1),
+            list(NULL),
+            c(shared_dir),
+            on_finish = function(case) NULL
+        ),
+        simpleError("early failure"),
+        function(cond, dir, weather, term, ep_exe = NULL) {
+            run__cli_failure(cond, dir, weather, term, eplus = ep_exe)
+        }
+    )
+    expect_null(st_fail$options$on_finish)
+})
+
+test_that("run_multi() supports on_finish with wait = TRUE/FALSE and API stopped cases", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-run-multi-on-finish-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_src <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    m1 <- file.path(root, "r1.idf")
+    m2 <- file.path(root, "r2.idf")
+    file.copy(idf_src, m1)
+    file.copy(idf_src, m2)
+
+    # 1. wait = TRUE streaming extraction + sqlite pruning + callback_error column
+    seen_names <- character()
+    res_sync <- run_multi(
+        c(m1, m2),
+        NULL,
+        file.path(root, c("sync_1", "sync_2")),
+        design_day = TRUE,
+        echo = FALSE,
+        output = "minimal",
+        on_finish = function(case) {
+            seen_names <<- c(seen_names, case$name)
+            expect_true(file.exists(case$files$sqlite))
+            unlink(case$files$sqlite, expand = FALSE)
+        }
+    )
+    expect_setequal(seen_names, c("r1", "r2"))
+    expect_identical(tail(names(res_sync), 1L), "callback_error")
+    expect_identical(res_sync$callback_error, c(NA_character_, NA_character_))
+    expect_false(file.exists(file.path(root, "sync_1", "r1.sql")))
+    expect_false(file.exists(file.path(root, "sync_2", "r2.sql")))
+    expect_true(file.exists(file.path(root, "sync_1", "r1.err")))
+
+    # 2. wait = FALSE background streaming execution
+    if (eplus_bg_has_formal("run_multi", "on_finish")) {
+        marker_dir <- file.path(root, "bg_markers")
+        dir.create(marker_dir, recursive = TRUE)
+        proc <- run_multi(
+            c(m1, m2),
+            NULL,
+            file.path(root, c("bg_1", "bg_2")),
+            design_day = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            output = "minimal",
+            on_finish = local({
+                mdir <- marker_dir
+                function(case) {
+                    writeLines(
+                        c(
+                            case$status,
+                            as.character(file.exists(case$files$sqlite))
+                        ),
+                        file.path(mdir, paste0(case$name, ".done"))
+                    )
+                    unlink(case$files$sqlite, expand = FALSE)
+                }
+            })
+        )
+        on.exit(if (proc$is_alive()) proc$kill_tree(), add = TRUE)
+        proc$wait(120000)
+        expect_false(proc$is_alive())
+        res_bg <- proc$get_result()
+        expect_identical(res_bg$status, c("completed", "completed"))
+        expect_identical(res_bg$callback_error, c(NA_character_, NA_character_))
+        expect_true(all(file.exists(file.path(
+            marker_dir,
+            c("r1.done", "r2.done")
+        ))))
+        expect_identical(
+            readLines(file.path(marker_dir, "r1.done")),
+            c("completed", "TRUE")
+        )
+        expect_false(file.exists(file.path(root, "bg_1", "r1.sql")))
+        expect_false(file.exists(file.path(root, "bg_2", "r2.sql")))
+    }
+
+    # 3. backend = "api" with controller stop invokes on_finish with status = "stopped" and case$api
+    if (identical(Sys.getenv("_EPLUSR_RUN_API_TESTS_"), "true")) {
+        fixture <- testrun__api_fixture()
+        on.exit(
+            unlink(fixture$directory, recursive = TRUE, expand = FALSE),
+            add = TRUE
+        )
+        stop_setup <- function(api, state) {
+            api$runtime$callback_begin_zone_timestep_after_init_heat_balance(
+                state,
+                function(s) {
+                    api$runtime$stop_simulation(s)
+                }
+            )
+        }
+        seen_api <- list()
+        res_api <- run_multi(
+            rep(fixture$model, 2L),
+            fixture$weather,
+            output_dir = file.path(fixture$directory, c("api-1", "api-2")),
+            backend = stop_setup,
+            echo = FALSE,
+            on_finish = function(case) {
+                seen_api[[length(seen_api) + 1L]] <<- case
+            }
+        )
+        expect_length(seen_api, 2L)
+        expect_identical(
+            vapply(seen_api, `[[`, character(1L), "status"),
+            c("stopped", "stopped")
+        )
+        expect_identical(
+            vapply(seen_api, `[[`, character(1L), "backend"),
+            c("api", "api")
+        )
+        expect_identical(seen_api[[1L]]$api$phase, "stopped")
+        expect_identical(seen_api[[2L]]$api$phase, "stopped")
+        expect_identical(tail(names(res_api), 2L), c("api", "callback_error"))
+        expect_identical(
+            res_api$callback_error,
+            c(NA_character_, NA_character_)
+        )
+    }
+})
+
+test_that("skip upfront validation works on run_multi()", {
+    # Wrong logical length and NA logical abort upfront before file checks
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = TRUE
+        ),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = c(TRUE, NA)
+        ),
+        class = "eplusr_error_skip"
+    )
+
+    # Out-of-range, NA, or non-integer numeric indices abort upfront
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = 0L
+        ),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = 3L
+        ),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = c(1L, NA_integer_)
+        ),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = 1.5
+        ),
+        class = "eplusr_error_skip"
+    )
+
+    # Character case names are rejected clearly on run_multi()
+    expect_error(
+        run_multi(
+            c("a.idf", "b.idf"),
+            NULL,
+            c(tempdir(), tempdir()),
+            skip = "a"
+        ),
+        class = "eplusr_error_skip"
+    )
+
+    # Invalid types, zero-arg predicates, and non-scalar/NA predicate returns abort upfront
+    expect_error(
+        run_multi("a.idf", NULL, tempdir(), skip = list(TRUE)),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi("a.idf", NULL, tempdir(), skip = function() TRUE),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi("a.idf", NULL, tempdir(), skip = function(case) NA),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi("a.idf", NULL, tempdir(), skip = function(case) {
+            c(TRUE, FALSE)
+        }),
+        class = "eplusr_error_skip"
+    )
+    expect_error(
+        run_multi("a.idf", NULL, tempdir(), skip = function(case) "yes"),
+        class = "eplusr_error_skip"
+    )
+})
+
+test_that("run_sim_event_loop() skips cases, scans disk outputs/.err version, omits on_finish, and handles all-skipped batches", {
+    root <- tempfile("eplusr-skip-loop-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    d1 <- file.path(root, "case_1")
+    d2 <- file.path(root, "case_2")
+    dir.create(d1, recursive = TRUE)
+    dir.create(d2, recursive = TRUE)
+
+    m1 <- file.path(d1, "m1.idf")
+    m2 <- file.path(d2, "m2.idf")
+    writeLines("Version,25.1;", m2)
+    # m1 is intentionally unmaterialized, while prior disk outputs exist in d1
+    writeLines(
+        c(
+            "Program Version,EnergyPlus, Version 24.2.0-abcdef0123, YMD=2025.01.02 03:04",
+            "   ************* EnergyPlus Completed Successfully-- 0 Warning; 0 Severe Errors;"
+        ),
+        file.path(d1, "m1.err")
+    )
+    writeLines("sql-placeholder", file.path(d1, "m1.sql"))
+
+    fake_exe <- file.path(root, "fake_energyplus")
+    file.create(fake_exe)
+
+    launched <- character()
+    make_skip_adapter <- function() {
+        make_proc <- function(post_fn = NULL) {
+            env <- new.env(parent = emptyenv())
+            env$alive <- TRUE
+            env$done <- FALSE
+            env$res <- NULL
+            env$is_alive <- function() env$alive
+            env$wait <- function() {
+                env$alive <- FALSE
+                invisible(env)
+            }
+            env$get_exit_status <- function() 0L
+            env$get_result <- function() {
+                if (!env$done) {
+                    env$done <- TRUE
+                    env$res <- if (is.function(post_fn)) post_fn() else NULL
+                }
+                env$res
+            }
+            env$read_all_output_lines <- function() "ok"
+            env$read_all_error_lines <- function() character()
+            env$kill <- function() {
+                env$alive <- FALSE
+                TRUE
+            }
+            env$kill_tree <- function() {
+                env$alive <- FALSE
+                TRUE
+            }
+            env
+        }
+        list(
+            pre_command = function(
+                model,
+                weather,
+                output_dir,
+                output_prefix,
+                echo,
+                eplus
+            ) {
+                model <- normalizePath(model, mustWork = TRUE)
+                output_dir <- normalizePath(
+                    output_dir %||% dirname(model),
+                    mustWork = FALSE
+                )
+                list(
+                    energyplus = eplus,
+                    exectuable = eplus,
+                    model = model,
+                    weather = weather,
+                    idf = NULL,
+                    epw = NULL,
+                    output_dir = output_dir,
+                    output_prefix = output_prefix %||%
+                        tools::file_path_sans_ext(basename(model))
+                )
+            },
+            eplus_version = function(energyplus_exe) numeric_version("25.1.0"),
+            EnergyPlus = function(
+                model,
+                weather,
+                output_dir,
+                output_prefix,
+                output_suffix,
+                wait,
+                echo,
+                annual,
+                design_day,
+                idd,
+                eplus,
+                backend = "cli"
+            ) {
+                launched <<- c(launched, output_prefix)
+                proc <- make_proc(post_fn = function() {
+                    out_names <- get_eplus_output_name(
+                        output_prefix,
+                        output_suffix
+                    )
+                    out_names <- out_names[
+                        !names(out_names) %in%
+                            c("epmidf", "epmdet", "expidf", "experr")
+                    ]
+                    files <- lapply(out_names, function(x) NA_character_)
+                    err_f <- normalizePath(
+                        file.path(output_dir, paste0(output_prefix, ".err")),
+                        mustWork = FALSE
+                    )
+                    sql_f <- normalizePath(
+                        file.path(output_dir, paste0(output_prefix, ".sql")),
+                        mustWork = FALSE
+                    )
+                    writeLines("EnergyPlus Completed Successfully", err_f)
+                    writeLines("sql-2", sql_f)
+                    files$err <- err_f
+                    files$sqlite <- sql_f
+                    files
+                })
+                list(
+                    file = NULL,
+                    run = list(
+                        process = proc,
+                        exit_status = NULL,
+                        stdout = NULL,
+                        stderr = NULL,
+                        start_time = current(),
+                        end_time = NULL
+                    )
+                )
+            },
+            poll = function(procs, ms) {
+                for (p in procs) {
+                    p$alive <- FALSE
+                }
+                invisible(NULL)
+            }
+        )
+    }
+
+    build_state <- function(skip_mask, on_finish = NULL, echo = FALSE) {
+        jobs <- data.table::data.table(
+            index = 1:2,
+            model = c(m1, normalizePath(m2, mustWork = TRUE)),
+            output_dir = normalizePath(c(d1, d2), mustWork = FALSE),
+            weather = list(NULL, NULL),
+            energyplus_exe = c(
+                NA_character_,
+                normalizePath(fake_exe, mustWork = FALSE)
+            ),
+            design_day = c(FALSE, FALSE),
+            annual = c(FALSE, FALSE),
+            resources = list(NULL, NULL)
+        )
+        list(
+            jobs = jobs,
+            options = list(
+                num_parallel = 2L,
+                echo = echo,
+                epmacro = FALSE,
+                expand_obj = FALSE,
+                eso_to_ip = FALSE,
+                readvars = FALSE,
+                output = run__output_profile("default"),
+                backend = "cli",
+                on_finish = on_finish,
+                skip = skip_mask,
+                poll_ms = 1L
+            )
+        )
+    }
+
+    # 1. Mixed skipped + active: skipped case never invokes adapter or on_finish,
+    #    disk scan populates existing outputs and parses version from .err
+    cb_seen <- integer()
+    st_mix <- run_sim_event_loop(
+        build_state(
+            c(TRUE, FALSE),
+            on_finish = function(case) {
+                cb_seen <<- c(cb_seen, case$index)
+            },
+            echo = TRUE
+        ),
+        adapter = make_skip_adapter()
+    )
+    expect_identical(launched, "m2")
+    expect_identical(cb_seen, 2L)
+    expect_identical(st_mix$jobs$status, c("skipped", "completed"))
+    expect_identical(st_mix$jobs$exit_status, c(NA_integer_, 0L))
+    expect_true(is.na(st_mix$jobs$start_time[[1L]]))
+    expect_true(is.na(st_mix$jobs$end_time[[1L]]))
+    expect_identical(
+        st_mix$jobs$callback_error,
+        c(NA_character_, NA_character_)
+    )
+
+    res1 <- st_mix$jobs$result[[1L]]
+    expect_identical(as.character(res1$version), "24.2.0")
+    expect_identical(res1$file$err, "m1.err")
+    expect_identical(res1$file$sqlite, "m1.sql")
+    expect_true(is.na(res1$file$rdd))
+    expect_true(is.na(res1$file$idf))
+
+    dt_mix <- post_process_sim_state(st_mix)
+    expect_identical(dt_mix$status, c("skipped", "completed"))
+    expect_identical(dt_mix$version, c("24.2.0", "25.1.0"))
+    expect_identical(dt_mix$exit_status, c(NA_integer_, 0L))
+    expect_true(is.na(dt_mix$epw[[1L]]))
+    expect_identical(
+        dt_mix$output_dir[[1L]],
+        normalizePath(d1, mustWork = FALSE)
+    )
+    expect_identical(dt_mix$callback_error, c(NA_character_, NA_character_))
+
+    # 2. All-skipped batch (0 queued) completes cleanly without launching adapter
+    launched <- character()
+    cb_seen <- integer()
+    st_all <- run_sim_event_loop(
+        build_state(
+            c(TRUE, TRUE),
+            on_finish = function(case) {
+                cb_seen <<- c(cb_seen, case$index)
+            }
+        ),
+        adapter = make_skip_adapter()
+    )
+    expect_identical(launched, character())
+    expect_identical(cb_seen, integer())
+    expect_identical(st_all$jobs$status, c("skipped", "skipped"))
+    expect_identical(st_all$jobs$exit_status, c(NA_integer_, NA_integer_))
+    expect_identical(
+        st_all$jobs$callback_error,
+        c(NA_character_, NA_character_)
+    )
+
+    # 3. run__failed_state() preserves already-skipped rows
+    st_partial <- build_state(c(TRUE, FALSE))
+    data.table::set(
+        st_partial$jobs,
+        NULL,
+        c(
+            "status",
+            "exit_status",
+            "result",
+            "start_time",
+            "end_time",
+            "stdout",
+            "stderr"
+        ),
+        list(
+            c("skipped", "waiting"),
+            c(NA_integer_, NA_integer_),
+            list(res1, NULL),
+            as.POSIXct(c(NA, NA)),
+            as.POSIXct(c(NA, NA)),
+            list(NULL, NULL),
+            list(NULL, NULL)
+        )
+    )
+    st_fail <- run__failed_state(
+        st_partial,
+        simpleError("boom"),
+        function(cond, dir, weather, term, ep_exe = NULL) {
+            run__cli_failure(cond, dir, weather, term, eplus = ep_exe)
+        }
+    )
+    expect_identical(st_fail$jobs$status, c("skipped", "failed"))
+    expect_identical(st_fail$jobs$result[[1L]]$file$err, "m1.err")
+})
+
+test_that("run_multi() supports skip forms, disk-scan .err version, all-skipped wait = TRUE/FALSE, and on_finish non-triggering", {
+    skip_on_cran()
+    if (!is_avail_eplus(LATEST_EPLUS_VER)) {
+        skip("Latest EnergyPlus is not installed.")
+    }
+
+    root <- tempfile("eplusr-run-multi-skip-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    idf_src <- path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf")
+    m1 <- file.path(root, "s1.idf")
+    m2 <- file.path(root, "s2.idf")
+    file.copy(idf_src, m1)
+    file.copy(idf_src, m2)
+    out_dirs <- file.path(root, c("out_1", "out_2"))
+
+    # 1. Initial run creates real EnergyPlus outputs for case 1 only (skip case 2 by integer index)
+    cb_1 <- character()
+    res_1 <- run_multi(
+        c(m1, m2),
+        NULL,
+        out_dirs,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "minimal",
+        on_finish = function(case) {
+            cb_1 <<- c(cb_1, case$name)
+        },
+        skip = c(2L, 2L)
+    )
+    expect_identical(cb_1, "s1")
+    expect_identical(res_1$status, c("completed", "skipped"))
+    expect_identical(res_1$exit_status, c(0L, NA_integer_))
+    expect_identical(res_1$callback_error, c(NA_character_, NA_character_))
+    expect_true(file.exists(file.path(out_dirs[[1L]], "s1.err")))
+    expect_false(file.exists(file.path(out_dirs[[2L]], "s2.err")))
+
+    # 2. Predicate skip sees pre-run case contract and skips case 1 (scanning existing .err version)
+    seen_pred <- list()
+    cb_2 <- character()
+    res_2 <- run_multi(
+        c(m1, m2),
+        NULL,
+        out_dirs,
+        design_day = TRUE,
+        echo = FALSE,
+        output = "minimal",
+        on_finish = function(case) {
+            cb_2 <<- c(cb_2, case$name)
+        },
+        skip = function(case) {
+            seen_pred[[case$index]] <<- case
+            file.exists(file.path(
+                case$output_dir,
+                paste0(case$output_prefix, ".err")
+            ))
+        }
+    )
+    expect_length(seen_pred, 2L)
+    expect_identical(
+        names(seen_pred[[1L]]),
+        c("index", "name", "idf", "epw", "output_dir", "output_prefix")
+    )
+    expect_identical(seen_pred[[1L]]$name, "s1")
+    expect_identical(seen_pred[[1L]]$output_prefix, "s1")
+    expect_identical(cb_2, "s2")
+    expect_identical(res_2$status, c("skipped", "completed"))
+    expect_identical(res_2$exit_status, c(NA_integer_, 0L))
+    expect_identical(res_2$version[[1L]], res_1$version[[1L]])
+    expect_true(is.na(res_2$start_time[[1L]]))
+    expect_true(is.na(res_2$end_time[[1L]]))
+
+    # 3. All-skipped batch under wait = TRUE returns data.table immediately
+    res_all_sync <- run_multi(
+        c(m1, m2),
+        NULL,
+        out_dirs,
+        design_day = TRUE,
+        wait = TRUE,
+        echo = FALSE,
+        skip = c(TRUE, TRUE)
+    )
+    expect_s3_class(res_all_sync, "data.table")
+    expect_identical(res_all_sync$status, c("skipped", "skipped"))
+    expect_identical(res_all_sync$exit_status, c(NA_integer_, NA_integer_))
+    expect_identical(res_all_sync$version, rep(res_1$version[[1L]], 2L))
+
+    # 4. All-skipped batch under wait = FALSE returns r_process and evaluates
+    #    skip predicate upfront in caller process (even when capturing a connection)
+    if (eplus_bg_has_formal("run_multi", "skip")) {
+        con <- textConnection("upfront")
+        on.exit(close(con), add = TRUE)
+        pred_calls <- 0L
+        proc <- run_multi(
+            c(m1, m2),
+            NULL,
+            out_dirs,
+            design_day = TRUE,
+            wait = FALSE,
+            echo = FALSE,
+            skip = function(case) {
+                pred_calls <<- pred_calls + 1L
+                isOpen(con)
+            }
+        )
+        on.exit(if (proc$is_alive()) proc$kill_tree(), add = TRUE)
+        expect_identical(pred_calls, 2L)
+        expect_s3_class(proc, "r_process")
+        proc$wait(60000)
+        expect_false(proc$is_alive())
+        res_all_bg <- proc$get_result()
+        expect_s3_class(res_all_bg, "data.table")
+        expect_identical(res_all_bg$status, c("skipped", "skipped"))
+        expect_identical(res_all_bg$exit_status, c(NA_integer_, NA_integer_))
+    }
+})
+
+test_that("skip guards shared-dir outputs, all-skipped duplicate weather, integerish rounding, and large bg batches", {
+    root <- tempfile("eplusr-skip-guards-")
+    dir.create(root, recursive = TRUE)
+    on.exit(unlink(root, recursive = TRUE, expand = FALSE), add = TRUE)
+
+    # 1. Integerish floating-point skip index rounds cleanly (2 - 1e-9 skips case 2, not case 1)
+    m_a <- file.path(root, "A.idf")
+    m_b <- file.path(root, "B.idf")
+    writeLines("Version,25.1;", m_a)
+    writeLines("Version,25.1;", m_b)
+    mask_round <- run__resolve_skip(
+        skip = 2 - 1e-9,
+        models = c(m_a, m_b),
+        weathers = NULL,
+        output_dirs = c(root, root)
+    )
+    expect_identical(mask_round, c(FALSE, TRUE))
+
+    # 2. All-skipped batch sharing output_dir with duplicate weather basenames succeeds
+    w_dir1 <- file.path(root, "city1")
+    w_dir2 <- file.path(root, "city2")
+    shared_all <- file.path(root, "shared_all")
+    dir.create(w_dir1)
+    dir.create(w_dir2)
+    dir.create(shared_all)
+    w1 <- file.path(w_dir1, "weather.epw")
+    w2 <- file.path(w_dir2, "weather.epw")
+    writeLines("LOCATION,City1;", w1)
+    writeLines("LOCATION,City2;", w2)
+    writeLines(
+        "Program Version,EnergyPlus, Version 23.2.0-7636e6b3e9, YMD=2026.01.01 00:00,",
+        file.path(shared_all, "A.err")
+    )
+    writeLines(
+        "Program Version,EnergyPlus, Version 24.1.0-9d7789a3ac, YMD=2026.01.01 00:00,",
+        file.path(shared_all, "B.err")
+    )
+    res_dup_w <- run_multi(
+        c(m_a, m_b),
+        c(w1, w2),
+        output_dir = c(shared_all, shared_all),
+        wait = TRUE,
+        echo = FALSE,
+        skip = c(TRUE, TRUE)
+    )
+    expect_identical(res_dup_w$status, c("skipped", "skipped"))
+    expect_identical(res_dup_w$version, c("23.2.0", "24.1.0"))
+    expect_identical(
+        res_dup_w$epw,
+        normalizePath(c(w1, w2), mustWork = TRUE)
+    )
+
+    # 3. Shared-dir active case cannot overwrite or delete skipped sibling's existing output
+    dir_col <- file.path(root, "shared_collision")
+    dir.create(dir_col)
+    m_act <- file.path(dir_col, "A.idf")
+    m_skp <- file.path(dir_col, "AMeter.idf")
+    writeLines("Version,25.1;", m_act)
+    writeLines("Version,25.1;", m_skp)
+    skp_csv <- file.path(dir_col, "AMeter.csv")
+    writeLines("skipped-meter-var-content", skp_csv)
+    fake_exe <- file.path(root, "fake_ep")
+    file.create(fake_exe)
+
+    make_done_p <- function(post_fn) {
+        p <- new.env(parent = emptyenv())
+        p$alive <- TRUE
+        p$done <- FALSE
+        p$res <- NULL
+        p$is_alive <- function() p$alive
+        p$wait <- function() {
+            p$alive <- FALSE
+            invisible(p)
+        }
+        p$get_exit_status <- function() 0L
+        p$get_result <- function() {
+            if (!p$done) {
+                p$done <- TRUE
+                p$res <- list(
+                    file = post_fn(),
+                    run = list(
+                        stdout = character(),
+                        stderr = character(),
+                        end_time = current()
+                    )
+                )
+            }
+            p$res
+        }
+        p$kill <- function() {
+            p$alive <- FALSE
+            TRUE
+        }
+        p$kill_tree <- function() {
+            p$alive <- FALSE
+            TRUE
+        }
+        p
+    }
+    col_adapter <- list(
+        pre_command = function(
+            model,
+            weather,
+            output_dir,
+            output_prefix,
+            echo,
+            eplus,
+            resources = NULL
+        ) {
+            list(
+                energyplus = eplus,
+                model = normalizePath(model, mustWork = TRUE),
+                weather = NULL,
+                output_dir = normalizePath(output_dir, mustWork = TRUE),
+                output_prefix = output_prefix %||%
+                    tools::file_path_sans_ext(basename(model))
+            )
+        },
+        eplus_version = function(energyplus_exe) numeric_version("25.1.0"),
+        EnergyPlus = function(
+            model,
+            weather,
+            output_dir,
+            output_prefix,
+            output_suffix,
+            wait,
+            echo,
+            annual,
+            design_day,
+            idd,
+            eplus,
+            env = NULL
+        ) {
+            list(
+                file = NULL,
+                run = list(
+                    process = make_done_p(function() {
+                        err <- file.path(
+                            output_dir,
+                            paste0(output_prefix, ".err")
+                        )
+                        mtr <- file.path(
+                            output_dir,
+                            paste0(output_prefix, ".mtr")
+                        )
+                        writeLines("ok", err)
+                        writeLines("mtr", mtr)
+                        list(
+                            idf = model,
+                            epw = NA_character_,
+                            err = err,
+                            mtr = mtr
+                        )
+                    }),
+                    exit_status = NULL,
+                    stdout = NULL,
+                    stderr = NULL,
+                    start_time = current(),
+                    end_time = NULL
+                )
+            )
+        },
+        ReadVarsESO = function(
+            eso,
+            output_dir,
+            output_prefix,
+            output_suffix,
+            wait,
+            echo,
+            eplus,
+            env = NULL
+        ) {
+            list(
+                file = NULL,
+                run = list(
+                    process = make_done_p(function() {
+                        # Active A.idf produces AMeter.csv which collides with skipped AMeter.idf's AMeter.csv
+                        out_csv <- file.path(
+                            output_dir,
+                            paste0(output_prefix, "Meter.csv")
+                        )
+                        writeLines("active-overwrote", out_csv)
+                        list(
+                            eso = NA_character_,
+                            mtr = eso,
+                            variable = NA_character_,
+                            meter = out_csv,
+                            rvaudit = NA_character_
+                        )
+                    }),
+                    exit_status = NULL,
+                    stdout = NULL,
+                    stderr = NULL,
+                    start_time = current(),
+                    end_time = NULL
+                )
+            )
+        },
+        poll = function(procs, ms) {
+            for (p in procs) {
+                p$wait()
+            }
+            rep("ready", length(procs))
+        }
+    )
+    st_col <- list(
+        jobs = data.table(
+            index = 1:2,
+            model = normalizePath(c(m_act, m_skp), mustWork = TRUE),
+            output_dir = normalizePath(c(dir_col, dir_col), mustWork = TRUE),
+            weather = list(NULL, NULL),
+            energyplus_exe = rep(normalizePath(fake_exe, mustWork = FALSE), 2L),
+            design_day = c(TRUE, TRUE),
+            annual = c(FALSE, FALSE),
+            resources = list(NULL, NULL)
+        ),
+        options = list(
+            num_parallel = 1L,
+            echo = FALSE,
+            epmacro = FALSE,
+            expand_obj = FALSE,
+            eso_to_ip = FALSE,
+            readvars = TRUE,
+            output = run__output_profile("default"),
+            backend = "cli",
+            skip = c(FALSE, TRUE),
+            poll_ms = 1L
+        )
+    )
+    expect_error(
+        run_sim_event_loop(st_col, adapter = col_adapter),
+        class = "eplusr_error_output_file_collision"
+    )
+    # Skipped sibling's AMeter.csv must survive untouched
+    expect_identical(readLines(skp_csv), "skipped-meter-var-content")
+
+    # 3b. Reusing an empty prior_results entry for skipped case 2 still discovers
+    #     restored AMeter.csv on disk and registers it in state$claimed_outputs
+    st_col_prior <- list(
+        jobs = data.table(
+            index = 1:2,
+            model = normalizePath(c(m_act, m_skp), mustWork = TRUE),
+            output_dir = normalizePath(c(dir_col, dir_col), mustWork = TRUE),
+            weather = list(NULL, NULL),
+            energyplus_exe = rep(normalizePath(fake_exe, mustWork = FALSE), 2L),
+            design_day = c(TRUE, TRUE),
+            annual = c(FALSE, FALSE),
+            resources = list(NULL, NULL)
+        ),
+        options = st_col$options,
+        prior_results = list(
+            NULL,
+            list(
+                result = list(
+                    output_dir = normalizePath(dir_col, mustWork = TRUE),
+                    file = list(csv = NA_character_, err = NA_character_)
+                ),
+                start_time = as.POSIXct(NA),
+                end_time = as.POSIXct(NA),
+                energyplus_exe = NA_character_
+            )
+        )
+    )
+    expect_error(
+        run_sim_event_loop(st_col_prior, adapter = col_adapter),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(skp_csv), "skipped-meter-var-content")
+
+    # 4. Large all-skipped run_multi(wait = FALSE) completes fast without pipe deadlock
+    #    and cleans up temp stdout/stderr stream files when the process object is GC'd
+    skip_on_cran()
+    if (eplus_bg_has_formal("run_multi", "skip")) {
+        n_big <- 1100L
+        big_models <- rep(m_a, n_big)
+        big_dirs <- file.path(
+            root,
+            "big_multi",
+            sprintf("c_%04d", seq_len(n_big))
+        )
+        for (do_echo in c(FALSE, TRUE)) {
+            proc <- run_multi(
+                big_models,
+                NULL,
+                output_dir = big_dirs,
+                wait = FALSE,
+                echo = do_echo,
+                skip = rep.int(TRUE, n_big)
+            )
+            on.exit(
+                if (exists("proc", inherits = FALSE) && proc$is_alive()) {
+                    proc$kill_tree()
+                },
+                add = TRUE
+            )
+            stream_files <- if (do_echo) {
+                c(proc$get_output_file(), proc$get_error_file())
+            } else {
+                character()
+            }
+            proc$wait(15000)
+            expect_false(proc$is_alive(), info = paste("echo =", do_echo))
+            res_big <- proc$get_result()
+            expect_identical(nrow(res_big), n_big)
+            expect_true(all(res_big$status == "skipped"))
+            if (do_echo) {
+                expect_length(stream_files, 2L)
+                expect_true(any(file.exists(stream_files)))
+                rm(proc)
+                gc()
+                expect_false(any(file.exists(stream_files)))
+            }
+        }
+    }
+
+    # 5. Active run_multi() source symlink presents identical canonical identity to
+    #    both skip(case) and on_finish(case)
+    if (!is_windows() && is_avail_eplus(LATEST_EPLUS_VER)) {
+        sym_root <- file.path(root, "multi_src_sym")
+        out_sym <- file.path(sym_root, "out")
+        dir.create(out_sym, recursive = TRUE)
+        real_idf <- file.path(sym_root, "Real.idf")
+        alias_idf <- file.path(sym_root, "Alias.idf")
+        file.copy(
+            path_eplus_example(LATEST_EPLUS_VER, "1ZoneUncontrolled.idf"),
+            real_idf
+        )
+        if (
+            isTRUE(tryCatch(
+                file.symlink(real_idf, alias_idf),
+                warning = function(w) FALSE,
+                error = function(e) FALSE
+            ))
+        ) {
+            skip_seen <- NULL
+            finish_seen <- NULL
+            res_sym <- run_multi(
+                model = alias_idf,
+                weather = NULL,
+                output_dir = out_sym,
+                echo = FALSE,
+                output = "bare",
+                skip = function(case) {
+                    skip_seen <<- case
+                    FALSE
+                },
+                on_finish = function(case) {
+                    finish_seen <<- case
+                }
+            )
+            real_norm <- normalizePath(real_idf, mustWork = TRUE)
+            expect_identical(skip_seen$idf, real_norm)
+            expect_identical(skip_seen$name, "Real")
+            expect_identical(skip_seen$output_prefix, "Real")
+            expect_identical(finish_seen$idf, real_norm)
+            expect_identical(finish_seen$name, "Real")
+            expect_identical(basename(finish_seen$files$err), "Real.err")
+            expect_identical(res_sym$idf, real_norm)
+        }
+    }
 })

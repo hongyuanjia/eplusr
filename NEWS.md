@@ -1,5 +1,47 @@
 # eplusr (development version)
 
+## New features
+
+* Add streaming batch execution via a per-case `on_finish = NULL` completion
+  hook on `run_multi()`, `EplusGroupJob$run()`, and `ParametricJob$run()`.
+  `on_finish(case)` executes synchronously as each case reaches a natural
+  terminal status (`"completed"`, `"failed"`, or `"stopped"`) across both
+  `wait = TRUE` and `wait = FALSE` (with upfront closure validation and lexical
+  freezing), exposes an output-only `case$files` map safe for immediate disk
+  pruning (e.g. `unlink(case$files$sqlite, expand = FALSE)`), automatically
+  resyncs the case's recorded file inventory against disk right after returning,
+  discards callback return values by default to prevent memory accumulation,
+  and isolates callback errors into a trailing `callback_error` column without
+  aborting remaining cases (#707).
+
+* Add explicit case skipping via `skip = NULL` on `run_multi()`,
+  `EplusGroupJob$run()`, and `ParametricJob$run()`, accepting a logical mask,
+  1-based integer indices, case names (on `EplusGroupJob`/`ParametricJob`), or
+  a pre-run predicate `function(case)`. `skip` is evaluated upfront in the
+  caller process before model materialization and `wait = FALSE` background
+  spawning, records skipped cases with `status = "skipped"`, preserves matching
+  prior run metadata (or scans existing on-disk outputs), and integrates cleanly
+  with `save_job()` / `read_job()` continuation workflows (including optional
+  `callback_error` persistence with full v2 manifest backward compatibility)
+  (#707).
+
+* Make `JobModelStore` model materialization content-idempotent during
+  `EplusGroupJob$run()`, `ParametricJob$run()`, `EplusJob$run()`, and
+  `ParametricJob$save()`: existing non-symlink destination `.idf` files whose
+  size and MD5 content already match the prepared model are left untouched,
+  avoiding redundant disk writes and preserving file modification timestamps
+  (#707).
+
+* Add per-call subprocess environment variable forwarding via `env = NULL` to
+  `energyplus()`, `run_idf()`, `run_multi()`, `Idf$run()`, `EplusJob$run()`,
+  `EplusGroupJob$run()`, `ParametricJob$run()`, and the CLI processor
+  wrappers (`EPMacro()`, `ExpandObjects()`, `Basement()`, `Slab()`,
+  `EnergyPlus()`, `convertESOMTR()`, `ReadVarsESO()`, `HVAC_Diagram()`). Named
+  character overrides merge over the inherited environment across both
+  `processx` CLI subprocesses and `callr` background/API workers (preserving
+  `PATH`, `R_LIBS`, and `EPLUSR_*`), with `NA_character_` unsetting variables
+  (#707).
+
 # eplusr 0.19.0
 
 ## Breaking changes
