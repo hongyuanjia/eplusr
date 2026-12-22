@@ -7273,6 +7273,39 @@ test_that("skip guards shared-dir outputs, all-skipped duplicate weather, intege
     # Skipped sibling's AMeter.csv must survive untouched
     expect_identical(readLines(skp_csv), "skipped-meter-var-content")
 
+    # 3b. Reusing an empty prior_results entry for skipped case 2 still discovers
+    #     restored AMeter.csv on disk and registers it in state$claimed_outputs
+    st_col_prior <- list(
+        jobs = data.table(
+            index = 1:2,
+            model = normalizePath(c(m_act, m_skp), mustWork = TRUE),
+            output_dir = normalizePath(c(dir_col, dir_col), mustWork = TRUE),
+            weather = list(NULL, NULL),
+            energyplus_exe = rep(normalizePath(fake_exe, mustWork = FALSE), 2L),
+            design_day = c(TRUE, TRUE),
+            annual = c(FALSE, FALSE),
+            resources = list(NULL, NULL)
+        ),
+        options = st_col$options,
+        prior_results = list(
+            NULL,
+            list(
+                result = list(
+                    output_dir = normalizePath(dir_col, mustWork = TRUE),
+                    file = list(csv = NA_character_, err = NA_character_)
+                ),
+                start_time = as.POSIXct(NA),
+                end_time = as.POSIXct(NA),
+                energyplus_exe = NA_character_
+            )
+        )
+    )
+    expect_error(
+        run_sim_event_loop(st_col_prior, adapter = col_adapter),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(readLines(skp_csv), "skipped-meter-var-content")
+
     # 4. Large all-skipped run_multi(wait = FALSE) completes fast without pipe deadlock
     #    and cleans up temp stdout/stderr stream files when the process object is GC'd
     skip_on_cran()

@@ -1744,40 +1744,28 @@ epgroup_skipped_output_paths <- function(
         } else {
             NULL
         }
-        res <- if (!is.null(prior) && is.list(prior$result)) {
-            prior$result
+        prior_paths <- if (!is.null(prior) && is.list(prior$result)) {
+            run__result_output_paths(prior$result, fallback_dir = out_dir)
         } else {
-            w_i <- if (!is.null(weathers) && length(weathers) >= i) {
-                weathers[[i]]
-            } else {
-                NA_character_
-            }
-            run__scan_skipped_result(
-                model = models[[i]],
-                weather = w_i,
-                output_dir = out_dir
-            )
+            character()
         }
-        if (is.list(res) && is.list(res$file) && length(res$file)) {
-            res_dir <- res$output_dir %||% out_dir
-            nms <- names(res$file)
-            keep_keys <- if (!is.null(nms)) {
-                nms[!(nms %chin% RUN__CASE_INPUT_FILE_KEYS)]
-            } else {
-                character()
-            }
-            if (length(keep_keys)) {
-                vals <- unlist(res$file[keep_keys], use.names = FALSE)
-                vals <- as.character(vals)
-                vals <- vals[!is.na(vals) & nzchar(vals)]
-                if (length(vals)) {
-                    full <- run__unresolved_path(file.path(res_dir, vals))
-                    ex <- file.exists(full)
-                    if (any(ex)) {
-                        chunks[[k]] <- full[ex]
-                    }
-                }
-            }
+        w_i <- if (!is.null(weathers) && length(weathers) >= i) {
+            weathers[[i]]
+        } else {
+            NA_character_
+        }
+        scanned <- run__scan_skipped_result(
+            model = models[[i]],
+            weather = w_i,
+            output_dir = out_dir
+        )
+        scanned_paths <- run__result_output_paths(
+            scanned,
+            fallback_dir = out_dir
+        )
+        paths_i <- unique(c(prior_paths, scanned_paths))
+        if (length(paths_i)) {
+            chunks[[k]] <- paths_i
         }
     }
     out <- unlist(chunks, use.names = FALSE)

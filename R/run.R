@@ -5596,7 +5596,8 @@ run__apply_skipped_jobs <- function(state) {
             NULL
         }
 
-        if (!is.null(prior) && is.list(prior$result)) {
+        reused_prior <- !is.null(prior) && is.list(prior$result)
+        if (reused_prior) {
             res <- run__resync_result_files(prior$result)
             st_time <- prior$start_time %||%
                 res$start_time %||%
@@ -5652,17 +5653,35 @@ run__apply_skipped_jobs <- function(state) {
             !is.null(state$claimed_outputs) &&
                 is.environment(state$claimed_outputs[[i]])
         ) {
-            out_files <- unlist(
-                run__case_output_files(res),
-                use.names = FALSE
-            )
+            out_dir_i <- state$jobs$output_dir[[i]]
+            out_files <- run__result_output_paths(res, fallback_dir = out_dir_i)
+            if (reused_prior) {
+                ep_exe <- if (has_ep_col) {
+                    state$jobs$energyplus_exe[[i]]
+                } else {
+                    NA_character_
+                }
+                scanned <- run__scan_skipped_result(
+                    model = state$jobs$model[[i]],
+                    weather = state$jobs$weather[[i]],
+                    output_dir = out_dir_i,
+                    energyplus_exe = ep_exe,
+                    output_prefix = output_prefix,
+                    output_suffix = output_suffix,
+                    backend = backend
+                )
+                out_files <- unique(c(
+                    out_files,
+                    run__result_output_paths(scanned, fallback_dir = out_dir_i)
+                ))
+            }
             if (length(out_files)) {
                 claimed_env <- state$claimed_outputs[[i]]
                 owner <- list(
                     sim_dir = paste0("skipped:", i),
                     model = basename(state$jobs$model[[i]])
                 )
-                for (k in run__path_key(out_files)) {
+                for (k in run__expand_path_keys(out_files)) {
                     if (!exists(k, envir = claimed_env, inherits = FALSE)) {
                         assign(k, owner, envir = claimed_env)
                     }
@@ -5691,6 +5710,33 @@ run__apply_skipped_jobs <- function(state) {
     )
 
     state
+}
+
+# Extract existing unresolved output file paths from a simulation result object.
+run__result_output_paths <- function(res, fallback_dir = NULL) {
+    if (!is.list(res) || !is.list(res$file) || !length(res$file)) {
+        return(character())
+    }
+    res_dir <- res$output_dir %||% fallback_dir
+    if (is.null(res_dir) || !length(res_dir) || is.na(res_dir[[1L]])) {
+        return(character())
+    }
+    nms <- names(res$file)
+    if (is.null(nms)) {
+        return(character())
+    }
+    keep_keys <- nms[!(nms %chin% RUN__CASE_INPUT_FILE_KEYS)]
+    if (!length(keep_keys)) {
+        return(character())
+    }
+    vals <- unlist(res$file[keep_keys], use.names = FALSE)
+    vals <- as.character(vals)
+    vals <- vals[!is.na(vals) & nzchar(vals)]
+    if (!length(vals)) {
+        return(character())
+    }
+    full <- run__unresolved_path(file.path(res_dir[[1L]], vals))
+    full[file.exists(full)]
 }
 
 # Build the output-only `case$files` map as normalized full paths keyed identically to `$list_files()$type`.

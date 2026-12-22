@@ -1894,6 +1894,43 @@ test_that("EplusGroupJob$run() protects skipped copy_external resources, destina
     )
     expect_false(file.exists(file.path(dir_out_prot, "A.idf")))
 
+    # 1d. Continuation after an all-skipped run (empty prior result for B) must
+    #     still discover newly restored B.csv on disk and reject overwrite
+    dir_out_cont <- file.path(root, "shared_out_cont")
+    dir.create(dir_out_cont)
+    grp_out_cont <- group_job(c(m_act_a, m_skp_b), NULL)
+    grp_out_cont$run(
+        dir = dir_out_cont,
+        separate = FALSE,
+        copy_external = TRUE,
+        echo = FALSE,
+        skip = c(TRUE, TRUE)
+    )
+    expect_identical(
+        grp_out_cont$status()$job_status$status,
+        c("skipped", "skipped")
+    )
+    cont_b_csv <- file.path(dir_out_cont, "B.csv")
+    writeLines(
+        c("Date/Time,Zone Mean Air Temperature", "01/01  01:00:00,21.5"),
+        cont_b_csv
+    )
+    expect_error(
+        grp_out_cont$run(
+            dir = dir_out_cont,
+            separate = FALSE,
+            copy_external = TRUE,
+            echo = FALSE,
+            skip = 2L
+        ),
+        class = "eplusr_error_output_file_collision"
+    )
+    expect_identical(
+        readLines(cont_b_csv),
+        c("Date/Time,Zone Mean Air Temperature", "01/01  01:00:00,21.5")
+    )
+    expect_false(file.exists(file.path(dir_out_cont, "A.idf")))
+
     # 2. Nested uncreated relative output_dir + weather input metadata consistency
     m_a <- file.path(root, "A.idf")
     w_a <- file.path(root, "foo.epw")
