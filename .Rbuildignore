@@ -25,3 +25,4 @@
 ^\.devcontainer$
 ^covr$
 ^src/.*\.gc(da|no)$
+^air\.toml$
