@@ -17,100 +17,257 @@ download_geojson <- function(eplus_src = NULL, dir = tempdir()) {
 }
 
 # download kml files from Climate.OneBuilding.Org
-download_kml <- function(dir = tempdir()) {
+download_kml <- function(dir = tempdir(), retries = 3L, timeout = 300L) {
+    old_timeout <- getOption("timeout")
+    if (
+        is.null(old_timeout) ||
+            !is.numeric(old_timeout) ||
+            old_timeout < timeout
+    ) {
+        options(timeout = timeout)
+        on.exit(options(timeout = old_timeout), add = TRUE)
+    }
+
     page <- xml2::read_html(
         "http://climate.onebuilding.org/sources/default.html"
     )
     kml <- xml2::xml_attr(xml2::xml_find_all(page, "//li//a"), "href")
-    kml <- kml[grepl("\\.kml$", kml)]
+    kml <- unique(kml[grepl("\\.kml$", kml)])
 
     root <- "http://climate.onebuilding.org/sources"
 
-    links <- file.path(root, kml)
-    dest <- file.path(dir, kml)
+    links <- data.table::fifelse(
+        grepl("^https?://", kml, ignore.case = TRUE),
+        kml,
+        file.path(root, kml)
+    )
+    dest <- file.path(dir, basename(kml))
+    failed <- character()
 
     for (i in seq_along(links)) {
-        try(
-            download.file(links[i], dest[i], "libcurl", mode = "wb"),
-            silent = TRUE
-        )
+        tmp <- paste0(dest[[i]], ".tmp")
+        ok <- FALSE
 
-        # fix corrupt kml file
-        if (
-            basename(dest[[i]]) ==
-                "Reg6_Europe_TMYx_EPW_Processing_locations.kml" &&
-                file.exists(dest[[i]])
-        ) {
-            l <- readLines(dest[[i]])
-            if (!stringi::stri_startswith_fixed(l[[1L]], "<?xml")) {
-                l[1L] <- stringi::stri_extract_first_regex(
-                    l[[1L]],
-                    "\\<\\?xml.+\\>"
-                )
-                writeLines(l, dest[[i]], useBytes = TRUE)
+        for (attempt in seq_len(retries)) {
+            if (file.exists(tmp)) {
+                unlink(tmp, force = TRUE, expand = FALSE)
+            }
+            status <- tryCatch(
+                download.file(links[[i]], tmp, "libcurl", mode = "wb"),
+                error = function(e) 1L
+            )
+            if (
+                isTRUE(status == 0L) &&
+                    file.exists(tmp) &&
+                    isTRUE(file.info(tmp)$size > 0)
+            ) {
+                if (file.exists(dest[[i]])) {
+                    unlink(dest[[i]], force = TRUE, expand = FALSE)
+                }
+                ok <- isTRUE(file.rename(tmp, dest[[i]]))
+                if (ok) {
+                    break
+                }
+            }
+            if (file.exists(tmp)) {
+                unlink(tmp, force = TRUE, expand = FALSE)
+            }
+        }
+
+        if (!ok) {
+            failed <- c(failed, basename(dest[[i]]))
+        }
+    }
+
+    if (length(failed)) {
+        stop(
+            sprintf(
+                "Failed to download %d KML file(s) from Climate.OneBuilding.Org after %d attempts: %s",
+                length(failed),
+                as.integer(retries),
+                paste(failed, collapse = ", ")
+            ),
+            call. = FALSE
+        )
+    }
+
+    normalizePath(dest, mustWork = TRUE)
+}
+
+# Parse OneBuilding KML HTML description tables with vectorized fast path and
+# rvest fallback for rows with HTML entities or non-standard markup.
+parse_kml_desc <- function(descs) {
+    no_tags <- stringi::stri_replace_all_regex(
+        descs,
+        "</?(?:b|i|u|font|span|strong|em|a)[^>]*>",
+        ""
+    )
+    title <- trimws(stringi::stri_match_first_regex(
+        no_tags,
+        "(?i)<td[^>]*>([^<]+)"
+    )[, 2L])
+    source_type <- trimws(stringi::stri_match_first_regex(
+        no_tags,
+        "(?i)<td[^>]*>Data Source ([^<]+)"
+    )[, 2L])
+    wmo_number <- trimws(stringi::stri_match_first_regex(
+        no_tags,
+        "(?i)<td[^>]*>WMO ([^<]+)"
+    )[, 2L])
+    zip_url <- trimws(stringi::stri_match_first_regex(
+        no_tags,
+        "(?i)<td[^>]*>URL ([^<]+)"
+    )[, 2L])
+
+    needs_fallback <- which(
+        is.na(title) |
+            is.na(source_type) |
+            is.na(wmo_number) |
+            is.na(zip_url) |
+            stringi::stri_detect_regex(title, "&(?:#?[A-Za-z0-9]+);") |
+            stringi::stri_detect_regex(source_type, "&(?:#?[A-Za-z0-9]+);") |
+            stringi::stri_detect_regex(wmo_number, "&(?:#?[A-Za-z0-9]+);") |
+            stringi::stri_detect_regex(zip_url, "&(?:#?[A-Za-z0-9]+);")
+    )
+
+    if (length(needs_fallback)) {
+        for (idx in needs_fallback) {
+            html <- xml2::read_html(descs[[idx]])
+            node <- rvest::html_node(html, "table")
+            if (inherits(node, "xml_missing")) {
+                next
+            }
+            tbl <- rvest::html_table(node, header = FALSE)[[1L]]
+            if (!length(tbl)) {
+                next
+            }
+            title[[idx]] <- tbl[[1L]]
+            src <- stringi::stri_subset_regex(tbl, "^Data Source ")[1L]
+            source_type[[idx]] <- if (is.na(src)) {
+                NA_character_
+            } else {
+                stringi::stri_sub(src, 13L)
+            }
+            wmo <- stringi::stri_subset_regex(tbl, "^WMO ")[1L]
+            wmo_number[[idx]] <- if (is.na(wmo)) {
+                NA_character_
+            } else {
+                stringi::stri_sub(wmo, 5L)
+            }
+            url <- stringi::stri_subset_regex(tbl, "^URL ")[1L]
+            zip_url[[idx]] <- if (is.na(url)) {
+                NA_character_
+            } else {
+                stringi::stri_sub(url, 5L)
             }
         }
     }
 
-    normalizePath(dest, mustWork = FALSE)[file.exists(dest)]
+    wmo_region <- as.integer(stringi::stri_extract_first_regex(
+        zip_url,
+        "(?<=onebuilding.org/WMO_Region_)\\d+(?=\\D+)",
+        case_insensitive = TRUE
+    ))
+
+    data.table::data.table(
+        title = title,
+        source_type = source_type,
+        wmo_number = wmo_number,
+        zip_url = zip_url,
+        wmo_region = wmo_region
+    )
 }
 
 # parse kml files
 parse_kml <- function(path_kml, path_codes) {
-    kml <- sf::st_read(path_kml)
+    sz <- file.info(path_kml)$size
+    if (is.na(sz) || sz == 0) {
+        stop(
+            sprintf("KML file is missing or empty: '%s'.", path_kml),
+            call. = FALSE
+        )
+    }
+
+    txt <- rawToChar(readBin(path_kml, "raw", sz))
+    # Some OneBuilding KMLs declare UTF-8 while containing Latin-1 bytes
+    if (!validUTF8(txt)) {
+        txt <- iconv(txt, from = "latin1", to = "UTF-8")
+    }
+    # Strip any BOM or leading garbage before the XML declaration
+    pos <- regexpr("<?xml", txt, fixed = TRUE)
+    if (pos > 1L) {
+        txt <- substring(txt, pos)
+    }
+    # Strip default KML namespace so XPath queries work without slow xml_ns_strip()
+    txt <- sub(
+        "(<kml\\b[^>]*?)\\s+xmlns=[\"'][^\"']*[\"']",
+        "\\1",
+        txt,
+        perl = TRUE
+    )
+
+    doc <- xml2::read_xml(txt, options = c("RECOVER", "HUGE", "NOBLANKS"))
+    pms <- xml2::xml_find_all(doc, ".//Placemark")
 
     # skip features with no description
-    kml <- kml[kml$Description != "", drop = FALSE]
+    descs <- xml2::xml_text(xml2::xml_find_first(pms, "./description"))
+    keep <- !is.na(descs) & nzchar(trimws(descs))
+    pms <- pms[keep]
+    descs <- descs[keep]
+
+    if (!length(pms)) {
+        return(data.table::data.table(
+            country = character(),
+            state_province = character(),
+            location = character(),
+            wmo_number = character(),
+            source_type = character(),
+            longitude = double(),
+            latitude = double(),
+            zip_url = character(),
+            title = character(),
+            wmo_region = integer(),
+            provider = character()
+        ))
+    }
+
+    names_v <- trimws(xml2::xml_text(xml2::xml_find_first(pms, "./name")))
+    coords_txt <- trimws(xml2::xml_text(xml2::xml_find_first(
+        pms,
+        ".//Point/coordinates"
+    )))
 
     # country, state_province, city
     loc <- stringi::stri_match_first_regex(
-        kml$Name,
+        names_v,
         "(.+) ([A-Z a-z]+) ([A-Z]+)"
     )[, -1L, drop = FALSE]
     colnames(loc) <- c("location", "state_province", "country_code")
     loc <- data.table::as.data.table(loc)
 
     # data source, wmo number, etc.
-    desc <- lapply(kml$Description, function(desc) {
-        html <- xml2::read_html(desc)
-        tbl <- rvest::html_table(rvest::html_node(html, "table"))$X1
+    desc <- parse_kml_desc(descs)
 
-        title <- tbl[[1L]]
-        source_type <- stringi::stri_sub(
-            stringi::stri_subset_regex(tbl, "^Data Source ")[1L],
-            13L
+    # coordinates: "lon,lat[,alt]"
+    coord_mat <- stringi::stri_split_fixed(
+        coords_txt,
+        ",",
+        n = 3L,
+        simplify = TRUE
+    )
+    if (ncol(coord_mat) < 2L) {
+        stop(
+            sprintf(
+                "Failed to parse Point coordinates from KML '%s'.",
+                basename(path_kml)
+            ),
+            call. = FALSE
         )
-        wmo_number <- stringi::stri_sub(
-            stringi::stri_subset_regex(tbl, "^WMO "),
-            5L
-        )
-        zip_url <- stringi::stri_sub(
-            stringi::stri_subset_regex(tbl, "^URL "),
-            5L
-        )
-        wmo_region <- stringi::stri_extract_first_regex(
-            zip_url,
-            "(?<=onebuilding.org/WMO_Region_)\\d+(?=\\D+)",
-            case_insensitive = TRUE
-        )
-
-        list(
-            title = title,
-            source_type = source_type,
-            wmo_number = wmo_number,
-            zip_url = zip_url,
-            wmo_region = as.integer(wmo_region)
-        )
-    })
-    desc <- data.table::rbindlist(desc)
-
-    # coordinates
-    coord <- sf::st_coordinates(kml)
-    colnames(coord) <- c("longitude", "latitude", "altitude")
-    coord <- data.table::as.data.table(coord)
-    for (i in seq_len(ncol(coord))) {
-        data.table::set(coord, NULL, i, as.double(coord[[i]]))
     }
+    coord <- data.table::data.table(
+        longitude = as.double(coord_mat[, 1L]),
+        latitude = as.double(coord_mat[, 2L])
+    )
 
     tbl <- cbind(desc, coord, loc)
     data.table::set(
@@ -134,10 +291,11 @@ parse_kml <- function(path_kml, path_codes) {
     )
 
     # get country codes
-    codes <- data.table::fread(path_codes)
+    codes <- data.table::fread(path_codes, na.strings = "")
     db <- codes[tbl, on = list(iso_codes = country_code)]
-    data.table::set(db, NULL, c("iso_codes", "altitude"), NULL)
+    data.table::set(db, NULL, "iso_codes", NULL)
     data.table::set(db, NULL, "provider", "Climate.OneBuilding.Org")
+    db
 }
 
 # read ISO 3166-1 alpha-3 country codes from Wikipedia
@@ -147,7 +305,18 @@ download_countrycode <- function(dir = tempdir()) {
     div <- rvest::html_nodes(xml2::read_html(u), "div.plainlist ul li")
 
     codes <- data.table::data.table(
-        iso_codes = rvest::html_text(rvest::html_nodes(div, "span")),
+        iso_codes = vapply(
+            div,
+            function(node) {
+                s <- rvest::html_nodes(node, "span.monospaced")
+                if (length(s)) {
+                    trimws(rvest::html_text(s[[1L]]))
+                } else {
+                    NA_character_
+                }
+            },
+            character(1L)
+        ),
         country = vapply(
             div,
             function(node) {
@@ -157,6 +326,23 @@ download_countrycode <- function(dir = tempdir()) {
             character(1L)
         )
     )
+
+    if (
+        nrow(codes) < 200L ||
+            anyNA(codes$iso_codes) ||
+            !all(grepl("^[A-Z]{3}$", codes$iso_codes)) ||
+            anyDuplicated(codes$iso_codes) ||
+            anyNA(codes$country) ||
+            any(!nzchar(codes$country))
+    ) {
+        stop(
+            sprintf(
+                "Failed to parse ISO 3166-1 alpha-3 country codes from Wikipedia (parsed %d rows).",
+                nrow(codes)
+            ),
+            call. = FALSE
+        )
+    }
 
     path <- normalizePath(file.path(dir, "country_codes.csv"), mustWork = FALSE)
     data.table::fwrite(codes, path)
@@ -229,7 +415,7 @@ parse_weather_geojson <- function(path_json, path_codes) {
     m[is.na(location), location := title]
 
     # get country codes
-    codes <- data.table::fread(path_codes)
+    codes <- data.table::fread(path_codes, na.strings = "")
 
     m <- codes[m, on = list(iso_codes = country_code)]
 

@@ -51,7 +51,6 @@ jobs:
             any::duckdb
             any::jsonlite
             any::rvest
-            any::sf
             any::stringi
             any::stringr
             any::xml2
@@ -63,8 +62,10 @@ jobs:
           source("tools/R/weather_db.R")
           res <- build_and_export_weather_db(dir_out = "dist/weather-db")
           message(sprintf(
-            "Built weather_db.parquet: %d rows, %d bytes, sha256=%s",
-            res$nrow, res$bytes, res$sha256
+              "Built weather_db.parquet: %d rows, %d bytes, sha256=%s",
+              res$nrow,
+              res$bytes,
+              res$sha256
           ))
           out <- Sys.getenv("GITHUB_OUTPUT")
           cat("sha256=", res$sha256, "\n", file = out, append = TRUE, sep = "")
