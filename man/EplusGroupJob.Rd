@@ -359,7 +359,10 @@ used for simulations with all IDFs.}
   separate = TRUE,
   readvars = TRUE,
   backend = "cli",
-  output = "default"
+  output = "default",
+  on_finish = NULL,
+  skip = NULL,
+  env = NULL
 )}
     \if{html}{\out{</div>}}
   }
@@ -427,7 +430,65 @@ copy of each IDF; for non-default profiles, pre-existing files in
 outputs produced in the temporary simulation directory are moved
 into \code{dir} (overwriting matching non-protected outputs), and
 execution aborts before overwriting protected input models,
-weather files, or external dependencies. Default: \code{"default"}.}
+weather files, or external dependencies. Default: \code{"default"}.
+Existing non-symlink destination \code{.idf} files whose size and MD5
+content already match the prepared model are left untouched across
+re-runs (preserving their \code{mtime}).}
+      \item{\code{on_finish}}{Optional per-case completion hook (\code{NULL} or a
+\verb{function(case)}). Invoked synchronously in the event-loop process
+right after each case reaches a natural terminal status
+(\code{"completed"}, \code{"failed"}, or \code{"stopped"}), before scheduling the
+next queued case; never called for \code{"skipped"}, \code{"terminated"}, or
+\code{"cancelled"} cases. \code{case} is a plain named list containing
+\code{index}, \code{name}, \code{status}, \code{exit_status}, \code{idf}, \code{epw},
+\code{output_dir}, \code{files}, \code{version}, \code{energyplus}, \code{start_time},
+\code{end_time}, \code{stdout}, \code{stderr}, \code{backend}, plus \code{api} when
+\code{backend == "api"}. \code{case$files} holds only that case's existing
+output files as full normalized paths keyed identically to
+\verb{$list_files()$type} (excluding input \code{idf}, \code{epw}, \code{imf}, and
+\code{resource} keys), so pruning inside \code{on_finish} cannot delete
+inputs or sibling cases' outputs even when \code{separate = FALSE}. On
+Windows, pass \code{expand = FALSE} to \code{unlink()} (for example,
+\code{unlink(case$files$sqlite, expand = FALSE)} or
+\code{unlink(unlist(case$files), expand = FALSE)}). Return values are
+discarded by default; errors are isolated without aborting other
+cases, preserving the simulation's \code{status}, \code{exit_status}, and
+disk outputs while recording the error in a trailing
+\code{callback_error} column and setting \verb{$status()$successful} to
+\code{FALSE}. Immediately after \code{on_finish} returns, \code{eplusr} resyncs
+the case's recorded file inventory against disk so \verb{$list_files()},
+\verb{$locate_output()}, \verb{$report_data()}, and
+\code{save_job()}/\code{read_job(verify = "error")} remain consistent.
+Supported for both \code{wait = TRUE} and \code{wait = FALSE}; when
+\code{wait = FALSE}, the closure is validated and frozen upfront
+(\code{mirai}-style: use explicit \code{pkg::fn()} calls for non-base
+packages and do not capture live connections, external pointers,
+or EnergyPlus handles). Default: \code{NULL}.}
+      \item{\code{skip}}{Optional explicit selector of cases to skip before
+materialization and execution: \code{NULL} (skip nothing), a length-\code{N}
+logical vector with no \code{NA}, an integer vector of 1-based case
+indices, a case-insensitive character vector of case names, or a
+predicate \verb{function(case)} returning a single non-\code{NA} logical
+(\code{TRUE} to skip) given \code{list(index, name, idf, epw, output_dir, output_prefix)}. Evaluated upfront in the caller process before
+model materialization and \code{wait = FALSE} background spawning, so
+predicates have no closure-serialization constraints and skipped
+cases do not write \code{.idf} files. Skipped cases record
+\code{status = "skipped"}, \code{exit_status = NA_integer_}, do not trigger
+\code{on_finish}, count as successful alongside \code{"completed"} in
+\verb{$status()$successful}, and either reuse matching prior run
+metadata refreshed against disk (enabling
+\code{save_job()} -> \code{read_job()} -> \verb{$run(..., skip = ...)}
+continuation) or scan existing on-disk outputs. \code{eplusr} does not
+implement implicit content-hash dependency invalidation; use
+\code{eplustar} with \code{targets} for automatic content-hash DAG caching.
+Default: \code{NULL}.}
+      \item{\code{env}}{Optional named character vector of per-call environment
+variable overrides forwarded to spawned EnergyPlus CLI processes
+(including pre- and post-processors) and \code{callr} background or API
+workers (for example, \code{c(OMP_NUM_THREADS = "1")}). Merged over the
+inherited environment (preserving \code{PATH}, \code{R_LIBS}, and
+\verb{EPLUSR_*}); \code{NA_character_} unsets the variable in the subprocess.
+Default: \code{NULL}.}
     }
     \if{html}{\out{</div>}}
   }
@@ -511,8 +572,10 @@ non-waiting mode.
 otherwise.
 \item \code{terminated}: \code{TRUE} if the job was terminated during last
 simulation. \code{FALSE} otherwise. \code{NA} if the job has not been run yet.
-\item \code{successful}: \code{TRUE} if all simulations ended successfully. \code{FALSE} if
-there is any simulation failed. \code{NA} if the job has not been run yet.
+\item \code{successful}: \code{TRUE} if all non-skipped simulations ended
+successfully with no \code{on_finish} callback errors. \code{FALSE} if any
+simulation or \code{on_finish} callback failed. \code{NA} if the job has
+not been run yet.
 \item \code{changed_after}: \code{TRUE} if the models has been modified since last
 simulation. \code{FALSE} otherwise.
 \item \code{job_status}: A \code{\link[data.table:data.table]{data.table::data.table()}} contains meta data

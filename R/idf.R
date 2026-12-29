@@ -2930,6 +2930,13 @@ Idf <- R6::R6Class(
         #'   (overwriting matching non-protected outputs), and execution aborts
         #'   before overwriting protected input models, weather files, or
         #'   external dependencies. Default: `"default"`.
+        #' @param env Optional named character vector of per-call environment
+        #'   variable overrides forwarded to spawned EnergyPlus CLI processes
+        #'   (including pre- and post-processors) and `callr` background or API
+        #'   workers (for example, `c(OMP_NUM_THREADS = "1")`). Merged over the
+        #'   inherited environment (preserving `PATH`, `R_LIBS`, and
+        #'   `EPLUSR_*`); `NA_character_` unsets the variable in the subprocess.
+        #'   Default: `NULL`.
         #'
         run = function(
             weather,
@@ -2940,7 +2947,8 @@ Idf <- R6::R6Class(
             echo = wait,
             readvars = TRUE,
             backend = "cli",
-            output = "default"
+            output = "default",
+            env = NULL
         ) {
             if (!missing(readvars)) {
                 assert_flag(readvars)
@@ -2956,7 +2964,8 @@ Idf <- R6::R6Class(
                 echo = echo,
                 readvars = if (missing(readvars)) NULL else readvars,
                 backend = backend,
-                output = output
+                output = output,
+                env = env
             )
         },
         # }}}
@@ -4432,8 +4441,10 @@ idf_run <- function(
     echo = wait,
     readvars = NULL,
     backend = "cli",
-    output = "default"
+    output = "default",
+    env = NULL
 ) {
+    env <- run__validate_env(env)
     profile <- run__output_profile(output, readvars = readvars)
     # check if the model is still running
     old <- private$m_log$job
@@ -4455,7 +4466,8 @@ idf_run <- function(
         copy_external = copy_external,
         readvars = profile$readvars,
         backend = backend,
-        output = profile
+        output = profile,
+        env = env
     )
 }
 # }}}

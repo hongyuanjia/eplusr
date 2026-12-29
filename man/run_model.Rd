@@ -16,7 +16,8 @@ run_idf(
   echo = TRUE,
   eplus = NULL,
   backend = "cli",
-  output = "default"
+  output = "default",
+  env = NULL
 )
 
 run_multi(
@@ -30,7 +31,10 @@ run_multi(
   echo = TRUE,
   eplus = NULL,
   backend = "cli",
-  output = "default"
+  output = "default",
+  on_finish = NULL,
+  skip = NULL,
+  env = NULL
 )
 }
 \arguments{
@@ -108,6 +112,59 @@ before running, only requested outputs produced in the temporary
 simulation directory are moved into \code{output_dir} (overwriting matching
 non-protected outputs), and execution aborts before overwriting protected
 input models, weather files, or external dependencies. Default: \code{"default"}.}
+
+\item{env}{Optional named character vector of per-call environment variable
+overrides forwarded to spawned EnergyPlus CLI processes (including pre-
+and post-processors) and \code{callr} background or API workers (for example,
+\code{c(OMP_NUM_THREADS = "1")}). Merged over the inherited environment
+(preserving \code{PATH}, \code{R_LIBS}, and \verb{EPLUSR_*}); names must be non-missing,
+non-empty, and unique, \code{""} sets an empty value, and \code{NA_character_}
+unsets the variable in the spawned subprocess. Default: \code{NULL}.}
+
+\item{on_finish}{Only applicable to \code{run_multi()}. Optional per-case
+completion hook (\code{NULL} or a \verb{function(case)}). Invoked synchronously in
+the event-loop process right after each case reaches a natural terminal
+status (\code{"completed"}, \code{"failed"}, or \code{"stopped"}), before the next queued
+case is scheduled; never called for \code{"skipped"}, \code{"terminated"}, or
+\code{"cancelled"} cases. \code{case} is a plain named list with fields \code{index},
+\code{name} (filename stem of \code{idf}), \code{status}, \code{exit_status}, \code{idf}, \code{epw},
+\code{output_dir}, \code{files}, \code{version}, \code{energyplus}, \code{start_time}, \code{end_time},
+\code{stdout}, \code{stderr}, \code{backend}, plus \code{api} when \code{backend == "api"}.
+\code{case$files} contains only that case's existing output files as full
+normalized paths keyed identically to \code{EplusGroupJob$list_files()$type}
+(excluding input \code{idf}, \code{epw}, \code{imf}, and \code{resource} files), so pruning
+outputs inside \code{on_finish} cannot delete inputs or sibling cases' outputs.
+On Windows, always pass \code{expand = FALSE} to \code{unlink()} (for example,
+\code{unlink(case$files$sqlite, expand = FALSE)} or
+\code{unlink(unlist(case$files), expand = FALSE)}) so paths containing brackets
+are not glob-expanded. Return values are discarded by default to avoid
+memory accumulation across large batches. Errors thrown inside \code{on_finish}
+are isolated without aborting remaining cases: the simulation's \code{status},
+\code{exit_status}, and remaining disk files are preserved, a warning is
+emitted, and the message is recorded in a trailing \code{callback_error} column
+(present whenever \code{on_finish} is supplied). Immediately after \code{on_finish}
+returns, \code{eplusr} resyncs the case's recorded file inventory against disk.
+Supported for both \code{wait = TRUE} and \code{wait = FALSE}; when \code{wait = FALSE},
+the closure is validated and its lexical dependencies are frozen upfront
+(following \code{mirai}-style constraints: use explicit \code{pkg::fn()} calls for
+non-base packages and do not capture live connections, external pointers,
+or EnergyPlus handles). Default: \code{NULL}.}
+
+\item{skip}{Only applicable to \code{run_multi()}. Optional explicit selector of
+cases to skip before running: \code{NULL} (skip nothing), a logical vector of
+length \code{length(model)} with no \code{NA}, an integer vector of 1-based case
+indices, or a predicate \verb{function(case)} returning a single non-\code{NA}
+logical (\code{TRUE} to skip) given a lightweight pre-run list
+\code{list(index, name, idf, epw, output_dir, output_prefix)}. Character case
+names are not supported on \code{run_multi()} (use \link{EplusGroupJob} or
+\link{ParametricJob} for named cases). \code{skip} is evaluated upfront in the
+caller process before spawning background workers (\code{wait = FALSE}), so
+predicates have no closure-serialization constraints. Skipped cases record
+\code{status = "skipped"}, \code{exit_status = NA_integer_}, \code{start_time = NA}, and
+\code{end_time = NA}, and do not trigger \code{on_finish}. Note that \code{eplusr} does
+not perform implicit content-hash dependency invalidation; for automatic
+content-hash DAG caching across models, weather, and R code, use the
+\code{eplustar} package with \code{targets}. Default: \code{NULL}.}
 }
 \value{
 \itemize{
@@ -154,11 +211,14 @@ always be \code{NULL}. But you can easily assign it by running \code{result$proc
 
 
 Both result forms also include API outcome metadata as \code{api} when the
-API engine is selected.
+API engine is selected. For \code{run_multi()}, a trailing \code{callback_error}
+character column is also appended whenever \code{on_finish} is supplied
+(\code{NA_character_} when the callback succeeded or was not invoked).
 
-For column \code{status}, there are 5 possible values:
+For column \code{status}, there are 6 possible values:
 \itemize{
 \item \code{"completed"}: the simulation job is completed successfully
+\item \code{"skipped"}: the simulation job was explicitly skipped via \code{skip}
 \item \code{"stopped"}: the simulation was stopped early by an API callback/controller
 with partial finalized outputs
 \item \code{"failed"}: the simulation job ended with error

@@ -222,8 +222,15 @@ EplusJob <- R6::R6Class(
         #'   `dir` are not speculatively cleaned before running, only requested
         #'   outputs produced in the temporary simulation directory are moved
         #'   into `dir` (overwriting matching non-protected outputs), and
-        #'   execution aborts before overwriting protected input models,
-        #'   weather files, or external dependencies. Default: `"default"`.
+        #'   execution aborts before overwriting protected input models, weather
+        #'   files, or external dependencies. Default: `"default"`.
+        #' @param env Optional named character vector of per-call environment
+        #'   variable overrides forwarded to spawned EnergyPlus CLI processes
+        #'   (including pre- and post-processors) and `callr` background or API
+        #'   workers (for example, `c(OMP_NUM_THREADS = "1")`). Merged over the
+        #'   inherited environment (preserving `PATH`, `R_LIBS`, and
+        #'   `EPLUSR_*`); `NA_character_` unsets the variable in the subprocess.
+        #'   Default: `NULL`.
         #'
         run = function(
             epw,
@@ -234,7 +241,8 @@ EplusJob <- R6::R6Class(
             copy_external = FALSE,
             readvars = TRUE,
             backend = "cli",
-            output = "default"
+            output = "default",
+            env = NULL
         ) {
             if (!missing(readvars)) {
                 assert_flag(readvars)
@@ -243,14 +251,15 @@ EplusJob <- R6::R6Class(
                 self,
                 private,
                 epw,
-                dir,
-                wait,
-                force,
-                echo,
-                copy_external,
-                if (missing(readvars)) NULL else readvars,
-                backend,
-                output
+                dir = dir,
+                wait = wait,
+                force = force,
+                echo = echo,
+                copy_external = copy_external,
+                readvars = if (missing(readvars)) NULL else readvars,
+                backend = backend,
+                output = output,
+                env = env
             )
         },
         # }}}
@@ -1077,8 +1086,10 @@ job_run <- function(
     copy_external = FALSE,
     readvars = NULL,
     backend = "cli",
-    output = "default"
+    output = "default",
+    env = NULL
 ) {
+    env <- run__validate_env(env)
     configuration <- run__backend(backend)
     backend <- configuration$engine
     api_setup <- configuration$setup
@@ -1175,7 +1186,8 @@ job_run <- function(
             eplus = private$m_model_store$model_version(model_id),
             resources = resrc,
             backend = api_setup %||% backend,
-            output = profile
+            output = profile,
+            env = env
         )
     }
     # Record a caller-side pipeline failure with an empty output inventory

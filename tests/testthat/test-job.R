@@ -592,7 +592,7 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
     )
     expect_true(file.exists(job_stale$locate_output(".csv", strict = TRUE)))
 
-    if (eplus_bg_has_output()) {
+    if (eplus_bg_has_formal("energyplus", "output")) {
         job_stale$run(
             dir = dir_stale,
             wait = FALSE,
@@ -769,4 +769,62 @@ test_that("Idf$run() and EplusJob$run() support output profiles, InitializationS
             )
         }
     }
+})
+
+test_that("EplusJob$run() forwards env into API engine worker in background mode", {
+    skip_on_cran()
+    fixture <- testrun__api_fixture()
+    on.exit(
+        unlink(fixture$directory, recursive = TRUE, expand = FALSE),
+        add = TRUE
+    )
+
+    old_drop <- Sys.getenv("EPLUSR_TEST_JOB_DROP", unset = NA_character_)
+    on.exit(
+        if (is.na(old_drop)) {
+            Sys.unsetenv("EPLUSR_TEST_JOB_DROP")
+        } else {
+            Sys.setenv(EPLUSR_TEST_JOB_DROP = old_drop)
+        },
+        add = TRUE
+    )
+    Sys.setenv(EPLUSR_TEST_JOB_DROP = "present")
+
+    rec <- file.path(fixture$directory, "job-api-env.rds")
+    setup <- local({
+        out_file <- rec
+        function(api, state) {
+            saveRDS(
+                list(
+                    omp = Sys.getenv("OMP_NUM_THREADS", unset = NA_character_),
+                    drop = Sys.getenv(
+                        "EPLUSR_TEST_JOB_DROP",
+                        unset = NA_character_
+                    )
+                ),
+                out_file
+            )
+        }
+    })
+
+    job <- eplus_job(fixture$model, fixture$weather)
+    job$run(
+        dir = file.path(fixture$directory, "job_api"),
+        wait = FALSE,
+        echo = FALSE,
+        readvars = FALSE,
+        backend = setup,
+        output = "bare",
+        env = c(OMP_NUM_THREADS = "1", EPLUSR_TEST_JOB_DROP = NA_character_)
+    )
+    on.exit(if (job$status()$alive) job$kill(), add = TRUE)
+    deadline <- Sys.time() + 180
+    while (job$status()$alive && Sys.time() < deadline) {
+        Sys.sleep(0.1)
+    }
+    expect_false(job$status()$alive)
+    expect_true(job$status()$successful)
+    got <- readRDS(rec)
+    expect_identical(got$omp, "1")
+    expect_identical(got$drop, NA_character_)
 })
